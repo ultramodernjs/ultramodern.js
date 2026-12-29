@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { exactKeys } from '../../ultramodern-artifacts/protocol.mjs';
 import { reconstructPackage } from '../../ultramodern-artifacts/reconstruct.mjs';
 import {
   assertRecord,
@@ -115,7 +116,7 @@ export async function verifyPackedSupportInputs({
   /** @type {Set<string>} */
   const frameworkPeers = new Set();
   for (const owner of owningPackages) {
-    protocol.exactKeys(
+    exactKeys(
       owner,
       ['role', 'bytes', 'supportPackages'],
       'packed owner',
@@ -266,11 +267,13 @@ export async function verifyPackedSupportInputs({
         fetchArtifact,
         signal,
       });
+      const version = protocol.cohort[name];
+      assert(version !== undefined, `${name}: missing support version`);
       const canonical = {
-        version: protocol.cohort[name],
+        version,
         request: protocol.releaseUrl(
           descriptor.producer,
-          protocol.assetFilename(name, protocol.cohort[name]),
+          protocol.assetFilename(name, version),
         ),
         upstream: input.upstream,
         patchSha256: input.patchSha256,

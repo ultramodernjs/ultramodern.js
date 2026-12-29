@@ -11,16 +11,14 @@ const digest =
   '8e69c9fb662514c9cf36e4911e94e913742ba066e55102486350e049dd847612';
 assert.equal(process.platform, 'linux', 'Renderer acceptance requires Linux');
 assert.equal(process.arch, 'x64', 'Renderer acceptance requires Linux x64');
+const runnerTemp = process.env['RUNNER_TEMP'];
 assert(
-  path.isAbsolute(process.env.RUNNER_TEMP ?? ''),
+  typeof runnerTemp === 'string' && path.isAbsolute(runnerTemp),
   'RUNNER_TEMP must name the actual job temporary directory',
 );
-assert(process.env.GITHUB_PATH && process.env.GITHUB_OUTPUT);
+assert(process.env['GITHUB_PATH'] && process.env['GITHUB_OUTPUT']);
 const directory = fs.mkdtempSync(
-  path.join(
-    fs.realpathSync(process.env.RUNNER_TEMP),
-    'renderer-agent-browser-',
-  ),
+  path.join(fs.realpathSync(runnerTemp), 'renderer-agent-browser-'),
 );
 try {
   const response = await fetch(
@@ -45,9 +43,9 @@ try {
     'Agent browser must report the qualified exact version',
   );
   assert(!/[\r\n]/u.test(directory), 'CLI path must fit one workflow line');
-  fs.appendFileSync(process.env.GITHUB_PATH, `${directory}\n`);
+  fs.appendFileSync(process.env['GITHUB_PATH'], `${directory}\n`);
   fs.appendFileSync(
-    process.env.GITHUB_OUTPUT,
+    process.env['GITHUB_OUTPUT'],
     `executable_path=${executable}\nversion=${version}\n`,
   );
 } catch (error) {

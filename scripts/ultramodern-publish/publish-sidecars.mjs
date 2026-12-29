@@ -119,9 +119,9 @@ const sidecarRecipesUrl = new URL(
  * @typedef {Entry & {packageJson:Identity & {bin?:string|Record<string,string>,dependencies?:Record<string,string>} & Record<string, unknown>, bytes:Buffer}} Sidecar
  * @typedef {{node:string,npm:string,pnpm:string}} Tools
  * @typedef {SourceOptions & {tools:Tools,profile?:string|undefined}} ReleaseManifest
- * @typedef {{publishBefore:string,publishOrder:string[],packages:Entry[]}} StagingManifest
+ * @typedef {import('./lib/prepare-bleedingdev-packages/release-artifacts.mjs').SidecarManifest} StagingManifest
  * @typedef {{manifest:ReleaseManifest,sidecars?:{manifest:StagingManifest,packages: Sidecar[]}|null}} Release
- * @typedef {{mode?:string,qualification?:string,verifyRelease?:(dir:string)=>Release}} StageOptions
+ * @typedef {{mode?:string,qualification?:string|undefined,verifyRelease?:(dir:string)=>Release}} StageOptions
  * @typedef {{tag:string,out:string,dryRun:boolean,checkStaging:boolean} & StageOptions} PublishOptions
  * @typedef {PublishOptions & {mode:string,profile?:string|undefined,githubOutput?:string,checkRegistry:boolean}} CliOptions
  * @typedef {{name?:string,'dist-tags'?:Record<string,unknown>,versions?:Record<string,{dist?:Record<string,unknown>}>,time?:Record<string,string>}} Packument
@@ -444,15 +444,18 @@ async function publishSidecarBuffer(
   // The lane's last chance to stop: nothing below is reversible.
   options.assertMayPublish?.();
   const registry = new URL(npmRegistryUrl);
+  /** @type {`//${string}:_authToken`} */
   const authKey = `//${registry.host}${registry.pathname}:_authToken`;
-  await runtime.publish(sidecar.packageJson, bytes, {
+  /** @type {import('./lib/prepare-bleedingdev-packages/npm-buffer-publisher.mjs').PublishOptions} */
+  const publishOptions = {
     access: 'public',
     defaultTag: options.tag,
     npmVersion: runtime.npmVersion,
     provenance: true,
     registry: npmRegistryUrl,
-    [authKey]: token,
-  });
+  };
+  publishOptions[authKey] = token;
+  await runtime.publish(sidecar.packageJson, bytes, publishOptions);
   return { npmVersion: runtime.npmVersion };
 }
 

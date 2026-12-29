@@ -7,6 +7,7 @@ const test = require('node:test');
 const { pathToFileURL } = require('node:url');
 const { createGitFixture } = require('../../lib/git-fixture');
 
+/** @param {import('node:test').TestContext} t */
 const makeRepository = t => {
   const fixture = createGitFixture({ prefix: 'ultramodern-release-source-' });
   t.after(fixture.cleanup);
@@ -77,6 +78,7 @@ test('publication checks support metadata before staging and again on fresh and 
   git(['add', '.']);
   git(['commit', '--quiet', '-m', 'stage generator without support metadata']);
   const out = path.join(root, '.modern/bleedingdev-publish');
+  /** @param {string} mode */
   const prepare = mode =>
     prepareBleedingdevPackages(
       parseArgs(['--version', '3.2.0-ultramodern.1', '--out', out, mode]),
@@ -110,6 +112,7 @@ test('release source rejects tracked, staged, and untracked changes', async t =>
   for (const fixture of [
     {
       label: 'tracked modification',
+      /** @param {string} root */
       mutate(root) {
         fs.writeFileSync(path.join(root, 'tracked.txt'), 'modified\n');
       },
@@ -117,6 +120,7 @@ test('release source rejects tracked, staged, and untracked changes', async t =>
     },
     {
       label: 'staged deletion',
+      /** @param {string} _root @param {ReturnType<typeof makeRepository>['git']} git */
       mutate(_root, git) {
         git(['rm', '--quiet', 'tracked.txt']);
       },
@@ -124,6 +128,7 @@ test('release source rejects tracked, staged, and untracked changes', async t =>
     },
     {
       label: 'untracked file',
+      /** @param {string} root */
       mutate(root) {
         fs.writeFileSync(path.join(root, 'untracked.txt'), 'untracked\n');
       },
@@ -137,6 +142,7 @@ test('release source rejects tracked, staged, and untracked changes', async t =>
       assert.throws(
         () => assertCleanCommittedSource(root),
         error => {
+          assert.ok(error instanceof Error);
           assert.match(error.message, /release source worktree is not clean/i);
           assert.match(error.message, new RegExp(fixture.expected));
           return true;

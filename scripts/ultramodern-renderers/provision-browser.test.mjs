@@ -10,21 +10,23 @@ import {
   writeRendererBrowserOutputs,
 } from './provision-browser.mjs';
 
-// These controls use fabricated modules and bytes, never a real browser download.
-assert(
-  process.env.OWNED_TEMP_DIR,
-  'Run filesystem controls through owned-temp-dir',
-);
+/** @param {import('node:test').TestContext} t */
 function directory(t) {
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  // These controls use fabricated modules and bytes, never a real browser download.
+  assert(ownedTempDir, 'Run filesystem controls through owned-temp-dir');
   const root = fs.mkdtempSync(
-    path.join(
-      fs.realpathSync(process.env.OWNED_TEMP_DIR),
-      'renderer-browser-control-',
-    ),
+    path.join(fs.realpathSync(ownedTempDir), 'renderer-browser-control-'),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
+/**
+ * @typedef {{installs: import('./provision-browser.mjs').InstallOptions[], launches: import('./provision-browser.mjs').LaunchOptions[], closes: number}} ToolCalls
+ * @param {string} root
+ * @param {{platform?: string, version?: string, wrongPath?: boolean}} [settings]
+ * @returns {{calls: ToolCalls, value: import('./provision-browser.mjs').BrowserTools}}
+ */
 function tools(
   root,
   {
@@ -33,7 +35,11 @@ function tools(
     wrongPath = false,
   } = {},
 ) {
+  /**
+   * @type {ToolCalls}
+   */
   const calls = { installs: [], launches: [], closes: 0 };
+  /** @param {import('./provision-browser.mjs').InstallOptions} options */
   const executable = options => path.join(options.cacheDir, 'chrome-control');
   return {
     calls,
@@ -113,7 +119,7 @@ test('rejects the affected browser build after launch and closes it', async t =>
 
 test('rejects an unsupported platform before any browser installation', async t => {
   const root = directory(t);
-  const supplied = tools(root, { platform: undefined });
+  const supplied = tools(root);
   supplied.value.browsers.detectBrowserPlatform = () => undefined;
   await assert.rejects(
     provisionRendererBrowser(
@@ -196,6 +202,10 @@ test('resolves the browser installer through Puppeteer rather than a hoisted dif
   const browser = path.join(puppeteer, 'node_modules/@puppeteer/browsers');
   const wrong = path.join(owner, 'node_modules/@puppeteer/browsers');
   const playwright = path.join(owner, 'node_modules/playwright');
+  /**
+   * @param {string} directory
+   * @param {{name?: string, dependencies?: Record<string, string>, devDependencies?: Record<string, string>}} manifest
+   */
   const writePackage = (directory, manifest, code = 'module.exports = {};') => {
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(
@@ -262,6 +272,7 @@ test('writes the exact executable output and rejects multiline paths', t => {
   );
 });
 
+/** @param {import('node:test').TestContext} t */
 function hostedSandbox(t, provider = 'github') {
   const root = directory(t);
   const binary = path.join(root, 'chrome');
@@ -279,12 +290,14 @@ function hostedSandbox(t, provider = 'github') {
 for (const provider of ['github', 'depot'])
   test(`${provider} allows user namespaces only for the exact hosted Chrome and removes its policy source`, t => {
     const { binary, environment } = hostedSandbox(t, provider);
-    const calls = [];
+    /** @type {string[]} */
+    const profiles = [];
     configureHostedRendererSandbox(binary, {
       environment,
       platform: 'linux',
       command(name, args, options) {
-        calls.push({ name, args, options });
+        profiles.push(args[3]);
+        assert.deepEqual(options, { stdio: 'inherit' });
         assert.equal(name, 'sudo');
         assert.deepEqual(args.slice(0, 3), [
           '-n',
@@ -297,8 +310,8 @@ for (const provider of ['github', 'depot'])
         );
       },
     });
-    assert.equal(calls.length, 1);
-    assert.equal(fs.existsSync(calls[0].args[3]), false);
+    assert.equal(profiles.length, 1);
+    for (const profile of profiles) assert.equal(fs.existsSync(profile), false);
   });
 
 for (const provider of ['github', 'depot'])
@@ -326,7 +339,8 @@ for (const provider of ['github', 'depot'])
 
 test('does not change sandbox policy outside a supported hosted Linux job', t => {
   const { binary, environment } = hostedSandbox(t);
-  for (const options of [
+  /** @type {{platform: NodeJS.Platform, environment: NodeJS.ProcessEnv}[]} */
+  const hosts = [
     { platform: 'darwin', environment },
     { platform: 'win32', environment },
     {
@@ -337,7 +351,8 @@ test('does not change sandbox policy outside a supported hosted Linux job', t =>
       platform: 'linux',
       environment: { ...environment, GITHUB_ACTIONS: 'false' },
     },
-  ])
+  ];
+  for (const options of hosts)
     configureHostedRendererSandbox(binary, {
       ...options,
       command() {
@@ -355,13 +370,15 @@ test('Depot sandbox rejects nonphysical temp roots and escaped symlinks before s
   fs.symlinkSync(foreign, escaped);
   const alias = path.join(elsewhere, 'temp-alias');
   fs.symlinkSync(root, alias, 'dir');
-  for (const [executable, RUNNER_TEMP] of [
+  /** @type {[string, string | undefined][]} */
+  const cases = [
     [escaped, root],
     [binary, alias],
     [binary, `${root}/../${path.basename(root)}`],
     [binary, 'relative'],
     [binary, undefined],
-  ])
+  ];
+  for (const [executable, RUNNER_TEMP] of cases)
     assert.throws(
       () =>
         configureHostedRendererSandbox(executable, {

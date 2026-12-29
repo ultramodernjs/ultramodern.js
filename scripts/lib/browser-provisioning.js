@@ -32,6 +32,10 @@ const { runCommand } = require('./process-kit.js');
 const installedBrowsers = Object.freeze(['chromium']);
 const playwrightVersionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
 
+/**
+ * @param {unknown} version
+ * @param {string} subject
+ */
 function assertExactPlaywrightVersion(version, subject) {
   if (typeof version !== 'string' || !playwrightVersionPattern.test(version)) {
     throw new Error(
@@ -41,11 +45,13 @@ function assertExactPlaywrightVersion(version, subject) {
   return version;
 }
 
+/** @param {string} runtimeDir */
 function readPlaywrightManifest(runtimeDir) {
   const manifestPath = path.join(
     runtimeDir,
     'node_modules/playwright/package.json',
   );
+  /** @type {{ version?: unknown, bin?: string | { playwright?: unknown } }} */
   let manifest;
   try {
     manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -55,14 +61,16 @@ function readPlaywrightManifest(runtimeDir) {
       { cause },
     );
   }
-  assertExactPlaywrightVersion(manifest?.version, manifestPath);
-  return { manifest, manifestPath };
+  const version = assertExactPlaywrightVersion(manifest?.version, manifestPath);
+  return { manifest, manifestPath, version };
 }
 
+/** @param {string} runtimeDir */
 function resolvePlaywrightVersion(runtimeDir) {
-  return readPlaywrightManifest(runtimeDir).manifest.version;
+  return readPlaywrightManifest(runtimeDir).version;
 }
 
+/** @param {{ runnerOs: string, version: string }} input */
 function browserCacheKey({ runnerOs, version }) {
   assertExactPlaywrightVersion(version, 'Browser cache key');
   if (typeof runnerOs !== 'string' || !/^[A-Za-z0-9_-]+$/u.test(runnerOs)) {
@@ -80,7 +88,7 @@ function browserCachePath({
   homedir = os.homedir(),
   platform = process.platform,
 } = {}) {
-  const override = environment.PLAYWRIGHT_BROWSERS_PATH;
+  const override = environment['PLAYWRIGHT_BROWSERS_PATH'];
   if (override !== undefined && override !== '') {
     if (override === '0') {
       throw new Error(
@@ -91,14 +99,14 @@ function browserCachePath({
   }
   if (platform === 'win32') {
     const localAppData =
-      environment.LOCALAPPDATA ?? path.join(homedir, 'AppData', 'Local');
+      environment['LOCALAPPDATA'] ?? path.join(homedir, 'AppData', 'Local');
     return path.join(localAppData, 'ms-playwright');
   }
   if (platform === 'darwin') {
     return path.join(homedir, 'Library', 'Caches', 'ms-playwright');
   }
   return path.join(
-    environment.XDG_CACHE_HOME ?? path.join(homedir, '.cache'),
+    environment['XDG_CACHE_HOME'] ?? path.join(homedir, '.cache'),
     'ms-playwright',
   );
 }
@@ -121,6 +129,10 @@ function browserInstallArgs(
 const allSystemDependenciesInstalled =
   /^All system dependencies are installed\.$/mu;
 
+/**
+ * @param {string} cli
+ * @param {string} runtimeDir
+ */
 function linuxSystemDependenciesInstalled(cli, runtimeDir) {
   const check = runCommand(
     process.execPath,
@@ -137,13 +149,15 @@ function linuxSystemDependenciesInstalled(cli, runtimeDir) {
 // Every runtime the job drives must resolve the same playwright: one browser
 // install then serves all of them, and a divergent runtime fails here with
 // its path instead of at browser launch.
-function resolveSharedPlaywrightVersion(runtimeDirs) {
-  if (!Array.isArray(runtimeDirs) || runtimeDirs.length === 0) {
+/** @param {string[]} runtimeDirs */
+function resolveSharedPlaywright(runtimeDirs) {
+  if (!Array.isArray(runtimeDirs) || runtimeDirs[0] === undefined) {
     throw new Error(
       'Browser provisioning requires --runtime <repo-relative directory whose package depends on playwright>',
     );
   }
-  const [first, ...rest] = runtimeDirs;
+  const first = runtimeDirs[0];
+  const rest = runtimeDirs.slice(1);
   const version = resolvePlaywrightVersion(first);
   for (const runtimeDir of rest) {
     const other = resolvePlaywrightVersion(runtimeDir);
@@ -153,9 +167,10 @@ function resolveSharedPlaywrightVersion(runtimeDirs) {
       );
     }
   }
-  return version;
+  return { version, runtimeDir: first };
 }
 
+/** @param {{ runtimeDirs: string[], version: string | undefined }} input */
 function installBrowsers(
   { runtimeDirs, version },
   { platform = process.platform } = {},
@@ -163,13 +178,12 @@ function installBrowsers(
   assertExactPlaywrightVersion(version, '--version');
   // Re-read after the cache restore: a runtime that is no longer the version
   // that keyed the cache would get browsers it cannot launch.
-  const installed = resolveSharedPlaywrightVersion(runtimeDirs);
+  const { version: installed, runtimeDir } = resolveSharedPlaywright(runtimeDirs);
   if (installed !== version) {
     throw new Error(
       `Installed playwright ${installed} in ${runtimeDirs.join(', ')} is not the ${version} that keyed the browser cache. Resolve and install in the same job without reinstalling dependencies in between.`,
     );
   }
-  const [runtimeDir] = runtimeDirs;
   const { manifest, manifestPath } = readPlaywrightManifest(runtimeDir);
   const bin =
     typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.playwright;
@@ -193,20 +207,24 @@ function installBrowsers(
   return { browsers: [...installedBrowsers], version };
 }
 
+/** @param {Record<string, string>} outputs */
 function writeGithubOutputs(outputs, environment = process.env) {
-  if (!environment.GITHUB_OUTPUT) {
+  const file = environment['GITHUB_OUTPUT'];
+  if (file === undefined || file === '') {
     return;
   }
   for (const [name, value] of Object.entries(outputs)) {
-    fs.appendFileSync(environment.GITHUB_OUTPUT, `${name}=${value}\n`);
+    fs.appendFileSync(file, `${name}=${value}\n`);
   }
 }
 
 // Exports variables to every later step of the job. A missing GITHUB_ENV is an
 // error, not a no-op: the install step would silently fill another directory
 // than the one the cache restores and saves.
+/** @param {Record<string, string>} variables */
 function writeGithubEnv(variables, environment = process.env) {
-  if (!environment.GITHUB_ENV) {
+  const file = environment['GITHUB_ENV'];
+  if (file === undefined || file === '') {
     throw new Error(
       `GITHUB_ENV is not set, so ${Object.keys(variables).join(', ')} cannot reach the later steps. Run this inside a GitHub Actions job.`,
     );
@@ -215,14 +233,15 @@ function writeGithubEnv(variables, environment = process.env) {
     if (/[\r\n]/u.test(value)) {
       throw new Error(`${name} must be a single line, found ${JSON.stringify(value)}`);
     }
-    fs.appendFileSync(environment.GITHUB_ENV, `${name}=${value}\n`);
+    fs.appendFileSync(file, `${name}=${value}\n`);
   }
 }
 
+/** @param {string} version */
 function resolveBrowserOutputs(version, environment = process.env) {
   return {
     cache_key: browserCacheKey({
-      runnerOs: environment.RUNNER_OS ?? process.platform,
+      runnerOs: environment['RUNNER_OS'] ?? process.platform,
       version,
     }),
     cache_path: browserCachePath({ environment }),
@@ -230,6 +249,7 @@ function resolveBrowserOutputs(version, environment = process.env) {
   };
 }
 
+/** @param {string[]} argv */
 function parseProvisionArgs(argv) {
   const { values } = parseArgs({
     args: argv,
@@ -246,21 +266,21 @@ function parseProvisionArgs(argv) {
       'Browser provisioning requires exactly one of --resolve or --install',
     );
   }
-  if (!values.runtime?.length) {
+  if (values.runtime === undefined || values.runtime.length === 0) {
     throw new Error(
       'Browser provisioning requires --runtime <repo-relative directory whose package depends on playwright>',
     );
   }
-  if (values.resolve && values.version !== undefined) {
+  if (values.resolve === true && values.version !== undefined) {
     throw new Error('--version applies only to --install');
   }
-  if (values.install && values.version === undefined) {
+  if (values.install === true && values.version === undefined) {
     throw new Error(
       '--install requires --version <playwright version> from the matching --resolve step',
     );
   }
   return {
-    mode: values.install ? 'install' : 'resolve',
+    mode: values.install === true ? 'install' : 'resolve',
     runtimeDirs: values.runtime.map(runtime => path.resolve(repoRoot, runtime)),
     version: values.version,
   };
@@ -275,7 +295,7 @@ function provisionBrowsers(
     return installBrowsers({ runtimeDirs, version });
   }
   const outputs = resolveBrowserOutputs(
-    resolveSharedPlaywrightVersion(runtimeDirs),
+    resolveSharedPlaywright(runtimeDirs).version,
     environment,
   );
   writeGithubOutputs(outputs, environment);

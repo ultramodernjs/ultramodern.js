@@ -120,9 +120,9 @@ test('published CLI authenticates source acceptance and verifies full published 
       const details = detailsFor(receipt, 'dependency-closure-audit');
       assert.ok(
         'closureIdentities' in details &&
-          Array.isArray(details.closureIdentities),
+          Array.isArray(details['closureIdentities']),
       );
-      const closure = details.closureIdentities;
+      const closure = details['closureIdentities'];
       const first = closure[0];
       assert.ok(
         typeof first === 'object' && first !== null && 'version' in first,
@@ -157,7 +157,7 @@ test('published CLI authenticates source acceptance and verifies full published 
     if (producedFailure === 'runtime') {
       const details = detailsFor(published, 'workerd-browser-mf');
       assert.ok('assertionCount' in details);
-      details.assertionCount = 0;
+      details['assertionCount'] = 0;
       fs.writeFileSync(options.outPath, JSON.stringify(published));
     }
     if (producedFailure === 'operational') {

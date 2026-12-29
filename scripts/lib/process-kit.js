@@ -3,8 +3,17 @@
  */
 const { spawnSync } = require('node:child_process');
 
+/**
+ * @typedef {{ command: string, args?: string[], cwd?: string, env?: NodeJS.ProcessEnv, id?: string }} CommandEntry
+ * @typedef {CommandEntry & { args: string[], cwd: string }} NormalizedCommand
+ * @typedef {NormalizedCommand & { status: 'planned' | 'passed' | 'failed', exitCode: number, durationMs: number, signal?: NodeJS.Signals | null, processStatus?: number | null, error?: Error }} CommandResult
+ */
 const completeProcessEnvs = new WeakSet();
 
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @param {NodeJS.ProcessEnv} overrides
+ */
 function applyProcessEnvOverrides(env, overrides) {
   for (const [name, value] of Object.entries(overrides)) {
     const normalizedName = name.toLowerCase();
@@ -22,6 +31,7 @@ function applyProcessEnvOverrides(env, overrides) {
   return env;
 }
 
+/** @param {NodeJS.ProcessEnv} overrides */
 function createProcessEnv(overrides = {}) {
   const env = applyProcessEnvOverrides({ ...process.env }, {
     FORCE_COLOR: '0',
@@ -34,6 +44,7 @@ function createProcessEnv(overrides = {}) {
 // Env for git commands that must operate on the repository at their `cwd`.
 // Inherited GIT_* variables (git hooks export GIT_DIR and GIT_INDEX_FILE,
 // callers may export GIT_CONFIG_*) would redirect or reconfigure them.
+/** @param {NodeJS.ProcessEnv} overrides */
 function createRepositoryGitEnv(overrides = {}) {
   return createProcessEnv({
     ...Object.fromEntries(
@@ -45,12 +56,22 @@ function createRepositoryGitEnv(overrides = {}) {
   });
 }
 
+/**
+ * @param {NodeJS.WritableStream} stream
+ * @param {string} message
+ * @returns {Promise<void>}
+ */
 function writeStream(stream, message) {
   return new Promise((resolve, reject) => {
-    stream.write(message, error => (error ? reject(error) : resolve()));
+    stream.write(message, error => (error != null ? reject(error) : resolve()));
   });
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{ cwd?: string | URL, env?: NodeJS.ProcessEnv | undefined, encoding?: BufferEncoding, stdio?: import('node:child_process').StdioOptions | undefined, maxBuffer?: number }} options
+ */
 function runCommand(command, args = [], options = {}) {
   if (typeof command !== 'string' || command.length === 0) {
     throw new Error('Command must be a non-empty string');
@@ -65,7 +86,7 @@ function runCommand(command, args = [], options = {}) {
     // A complete env may contain deliberate removals; merging the parent a
     // second time would restore the variables createProcessEnv scrubbed.
     env:
-      completeProcessEnvs.has(options.env)
+      options.env !== undefined && completeProcessEnvs.has(options.env)
         ? applyProcessEnvOverrides({}, options.env)
         : createProcessEnv(options.env || {}),
     encoding: options.encoding || 'utf8',
@@ -79,7 +100,7 @@ function runCommand(command, args = [], options = {}) {
     command,
     args,
     processStatus: result.status,
-    exitCode: result.error ? 1 : (result.status ?? 1),
+    exitCode: result.error !== undefined ? 1 : (result.status ?? 1),
     signal: result.signal,
     error: result.error,
     stdout: result.stdout || '',
@@ -88,11 +109,16 @@ function runCommand(command, args = [], options = {}) {
   };
 }
 
+/**
+ * @param {CommandEntry | string[]} entry
+ * @param {string | undefined} fallbackCwd
+ */
 function normalizeCommandEntry(entry, fallbackCwd) {
+  /** @type {Omit<CommandEntry, "command"> & { command: string | undefined }} */
   const item = Array.isArray(entry)
     ? { command: entry[0], args: entry.slice(1) }
     : entry;
-  if (!item || typeof item.command !== 'string' || item.command.length === 0) {
+  if (item == null || typeof item.command !== 'string' || item.command.length === 0) {
     throw new Error('Command entry must include a command string');
   }
   if (item.args !== undefined && !Array.isArray(item.args)) {
@@ -100,16 +126,22 @@ function normalizeCommandEntry(entry, fallbackCwd) {
   }
   return {
     ...item,
+    command: item.command,
     args: item.args || [],
     cwd: item.cwd || fallbackCwd || process.cwd(),
   };
 }
 
+/**
+ * @param {(CommandEntry | string[])[]} commands
+ * @param {{ cwd?: string, dryRun?: boolean, onCommandStart?: (item: NormalizedCommand) => void, stdio?: import('node:child_process').StdioOptions, includeProcessStatus?: boolean, includeErrors?: boolean, continueOnError?: boolean }} options
+ */
 function runCommandList(commands, options = {}) {
+  /** @type {CommandResult[]} */
   const results = [];
   for (const entry of commands) {
     const item = normalizeCommandEntry(entry, options.cwd);
-    if (options.dryRun) {
+    if (options.dryRun === true) {
       results.push({
         ...item,
         status: 'planned',
@@ -128,7 +160,8 @@ function runCommandList(commands, options = {}) {
       env: item.env,
       stdio: options.stdio,
     });
-    const passed = result.exitCode === 0 && !result.error;
+    const passed = result.exitCode === 0 && result.error === undefined;
+    /** @type {CommandResult} */
     const itemResult = {
       ...item,
       status: passed ? 'passed' : 'failed',
@@ -136,23 +169,27 @@ function runCommandList(commands, options = {}) {
       signal: result.signal,
       durationMs: result.durationMs,
     };
-    if (options.includeProcessStatus) {
+    if (options.includeProcessStatus === true) {
       itemResult.processStatus = result.processStatus;
     }
-    if (options.includeErrors && result.error) {
+    if (options.includeErrors === true && result.error !== undefined) {
       itemResult.error = result.error;
     }
     results.push(itemResult);
 
-    if (!passed && !options.continueOnError) {
+    if (!passed && options.continueOnError !== true) {
       break;
     }
   }
   return results;
 }
 
+/**
+ * @param {import('node:child_process').ChildProcess} child
+ * @param {NodeJS.Signals | number} signal
+ */
 function killChild(child, signal) {
-  if (process.platform !== 'win32' && child.pid) {
+  if (process.platform !== 'win32' && child.pid !== undefined && child.pid !== 0) {
     try {
       process.kill(-child.pid, signal);
       return;
@@ -163,6 +200,10 @@ function killChild(child, signal) {
   child.kill(signal);
 }
 
+/**
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }

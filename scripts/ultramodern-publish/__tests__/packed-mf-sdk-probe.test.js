@@ -6,16 +6,18 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
+/** @param {string} [format] */
 async function probeSource(format) {
   const { packedMfSdkProbeMain } = await import('../packed-mf-sdk-probe.mjs');
   return `await (${packedMfSdkProbeMain.toString()})(${JSON.stringify(format)});\n`;
 }
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
   const root = fs.realpathSync(
     fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         'packed-mf-sdk-probe-test-',
       ),
     ),
@@ -30,6 +32,7 @@ function fixture(t) {
   return { root, workspace };
 }
 
+/** @param {string} directory */
 function packageFixture(
   directory,
   importEntry = './index.js',
@@ -51,10 +54,11 @@ function packageFixture(
     );
 }
 
+/** @param {string} workspace @param {string} source */
 function runProbe(workspace, source) {
   const env = { ...process.env };
-  delete env.NODE_OPTIONS;
-  delete env.NODE_PATH;
+  delete env['NODE_OPTIONS'];
+  delete env['NODE_PATH'];
   return spawnSync(
     process.execPath,
     ['--experimental-vm-modules', '--input-type=module', '--eval', source],

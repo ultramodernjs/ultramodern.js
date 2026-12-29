@@ -860,7 +860,7 @@ test('buffer publisher exchanges GitHub OIDC and sends only accepted bytes to li
   /** @type {Request[]} */
   const requests = [];
   /** @typedef {{name: string, version: string}} PublishedManifest */
-  /** @typedef {{access: string, defaultTag: string, provenance: boolean, timeout: number, "//registry.npmjs.org/:_authToken": string}} PublishOptions */
+  /** @typedef {import('../lib/prepare-bleedingdev-packages/npm-buffer-publisher.mjs').PublishOptions} PublishOptions */
   /** @type {{bytes: Uint8Array, manifest: PublishedManifest, options: PublishOptions} | undefined} */
   let published;
 

@@ -7,7 +7,7 @@ import { authenticatedCompilerTrustExclusions } from './package-cohort.mjs';
  * @typedef {Record<string, string | undefined>} EnvOverrides
  * @param {string} command
  * @param {readonly string[]} args
- * @param {{cwd?: string, env?: EnvOverrides, stdio?: string}} [options]
+ * @param {{cwd?: string, env?: EnvOverrides, stdio?: import('node:child_process').StdioOptions}} [options]
  * @returns {string}
  */
 function run(command, args, options = {}) {

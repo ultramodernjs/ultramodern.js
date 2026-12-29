@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** @param {string} dir @returns {string[]} */
 function collectPackageJsonFiles(dir) {
   const results = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

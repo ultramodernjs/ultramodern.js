@@ -176,7 +176,11 @@ function readNodeBackendFederationProof({
   });
 }
 
-/** @param {ProofOptions & {artifactDir:string,processEnv?:NodeJS.ProcessEnv|undefined,spawnSyncImpl?:typeof spawnSync}} options */
+/**
+ * @typedef {import('node:child_process').SpawnSyncReturns<string>} ProofProcess
+ * @typedef {(command:string, args:string[], options:{cwd:string, encoding:'utf8', env:NodeJS.ProcessEnv, maxBuffer:number}) => Pick<ProofProcess,'status'> & Partial<Pick<ProofProcess,'stdout'|'stderr'|'signal'>>} SpawnProof
+ * @param {ProofOptions & {artifactDir:string,processEnv?:NodeJS.ProcessEnv|undefined,spawnSyncImpl?:SpawnProof}} options
+ */
 function runNodeBackendFederationProof({
   artifactDir,
   projectDir,

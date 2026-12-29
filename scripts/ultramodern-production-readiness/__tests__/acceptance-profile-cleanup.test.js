@@ -44,12 +44,15 @@ const options = Object.freeze({
   ),
 });
 
+/** @param {NodeJS.ReadableStream} stream
+ * @param {string} marker */
 function waitForOutput(stream, marker) {
   return new Promise((resolve, reject) => {
     let output = '';
     const timeout = setTimeout(() => {
       reject(new Error(`Timed out waiting for ${marker}; output: ${output}`));
     }, 10_000);
+    /** @param {Buffer | string} chunk */
     const onData = chunk => {
       output += chunk;
       if (output.includes(marker)) {
@@ -66,6 +69,7 @@ function waitForOutput(stream, marker) {
   });
 }
 
+/** @param {string} directory */
 async function waitForEmptyDirectory(directory) {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
@@ -81,12 +85,12 @@ test('removes its temporary workspace when runtime discovery fails', async () =>
   const temporaryRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'ultramodern-acceptance-cleanup-test-'),
   );
-  const previousTempDir = process.env.TMPDIR;
+  const previousTempDir = process.env['TMPDIR'];
 
   try {
-    process.env.TMPDIR = temporaryRoot;
+    process.env['TMPDIR'] = temporaryRoot;
     const { runAcceptanceProfile } = await import(
-      pathToFileURL(acceptanceProfilePath)
+      pathToFileURL(acceptanceProfilePath).href
     );
 
     await assert.rejects(
@@ -107,9 +111,9 @@ test('removes its temporary workspace when runtime discovery fails', async () =>
     assert.deepEqual(fs.readdirSync(temporaryRoot), []);
   } finally {
     if (previousTempDir === undefined) {
-      delete process.env.TMPDIR;
+      delete process.env['TMPDIR'];
     } else {
-      process.env.TMPDIR = previousTempDir;
+      process.env['TMPDIR'] = previousTempDir;
     }
     fs.rmSync(temporaryRoot, { recursive: true, force: true });
   }
@@ -132,7 +136,7 @@ test('retains a caller-owned workspace and its outputs on failure', async () => 
   fs.mkdirSync(workDir);
   try {
     const { runAcceptanceProfile } = await import(
-      pathToFileURL(acceptanceProfilePath)
+      pathToFileURL(acceptanceProfilePath).href
     );
     await assert.rejects(
       runAcceptanceProfile({

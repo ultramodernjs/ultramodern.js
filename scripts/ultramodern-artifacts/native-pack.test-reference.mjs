@@ -1,5 +1,5 @@
 // Fabricated controls only; never a production release receipt.
-// Verbatim packFiles extraction, not an import of the implementation under test.
+// Historical packFiles extraction (JSDoc added), not an import of the implementation under test.
 // Source: 5f221b36c9e5a4fbdf6520320993daac1ad9fcba:scripts/ultramodern-renderers/native-artifacts/reconstruct.mjs
 // Source Git blob: 7576850cda39efb62d028f4d7ff572aff0fa51cd
 // Full source SHA-256: 6299de946ed96439d4abc45ed24fdf168418d480e05046a9cd67d32ad48bd7c0
@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 
+/** @param {ReadonlyMap<string,{mode:number,bytes:Uint8Array}>} files */
 export function packFiles(files) {
   const chunks = [];
   for (const [relative, { bytes, mode }] of [...files].sort(([a], [b]) =>
@@ -30,6 +31,7 @@ export function packFiles(files) {
       `Tar path too long: ${filename}`,
     );
     header.write(name);
+    /** @type {(offset:number,length:number,number:number)=>number} */
     const octal = (offset, length, number) =>
       header.write(
         `${number.toString(8).padStart(length - 1, '0')}\0`,

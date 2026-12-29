@@ -143,7 +143,9 @@ test('the reconstructed sidecar passes the probe', async t => {
   );
   const { workspace } = fixture(t);
   const { sidecarProfileRecipes } = await import('../sidecar-profiles.mjs');
-  await reconstructSidecarRecipe(sidecarProfileRecipes('tanstack-redact')[0], {
+  const [recipe] = sidecarProfileRecipes('tanstack-redact');
+  assert.ok(recipe);
+  await reconstructSidecarRecipe(recipe, {
     materializeTo: installed(workspace),
   });
   const result = runProbe(workspace, await probeSource());

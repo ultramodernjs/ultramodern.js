@@ -1155,10 +1155,8 @@ const grandfatheredPolicy = (sidecar, overrides = {}) => ({
 
 // A signed statement for `repository`; the bundle signature itself is stubbed.
 /** @param {Sidecar} sidecar @param {string} repository */
-const attestationFetch = (sidecar, repository) => async () => ({
-  ok: true,
-  status: 200,
-  json: async () => ({
+const attestationFetch = (sidecar, repository) => async () =>
+  Response.json({
     attestations: [
       {
         predicateType: slsaProvenanceV1,
@@ -1207,8 +1205,7 @@ const attestationFetch = (sidecar, repository) => async () => ({
         },
       },
     ],
-  }),
-});
+  });
 
 /** @param {unknown} _bundle @param {{certificateIdentity:string,issuer:string}} expectation */
 const acceptingBundleVerifier = async (_bundle, expectation) => ({

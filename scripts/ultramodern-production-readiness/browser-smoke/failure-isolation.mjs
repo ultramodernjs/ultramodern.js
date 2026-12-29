@@ -1,6 +1,21 @@
 import { BrowserSmokeError } from './contract.mjs';
 import { joinUrl, waitForTarget } from './http-validate.mjs';
+import { assertLocalTargetPorts } from './targets.mjs';
 
+/**
+ * @typedef {import('./http-validate.mjs').FetchImpl} FetchImpl
+ * @typedef {import('./http-validate.mjs').ReadyTarget & Omit<Parameters<StartServer>[0], 'port'> & {port?:number,app:{kind:string},routes:{distributedSsr?:string,effectReadiness?:string}}} Target
+ * @typedef {typeof import('./bootstrap.mjs').startServer} StartServer
+ * @typedef {ReturnType<StartServer>} Server
+ * @typedef {{options:import('./bootstrap.mjs').StartOptions & {retryDelayMs?:number,timeoutMs?:number},servers:Server[],serversByAppId:Map<string,Server>,startServerImpl:StartServer}} NodeContext
+ * @typedef {{fetchImpl:FetchImpl,shell:Target,verticals:Target[]}} Probe
+ */
+
+/**
+ * @param {string} url
+ * @param {FetchImpl} fetchImpl
+ * @param {RequestInit} [init]
+ */
 async function fetchOk(url, fetchImpl, init) {
   try {
     const response = await fetchImpl(url, init);
@@ -13,6 +28,11 @@ async function fetchOk(url, fetchImpl, init) {
   }
 }
 
+/**
+ * @param {string} html
+ * @param {string} appId
+ * @param {string} status
+ */
 function boundaryStatus(html, appId, status) {
   return [...html.matchAll(/<[a-z][^>]*data-modern-distributed-ssr-[^>]+>/giu)]
     .map(match => match[0])
@@ -23,6 +43,7 @@ function boundaryStatus(html, appId, status) {
     );
 }
 
+/** @param {Probe & NodeContext} input */
 async function validateNodeFailureIsolation({
   fetchImpl,
   options,
@@ -32,11 +53,17 @@ async function validateNodeFailureIsolation({
   startServerImpl,
   verticals,
 }) {
+  assertLocalTargetPorts(verticals);
   const assertions = [];
   for (const [index, target] of verticals.entries()) {
     const unrelated = verticals[(index + 1) % verticals.length];
+    if (unrelated === undefined) {
+      throw new BrowserSmokeError(
+        'failure isolation requires an unrelated MicroVertical',
+      );
+    }
     const server = serversByAppId.get(target.app.id);
-    if (!server) {
+    if (server === undefined) {
       throw new BrowserSmokeError(
         `Node failure isolation has no owned server for ${target.app.id}`,
       );
@@ -70,10 +97,14 @@ async function validateNodeFailureIsolation({
     await waitForTarget(target, {
       fetchImpl,
       requireManifest: true,
-      retryDelayMs: options.retryDelayMs,
+      ...(options.retryDelayMs !== undefined
+        ? { retryDelayMs: options.retryDelayMs }
+        : {}),
       serverExit: restarted.exited,
       serverLogPath: restarted.logPath,
-      timeoutMs: options.timeoutMs,
+      ...(options.timeoutMs !== undefined
+        ? { timeoutMs: options.timeoutMs }
+        : {}),
     });
     const recovered = await fetchOk(
       joinUrl(target.baseUrl, target.routes.mfManifest),
@@ -105,6 +136,10 @@ async function validateNodeFailureIsolation({
   return assertions;
 }
 
+/** @param {Target} shell
+ * @param {string} appId
+ * @param {boolean} failed
+ * @param {FetchImpl} fetchImpl */
 async function setWorkerdBindingFailure(shell, appId, failed, fetchImpl) {
   const response = await fetchImpl(
     joinUrl(shell.baseUrl, '/_ultramodern-proof/service-binding-fault'),
@@ -121,6 +156,7 @@ async function setWorkerdBindingFailure(shell, appId, failed, fetchImpl) {
   }
 }
 
+/** @param {Probe} input */
 async function validateWorkerdFailureIsolation({
   fetchImpl,
   shell,
@@ -129,6 +165,11 @@ async function validateWorkerdFailureIsolation({
   const assertions = [];
   for (const [index, target] of verticals.entries()) {
     const unrelated = verticals[(index + 1) % verticals.length];
+    if (unrelated === undefined) {
+      throw new BrowserSmokeError(
+        'failure isolation requires an unrelated MicroVertical',
+      );
+    }
     await setWorkerdBindingFailure(shell, target.app.id, true, fetchImpl);
     let failureHtml = '';
     let shellDuringFailure;
@@ -138,7 +179,7 @@ async function validateWorkerdFailureIsolation({
         joinUrl(shell.baseUrl, shell.routes.distributedSsr ?? shell.routes.ssr),
         fetchImpl,
       );
-      if (shellDuringFailure.response) {
+      if (shellDuringFailure.response !== undefined) {
         failureHtml = await shellDuringFailure.response.text();
       }
       unrelatedDuringFailure = await fetchOk(
@@ -190,6 +231,7 @@ async function validateWorkerdFailureIsolation({
   return assertions;
 }
 
+/** @param {NodeContext & {fetchImpl?:FetchImpl,platform?:string|undefined,targets:Target[]}} input */
 async function validateFailureIsolation({
   fetchImpl = fetch,
   options,
@@ -201,7 +243,7 @@ async function validateFailureIsolation({
 }) {
   const shell = targets.find(target => target.app.kind === 'shell');
   const verticals = targets.filter(target => target.app.kind === 'vertical');
-  if (!shell || verticals.length < 2) {
+  if (shell === undefined || verticals.length < 2) {
     throw new BrowserSmokeError(
       'failure isolation requires one shell and at least two MicroVerticals',
     );

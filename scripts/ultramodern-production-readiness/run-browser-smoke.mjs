@@ -85,7 +85,7 @@ const { writeStream } = processKit;
  *   apiResponse?: {body?: {items?: {marker?: {buildMarker: string, sourceRevision: string, version: string, unitId: string}}[]}}}} PriorAssertion
  * @typedef {{appId: string, baseUrl: string, status: string, assertions: PriorAssertion[]}} PriorResult
  * @typedef {{projectDir: string, artifactDir: string, out: string, mode?: string,
- *   artifactMode?: string, platform?: string, shellRuntime?: string, generatedAt?: string,
+ *   artifactMode?: string | undefined, platform?: string | undefined, shellRuntime?: string, generatedAt?: string,
  *   contract?: SmokeContract, contractPath?: string, continueFrom?: string, backendReport?: string,
  *   processEnv?: NodeJS.ProcessEnv, fetchImpl?: typeof fetch, timeoutMs?: number, retryDelayMs?: number,
  *   browserProvider?: Parameters<typeof launchBrowser>[0], startServerImpl?: typeof startServer,

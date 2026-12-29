@@ -6,11 +6,12 @@ import * as yaml from 'js-yaml';
 import { digestFile, requiredRendererFeatureRows } from './feature-gates.mjs';
 import { retainFeatureEvidence } from './retain-feature-evidence.mjs';
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
-  assert(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
+  assert(process.env['OWNED_TEMP_DIR'], 'Run through owned-temp-dir');
   const workRoot = fs.mkdtempSync(
     path.join(
-      fs.realpathSync(process.env.OWNED_TEMP_DIR),
+      fs.realpathSync(process.env['OWNED_TEMP_DIR']),
       'renderer-features-',
     ),
   );
@@ -76,9 +77,9 @@ test('retains every referenced extension and no unrelated files', t => {
 
 // Only the published lane retains: the source lane emits rows, uploads its
 // whole fixed logs root, and `seal` re-digests that evidence in place.
-for (const [workflow, job] of [
-  ['accept-bleedingdev-release', 'accept-published'],
-])
+/** @type {[string,string][]} */
+const uploads = [['accept-bleedingdev-release', 'accept-published']];
+for (const [workflow, job] of uploads)
   test(`${workflow} upload includes every real retained file under the renderer logs root`, t => {
     const { workRoot, receiptPath } = fixture(t);
     const result = retainFeatureEvidence(receiptPath);
@@ -88,9 +89,17 @@ for (const [workflow, job] of [
         'utf8',
       ),
     );
-    const upload = source.jobs[job].steps.find(
+    assert(source !== null && typeof source === 'object' && 'jobs' in source);
+    const jobs = source.jobs;
+    assert(jobs !== null && typeof jobs === 'object');
+    const published = Object.entries(jobs).find(([name]) => name === job);
+    assert(published);
+    /** @type {{name:string,with?:{path:string}}[]} */
+    const steps = published[1].steps;
+    const upload = steps.find(
       step => step.name === 'Preserve renderer feature runtime evidence',
     );
+    assert(upload?.with);
     const selected = new Set(
       upload.with.path
         .trim()
@@ -119,11 +128,14 @@ for (const failure of ['missing', 'changed', 'symlink', 'outside', 'skipped'])
   test(`fails closed before creating output for ${failure} evidence`, t => {
     const { root, receipt, receiptPath, write } = fixture(t);
     const row = receipt.rows['dev-refresh'];
+    assert(row);
     const evidence = row.evidence[0];
+    assert(evidence);
     if (failure === 'missing') fs.unlinkSync(evidence.path);
     if (failure === 'changed') fs.appendFileSync(evidence.path, 'changed');
     if (failure === 'symlink') {
       fs.unlinkSync(evidence.path);
+      assert(row.evidence[1]);
       fs.symlinkSync(row.evidence[1].path, evidence.path);
     }
     if (failure === 'outside') evidence.path = path.join(root, '..', 'outside');

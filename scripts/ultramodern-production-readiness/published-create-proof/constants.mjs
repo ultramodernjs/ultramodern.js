@@ -10,7 +10,7 @@ export const browserSmokeScript = path.join(
   'scripts/ultramodern-production-readiness/run-browser-smoke.mjs',
 );
 export const browserSmokePlaywrightPackage =
-  process.env.ULTRAMODERN_BROWSER_SMOKE_PLAYWRIGHT_PACKAGE ??
+  process.env['ULTRAMODERN_BROWSER_SMOKE_PLAYWRIGHT_PACKAGE'] ??
   'playwright@1.66.1';
 export const readableErpVerticalNames = [
   'inventory',

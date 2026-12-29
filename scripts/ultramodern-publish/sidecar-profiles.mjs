@@ -95,8 +95,27 @@ export const sidecarProfiles = Object.freeze({
   }),
 });
 
+/**
+ * @typedef {{name:string, version:string}} Identity
+ * @typedef {{recipeIds:readonly string[], probeKeys:readonly string[], publishBefore:string, dependencies?:Readonly<Record<string,string>>, qualificationDependencies?:Readonly<Record<string,string>>}} Profile
+ * @typedef {import('../ultramodern-supply/verify-sidecars.mjs').ArtifactRecipe & {provenance:unknown, patch?:{path:string, sha256:string}|null}} Candidate
+ */
+
+/** @param {unknown} name @returns {name is keyof typeof sidecarProfiles} */
+function isProfileName(name) {
+  return typeof name === 'string' && Object.hasOwn(sidecarProfiles, name);
+}
+
+/**
+ * @template {keyof typeof sidecarProfiles} K
+ * @overload
+ * @param {K} name
+ * @returns {(typeof sidecarProfiles)[K] & Profile}
+ */
+/** @overload @param {unknown} name @returns {(typeof sidecarProfiles)[keyof typeof sidecarProfiles] & Profile} */
+/** @param {unknown} name @returns {(typeof sidecarProfiles)[keyof typeof sidecarProfiles] & Profile} */
 export function sidecarProfile(name) {
-  if (typeof name !== 'string' || !Object.hasOwn(sidecarProfiles, name))
+  if (!isProfileName(name))
     throw new Error(
       'Unknown sidecar profile; expected parser, mf-sdk, mf-cohort or tanstack-redact',
     );
@@ -105,9 +124,10 @@ export function sidecarProfile(name) {
   return selected;
 }
 
+/** @param {unknown} name @param {readonly Identity[]} packages */
 export function assertSidecarProfileDependencies(name, packages) {
   const { dependencies } = sidecarProfile(name);
-  if (!dependencies) return;
+  if (dependencies === undefined) return;
   const actual = packages
     .map(({ name, version }) => `${name}@${version}`)
     .sort();
@@ -120,13 +140,17 @@ export function assertSidecarProfileDependencies(name, packages) {
     );
 }
 
+/** @param {unknown} name @param {readonly Candidate[]} recipes */
 export function assertSidecarProfileRecipes(name, recipes) {
+  if (!isProfileName(name)) return;
+  /** @type {Profile} */
   const selected = sidecarProfiles[name];
-  if (!selected?.dependencies) return;
+  if (selected.dependencies === undefined) return;
+  /** @type {Map<string, Candidate>} */
   const byFork = new Map();
   for (const id of selected.recipeIds) {
     const rows = recipes.filter(recipe => recipe.id === id);
-    if (rows.length !== 1)
+    if (rows.length !== 1 || rows[0] === undefined)
       throw new Error(`Closed ${name} recipe drift: ${id}`);
     const [recipe] = rows;
     if (selected.dependencies[recipe.fork.name] !== recipe.fork.version)
@@ -140,7 +164,7 @@ export function assertSidecarProfileRecipes(name, recipes) {
     if (
       name === 'mf-cohort' &&
       id === 'mf-enhanced' &&
-      recipe.manifestChanges.peerDependencies?.webpack !== '^5.112.2'
+      recipe.manifestChanges['peerDependencies']?.['webpack'] !== '^5.112.2'
     )
       throw new Error('Closed mf-cohort Webpack support drift: mf-enhanced');
     byFork.set(recipe.upstream.name, recipe);
@@ -151,20 +175,25 @@ export function assertSidecarProfileRecipes(name, recipes) {
       for (const [dependency, specifier] of Object.entries(changes)) {
         const target = byFork.get(dependency);
         if (
-          target &&
+          target !== undefined &&
           specifier !== `npm:${target.fork.name}@${target.fork.version}`
         )
           throw new Error(
             `Closed mf-cohort alias drift: ${recipe.id} -> ${dependency}`,
           );
         const alias = /^npm:(@bleedingdev\/[^@]+)@(.+)$/u.exec(specifier);
-        if (alias && selected.dependencies[alias[1]] !== alias[2])
+        if (
+          alias !== null &&
+          alias[1] !== undefined &&
+          selected.dependencies[alias[1]] !== alias[2]
+        )
           throw new Error(`Closed mf-cohort alias drift: ${specifier}`);
       }
     }
   }
 }
 
+/** @returns {Candidate[]} */
 function candidateRecipes() {
   return JSON.parse(
     fs.readFileSync(
@@ -177,9 +206,11 @@ function candidateRecipes() {
   );
 }
 
+/** @param {unknown} name */
 export function sidecarProfileRecipes(name) {
   const selected = sidecarProfile(name);
   const recipes = candidateRecipes();
+  /** @type {Pick<Candidate, "id" | "fork" | "upstream" | "provenance">[]} */
   const active = JSON.parse(
     fs.readFileSync(
       new URL('../ultramodern-supply/sidecars.json', import.meta.url),
@@ -196,7 +227,7 @@ export function sidecarProfileRecipes(name) {
   for (const recipe of recipes) {
     const original = active.find(item => item.id === recipe.id);
     if (
-      !original ||
+      original === undefined ||
       original.fork.name !== recipe.fork.name ||
       original.upstream.name !== recipe.upstream.name ||
       JSON.stringify(original.provenance) !== JSON.stringify(recipe.provenance)
@@ -211,7 +242,8 @@ export function sidecarProfileRecipes(name) {
     )
       throw new Error(`Incomplete candidate artifact/license: ${recipe.id}`);
     if (
-      recipe.patch &&
+      recipe.patch !== undefined &&
+      recipe.patch !== null &&
       (!/^patches\/[^/]+\.patch$/u.test(recipe.patch.path) ||
         !/^[a-f0-9]{64}$/u.test(recipe.patch.sha256))
     )
@@ -221,7 +253,8 @@ export function sidecarProfileRecipes(name) {
   }
   return selected.recipeIds.map(id => {
     const matches = recipes.filter(recipe => recipe.id === id);
-    if (matches.length !== 1) throw new Error(`Candidate recipe drift: ${id}`);
+    if (matches.length !== 1 || matches[0] === undefined)
+      throw new Error(`Candidate recipe drift: ${id}`);
     return matches[0];
   });
 }

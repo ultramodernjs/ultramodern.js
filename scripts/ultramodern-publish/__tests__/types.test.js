@@ -9,6 +9,7 @@ function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'ultramodern-types-'));
 }
 
+/** @param {string} dir */
 function removeDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
 }

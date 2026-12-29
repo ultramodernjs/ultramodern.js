@@ -22,7 +22,7 @@ const sentinels = {
 for (const name of ['metadata3', 'OTel', 'DTS']) {
   test(`${name} actual qualification child rejects ambient credentials and policy`, async t => {
     const parent = fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'support-env-'),
+      path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'support-env-'),
     );
     t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
     const workDirectory = path.join(parent, 'work');
@@ -32,6 +32,7 @@ for (const name of ['metadata3', 'OTel', 'DTS']) {
     );
     const stop = new Error('stopped after real child environment observation');
     let observed;
+    /** @param {import('node:child_process').SpawnSyncOptions} options */
     const inspect = options => {
       const result = spawnSync(
         process.execPath,

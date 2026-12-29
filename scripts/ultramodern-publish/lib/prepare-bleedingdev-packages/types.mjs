@@ -3,12 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createTemplateRequiredFiles } from './constants.mjs';
 
+/** @typedef {{ main?: unknown, exports?: unknown, types?: unknown, publishConfig?: {types?: unknown} }} DeclarationFields */
+
+/** @param {unknown} value @param {Set<string>} [typePaths] */
 function collectExportedTypePaths(value, typePaths = new Set()) {
-  if (!value || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object') {
     return typePaths;
   }
 
-  if (typeof value.types === 'string') {
+  if ('types' in value && typeof value.types === 'string') {
     typePaths.add(value.types);
   }
 
@@ -19,6 +22,7 @@ function collectExportedTypePaths(value, typePaths = new Set()) {
   return typePaths;
 }
 
+/** @param {DeclarationFields} packageJson */
 function collectDeclaredTypePaths(packageJson) {
   const typePaths = collectExportedTypePaths(packageJson.exports);
   if (typeof packageJson.types === 'string') {
@@ -30,6 +34,7 @@ function collectDeclaredTypePaths(packageJson) {
   return typePaths;
 }
 
+/** @param {string} packageDir @param {string} typePath */
 function normalizeTypePath(packageDir, typePath) {
   if (typeof typePath !== 'string') {
     return typePath;
@@ -56,12 +61,13 @@ function normalizeTypePath(packageDir, typePath) {
   return typePath;
 }
 
+/** @param {string} packageDir @param {unknown} value */
 function normalizeExportTypePaths(packageDir, value) {
-  if (!value || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object') {
     return;
   }
 
-  if (typeof value.types === 'string') {
+  if ('types' in value && typeof value.types === 'string') {
     value.types = normalizeTypePath(packageDir, value.types);
   }
 
@@ -70,17 +76,19 @@ function normalizeExportTypePaths(packageDir, value) {
   }
 }
 
+/** @param {string} packageDir @param {DeclarationFields} packageJson */
 function normalizeDeclaredTypePaths(packageDir, packageJson) {
   if (typeof packageJson.types === 'string') {
-    packageJson.types = normalizeTypePath(packageDir, packageJson.types);
+    const normalized = normalizeTypePath(packageDir, packageJson.types);
+    packageJson.types = normalized;
     const hasRootEntrypoint =
       typeof packageJson.main === 'string' ||
-      (packageJson.exports &&
+      (packageJson.exports !== null &&
         typeof packageJson.exports === 'object' &&
         Object.hasOwn(packageJson.exports, '.'));
     if (
       !hasRootEntrypoint &&
-      !fs.existsSync(path.join(packageDir, packageJson.types))
+      !fs.existsSync(path.join(packageDir, normalized))
     ) {
       delete packageJson.types;
     }
@@ -88,11 +96,13 @@ function normalizeDeclaredTypePaths(packageDir, packageJson) {
   normalizeExportTypePaths(packageDir, packageJson.exports);
 }
 
+/** @param {string} directory @param {string} candidate */
 function isWithinDirectory(directory, candidate) {
   const relative = path.relative(directory, candidate);
   return relative !== '..' && !relative.startsWith(`..${path.sep}`);
 }
 
+/** @param {string} packageDir @param {string} typePath */
 function declaredTypePathExists(packageDir, typePath) {
   const candidate = path.resolve(packageDir, typePath);
   if (fs.existsSync(candidate)) {
@@ -122,6 +132,10 @@ function declaredTypePathExists(packageDir, typePath) {
   });
 }
 
+/**
+ * @param {string} packageDir
+ * @param {DeclarationFields & {name:string, version:string}} packageJson
+ */
 function validateStagedTypeFiles(packageDir, packageJson) {
   const typePaths = collectDeclaredTypePaths(packageJson);
 
@@ -138,6 +152,7 @@ function validateStagedTypeFiles(packageDir, packageJson) {
   }
 }
 
+/** @param {string} packageDir @param {string} packageName */
 function validateCreateTemplateFiles(packageDir, packageName) {
   const missing = createTemplateRequiredFiles.filter(
     relativePath => !fs.existsSync(path.join(packageDir, relativePath)),

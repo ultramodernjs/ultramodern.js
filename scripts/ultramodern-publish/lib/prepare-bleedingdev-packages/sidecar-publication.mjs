@@ -42,8 +42,10 @@ import {
   sidecarProvenancePolicy,
 } from './sidecars.mjs';
 
-const { assertNonEmptyString, assertPlainObject, isPlainObject } =
-  validationKit;
+const { assertNonEmptyString } = validationKit;
+/** @type {(value:unknown, label:string) => asserts value is Fields} */
+const assertPlainObject = validationKit.assertPlainObject;
+const isPlainObject = validationKit.isPlainObject;
 
 const npmRegistryUrl = `${npmRegistryOrigin}/`;
 const stableVersionPattern = /^\d+\.\d+\.\d+$/u;
@@ -116,20 +118,34 @@ const sidecarIgnoredFields = Object.freeze([
 const resolutionFieldSet = new Set(sidecarResolutionFields);
 const ignoredFieldSet = new Set(sidecarIgnoredFields);
 
+/**
+ * @typedef {Record<string,unknown>} Fields
+ * @typedef {Fields & {name:string, publishConfig?:{access?:unknown,registry?:unknown}}} Manifest
+ * @typedef {{name:string, version:string, packageJson:Manifest}} Staged
+ * @typedef {Staged & {integrity:string, shasum:string}} Candidate
+ * @typedef {{valid(version:string):string|null, gt(left:string,right:string):boolean}} Semver
+ */
+/** @type {Semver | undefined} */
 let npmSemver;
 function loadNpmSemver() {
-  if (!npmSemver) {
+  if (npmSemver === undefined) {
     const globalRoot = execFileSync('npm', ['root', '--global'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
-    npmSemver = createRequire(path.join(globalRoot, 'npm', 'package.json'))(
+    /** @type {Semver} */
+    const loaded = createRequire(path.join(globalRoot, 'npm', 'package.json'))(
       'semver',
     );
+    npmSemver = loaded;
   }
   return npmSemver;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 function canonicalJson(value) {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value ?? null);
@@ -139,7 +155,7 @@ function canonicalJson(value) {
   }
   return `{${Object.keys(value)
     .sort()
-    .map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+    .map(key => `${JSON.stringify(key)}:${canonicalJson(Reflect.get(value, key))}`)
     .join(',')}}`;
 }
 
@@ -147,6 +163,8 @@ function canonicalJson(value) {
  * Every staged field must be explicitly classified as resolution-critical or
  * npm-normalized. An unclassified field fails closed so a future sidecar cannot
  * quietly widen what "identical content" means.
+ * @param {Manifest} packageJson
+ * @param {string} label
  */
 function sidecarContentProjection(packageJson, label) {
   assertPlainObject(packageJson, label);
@@ -167,8 +185,11 @@ function sidecarContentProjection(packageJson, label) {
 /**
  * The same projection taken from a registry packument version entry, which
  * legitimately carries extra npm-owned fields (`dist`, `_id`, `gitHead`, ...).
+ * @param {Fields} source
+ * @param {string} name
  */
 function registryContentProjection(source, name) {
+  /** @type {Fields} */
   const projection = {};
   for (const field of sidecarResolutionFields) {
     if (!Object.hasOwn(source, field)) {
@@ -176,12 +197,16 @@ function registryContentProjection(source, name) {
     }
     projection[field] =
       field === 'bin'
-        ? (normalizeSidecarBin({ bin: source.bin, name }) ?? null)
+        ? (normalizeSidecarBin({ bin: source['bin'], name }) ?? null)
         : source[field];
   }
   return projection;
 }
 
+/**
+ * @param {string} name
+ * @param {unknown} version
+ */
 function assertStableSidecarVersion(name, version) {
   if (typeof version !== 'string' || !stableVersionPattern.test(version)) {
     throw new Error(
@@ -194,6 +219,8 @@ function assertStableSidecarVersion(name, version) {
  * The registry a sidecar may be published to. Every sidecar carries an
  * explicit `publishConfig.registry`; anything but the pinned npm endpoint, or
  * any attempt to pin a dist-tag from inside the package, fails closed.
+ * @param {Manifest} packageJson
+ * @param {string} label
  */
 function assertSidecarPublishTarget(packageJson, label) {
   assertPlainObject(packageJson, label);
@@ -220,7 +247,7 @@ function assertSidecarPublishTarget(packageJson, label) {
       `${label} publishConfig.registry ${String(publishConfig.registry)} is not the pinned ${npmRegistryUrl}`,
     );
   }
-  if (packageJson.private) {
+  if (Boolean(packageJson['private'])) {
     throw new Error(`${label} must not be private`);
   }
   return packageJson;
@@ -229,6 +256,8 @@ function assertSidecarPublishTarget(packageJson, label) {
 /**
  * Validate the sidecars.json the staging lane wrote, offline: schema, the
  * publish-before contract, identity, and the alias ordering between sidecars.
+ * @param {import('./release-artifacts.mjs').SidecarManifest} manifest
+ * @param {{publishBefore?:string}} [options]
  */
 function assertSidecarStagingManifest(
   manifest,
@@ -343,12 +372,12 @@ function assertSidecarStagingManifest(
         `Sidecar ${entry.name} has unsafe tarball path ${entry.tarballPath}`,
       );
     }
-    for (const field of ['size', 'fileCount', 'unpackedSize']) {
+    for (const field of /** @type {const} */ (['size', 'fileCount', 'unpackedSize'])) {
       if (!Number.isSafeInteger(entry[field]) || entry[field] <= 0) {
         throw new Error(`Sidecar ${entry.name} ${field} must be positive`);
       }
     }
-    for (const field of ['sha256', 'packageJsonSha256', 'fileListSha256']) {
+    for (const field of /** @type {const} */ (['sha256', 'packageJsonSha256', 'fileListSha256'])) {
       if (!/^[a-f0-9]{64}$/u.test(entry[field])) {
         throw new Error(
           `Sidecar ${entry.name} ${field} must be a SHA-256 hex digest`,
@@ -377,18 +406,19 @@ function assertSidecarStagingManifest(
 /**
  * A sidecar that aliases another staged sidecar must publish after it.
  * Structural, so it holds for any sidecar set, not just today's three.
+ * @param {readonly Staged[]} sidecars
  */
 function assertSidecarPublishOrder(sidecars) {
   const positions = new Map(
-    sidecars.map((sidecar, index) => [sidecar.name, index]),
+    sidecars.map((sidecar, index) => [sidecar.name, {index, sidecar}]),
   );
   for (const [index, sidecar] of sidecars.entries()) {
     for (const entry of sidecarAliasEntries(sidecar.packageJson)) {
-      const dependencyIndex = positions.get(entry.target);
-      if (dependencyIndex === undefined || dependencyIndex === index) {
+      const position = positions.get(entry.target);
+      if (position === undefined || position.index === index) {
         continue;
       }
-      if (dependencyIndex > index) {
+      if (position.index > index) {
         throw new Error(
           [
             `Sidecar ${sidecar.name} aliases ${entry.specifier} but ${entry.target} is ordered after it.`,
@@ -396,7 +426,7 @@ function assertSidecarPublishOrder(sidecars) {
           ].join('\n'),
         );
       }
-      const dependency = sidecars[dependencyIndex];
+      const dependency = position.sidecar;
       if (dependency.version !== entry.version) {
         throw new Error(
           `Sidecar ${sidecar.name} pins ${entry.specifier} but ${entry.target} stages version ${dependency.version}`,
@@ -414,6 +444,9 @@ function assertSidecarPublishOrder(sidecars) {
  * `reuse`    - the exact version already exists AND resolves identically; a
  *              re-run converges instead of failing on an immutable version.
  * throws     - any other registry state.
+ * @param {Candidate} sidecar
+ * @param {{name?:unknown, 'dist-tags'?:Fields, versions?:Record<string,Fields & {name?:unknown, version?:unknown, dist?:{integrity?:unknown, shasum?:unknown}}>} | null | undefined} packument
+ * @param {{tag?:string}} [options]
  */
 async function sidecarRegistryDecision(
   sidecar,
@@ -448,13 +481,13 @@ async function sidecarRegistryDecision(
     );
   }
   const distTags = packument['dist-tags'];
-  if (!isPlainObject(distTags)) {
+  if (distTags === undefined || !isPlainObject(distTags)) {
     throw new Error(`${name} returned invalid registry dist-tags`);
   }
   const currentTag =
     typeof distTags[tag] === 'string' ? distTags[tag] : undefined;
   const versions = packument.versions;
-  if (!isPlainObject(versions)) {
+  if (versions === undefined || !isPlainObject(versions)) {
     throw new Error(`${name} returned invalid registry versions metadata`);
   }
 
@@ -466,7 +499,7 @@ async function sidecarRegistryDecision(
     }
     if (currentTag !== undefined) {
       const semver = loadNpmSemver();
-      if (!semver.valid(currentTag) || !semver.valid(version)) {
+      if (semver.valid(currentTag) === null || semver.valid(version) === null) {
         throw new Error(
           `${name} cannot compare candidate ${version} with current ${tag} ${currentTag} as strict semantic versions`,
         );
@@ -493,7 +526,7 @@ async function sidecarRegistryDecision(
       `${name}@${version} registry version identity is inconsistent`,
     );
   }
-  if (!isPlainObject(published.dist)) {
+  if (published.dist === undefined || !isPlainObject(published.dist)) {
     throw new Error(
       `${name}@${version} registry version has invalid dist metadata`,
     );
@@ -566,6 +599,10 @@ async function sidecarRegistryDecision(
  * published it first chose those bytes. Reuse requires the package's whole
  * registry chronology to pass the cohort verifier against the sidecar's
  * code-reviewed policy in scripts/ultramodern-supply/sidecars.json.
+ * @param {Pick<Candidate,'name'|'version'|'integrity'>} sidecar
+ * @param {Partial<import('./registry.mjs').RegistryMetadata>} packument
+ * @param {{env?:Record<string,string|undefined>, policy?:import('./constants.mjs').ChronologyPolicy, source:Parameters<typeof createRegistryProvenanceExpectation>[0]['source']}} options
+ * @param {import('./registry.mjs').ChronologyDependencies} [dependencies]
  */
 async function assertSidecarReuseProvenance(
   sidecar,
@@ -597,9 +634,10 @@ async function assertSidecarReuseProvenance(
 /**
  * Publishing is only ever reachable from the trusted-publishing workflow on the
  * publish branch of the fork; there is no token path.
+ * @param {Record<string,string|undefined>} [env]
  */
 function assertSidecarTrustedPublishContext(env = process.env) {
-  if (env.GITHUB_ACTIONS !== 'true') {
+  if (env['GITHUB_ACTIONS'] !== 'true') {
     throw new Error(
       'Sidecar publishing is only allowed from the GitHub Actions trusted publishing workflow. Run with --dry-run or --check-staging locally.',
     );
@@ -609,7 +647,7 @@ function assertSidecarTrustedPublishContext(env = process.env) {
       `Sidecar publishing is only allowed from ${trustedPublishRepository}.`,
     );
   }
-  if (env.GITHUB_REF !== trustedPublishRef) {
+  if (env['GITHUB_REF'] !== trustedPublishRef) {
     throw new Error(
       `Sidecar publishing is only allowed from ${trustedPublishRef}.`,
     );

@@ -260,10 +260,17 @@ async function createEvidenceFixture() {
   };
 }
 
-/** @param {boolean} dryRun */
+/**
+ * @typedef {Awaited<ReturnType<typeof createEvidenceFixture>>} EvidenceFixture
+ * @typedef {'publishedReceiptPath' | 'tractorBaselineRevision' | 'tractorReportPath' | 'tractorReportSha256'} EvidenceKeys
+ * @typedef {Omit<EvidenceFixture, EvidenceKeys> & Partial<Pick<EvidenceFixture, EvidenceKeys>>} OutcomeFixture
+ * @param {OutcomeFixture} fixture
+ * @param {boolean} dryRun
+ */
 function createOptions(fixture, dryRun) {
   const options = {
     ...fixture,
+    ...(dryRun ? {} : { acceptanceExecution }),
     dryRun,
     producerArtifactIdentity,
     producerRunAttempt,
@@ -283,7 +290,6 @@ function createOptions(fixture, dryRun) {
     delete options.tractorReportSha256;
   } else {
     options.runAttempt = publicationRunAttempt;
-    options.acceptanceExecution = acceptanceExecution;
   }
   return options;
 }
@@ -759,7 +765,7 @@ test('packed compiler trust flows from workspace environment through receipt and
     published: fixture.publishedReceiptPath,
   })) {
     const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
-    /** @param {unknown} value */
+    /** @param {Parameters<typeof assertAcceptanceReceipt>[0]} value */
     const validate = value =>
       assertAcceptanceReceipt(value, {
         release: fixture.acceptanceRelease,

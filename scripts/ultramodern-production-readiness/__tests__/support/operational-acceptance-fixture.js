@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 
+/** @param {string} value */
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 
 // The resolved closure every fixture receipt binds. Keys are already in the
@@ -20,6 +21,8 @@ const fixtureWorkspaceSha256 = digest(JSON.stringify(fixtureWorkspaceFiles));
 
 // Historical publish-outcome reconstruction needs the archived schema-v4
 // receipt shape. Current fixtures never create or consume this digest.
+/** @param {unknown} value
+ * @returns {string} */
 function legacyCanonicalSerialize(value) {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);
@@ -30,7 +33,8 @@ function legacyCanonicalSerialize(value) {
   return `{${Object.keys(value)
     .sort()
     .map(
-      key => `${JSON.stringify(key)}:${legacyCanonicalSerialize(value[key])}`,
+      key =>
+        `${JSON.stringify(key)}:${legacyCanonicalSerialize(Reflect.get(value, key))}`,
     )
     .join(',')}}`;
 }
@@ -63,6 +67,11 @@ const defaultOptions = {
   verticalCount: 10,
 };
 
+/** @typedef {typeof defaultOptions} Options
+ * @typedef {Partial<{[K in keyof Options]: K extends 'mutations' ? {[M in keyof Options[K]]?: Partial<Options[K][M]>} : Partial<Options[K]>}>} Overrides
+ * @typedef {typeof import('../../published-create-proof/acceptance-receipt.mjs')} ReceiptApi
+ * @typedef {ReturnType<ReceiptApi['createAcceptanceReceipt']>} Receipt
+ * @param {Overrides} overrides */
 function fixtureOptions(overrides) {
   return {
     ...defaultOptions,
@@ -82,6 +91,9 @@ function fixtureOptions(overrides) {
   };
 }
 
+/** @param {Receipt} receipt
+ * @param {string} evidencePath
+ * @param {Options} options */
 function operationalDetails(receipt, evidencePath, options) {
   const { identity, mutations } = options;
   return {
@@ -95,6 +107,8 @@ function operationalDetails(receipt, evidencePath, options) {
   };
 }
 
+/** @param {ReturnType<typeof operationalDetails>} details
+ * @param {Options} options */
 async function operationalEvidence(details, options) {
   const { releaseIdentityCoherence, rendererReleaseCoherence } = await import(
     '../../published-create-proof/acceptance-contract.mjs'
@@ -128,6 +142,7 @@ async function operationalEvidence(details, options) {
     },
   };
   const provider = { framework: 'tanstack', ...rendererProfile.router };
+  /** @param {keyof typeof afterIdentities} platform */
   const ui = platform => ({
     rendererIdentity: {
       renderer: 'react',
@@ -146,6 +161,7 @@ async function operationalEvidence(details, options) {
       },
     },
   });
+  /** @param {keyof typeof afterIdentities} platform */
   const target = platform => {
     const afterIdentity = afterIdentities[platform];
     const changed = {
@@ -259,6 +275,11 @@ async function operationalEvidence(details, options) {
   return evidence;
 }
 
+/** @typedef {Awaited<ReturnType<typeof operationalEvidence>> & {evidenceDigest?: string}} Evidence
+ * @param {ReturnType<typeof operationalDetails>} compactDetails
+ * @param {Evidence} evidence
+ * @param {string} evidenceSource
+ * @param {Options} options */
 function legacyOperationalDetails(
   compactDetails,
   evidence,
@@ -266,8 +287,8 @@ function legacyOperationalDetails(
   options,
 ) {
   const targets = Object.fromEntries(
-    ['node', 'cloudflare'].map(target => {
-      const { comparison, servedBehavior } = evidence.targets[target];
+    Object.entries(evidence.targets).map(([target, targetEvidence]) => {
+      const { comparison, servedBehavior } = targetEvidence;
       return [
         target,
         {
@@ -295,6 +316,7 @@ function legacyOperationalDetails(
   };
 }
 
+/** @param {{evidencePath?: string, legacyOperationalSummary?: boolean, overrides?: Overrides, receipt: Receipt, receiptApi: Pick<ReceiptApi, "recordAcceptanceResult" | "bindRuntimeIdentityEvidence" | "finalizeAcceptanceReceipt">}} input */
 async function createOperationalAcceptanceReceiptFixture({
   evidencePath,
   legacyOperationalSummary = false,
@@ -303,20 +325,26 @@ async function createOperationalAcceptanceReceiptFixture({
   receiptApi,
 }) {
   const options = fixtureOptions(overrides);
-  const compactOperationalDetails = evidencePath
-    ? operationalDetails(receipt, evidencePath, options)
-    : undefined;
-  const evidence = compactOperationalDetails
-    ? await operationalEvidence(compactOperationalDetails, options)
-    : undefined;
-  if (evidence && legacyOperationalSummary) {
+  const compactOperationalDetails =
+    evidencePath !== undefined && evidencePath.length > 0
+      ? operationalDetails(receipt, evidencePath, options)
+      : undefined;
+  /** @type {Evidence | undefined} */
+  const evidence =
+    compactOperationalDetails !== undefined
+      ? await operationalEvidence(compactOperationalDetails, options)
+      : undefined;
+  if (evidence !== undefined && legacyOperationalSummary) {
     evidence.evidenceDigest = digest(legacyCanonicalSerialize(evidence));
   }
-  const evidenceSource = evidence
-    ? `${JSON.stringify(evidence, null, 2)}\n`
-    : undefined;
+  const evidenceSource =
+    evidence !== undefined
+      ? `${JSON.stringify(evidence, null, 2)}\n`
+      : undefined;
   const recordedOperationalDetails =
-    compactOperationalDetails && evidence && evidenceSource
+    compactOperationalDetails !== undefined &&
+    evidence !== undefined &&
+    evidenceSource !== undefined
       ? legacyOperationalSummary
         ? legacyOperationalDetails(
             compactOperationalDetails,
@@ -326,18 +354,15 @@ async function createOperationalAcceptanceReceiptFixture({
           )
         : compactOperationalDetails
       : undefined;
-  const runtimeIdentity = Object.fromEntries(
-    ['node', 'workerd'].map(platform => [
-      platform,
-      Array.from({ length: options.verticalCount }, (_, index) => ({
-        appId: `vertical-${index + 1}`,
-        buildMarker: `marker-${index + 1}`,
-        moduleFederation: receipt.binding.artifacts.moduleFederation,
-        releaseVersion: options.identity.runtimeReleaseVersion,
-        sourceRevision: options.identity.runtimeSourceRevision,
-      })),
-    ]),
-  );
+  const runtimeApps = () =>
+    Array.from({ length: options.verticalCount }, (_, index) => ({
+      appId: `vertical-${index + 1}`,
+      buildMarker: `marker-${index + 1}`,
+      moduleFederation: receipt.binding.artifacts.moduleFederation,
+      releaseVersion: options.identity.runtimeReleaseVersion,
+      sourceRevision: options.identity.runtimeSourceRevision,
+    }));
+  const runtimeIdentity = { node: runtimeApps(), workerd: runtimeApps() };
   for (const id of receipt.profile.requiredResults) {
     const runtime =
       /^(?<platform>node|workerd)-(?<dimension>ssr|browser-mf|api|backend|backend-driven-ui|failure-isolation|release-identity)$/u.exec(
@@ -355,15 +380,19 @@ async function createOperationalAcceptanceReceiptFixture({
             ? {
                 closureIdentities: structuredClone(fixtureClosureIdentities),
               }
-            : runtime
+            : runtime !== undefined
               ? {
                   artifactMode: receipt.mode,
                   assertionCount: 1,
-                  dimension: runtime.dimension,
+                  dimension: runtime['dimension'],
                   durationMs: 0,
-                  platform: runtime.platform,
-                  ...(runtime.dimension === 'release-identity'
-                    ? { apps: runtimeIdentity[runtime.platform] }
+                  platform: runtime['platform'],
+                  ...(runtime['dimension'] === 'release-identity'
+                    ? {
+                        apps: runtimeIdentity[
+                          runtime['platform'] === 'node' ? 'node' : 'workerd'
+                        ],
+                      }
                     : {}),
                 }
               : { id },
@@ -375,15 +404,15 @@ async function createOperationalAcceptanceReceiptFixture({
   const operationalResult = receipt.results.find(
     result => result.id === 'operational-independence',
   );
-  if (operationalResult) {
-    if (!evidenceSource) {
+  if (operationalResult !== undefined) {
+    if (evidenceSource === undefined || evidencePath === undefined) {
       throw new Error('Operational evidence fixture source is missing');
     }
     fs.writeFileSync(evidencePath, evidenceSource);
   }
 
   return {
-    evidencePath: operationalResult ? evidencePath : undefined,
+    evidencePath: operationalResult !== undefined ? evidencePath : undefined,
     evidenceSource,
     runtimeIdentity,
   };

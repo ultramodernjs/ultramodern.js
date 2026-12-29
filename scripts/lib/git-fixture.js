@@ -51,10 +51,15 @@ function createGitFixture({
     GIT_COMMITTER_DATE: FIXTURE_DATE,
   });
 
-  /** Runs git in `cwd` (default repoDir); returns trimmed stdout, throws on failure. */
+  /**
+   * Runs git in `cwd` (default repoDir); throws on failure.
+   * @param {readonly string[]} args
+   * @param {{ cwd?: string }} [options]
+   * @returns {string} Trimmed stdout.
+   */
   const git = (args, { cwd = repoDir } = {}) => {
     const result = spawnSync('git', args, { cwd, encoding: 'utf8', env });
-    if (result.error) {
+    if (result.error !== undefined) {
       throw result.error;
     }
     if (result.status !== 0) {

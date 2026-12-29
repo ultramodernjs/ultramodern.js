@@ -98,24 +98,38 @@ export function parseArgs(argv) {
     },
   });
 
-  /** @type {Record<string,string>} */
-  const publicUrls = {};
+  /** @type {Map<string,string>} */
+  const publicUrls = new Map();
   for (const entry of parsed['publicUrlEntries']) {
+    if (entry === undefined) {
+      throw new Error('--public-url must be appId=url');
+    }
     const separatorIndex = entry.indexOf('=');
     if (separatorIndex === -1) {
       throw new Error('--public-url must be appId=url');
     }
-    publicUrls[entry.slice(0, separatorIndex)] = entry.slice(
-      separatorIndex + 1,
+    publicUrls.set(
+      entry.slice(0, separatorIndex),
+      entry.slice(separatorIndex + 1),
     );
   }
-  parsed['timeoutMs'] = Number.parseInt(parsed['timeoutMs'], 10);
-  const { publicUrlEntries, ...resolvedOptions } = parsed;
+  const {
+    publicUrlEntries,
+    timeoutMs: rawTimeout,
+    continueFrom,
+    backendReport,
+    ...resolvedOptions
+  } = parsed;
+  const timeoutMs =
+    rawTimeout === undefined ? Number.NaN : Number.parseInt(rawTimeout, 10);
 
   if (typeof parsed['projectDir'] !== 'string' || parsed['projectDir'] === '') {
     throw new Error('--project-dir is required');
   }
-  if (!['local', 'public'].includes(parsed['mode'])) {
+  if (
+    parsed.mode === undefined ||
+    !['local', 'public'].includes(parsed['mode'])
+  ) {
     throw new Error('--mode must be local or public');
   }
   if (
@@ -138,17 +152,18 @@ export function parseArgs(argv) {
       '--artifact-mode and --platform must be provided together for strict release smoke',
     );
   }
-  if (!['node', 'workerd'].includes(parsed['shellRuntime'])) {
+  if (
+    parsed.shellRuntime === undefined ||
+    !['node', 'workerd'].includes(parsed['shellRuntime'])
+  ) {
     throw new Error('--shell-runtime must be node or workerd');
   }
-  if (!Number.isInteger(parsed['timeoutMs']) || parsed['timeoutMs'] <= 0) {
+  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
     throw new Error('--timeout-ms must be a positive integer');
   }
-  const hasReport =
-    typeof parsed['backendReport'] === 'string' &&
-    parsed['backendReport'] !== '';
+  const hasReport = typeof backendReport === 'string' && backendReport !== '';
   const hasContinuation =
-    typeof parsed['continueFrom'] === 'string' && parsed['continueFrom'] !== '';
+    typeof continueFrom === 'string' && continueFrom !== '';
   if (hasReport && !hasContinuation) {
     throw new Error('--backend-report requires --continue-from');
   }
@@ -162,18 +177,23 @@ export function parseArgs(argv) {
     throw new Error('--continue-from requires local source/node release smoke');
   }
 
+  if (parsed.artifactDir === undefined || parsed.artifactDir === '') {
+    throw new Error('--artifact-dir requires a value');
+  }
+  if (parsed.out === undefined || parsed.out === '') {
+    throw new Error('--out requires a value');
+  }
   return {
     ...resolvedOptions,
+    mode: parsed.mode,
+    shellRuntime: parsed.shellRuntime,
+    timeoutMs,
     artifactDir: path.resolve(repoRoot, parsed['artifactDir']),
     out: path.resolve(repoRoot, parsed['out']),
-    publicUrls,
+    publicUrls: Object.fromEntries(publicUrls),
     projectDir: path.resolve(parsed['projectDir']),
-    ...(hasContinuation
-      ? { continueFrom: path.resolve(parsed['continueFrom']) }
-      : {}),
-    ...(hasReport
-      ? { backendReport: path.resolve(parsed['backendReport']) }
-      : {}),
+    ...(hasContinuation ? { continueFrom: path.resolve(continueFrom) } : {}),
+    ...(hasReport ? { backendReport: path.resolve(backendReport) } : {}),
   };
 }
 

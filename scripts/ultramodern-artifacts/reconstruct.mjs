@@ -6,8 +6,8 @@ import {
   inspectNpmTarball,
   readNpmTarballFile,
 } from '../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
-import { artifactPolicy } from './protocol.mjs';
-import { assertRecord, readBytes } from './transport.mjs';
+import { artifactPolicy, exactKeys } from './protocol.mjs';
+import { readBytes } from './transport.mjs';
 
 /**
  * @typedef {import('./transport.mjs').Protocol} Protocol
@@ -88,12 +88,10 @@ export function packFiles(files) {
  */
 export function validateRecipe({ protocol, recipe }) {
   artifactPolicy(protocol);
-  const { exactKeys, cohort, validateUpstream, hash } = protocol;
+  const { cohort, validateUpstream, hash } = protocol;
   exactKeys(recipe, ['packages', 'qualifySource', 'qualifyPacked'], 'recipe');
-  assertRecord(recipe);
   const packages = recipe['packages'];
   exactKeys(packages, Object.keys(cohort), 'recipe cohort');
-  assertRecord(packages);
   assert.equal(
     typeof recipe['qualifySource'],
     'function',
@@ -107,7 +105,6 @@ export function validateRecipe({ protocol, recipe }) {
   for (const [name, version] of Object.entries(cohort)) {
     /** @type {unknown} */
     const item = packages[name];
-    assertRecord(item);
     exactKeys(item, ['upstream', 'patchPath', 'patchSha256'], name);
     validateUpstream(item['upstream'], name, version);
     assert.equal(typeof item['patchPath'], 'string');
@@ -119,15 +116,13 @@ export function validateRecipe({ protocol, recipe }) {
  */
 export function verifySourceQualification({ protocol, recipe, evidence }) {
   const policy = artifactPolicy(protocol);
-  const { exactKeys, cohort, integrity, sha256 } = protocol;
+  const { cohort, integrity, sha256 } = protocol;
   exactKeys(evidence, Object.keys(cohort), 'source qualification cohort');
   if (typeof policy.verifySourceQualification === 'function')
     return policy.verifySourceQualification(recipe, evidence);
-  assertRecord(evidence);
   for (const [name, item] of Object.entries(recipe.packages)) {
     /** @type {unknown} */
     const proof = evidence[name];
-    assertRecord(proof);
     exactKeys(
       proof,
       ['sourceArchiveBytes', 'builtPatchBytes', 'licenseBytes'],

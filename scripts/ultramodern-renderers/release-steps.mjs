@@ -27,6 +27,7 @@ export const rendererFeatureRowLanes = [
  * each of its rows to `run` in order. A failed row does not stop its lane:
  * `run` records the failure, exactly as the serial loop did.
  */
+/** @param {typeof rendererFeatureRowLanes} lanes @param {Record<string, Promise<void>>} gates @param {(row:string) => unknown} run */
 export async function runLanes(lanes, gates, run) {
   const rows = lanes.flatMap(lane => lane.rows);
   if (new Set(rows).size !== rows.length)
@@ -43,7 +44,9 @@ export async function runLanes(lanes, gates, run) {
 }
 
 /** One body at a time, in call order, whatever an earlier body did. */
+/** @returns {<T>(body: () => T | PromiseLike<T>) => Promise<T>} */
 export function oneAtATime() {
+  /** @type {Promise<unknown>} */
   let tail = Promise.resolve();
   return body => {
     const run = tail.then(body);
@@ -54,10 +57,8 @@ export function oneAtATime() {
 
 /** A deferred that only ever resolves: schedule gates mark "settled". */
 export function settled() {
-  let settle;
-  const promise = new Promise(resolve => {
-    settle = resolve;
-  });
+  /** @type {PromiseWithResolvers<void>} */
+  const { promise, resolve: settle } = Promise.withResolvers();
   return { promise, settle };
 }
 
@@ -66,14 +67,17 @@ export function settled() {
  * the same time cannot book their time or status on each other. Records are
  * kept in start order with the start offset, so the table shows the overlap.
  */
+/** @param {{describeFailure:(error:unknown) => {summary:string,detail:string},write?:(text:string)=>void,now?:()=>number}} options */
 export function createReleaseSteps({
   describeFailure,
   write = text => process.stdout.write(text),
   now = () => performance.now(),
 }) {
   const origin = now();
+  /** @type {{name:string,status:string,start:number,seconds:number,error:string}[]} */
   const results = [];
   /** Runs one table row. Returns false (and runs nothing) once `when` fails. */
+  /** @param {string} name @param {()=>unknown} body */
   async function step(name, body, when = true) {
     const started = now();
     const record = {
@@ -109,12 +113,12 @@ export function createReleaseSteps({
       r.error.slice(0, 120),
     ]);
     const widths = [0, 1, 2, 3].map(i =>
-      Math.max(...rows.map(row => row[i].length)),
+      Math.max(...rows.map(row => row[i]?.length ?? 0)),
     );
     return rows
       .map(row =>
         row
-          .map((cell, i) => (i < 4 ? cell.padEnd(widths[i]) : cell))
+          .map((cell, i) => (i < 4 ? cell.padEnd(widths[i] ?? 0) : cell))
           .join('  ')
           .trimEnd(),
       )

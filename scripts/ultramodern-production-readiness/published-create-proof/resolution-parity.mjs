@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { canonicalJson, sha256 } from './dependency-closure-audit.mjs';
 
+/** @param {string} left @param {string} right */
 function compareCodeUnits(left, right) {
   if (left === right) {
     return 0;
@@ -10,13 +11,17 @@ function compareCodeUnits(left, right) {
 }
 
 // Every file the generator wrote, except Git metadata and installed packages.
+/** @param {string} root */
 function scaffoldFiles(root) {
+  /** @type {{path:string, sha256:string}[]} */
   const workspaceFiles = [];
+  /** @param {string} relative */
   const walk = relative => {
     for (const entry of fs.readdirSync(path.join(root, relative), {
       withFileTypes: true,
     })) {
-      const entryPath = relative ? `${relative}/${entry.name}` : entry.name;
+      const entryPath =
+        relative !== '' ? `${relative}/${entry.name}` : entry.name;
       const absolute = path.join(root, entryPath);
       if (entry.isDirectory()) {
         if (entry.name !== '.git' && entry.name !== 'node_modules') {

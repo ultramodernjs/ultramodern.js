@@ -75,6 +75,7 @@ const upstreamContracts = [
 const upstream = new Map();
 // The active v4 runtime support input; its fork owner is plugin-tanstack.
 const R = '@tanstack/react-router';
+const routerVersion = required(p.cohort[R]);
 const producer = {
   repository: p.repository,
   repositoryId: p.repositoryId,
@@ -139,15 +140,19 @@ function writeManifest(dir, manifest) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(manifest));
 }
+/** @template T @param {T | undefined} value @returns {T} */
+function required(value) {
+  assert(value !== undefined, 'Missing fixture input');
+  return value;
+}
 /** @param {ReadonlyMap<string, Buffer>} contents @param {string} filename */
 function fileBytes(contents, filename) {
   const bytes = contents.get(filename);
   assert(bytes !== undefined, `Missing packed file: ${filename}`);
   return bytes;
 }
-/** @param {Buffer | undefined} bytes @param {string} dir */
+/** @param {Buffer} bytes @param {string} dir */
 function unpack(bytes, dir) {
-  assert(bytes);
   const packed = inspectSupportTarball(bytes);
   for (const file of packed.files) {
     const absolute = path.join(dir, file.path);
@@ -201,13 +206,19 @@ function fixture(selected = [R]) {
     version: '1.0.0',
     ultramodern: { supportArtifacts: sealed.descriptor },
     devDependencies: Object.fromEntries(
-      selected.map(name => [name, sealed.descriptor.packages[name].request]),
+      selected.map(name => [
+        name,
+        required(sealed.descriptor.packages[name]).request,
+      ]),
     ),
   };
   const save = () => writeManifest(root, rootManifest);
   save();
   for (const name of selected) {
-    const bytes = payloads.get(p.assetFilename(name, p.cohort[name]));
+    const bytes = fileBytes(
+      payloads,
+      p.assetFilename(name, required(p.cohort[name])),
+    );
     unpack(bytes, path.join(root, 'node_modules', name));
   }
   const repo = { id: p.repositoryId, full_name: p.repository };
@@ -313,7 +324,7 @@ function fixture(selected = [R]) {
 test('one selected runtime: real full archive bytes and physical owner peer; immutable static receipt', async () => {
   const f = fixture();
   const owner = f.framework('@synthetic/renderer', {
-    [R]: p.cohort[R],
+    [R]: routerVersion,
   });
   const receipt = await verifySupportConsumer(f);
   assert.deepEqual(receipt.selectedPackages, [R]);
@@ -321,8 +332,9 @@ test('one selected runtime: real full archive bytes and physical owner peer; imm
   assert(runtime);
   assert.equal(
     runtime.files,
-    inspectSupportTarball(f.payloads.get(p.assetFilename(R, p.cohort[R])))
-      .fileCount,
+    inspectSupportTarball(
+      fileBytes(f.payloads, p.assetFilename(R, routerVersion)),
+    ).fileCount,
   );
   assert.equal(
     runtime.directory,
@@ -340,21 +352,21 @@ test('the complete cohort or dev-only tools do not force public Redis/rstest pee
   const f = fixture(Object.keys(p.cohort));
   f.framework(
     '@synthetic/renderer',
-    { [R]: p.cohort[R] },
+    { [R]: routerVersion },
     {
       devDependencies: {
-        '@rstest/core': p.cohort['@rstest/core'],
-        'ioredis-mock': p.cohort['ioredis-mock'],
+        '@rstest/core': required(p.cohort['@rstest/core']),
+        'ioredis-mock': required(p.cohort['ioredis-mock']),
       },
     },
   );
   f.framework(
     '@synthetic/bff',
-    { '@effect/opentelemetry': p.cohort['@effect/opentelemetry'] },
+    { '@effect/opentelemetry': required(p.cohort['@effect/opentelemetry']) },
     { peerDependenciesMeta: { '@effect/opentelemetry': { optional: true } } },
   );
   const compiler = f.framework('@synthetic/compiler', {
-    'rsbuild-plugin-dts': p.cohort['rsbuild-plugin-dts'],
+    'rsbuild-plugin-dts': required(p.cohort['rsbuild-plugin-dts']),
   });
   const receipt = await verifySupportConsumer(f);
   assert.deepEqual(
@@ -396,10 +408,10 @@ test('the complete cohort or dev-only tools do not force public Redis/rstest pee
 test('correct bytes in a private duplicate still reject physical peer mismatch', async () => {
   const f = fixture();
   const owner = f.framework('@synthetic/renderer', {
-    [R]: p.cohort[R],
+    [R]: routerVersion,
   });
   unpack(
-    f.payloads.get(p.assetFilename(R, p.cohort[R])),
+    fileBytes(f.payloads, p.assetFilename(R, routerVersion)),
     path.join(owner, 'node_modules', R),
   );
   await assert.rejects(verifySupportConsumer(f), /wrong physical peer/);
@@ -432,7 +444,7 @@ const rejectionCases = [
   [
     'root semver projection',
     f => {
-      f.rootManifest.devDependencies[R] = p.cohort[R];
+      f.rootManifest.devDependencies[R] = routerVersion;
       f.save();
     },
     /differs from support request/,
@@ -452,7 +464,7 @@ const rejectionCases = [
         {},
         {
           dependencies: {
-            [R]: f.descriptor.packages[R].request,
+            [R]: required(f.descriptor.packages[R]).request,
           },
         },
       );
@@ -464,7 +476,9 @@ const rejectionCases = [
     f => {
       f.framework(
         '@synthetic/bff',
-        { '@effect/opentelemetry': p.cohort['@effect/opentelemetry'] },
+        {
+          '@effect/opentelemetry': required(p.cohort['@effect/opentelemetry']),
+        },
         {
           peerDependenciesMeta: { '@effect/opentelemetry': { optional: true } },
         },
@@ -518,7 +532,7 @@ const rejectionCases = [
     'wrong GitHub SHA256',
     f => {
       const asset = f.release.assets.find(
-        a => a.name === p.assetFilename(R, p.cohort[R]),
+        a => a.name === p.assetFilename(R, routerVersion),
       );
       assert(asset);
       asset.digest = `sha256:${'0'.repeat(64)}`;
@@ -528,7 +542,8 @@ const rejectionCases = [
   [
     'wrong descriptor URL',
     f => {
-      f.descriptor.packages[R].request = 'https://evil.invalid/archive.tgz';
+      required(f.descriptor.packages[R]).request =
+        'https://evil.invalid/archive.tgz';
     },
     /canonical request/,
   ],
@@ -548,8 +563,8 @@ test('explicit selected names cannot skip another actual direct support input', 
 });
 test('matching installed and re-sealed release bytes cannot bypass canonical tar verification', async () => {
   const g = fixture();
-  const filename = p.assetFilename(R, p.cohort[R]);
-  const archive = inspectSupportTarball(g.payloads.get(filename));
+  const filename = p.assetFilename(R, routerVersion);
+  const archive = inspectSupportTarball(fileBytes(g.payloads, filename));
   const files = new Map(
     archive.files.map(file => [
       file.path,
@@ -601,7 +616,7 @@ test('CLI requires root/descriptor and exposes no policy override/skip', () => {
 test('follows public framework aliases and import-only intermediates, not dependency-history guesses', async () => {
   const f = fixture();
   const renderer = f.framework('@synthetic/renderer', {
-    [R]: p.cohort[R],
+    [R]: routerVersion,
   });
   assert(f.rootManifest.dependencies);
   delete f.rootManifest.dependencies['@synthetic/renderer'];
@@ -633,7 +648,7 @@ for (const [request, catalog] of [
     const renderer = f.framework(
       target,
       {
-        [R]: p.cohort[R],
+        [R]: routerVersion,
       },
       request === 'catalog:ultramodern'
         ? { exports: { '.': { import: './entry.cjs' } } }
@@ -677,7 +692,7 @@ test('catalog resolution cannot replace exact direct support authority', async (
   f.save();
   fs.writeFileSync(
     path.join(f.root, 'pnpm-workspace.yaml'),
-    `catalog:\n  '${R}': ${f.descriptor.packages[R].request}\n`,
+    `catalog:\n  '${R}': ${required(f.descriptor.packages[R]).request}\n`,
   );
   await assert.rejects(
     verifySupportConsumer(f),
@@ -687,7 +702,7 @@ test('catalog resolution cannot replace exact direct support authority', async (
 test('workspace catalog changes during transport invalidate the receipt', async () => {
   const f = fixture();
   const target = '@synthetic/renderer';
-  f.framework(target, { [R]: p.cohort[R] });
+  f.framework(target, { [R]: routerVersion });
   assert(f.rootManifest.dependencies);
   f.rootManifest.dependencies[target] = 'catalog:';
   f.save();
@@ -708,7 +723,7 @@ test('pnpm-like symlinks resolve to one physical support tree from real owner lo
   fs.renameSync(linked, physical);
   fs.symlinkSync(physical, linked);
   const renderer = f.framework('@synthetic/renderer', {
-    [R]: p.cohort[R],
+    [R]: routerVersion,
   });
   const realRenderer = path.join(
     f.root,
@@ -756,7 +771,7 @@ test('workspace root must host the generator dependency on the required TanStack
   );
   const renderer = f.framework(
     rendererName,
-    { [R]: p.cohort[R] },
+    { [R]: routerVersion },
     {
       ultramodern: {
         sourceName: '@modern-js/plugin-tanstack',
@@ -780,10 +795,12 @@ test('workspace root must host the generator dependency on the required TanStack
   );
 
   // The owner contract stays required; generation must provide its exact host.
-  f.rootManifest.devDependencies[R] = f.descriptor.packages[R].request;
+  f.rootManifest.devDependencies[R] = required(
+    f.descriptor.packages[R],
+  ).request;
   f.save();
   unpack(
-    f.payloads.get(p.assetFilename(R, p.cohort[R])),
+    fileBytes(f.payloads, p.assetFilename(R, routerVersion)),
     path.join(f.root, 'node_modules', R),
   );
   const receipt = await verifySupportConsumer(f);
@@ -796,7 +813,9 @@ test('workspace root must host the generator dependency on the required TanStack
 });
 test('private support aliases and orphan peer metadata reject', async () => {
   const f = fixture();
-  f.rootManifest.dependencies = { 'private-router': `npm:${R}@${p.cohort[R]}` };
+  f.rootManifest.dependencies = {
+    'private-router': `npm:${R}@${routerVersion}`,
+  };
   fs.symlinkSync(
     path.join(f.root, 'node_modules', R),
     path.join(f.root, 'node_modules/private-router'),
@@ -817,7 +836,7 @@ test('private support aliases and orphan peer metadata reject', async () => {
 test('actual owner manifest changes during transport invalidate the receipt', async () => {
   const f = fixture();
   const owner = f.framework('@synthetic/renderer', {
-    [R]: p.cohort[R],
+    [R]: routerVersion,
   });
   const transport = f.fetchArtifact;
   f.fetchArtifact = async (url, options) => {
@@ -853,9 +872,8 @@ test('the default GitHub reader rejects a successful run from a different source
 
 test('authenticated different gzip encoding accepts identical canonical tar and installed bytes', async () => {
   const f = fixture();
-  const filename = p.assetFilename(R, p.cohort[R]);
-  const original = f.payloads.get(filename);
-  assert(original);
+  const filename = p.assetFilename(R, routerVersion);
+  const original = fileBytes(f.payloads, filename);
   const bytes = gzipSync(gunzipSync(original), { level: 1 });
   assert(!bytes.equals(original));
   f.payloads.set(filename, bytes);
@@ -1077,7 +1095,7 @@ test('installer boundary: actual workspace siblings have exact root-direct autho
     version: '1.0.0',
     main: './entry.cjs',
     ultramodern: { supportArtifacts: f.descriptor },
-    dependencies: { [R]: f.descriptor.packages[R].request },
+    dependencies: { [R]: required(f.descriptor.packages[R]).request },
   });
   fs.writeFileSync(path.join(sibling, 'entry.cjs'), 'throw Error("EXECUTED")');
   fs.mkdirSync(path.join(f.root, 'node_modules/@synthetic'), {
@@ -1105,16 +1123,16 @@ test('installer boundary: actual workspace siblings have exact root-direct autho
   const siblingManifest = JSON.parse(
     fs.readFileSync(path.join(sibling, 'package.json'), 'utf8'),
   );
-  siblingManifest.dependencies[R] = p.cohort[R];
+  siblingManifest.dependencies[R] = routerVersion;
   writeManifest(sibling, siblingManifest);
   await assert.rejects(
     verifySupportWorkspace(f),
     /differs from support request/,
   );
-  siblingManifest.dependencies[R] = f.descriptor.packages[R].request;
+  siblingManifest.dependencies[R] = required(f.descriptor.packages[R]).request;
   writeManifest(sibling, siblingManifest);
   unpack(
-    f.payloads.get(p.assetFilename(R, p.cohort[R])),
+    fileBytes(f.payloads, p.assetFilename(R, routerVersion)),
     path.join(sibling, 'node_modules', R),
   );
   await assert.rejects(verifySupportWorkspace(f), /wrong physical peer/);
@@ -1133,7 +1151,7 @@ test('installer boundary: workspace discovery excludes installed descriptors and
     version: '1.0.0',
     main: './entry.cjs',
     ultramodern: { supportArtifacts: f.descriptor },
-    dependencies: { [R]: f.descriptor.packages[R].request },
+    dependencies: { [R]: required(f.descriptor.packages[R]).request },
   });
   assert.deepEqual(supportWorkspaceImporters(f.root), [f.root]);
   await assert.rejects(
@@ -1157,12 +1175,12 @@ test('installer boundary: support overrides cannot replace exact authority or pu
   const f = fixture();
   fs.writeFileSync(
     path.join(f.root, 'pnpm-workspace.yaml'),
-    `packages:\n  - packages/*\noverrides:\n  '${R}': npm:@unproven/react-router@${p.cohort[R]}\n`,
+    `packages:\n  - packages/*\noverrides:\n  '${R}': npm:@unproven/react-router@${routerVersion}\n`,
   );
   f.framework('@modern-js/plugin-tanstack', { [R]: '^1.170.46' });
   await assert.rejects(verifySupportConsumer(f), /wrong framework peer/);
   delete f.rootManifest.dependencies;
-  f.rootManifest.devDependencies[R] = p.cohort[R];
+  f.rootManifest.devDependencies[R] = routerVersion;
   f.save();
   await assert.rejects(
     verifySupportConsumer(f),
@@ -1387,7 +1405,7 @@ test('upstream ranges cannot conceal incompatible peers, required closure, or pr
       receipt.resolutions.some(item => item.owner === owner && item.name === R),
     );
     unpack(
-      duplicate.payloads.get(p.assetFilename(R, p.cohort[R])),
+      fileBytes(duplicate.payloads, p.assetFilename(R, routerVersion)),
       path.join(owner, 'node_modules', R),
     );
     await assert.rejects(
@@ -1482,7 +1500,7 @@ test('workspace pipeline verifies every selected real importer and rejects a sec
   writeManifest(app, {
     ...structuredClone(f.rootManifest),
     name: '@synthetic/app',
-    devDependencies: { [R]: p.cohort[R] },
+    devDependencies: { [R]: routerVersion },
   });
   await assert.rejects(
     verifySupportWorkspace(f),
@@ -1495,7 +1513,7 @@ test('selected importer fetches only its payload and upstream, never unrelated s
   f.framework(
     '@synthetic/dev-tools',
     {},
-    { devDependencies: { '@rstest/core': p.cohort['@rstest/core'] } },
+    { devDependencies: { '@rstest/core': required(p.cohort['@rstest/core']) } },
   );
   /** @type {string[]} */
   const requests = [];
@@ -1508,7 +1526,7 @@ test('selected importer fetches only its payload and upstream, never unrelated s
   const receipt = await verifySupportConsumer({ ...f, fetchArtifact });
   assert.deepEqual(receipt.selectedPackages, [R]);
   for (const name of Object.keys(p.cohort).filter(name => name !== R)) {
-    assert(!requests.includes(f.descriptor.packages[name].request));
+    assert(!requests.includes(required(f.descriptor.packages[name]).request));
     const input = inputs[name];
     assert(input !== undefined, `Missing support input: ${name}`);
     assert(!requests.includes(input.upstream.request));
@@ -1523,7 +1541,7 @@ test('source and packed admission enforce descriptors, exact peers and artifact 
     name: '@modern-js/plugin-tanstack',
     version: '1.0.0',
     publishConfig: { access: 'public' },
-    peerDependencies: { [R]: p.cohort[R] },
+    peerDependencies: { [R]: routerVersion },
   };
   assert.throws(
     () => assertReleaseSupportOwners([sourceManifest]),

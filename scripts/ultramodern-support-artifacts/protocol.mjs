@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { bindSupportProtocol } from './protocol-policy.mjs';
 
+/** @template T
+ * @param {T} value */
 function freeze(value) {
-  if (value && typeof value === 'object') {
+  if (value !== null && typeof value === 'object') {
     Object.values(value).forEach(freeze);
     Object.freeze(value);
   }

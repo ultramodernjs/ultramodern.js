@@ -35,10 +35,11 @@ const release = {
 };
 const cohort = [`${targetName}@${version}`];
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
-  assert(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
+  assert(process.env['OWNED_TEMP_DIR'], 'Run through owned-temp-dir');
   const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'renderer-trust-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'renderer-trust-'),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const userConfigPath = path.join(root, '.npmrc');
@@ -51,6 +52,11 @@ function fixture(t) {
   return { root, registryEnv, storeDir: path.join(root, 'store') };
 }
 
+/**
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {NodeJS.ProcessEnv} env
+ */
 async function pnpm(args, cwd, env) {
   const child = spawn('pnpm', args, { cwd, env });
   let output = '';
@@ -65,6 +71,10 @@ async function pnpm(args, cwd, env) {
 // Match npm's real tsrs history: the bootstrap release has staged approval,
 // which outranks the trusted-publisher + provenance evidence of newer releases.
 // Relative times keep this regression inside trustPolicyIgnoreAfter's window.
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {string} root
+ */
 async function registry(t, root) {
   const artifactRoot = path.join(root, 'registry-artifact');
   fs.mkdirSync(path.join(artifactRoot, 'package'), { recursive: true });
@@ -121,7 +131,9 @@ async function registry(t, root) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
-  const url = `http://127.0.0.1:${server.address().port}/`;
+  const address = server.address();
+  assert(address !== null && typeof address !== 'string');
+  const url = `http://127.0.0.1:${address.port}/`;
   for (const manifest of Object.values(metadata.versions))
     manifest.dist.tarball = `${url}tsrs/-/tsrs-${manifest.version}.tgz`;
   return url;
@@ -181,13 +193,17 @@ test('renderer starter installs the exact reviewed compiler with source registry
       fs.readFileSync(path.join(root, 'pnpm-lock.yaml'), 'utf8'),
     ).map(document => document.toJS()),
   );
-  assert.equal(lock.importers['.'].dependencies.tsrs.version, compilerVersion);
-  assert.equal(
-    JSON.parse(
-      fs.readFileSync(path.join(root, 'node_modules/tsrs/package.json')),
-    ).version,
-    compilerVersion,
+  const expectedVersion = release.createPackage.packageJson.dependencies.tsrs;
+  assert.partialDeepStrictEqual(lock, {
+    importers: {
+      '.': { dependencies: { tsrs: { version: expectedVersion } } },
+    },
+  });
+  const installed = JSON.parse(
+    fs.readFileSync(path.join(root, 'node_modules/tsrs/package.json'), 'utf8'),
   );
+  assert.equal(installed.name, 'tsrs');
+  assert.equal(installed.version, expectedVersion);
   assert.deepEqual(parseYaml(fs.readFileSync(workspacePath, 'utf8')), policy);
 });
 
@@ -211,27 +227,27 @@ for (const mode of ['source', 'published'])
       storeDir,
     });
     assert.deepEqual(runtimeEnv, original);
-    assert.equal(env.PNPM_CONFIG_TRUST_POLICY, undefined);
-    assert.equal(env.PNPM_CONFIG_TRUST_POLICY_EXCLUDE, undefined);
-    assert.equal(env.npm_config_trust_policy_exclude, undefined);
-    assert.equal(env.NPM_CONFIG_MINIMUM_RELEASE_AGE_EXCLUDE, undefined);
-    assert.equal(env.pnpm_config_minimum_release_age, '0');
-    assert.equal(env.pnpm_config_minimum_release_age_strict, undefined);
+    assert.equal(env['PNPM_CONFIG_TRUST_POLICY'], undefined);
+    assert.equal(env['PNPM_CONFIG_TRUST_POLICY_EXCLUDE'], undefined);
+    assert.equal(env['npm_config_trust_policy_exclude'], undefined);
+    assert.equal(env['NPM_CONFIG_MINIMUM_RELEASE_AGE_EXCLUDE'], undefined);
+    assert.equal(env['pnpm_config_minimum_release_age'], '0');
+    assert.equal(env['pnpm_config_minimum_release_age_strict'], undefined);
     assert.equal(
-      env.pnpm_config_minimum_release_age_ignore_missing_time,
+      env['pnpm_config_minimum_release_age_ignore_missing_time'],
       undefined,
     );
-    assert.equal(env.pnpm_config_pm_on_fail, 'error');
-    assert.equal(env.npm_config_registry, runtimeEnv.npm_config_registry);
-    assert.equal(env.npm_config_store_dir, storeDir);
-    assert.equal(env.pnpm_config_minimum_release_age_exclude, undefined);
-    if (mode === 'source')
-      assert.deepEqual(JSON.parse(env.pnpm_config_trust_policy_exclude), [
-        ...cohort,
-        compiler,
-      ]);
+    assert.equal(env['pnpm_config_pm_on_fail'], 'error');
+    assert.equal(env['npm_config_registry'], runtimeEnv.npm_config_registry);
+    assert.equal(env['npm_config_store_dir'], storeDir);
+    assert.equal(env['pnpm_config_minimum_release_age_exclude'], undefined);
+    if (mode === 'source') {
+      const exclusions = env['pnpm_config_trust_policy_exclude'];
+      assert(exclusions);
+      assert.deepEqual(JSON.parse(exclusions), [...cohort, compiler]);
+    }
     // Published consumers retain their generated workspace's exact exception.
-    else assert.equal(env.pnpm_config_trust_policy_exclude, undefined);
+    else assert.equal(env['pnpm_config_trust_policy_exclude'], undefined);
   });
 
 test('renderer policy rejects a registry exemption outside the verified source cohort', t => {

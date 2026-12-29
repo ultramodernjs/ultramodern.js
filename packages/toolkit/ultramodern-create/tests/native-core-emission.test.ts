@@ -37,7 +37,7 @@ import {
 const core = '@tanstack/router-core';
 
 // Synthetic authorities only; no production URL or descriptor is activated.
-function nativeDescriptor(seed = 'f'): NativeArtifacts {
+function nativeDescriptor(seed = 'f') {
   const producer = {
     repository: nativeProtocol.repository,
     repositoryId: nativeProtocol.repositoryId,
@@ -81,10 +81,12 @@ const json = (value: unknown) => JSON.parse(JSON.stringify(value));
 const supportArtifacts = parseSupportArtifacts(
   generatorManifest.ultramodern.supportArtifacts,
 );
-// The script-side protocol validates; the runtime parser is under test.
-const nativeArtifacts = nativeProtocol.validateDescriptor(
+// The generator must accept the exact authority validated by the script.
+const validatedDescriptor = nativeProtocol.validateDescriptor(
   nativeDescriptor(),
-) as NativeArtifacts;
+);
+const nativeArtifacts = parseNativeArtifacts(validatedDescriptor);
+assert.deepEqual(nativeArtifacts, validatedDescriptor);
 const pin = nativeArtifacts.packages[core];
 const source = (
   strategy: ResolvedPackageSource['strategy'],
@@ -93,7 +95,7 @@ const source = (
   strategy,
   modernPackageVersion: 'workspace:*',
   supportArtifacts,
-  ...(native ? { nativeArtifacts: native } : {}),
+  ...(native !== null ? { nativeArtifacts: native } : {}),
 });
 const remote = createVerticalDescriptor('catalog', 4101);
 const uiRemote = createVerticalDescriptor('cart', 4102, { preset: 'ui-only' });
@@ -267,6 +269,7 @@ test('invalid, mixed and unadmitted native Core authority is rejected', () => {
     readNativeArtifacts({ ultramodern: { nativeArtifacts: null } }),
   );
   const foreign = nativeDescriptor('e').packages[core];
+  assert.ok(foreign);
   assert.throws(
     () => selectNativeCoreRequest({ [core]: foreign.request }, nativeArtifacts),
     /differs from native descriptor/u,

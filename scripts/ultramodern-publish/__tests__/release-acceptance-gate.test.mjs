@@ -8,10 +8,12 @@ import {
 
 const repository = 'ultramodernjs/ultramodern.js';
 const version = '3.11.3-ultramodern.8';
+/** @param {string} [deprecated] */
 const packument = deprecated => ({
   'dist-tags': { latest: version },
   versions: { [version]: deprecated === undefined ? {} : { deprecated } },
 });
+/** @param {string} status @param {string | null} conclusion @param {{id?: number, path?: string, head_branch?: string, event?: string, created_at?: string}} [overrides] */
 const acceptance = (status, conclusion, overrides = {}) => ({
   id: 900,
   path: '.github/workflows/accept-bleedingdev-release.yml',
@@ -23,6 +25,7 @@ const acceptance = (status, conclusion, overrides = {}) => ({
   ...overrides,
 });
 
+/** @param {{npm?: {"dist-tags": {latest?: string}, versions?: ReturnType<typeof packument>["versions"]}, releases?: string[], acceptanceRuns?: ReturnType<typeof acceptance>[]}} [options] */
 function assess({
   npm = packument(),
   releases = [],
@@ -137,6 +140,7 @@ test('the gate reports active owner acceptance for the cohort at npm origin', as
 });
 
 test('only a missing npm package clears the gate on registry errors', async () => {
+  /** @param {number} status */
   const read = status =>
     readPreviousReleaseAcceptance(
       { GITHUB_REPOSITORY: repository },

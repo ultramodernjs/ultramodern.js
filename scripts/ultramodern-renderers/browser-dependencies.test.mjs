@@ -5,12 +5,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { resolveBrowserDependencyRoot } from './browser-dependencies.mjs';
 
-assert(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
-
+/** @param {import('node:test').TestContext} t */
 function graph(t, { transitive = false } = {}) {
-  const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'browser-resolution-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run through owned-temp-dir');
+
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'browser-resolution-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const owner = path.join(root, 'workspace/tests');
   const core = path.join(root, 'external-store/core');
@@ -29,6 +29,11 @@ function graph(t, { transitive = false } = {}) {
     path.join(core, 'index.cjs'),
     "throw new Error('Resolution must not execute browser package code');\n",
   );
+  /**
+   * @param {string} parent
+   * @param {string} name
+   * @param {string} target
+   */
   const link = (parent, name, target) => {
     const location = path.join(parent, 'node_modules', name);
     fs.mkdirSync(path.dirname(location), { recursive: true });

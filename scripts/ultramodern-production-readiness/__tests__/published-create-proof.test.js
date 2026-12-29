@@ -472,13 +472,13 @@ test('generated workspace commands cannot inherit release-age or trust policy ov
   ]) {
     assert.equal(childEnv[name], undefined);
   }
-  assert.equal(childEnv.PATH, runtimeEnv.PATH);
-  assert.equal(childEnv.npm_config_registry, runtimeEnv.npm_config_registry);
+  assert.equal(childEnv['PATH'], runtimeEnv.PATH);
+  assert.equal(childEnv['npm_config_registry'], runtimeEnv.npm_config_registry);
   assert.equal(
-    childEnv.pnpm_config_store_dir,
+    childEnv['pnpm_config_store_dir'],
     runtimeEnv.pnpm_config_store_dir,
   );
-  assert.equal(childEnv.pnpm_config_pm_on_fail, 'ignore');
+  assert.equal(childEnv['pnpm_config_pm_on_fail'], 'ignore');
 });
 
 test('source candidate trust exempts only the verified Modern cohort and never release age', async () => {

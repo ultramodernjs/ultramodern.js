@@ -19,6 +19,7 @@ const repoRoot = path.resolve(
 );
 
 /** Reads a prepared cohort with the size and digest of every packed file. */
+/** @param {string} manifestPath */
 export function readCohort(manifestPath) {
   const release = readReleaseManifest({ manifestPath });
   return {
@@ -48,8 +49,11 @@ export function readCohort(manifestPath) {
 }
 
 /** Records a physical package root, excluding nested dependency directories. */
+/** @param {string} directory */
 export function readInstalledPackageFiles(directory) {
+  /** @type {ReturnType<typeof fileEvidence>[]} */
   const files = [];
+  /** @param {string} current */
   const visit = current => {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       if (entry.isDirectory() && entry.name === 'node_modules') continue;
@@ -73,6 +77,8 @@ export function readInstalledPackageFiles(directory) {
 }
 
 /** Authenticates every package-owned file against its packed candidate. */
+/** @typedef {Pick<ReturnType<typeof readCohort>['artifacts'][number], 'sourceName' | 'targetName' | 'version' | 'files'>} InstalledArtifact */
+/** @param {string} directory @param {Pick<InstalledArtifact, 'targetName' | 'files'>} artifact */
 export function verifyInstalledPackage(directory, artifact) {
   const expected = new Map(artifact.files.map(file => [file.path, file]));
   const files = readInstalledPackageFiles(directory);
@@ -92,6 +98,7 @@ export function verifyInstalledPackage(directory, artifact) {
   return files;
 }
 
+/** @param {string} directory @param {InstalledArtifact} artifact */
 function compareInstalled(directory, artifact) {
   const real = fs.realpathSync(directory);
   assert(
@@ -102,6 +109,7 @@ function compareInstalled(directory, artifact) {
 }
 
 /** The nearest directory at or above `start` that holds `file`. */
+/** @param {string} start @param {string} file */
 function findUp(start, file) {
   for (let dir = start; ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, file))) return dir;
@@ -110,6 +118,7 @@ function findUp(start, file) {
 }
 
 /** Resolves `catalog:<name>` through the owning pnpm-workspace.yaml. */
+/** @param {string} appRoot @param {string} name @param {string} spec */
 function resolveCatalog(appRoot, name, spec) {
   if (!spec.startsWith('catalog:')) return spec;
   const workspace = parseYaml(
@@ -132,6 +141,7 @@ function resolveCatalog(appRoot, name, spec) {
  * Checks the app's direct cohort dependencies and every cohort copy in the
  * pnpm virtual store above it. Returns the number of installed copies checked.
  */
+/** @param {{appRoot:string, cohort:{artifacts:InstalledArtifact[]}}} options */
 export function checkInstalledCohort({ appRoot, cohort }) {
   const byTarget = new Map(
     cohort.artifacts.map(artifact => [artifact.targetName, artifact]),
@@ -139,6 +149,7 @@ export function checkInstalledCohort({ appRoot, cohort }) {
   const bySource = new Map(
     cohort.artifacts.map(artifact => [artifact.sourceName, artifact]),
   );
+  /** @type {{dependencies?:Record<string,string>, devDependencies?:Record<string,string>}} */
   const manifest = JSON.parse(
     fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8'),
   );
@@ -148,7 +159,7 @@ export function checkInstalledCohort({ appRoot, cohort }) {
     ...manifest.devDependencies,
   })) {
     const artifact = byTarget.get(name) ?? bySource.get(name);
-    if (!artifact) continue;
+    if (artifact === undefined) continue;
     assert.equal(
       resolveCatalog(appRoot, name, spec),
       name === artifact.targetName
@@ -169,7 +180,8 @@ export function checkInstalledCohort({ appRoot, cohort }) {
     for (const name of fs.readdirSync(scope)) {
       const artifact = byTarget.get(`@bleedingdev/${name}`);
       const directory = path.join(scope, name);
-      if (!artifact || fs.lstatSync(directory).isSymbolicLink()) continue;
+      if (artifact === undefined || fs.lstatSync(directory).isSymbolicLink())
+        continue;
       compareInstalled(directory, artifact);
       checked += 1;
     }

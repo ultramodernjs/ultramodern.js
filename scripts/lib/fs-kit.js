@@ -6,15 +6,23 @@ const path = require('node:path');
 
 const repoRoot = path.resolve(__dirname, '../..');
 
+/** @param {string} filePath */
 const readJsonFile = filePath => {
   const raw = fs.readFileSync(filePath, 'utf8');
   try {
     return JSON.parse(raw);
   } catch (error) {
-    throw new Error(`Failed to parse JSON in ${filePath}: ${error.message}`);
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Failed to parse JSON in ${filePath}: ${message}`);
   }
 };
 
+/**
+ * @param {string} filePath
+ * @param {unknown} value
+ * @param {{ atomic?: boolean }} [options]
+ * @returns {string}
+ */
 const writeJsonFile = (filePath, value, options = {}) => {
   const json = `${JSON.stringify(value, null, 2)}\n`;
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
