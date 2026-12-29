@@ -111,50 +111,48 @@ describe('test functional function', () => {
     ]);
   });
 
-  it('should generate route correctly', () => {
-    const baseRoute: ModernRoute = {
-      urlPath: '/foo',
-      isSPA: true,
-      isSSR: false,
-      entryName: 'foo',
-      isApi: false,
-      bundle: '',
-      entryPath: 'html/foo/index.html',
-    };
+  const baseRoute: ModernRoute = {
+    urlPath: '/foo',
+    isSPA: true,
+    isSSR: false,
+    entryName: 'foo',
+    isApi: false,
+    bundle: '',
+    entryPath: 'html/foo/index.html',
+  };
 
-    const route1 = makeRoute(baseRoute, '/baz');
-    expect(route1.output).toBe(path.normalize('html/foo/baz'));
-    expect(route1.urlPath).toBe('/foo/baz');
+  it.each(['posix', 'win32'] as const)(
+    'generates slash-separated route outputs from %s paths',
+    platform => {
+      const paths = path[platform];
+      const base = {
+        ...baseRoute,
+        entryPath: paths.normalize(baseRoute.entryPath),
+      };
+      for (const route of ['/baz', { url: '/baz' }]) {
+        expect(makeRoute(base, route)).toMatchObject({
+          output: 'html/foo/baz',
+          urlPath: '/foo/baz',
+        });
+      }
+      const custom = makeRoute(base, {
+        url: '/baz',
+        output: paths.normalize('html/baz.html'),
+      });
+      expect(custom.output).toBe('html/baz.html');
+    },
+  );
 
-    const route2 = makeRoute(baseRoute, { url: '/baz' });
-    expect(route2.urlPath).toBe('/foo/baz');
-    expect(route2.output).toBe(path.normalize('html/foo/baz'));
-
-    const route3 = makeRoute(baseRoute, {
-      url: '/baz',
-      output: 'html/baz.html',
+  it('lets route headers override the entry defaults', () => {
+    const headers = { ua: 'mobile' };
+    expect(makeRoute(baseRoute, { url: '/baz' }, headers).headers).toEqual({
+      ua: 'mobile',
     });
-    expect(route3.output).toBe(path.normalize('html/baz.html'));
-
-    const route4 = makeRoute(
+    const custom = makeRoute(
       baseRoute,
-      {
-        url: '/baz',
-      },
-      { ua: 'mobile' },
+      { url: '/baz', headers: { ua: 'pc' } },
+      headers,
     );
-    expect(route4.headers).toEqual({ ua: 'mobile' });
-
-    const route5 = makeRoute(
-      baseRoute,
-      {
-        url: '/baz',
-        headers: {
-          ua: 'pc',
-        },
-      },
-      { ua: 'mobile' },
-    );
-    expect(route5.headers).toEqual({ ua: 'pc' });
+    expect(custom.headers).toEqual({ ua: 'pc' });
   });
 });
