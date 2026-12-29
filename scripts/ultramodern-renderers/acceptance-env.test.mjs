@@ -37,10 +37,9 @@ const cohort = [`${targetName}@${version}`];
 
 /** @param {import('node:test').TestContext} t */
 function fixture(t) {
-  assert(process.env['OWNED_TEMP_DIR'], 'Run through owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'renderer-trust-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run through owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'renderer-trust-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const userConfigPath = path.join(root, '.npmrc');
   fs.writeFileSync(userConfigPath, '');

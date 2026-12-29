@@ -278,7 +278,7 @@ describe('native router glue', () => {
     ).toBeInstanceOf(DataProtocolError);
   });
 
-  it('deferred values stay native promises for loading and serialization', async () => {
+  it('deferred values stay native promises for loading and serialization', () => {
     const deferred = Promise.resolve('later');
     const outcome: DataOutcome = {
       kind: 'deferred',
@@ -296,7 +296,7 @@ describe('native router glue', () => {
     ok(value.later instanceof Promise);
     expect(value.now).toBe('ready');
     expect(value.later).toBe(deferred);
-    await expect(value.later).resolves.toBe('later');
+    return expect(value.later).resolves.toBe('later');
   });
 
   it('validates the filesystem shape before native factories run', () => {

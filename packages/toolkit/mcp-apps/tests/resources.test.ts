@@ -418,10 +418,10 @@ describe('view page URLs', () => {
     '/with space',
     'javascript:alert(1)',
     'https://user:pass@app.example/',
-  ])('rejects ambiguous or unsupported entry URL %s', async url => {
+  ])('rejects ambiguous or unsupported entry URL %s', url => {
     const value = manifest();
     value.views = { home: { entry: 'main', url, ui: {} } };
-    await expect(resolve(value)).rejects.toThrow();
+    return expect(resolve(value)).rejects.toThrow();
   });
 
   it.each([

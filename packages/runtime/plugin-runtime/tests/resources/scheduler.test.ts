@@ -543,9 +543,9 @@ describe('stagedImport scheduling', () => {
 
   it.each(['critical', 'viewport', 'interaction', 'notConfigured'])(
     'resolves ready() of %s, which has no order',
-    async stage => {
+    stage => {
       const scheduler = start([{ c: manual, s: { visible: ['v'] } }]);
-      await expect(scheduler.whenDone(stage)).resolves.toBeUndefined();
+      return expect(scheduler.whenDone(stage)).resolves.toBeUndefined();
     },
   );
 

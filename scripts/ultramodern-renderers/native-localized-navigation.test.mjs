@@ -135,15 +135,10 @@ for (const [name, change] of Object.entries(changes))
   });
 
 test('derives distinct Solid and Octane tuples from verified packed requests and exact archive bytes', t => {
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Run filesystem controls through owned-temp-dir',
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run filesystem controls through owned-temp-dir');
   const directory = fs.mkdtempSync(
-    path.join(
-      fs.realpathSync(process.env['OWNED_TEMP_DIR']),
-      'navigation-input-controls-',
-    ),
+    path.join(fs.realpathSync(ownedTempDir), 'navigation-input-controls-'),
   );
   t.after(() => fs.rmSync(directory, { recursive: true }));
   // Octane admission reads only the typed producer descriptor; fabricated
@@ -319,12 +314,10 @@ test('derives distinct Solid and Octane tuples from verified packed requests and
 
 /** @param {import('node:test').TestContext} t */
 function controlDirectory(t) {
-  assert(process.env['OWNED_TEMP_DIR']);
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir);
   const directory = fs.mkdtempSync(
-    path.join(
-      fs.realpathSync(process.env['OWNED_TEMP_DIR']),
-      'navigation-runtime-controls-',
-    ),
+    path.join(fs.realpathSync(ownedTempDir), 'navigation-runtime-controls-'),
   );
   t.after(() => fs.rmSync(directory, { recursive: true }));
   return directory;

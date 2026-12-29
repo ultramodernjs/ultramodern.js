@@ -97,7 +97,7 @@ describe('data-platform public codec boundaries', () => {
     ['Text/Plain; Charset=UTF-8', 'plain body', 'plain body'],
   ])(
     'parses case-insensitive %s responses through the public transport',
-    async (contentType, body, expected) => {
+    (contentType, body, expected) => {
       const transport = createDataBatchTransport({
         maxBatchSize: 1,
         fetch: async () =>
@@ -106,7 +106,7 @@ describe('data-platform public codec boundaries', () => {
           }),
       });
 
-      await expect(transport('https://service.test/value')).resolves.toEqual(
+      return expect(transport('https://service.test/value')).resolves.toEqual(
         expected,
       );
     },

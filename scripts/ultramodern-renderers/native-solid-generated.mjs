@@ -128,11 +128,9 @@ export async function runPackedGeneratedSolidProof(context) {
     binding,
     'Generated Solid proof used another cohort',
   );
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Generated Solid proof requires an owned release run',
-  );
-  const leaseRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Generated Solid proof requires an owned release run');
+  const leaseRoot = fs.realpathSync(ownedTempDir);
   const appRoot = fs.realpathSync(context.consumerRoot);
   confinedPath(leaseRoot, path.relative(leaseRoot, appRoot));
   const receiptPath = path.resolve(context.receiptPath);

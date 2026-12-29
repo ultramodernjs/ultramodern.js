@@ -243,10 +243,10 @@ test.each([
     'active postprocessor',
     (wire: object) => Reflect.set(wire, 'options', { postProcess: ['custom'] }),
   ],
-])('invalid %s fails before creating a context', async (_name, change) => {
+])('invalid %s fails before creating a context', (_name, change) => {
   const wire = captureOctaneI18nSnapshot(context());
   change(wire);
-  await expect(restoreOctaneI18nSnapshot(wire)).rejects.toThrow();
+  return expect(restoreOctaneI18nSnapshot(wire)).rejects.toThrow();
 });
 
 test('aborted context restoration stops before allocation', () => {

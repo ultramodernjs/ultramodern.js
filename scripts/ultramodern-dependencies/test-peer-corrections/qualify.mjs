@@ -369,12 +369,14 @@ if (
   process.argv[1] !== '' &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
+  const workDirectory = process.env['OWNED_TEMP_DIR'];
+  const storeDirectory = process.env['PEER_CORRECTIONS_STORE'];
   assert(
-    process.env['OWNED_TEMP_DIR'] && process.env['PEER_CORRECTIONS_STORE'],
+    workDirectory && storeDirectory,
     'set OWNED_TEMP_DIR and external PEER_CORRECTIONS_STORE',
   );
   await qualifyPeerCorrections({
-    workDirectory: process.env['OWNED_TEMP_DIR'],
-    toolchain: { storeDirectory: process.env['PEER_CORRECTIONS_STORE'] },
+    workDirectory,
+    toolchain: { storeDirectory },
   });
 }

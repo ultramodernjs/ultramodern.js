@@ -8,12 +8,10 @@ import { retainFeatureEvidence } from './retain-feature-evidence.mjs';
 
 /** @param {import('node:test').TestContext} t */
 function fixture(t) {
-  assert(process.env['OWNED_TEMP_DIR'], 'Run through owned-temp-dir');
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run through owned-temp-dir');
   const workRoot = fs.mkdtempSync(
-    path.join(
-      fs.realpathSync(process.env['OWNED_TEMP_DIR']),
-      'renderer-features-',
-    ),
+    path.join(fs.realpathSync(ownedTempDir), 'renderer-features-'),
   );
   const root = path.join(workRoot, 'logs');
   fs.mkdirSync(root);

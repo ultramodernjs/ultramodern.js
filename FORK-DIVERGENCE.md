@@ -1140,6 +1140,11 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the original stage readiness assertion to Rstest so each synchronous setup waits for the scheduler without a second async callback.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/adapters/connectMiddleware.test.ts","owner":"bleedingdev","reason":"2026-12-29: Verify that a delayed middleware error rejects with the original error and never dispatches the downstream handler in either Connect adapter.","dispositions":["inline-patch"]},
+    {"path":"packages/server/server/tests/reloadManager.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the existing pending release directly from the disposal mock while verifying that retiring the handle shares one disposal operation.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/tests/manifest-cache.test.ts","owner":"bleedingdev","reason":"2026-12-29: Give remote manifests and parse-spy inputs distinct identities from the test directory and an invocation number, independent of random UUIDs.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/tests/resources.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return each invalid entry URL rejection assertion to the test runner so failure and settlement remain attached to that URL case.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/plugins/ssrCacheSharing.test.ts","owner":"bleedingdev","reason":"2026-12-29: Start the mocked SSR cache clock at a fixed instant so stale refresh sharing depends only on the tested lifetime and not the host clock.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/ssr/nossr.test.tsx","owner":"bleedingdev","reason":"2026-12-29: Assert the synchronous static fallback render in the test call itself without creating an unrelated promise.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/ssr/utils.test.ts","owner":"bleedingdev","reason":"2026-12-29: Keep attribute serialization assertions synchronous so failures surface directly at string conversion.","dispositions":["inline-patch"]},
@@ -4584,6 +4589,11 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts` | bleedingdev | 2026-12-29: Return the original stage readiness assertion to Rstest so each synchronous setup waits for the scheduler without a second async callback. | `inline-patch` |
+| `packages/server/core/tests/adapters/connectMiddleware.test.ts` | bleedingdev | 2026-12-29: Verify that a delayed middleware error rejects with the original error and never dispatches the downstream handler in either Connect adapter. | `inline-patch` |
+| `packages/server/server/tests/reloadManager.test.ts` | bleedingdev | 2026-12-29: Return the existing pending release directly from the disposal mock while verifying that retiring the handle shares one disposal operation. | `inline-patch` |
+| `packages/toolkit/mcp-apps/tests/manifest-cache.test.ts` | bleedingdev | 2026-12-29: Give remote manifests and parse-spy inputs distinct identities from the test directory and an invocation number, independent of random UUIDs. | `inline-patch` |
+| `packages/toolkit/mcp-apps/tests/resources.test.ts` | bleedingdev | 2026-12-29: Return each invalid entry URL rejection assertion to the test runner so failure and settlement remain attached to that URL case. | `inline-patch` |
 | `packages/server/core/tests/plugins/ssrCacheSharing.test.ts` | bleedingdev | 2026-12-29: Start the mocked SSR cache clock at a fixed instant so stale refresh sharing depends only on the tested lifetime and not the host clock. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/ssr/nossr.test.tsx` | bleedingdev | 2026-12-29: Assert the synchronous static fallback render in the test call itself without creating an unrelated promise. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/ssr/utils.test.ts` | bleedingdev | 2026-12-29: Keep attribute serialization assertions synchronous so failures surface directly at string conversion. | `inline-patch` |

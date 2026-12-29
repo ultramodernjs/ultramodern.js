@@ -9,7 +9,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerOwnedRoot } from '../ultramodern-production-readiness/react-rsc-worker-proof/lifecycle.mjs';
 
 // owned-temp-dir --run router-core-mask -- node --conditions=development --test scripts/ultramodern-supply/router-core-mask.test.mjs
-assert(process.env['OWNED_TEMP_DIR'], 'Run through owned-temp-dir');
+const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+assert(ownedTempDir, 'Run through owned-temp-dir');
 assert(
   process.execArgv.includes('--conditions=development'),
   'Use --conditions=development so the published router can exercise native document navigation in Node',
@@ -29,9 +30,7 @@ const typescript =
     );
     return path.resolve(path.dirname(manifestPath), manifest.bin.tsc);
   })();
-const directory = fs.mkdtempSync(
-  path.join(process.env['OWNED_TEMP_DIR'], 'router-core-mask-'),
-);
+const directory = fs.mkdtempSync(path.join(ownedTempDir, 'router-core-mask-'));
 const owner = `router-core-mask-${process.pid}`;
 const artifacts = new Map();
 const modules = new Map();

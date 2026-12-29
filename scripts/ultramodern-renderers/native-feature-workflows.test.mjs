@@ -66,15 +66,10 @@ for (const [mode, failures] of scenarios)
   for (const failure of failures)
     test(`${mode} feature command preserves ${failure} result and retires only staged native archives`, t => {
       // Only the shell wiring is executed: fabricated mise commands never qualify archives or a consumer.
-      assert(
-        process.env['OWNED_TEMP_DIR'],
-        'Run filesystem controls through owned-temp-dir',
-      );
+      const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+      assert(ownedTempDir, 'Run filesystem controls through owned-temp-dir');
       const root = fs.mkdtempSync(
-        path.join(
-          fs.realpathSync(process.env['OWNED_TEMP_DIR']),
-          'native-workflow-control-',
-        ),
+        path.join(fs.realpathSync(ownedTempDir), 'native-workflow-control-'),
       );
       t.after(() => fs.rmSync(root, { recursive: true }));
       const browserExecutable = path.join(root, 'fixed-chrome');

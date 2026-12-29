@@ -548,11 +548,9 @@ export async function readPackedNativeFederationContext(filename, renderer) {
     renderer,
     'Packed native MF context selects another renderer',
   );
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Packed native MF must run through owned-temp-dir',
-  );
-  const workRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Packed native MF must run through owned-temp-dir');
+  const workRoot = fs.realpathSync(ownedTempDir);
   const consumerRoot = fs.realpathSync(input.consumerRoot);
   const release = readReleaseManifest({ manifestPath: input.manifestPath });
   const cohort = readCohort(release.manifestPath);
@@ -1074,11 +1072,9 @@ export async function runPackedNativeFederationProof({
     ),
 }) {
   assert(['solid', 'octane'].includes(renderer));
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Run packed native MF through owned-temp-dir',
-  );
-  const leaseRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run packed native MF through owned-temp-dir');
+  const leaseRoot = fs.realpathSync(ownedTempDir);
   assert(
     inside(leaseRoot, workDir),
     'Packed MF work must belong to the release run',

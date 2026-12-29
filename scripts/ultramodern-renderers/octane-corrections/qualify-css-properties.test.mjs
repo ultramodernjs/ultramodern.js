@@ -12,7 +12,8 @@ import { qualifyCSSProperties } from './qualify-css-properties.mjs';
 // OCTANE_CSS_CONSUMER, OCTANE_CSSTYPE_3_2_3, OCTANE_CSSTYPE_3_2_4.
 // The consumer must resolve octane, @types/react and typescript/unstable/sync.
 test('the source-only CSS correction passes real complete declarations across csstype identities', async t => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Run inside owned-temp-dir');
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run inside owned-temp-dir');
   /** @param {string | undefined} directory */
   const installedPath = directory => {
     assert(directory);
@@ -51,9 +52,7 @@ test('the source-only CSS correction passes real complete declarations across cs
   // Reverse the known correction for the fail-before mutation even after adoption.
   const original = installed.replace(after, before);
   assert(original.includes(before));
-  const work = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'css-source-proof-'),
-  );
+  const work = fs.mkdtempSync(path.join(ownedTempDir, 'css-source-proof-'));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
   const source = path.join(work, 'packages/octane/src/jsx-runtime.d.ts');
   fs.mkdirSync(path.dirname(source), { recursive: true });

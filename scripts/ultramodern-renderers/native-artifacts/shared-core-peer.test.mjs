@@ -7,10 +7,9 @@ import { completedRecipes } from './recipes.mjs';
 import { applyExactPatch } from './reconstruct.mjs';
 
 test('actual reconstructed production adapter requires one exact application core before admission', t => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'adapter-manifest-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Use owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'adapter-manifest-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   // Apply the selected production manifest hunk to the exact npm manifest.
   // Regeneration authenticates this fixture against the pinned upstream archive;

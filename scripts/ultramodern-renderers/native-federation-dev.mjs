@@ -336,11 +336,9 @@ export async function runPackedNativeFederationDevProof(context) {
   );
   const receiptPath = path.resolve(context.receiptPath);
   const log = path.resolve(context.log);
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Dev refresh evidence requires an owned release run.',
-  );
-  const leaseRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Dev refresh evidence requires an owned release run.');
+  const leaseRoot = fs.realpathSync(ownedTempDir);
   for (const filename of [receiptPath, log]) {
     assert(
       !outside(leaseRoot, filename),

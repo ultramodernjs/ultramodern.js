@@ -401,12 +401,10 @@ for (const [name, corrupt] of corruptions)
   });
 
 test('source and published required-feature commands require native inputs before cohort validation', () => {
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Run the CLI control through owned-temp-dir',
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run the CLI control through owned-temp-dir');
   const work = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'native-dev-release-cli-'),
+    path.join(ownedTempDir, 'native-dev-release-cli-'),
   );
   try {
     for (const mode of ['source', 'published']) {

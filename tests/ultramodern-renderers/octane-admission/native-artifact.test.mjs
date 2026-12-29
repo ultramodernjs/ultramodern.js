@@ -79,10 +79,9 @@ test('descriptor plan preserves supplied owning requests and rejects stale or in
 });
 
 test('unpublished producer stops live admission before any package can be accepted', async () => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Run inside owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'unpublished-native-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run inside owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'unpublished-native-'));
   try {
     const { descriptor } = fixture();
     const plan = await nativeAdmissionPlan({ descriptor, workspacePath });
@@ -109,10 +108,9 @@ test('unpublished producer stops live admission before any package can be accept
 });
 
 test('live admission cannot accept bare latest registry versions without the owning descriptor', async () => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Run inside owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'native-admission-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run inside owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'native-admission-'));
   try {
     fs.writeFileSync(
       path.join(root, 'package.json'),

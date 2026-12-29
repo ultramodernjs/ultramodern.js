@@ -378,7 +378,7 @@ describe('tanstack rsc runtime helpers', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  test('rethrows matched route errors from the decoded payload', async () => {
+  test('rethrows matched route errors from the decoded payload', () => {
     const routeError = new Error('route loader failed');
     const payload = {
       type: 'render',
@@ -394,7 +394,7 @@ describe('tanstack rsc runtime helpers', () => {
     );
     __setTanstackRscPayloadDecoderForTests(async () => payload);
 
-    await expect(
+    return expect(
       loadTanstackRscRouteData({
         loadClientData: async () => ({ fallback: true }),
         request: new Request('http://localhost/broken'),
@@ -447,7 +447,7 @@ describe('tanstack rsc runtime helpers', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test('rethrows serialized notFound payload errors for the matched route', async () => {
+  test('rethrows serialized notFound payload errors for the matched route', () => {
     const payload = {
       type: 'render',
       actionData: null,
@@ -466,7 +466,7 @@ describe('tanstack rsc runtime helpers', () => {
     );
     __setTanstackRscPayloadDecoderForTests(async () => payload);
 
-    await expect(
+    return expect(
       loadTanstackRscRouteData({
         loadClientData: async () => ({ fallback: true }),
         request: new Request('http://localhost/missing'),
