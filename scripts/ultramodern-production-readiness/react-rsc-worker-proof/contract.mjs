@@ -12,6 +12,8 @@ import {
   readVerifiedPackageArtifactBytes,
   verifySidecarArtifacts,
 } from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs';
+import { validateDescriptor as validateNative } from '../../ultramodern-renderers/native-artifacts/protocol.mjs';
+import { supportProtocol } from '../../ultramodern-support-artifacts/admitted-cohort.mjs';
 
 export { confinedPath, fileEvidence, sha256 };
 
@@ -299,17 +301,46 @@ export function releaseConsumerInputs(release, template) {
   exactPackages['react-server-dom-rspack'] = rsc;
   exactPackages['rsbuild-plugin-rsc'] =
     manifest.devDependencies['rsbuild-plugin-rsc'];
-  for (const [name, version] of Object.entries({
-    '@tanstack/react-router':
-      tanstack.packageJson.dependencies?.['@tanstack/react-router'],
-    '@tanstack/router-core':
-      tanstack.packageJson.dependencies?.['@tanstack/router-core'],
-    'react-router': runtime.packageJson.dependencies?.['react-router'],
+  // The host supplies TanStack peers. The version alone would install the
+  // registry build instead of the corrected archive used by generated apps.
+  const metadata = create.packageJson['ultramodern'];
+  const adapter = tanstack.packageJson['ultramodern'];
+  assert(
+    metadata !== null &&
+      typeof metadata === 'object' &&
+      'supportArtifacts' in metadata &&
+      'nativeArtifacts' in metadata,
+  );
+  assert(
+    adapter !== null &&
+      typeof adapter === 'object' &&
+      'supportArtifacts' in adapter &&
+      'nativeArtifacts' in adapter,
+  );
+  const support = supportProtocol.validateDescriptor(metadata.supportArtifacts);
+  const native = validateNative(metadata.nativeArtifacts);
+  assert.deepEqual(adapter.supportArtifacts, support);
+  assert.deepEqual(adapter.nativeArtifacts, native);
+  for (const [name, artifact] of Object.entries({
+    '@tanstack/react-router': support.packages['@tanstack/react-router'],
+    '@tanstack/router-core': native.packages['@tanstack/router-core'],
   })) {
-    const pin = exact(version, name);
-    manifest.dependencies[name] = pin;
+    const pin = exact(tanstack.packageJson.peerDependencies?.[name], name);
+    assert(artifact !== undefined);
+    assert.equal(
+      pin,
+      artifact.version,
+      `${name} peer does not match the admitted archive`,
+    );
+    manifest.dependencies[name] = artifact.request;
     exactPackages[name] = pin;
   }
+  const router = exact(
+    runtime.packageJson.dependencies?.['react-router'],
+    'react-router',
+  );
+  manifest.dependencies['react-router'] = router;
+  exactPackages['react-router'] = router;
   /** @type {Pins} */
   const overrides = {};
   /** @type {{name:string,dependencies?:Pins,optionalDependencies?:Pins}[]} */
