@@ -126,7 +126,7 @@ function runBash(script, { cwd, env }) {
   const result = spawnSync(
     'bash',
     ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script],
-    { cwd, env: { PATH: process.env['PATH'], ...env }, encoding: 'utf8' },
+    { cwd, env, encoding: 'utf8' },
   );
   assert.ifError(result.error);
   return result;
@@ -187,6 +187,7 @@ function runQualifyStep(
   t,
   { selected = candidate, pluginChanged = false, pnpmVersion = '12.31.0' } = {},
 ) {
+  const baseEnv = { PATH: process.env['PATH'] };
   const cwd = fs.mkdtempSync(
     path.join(
       process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
@@ -263,7 +264,7 @@ export async function qualifyRuntimePair(options) {
   const result = runBash(scriptOf(stepNamed(names.qualify)), {
     cwd,
     env: {
-      PATH: `${bin}${path.delimiter}${process.env['PATH']}`,
+      PATH: `${bin}${path.delimiter}${baseEnv.PATH}`,
       RUNNER_TEMP: cwd,
       OCTANE_CANDIDATE: selected,
     },
@@ -284,6 +285,7 @@ export async function qualifyRuntimePair(options) {
   );
   return {
     result,
+    baseEnv,
     cwd,
     files,
     generatedOctane,
@@ -447,6 +449,7 @@ function runReceipt(t, selected = candidate, env = {}) {
   const result = runBash(scriptOf(stepNamed(names.receipt)), {
     cwd,
     env: {
+      ...qualification.baseEnv,
       HANDOFF_DIR: handoff,
       OCTANE_CANDIDATE: selected,
       SOURCE_SHA: 'a'.repeat(40),

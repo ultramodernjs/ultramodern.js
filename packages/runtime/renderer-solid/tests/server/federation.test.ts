@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function createHost(
-  loadRemote: (id: string) => Promise<unknown>,
+  loadRemote?: (id: string) => Promise<unknown>,
   name = 'host',
   publicPath = 'http://remote.test/',
 ) {
@@ -52,7 +52,8 @@ function createHost(
       }),
     },
   };
-  rstest.spyOn(instance, 'loadRemote').mockImplementation(loadRemote);
+  const load = rstest.spyOn(instance, 'loadRemote');
+  if (loadRemote !== undefined) load.mockImplementation(loadRemote);
   const binding: NativeFederationBinding = {
     instance: () => instance,
     hydrationModule: 'static/js/federation-hydration.test.js',
@@ -180,7 +181,7 @@ describe('federated Solid components on the server', () => {
   });
 
   test('retains separate asset captures for repeated loads in one response and isolates other responses', () => {
-    const host = createHost(async () => null);
+    const host = createHost();
     const scope = createFederationScope(host.binding)!;
     const otherScope = createFederationScope(host.binding)!;
     const firstAssets = { js: ['first.js'], css: ['first.css'] };
@@ -215,6 +216,7 @@ describe('federated Solid components on the server', () => {
       css: ['second.css'],
     });
     expect(otherManifest.resolve!(first)).toBeNull();
+    expect(host.instance.loadRemote).not.toHaveBeenCalled();
   });
 
   test('load the remote again on a later request after a failure', async () => {

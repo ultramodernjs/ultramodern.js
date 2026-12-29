@@ -1,6 +1,7 @@
 import { fs } from '@modern-js/utils';
 import os from 'os';
 import path from 'path';
+import type { ClientGenerationIntegration } from '../src/utils/client-generator/generate';
 import clientGenerator, {
   buildClientTypeFacade,
   readDirectoryFiles,
@@ -248,6 +249,9 @@ describe('BFF extension artifact publication', () => {
     'entry.txt',
   ])('rejects invalid artifact source path %s', async sourcePath => {
     const { appDir, options, generation } = await fixture();
+    const beforePublish = rstest
+      .fn<ClientGenerationIntegration['beforePublish']>()
+      .mockResolvedValue(undefined);
     try {
       await expect(
         clientGenerator(options, {
@@ -256,9 +260,10 @@ describe('BFF extension artifact publication', () => {
             ...context,
             additionalArtifacts: [{ sourcePath, code: '', declaration: '' }],
           }),
-          beforePublish: async () => {},
+          beforePublish,
         }),
       ).rejects.toThrow('Invalid BFF client artifact source path');
+      expect(beforePublish).not.toHaveBeenCalled();
     } finally {
       await fs.remove(appDir);
     }
@@ -266,6 +271,9 @@ describe('BFF extension artifact publication', () => {
 
   test('rejects duplicate generated export/output identities before publishing', async () => {
     const { appDir, options, generation } = await fixture();
+    const beforePublish = rstest
+      .fn<ClientGenerationIntegration['beforePublish']>()
+      .mockRejectedValue(new Error('must not reach publisher'));
     try {
       await expect(
         clientGenerator(options, {
@@ -278,11 +286,10 @@ describe('BFF extension artifact publication', () => {
               declaration: '',
             })),
           }),
-          beforePublish: async () => {
-            throw new Error('must not reach publisher');
-          },
+          beforePublish,
         }),
       ).rejects.toThrow('BFF client artifact collision');
+      expect(beforePublish).not.toHaveBeenCalled();
       expect(
         (await fs.readJSON(path.join(appDir, 'package.json'))).exports,
       ).toBeUndefined();
@@ -316,6 +323,9 @@ describe('BFF extension artifact publication', () => {
 
   test('extension failures propagate and cannot replace generation identity', async () => {
     const { appDir, options, generation } = await fixture();
+    const beforePublish = rstest
+      .fn<ClientGenerationIntegration['beforePublish']>()
+      .mockResolvedValue(undefined);
     try {
       await expect(
         clientGenerator(options, {
@@ -323,9 +333,10 @@ describe('BFF extension artifact publication', () => {
           modifyArtifacts: async () => {
             throw new Error('extension rejected');
           },
-          beforePublish: async () => {},
+          beforePublish,
         }),
       ).rejects.toThrow('extension rejected');
+      expect(beforePublish).not.toHaveBeenCalled();
       await expect(
         clientGenerator(options, {
           generation,
@@ -333,9 +344,10 @@ describe('BFF extension artifact publication', () => {
             ...context,
             generation: { ...generation },
           }),
-          beforePublish: async () => {},
+          beforePublish,
         }),
       ).rejects.toThrow('generation identity');
+      expect(beforePublish).not.toHaveBeenCalled();
     } finally {
       await fs.remove(appDir);
     }

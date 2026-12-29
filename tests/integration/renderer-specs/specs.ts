@@ -73,19 +73,21 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
   const { renderer } = options;
   const notFoundMarker =
     options.notFoundMarker ?? 'data-testid="native-not-found"';
-  const appDir = process.env['RENDERER_TARGET_DIR'] ?? options.appDir;
+  const targetDir = process.env['RENDERER_TARGET_DIR'];
+  const appDir = targetDir ?? options.appDir;
   const modernBin = process.env['RENDERER_TARGET_BIN'] ?? workspaceBin;
+  const deployDir = process.env['RENDERER_NODE_DEPLOY_DIR'];
+  const deployBin = process.env['RENDERER_NODE_DEPLOY_BIN'];
   if (
     renderer !== 'react' &&
-    Boolean(process.env['RENDERER_TARGET_DIR']) &&
-    (!Boolean(process.env['RENDERER_NODE_DEPLOY_DIR']) ||
-      !Boolean(process.env['RENDERER_NODE_DEPLOY_BIN']))
+    Boolean(targetDir) &&
+    (!Boolean(deployDir) || !Boolean(deployBin))
   )
     throw new Error(
       'Packed native specs require RENDERER_NODE_DEPLOY_DIR and RENDERER_NODE_DEPLOY_BIN for an ordinary packed deployment fixture',
     );
-  const nodeDeployDir = process.env['RENDERER_NODE_DEPLOY_DIR'] ?? appDir;
-  const nodeDeployBin = process.env['RENDERER_NODE_DEPLOY_BIN'] ?? modernBin;
+  const nodeDeployDir = deployDir ?? appDir;
+  const nodeDeployBin = deployBin ?? modernBin;
   const spec = (
     name: SpecName,
     body: () => Promise<void>,

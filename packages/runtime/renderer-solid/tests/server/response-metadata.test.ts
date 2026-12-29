@@ -387,7 +387,7 @@ describe('native Solid response metadata before session commit', () => {
         view: () => {
           httpStatus(status);
           onCleanup(() => cleanup++);
-          const value = createMemo(async () => future);
+          const value = createMemo(() => future);
           return createComponent(Loading, {
             fallback: ssr('<p>pending</p>'),
             get children() {

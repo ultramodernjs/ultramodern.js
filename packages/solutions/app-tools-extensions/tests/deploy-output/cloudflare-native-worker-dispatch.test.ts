@@ -505,16 +505,17 @@ describe.each(['solid', 'octane'] as const)(
 
     it('serves static assets without the native bundle', async () => {
       const served: string[] = [];
+      const loadBundle = rstest
+        .fn<() => Promise<WorkerModule>>()
+        .mockRejectedValue(
+          new Error('asset requests must not import the SSR bundle'),
+        );
       const worker = emittedWorker(
         {
           rendererIdentities: { main: identity(renderer) },
           nativeRenderer: nativeResources(renderer),
         },
-        {
-          [route.worker]: async () => {
-            throw new Error('asset requests must not import the SSR bundle');
-          },
-        },
+        { [route.worker]: loadBundle },
       );
       const response = await worker.fetch(
         new Request('https://example.com/static/js/main.js'),
@@ -523,6 +524,7 @@ describe.each(['solid', 'octane'] as const)(
       expect(response.status).toBe(200);
       await expect(response.text()).resolves.toBe('asset:/static/js/main.js');
       expect(served).toEqual(['/static/js/main.js']);
+      expect(loadBundle).not.toHaveBeenCalled();
     });
 
     it('turns a pre-commit native failure into a controlled 500', async () => {
@@ -560,13 +562,14 @@ describe.each(['solid', 'octane'] as const)(
     });
 
     it('rejects a native route whose build has no worker resources', async () => {
+      const loadBundle = rstest
+        .fn<() => Promise<WorkerModule>>()
+        .mockRejectedValue(
+          new Error('missing resources must not import the bundle'),
+        );
       const worker = emittedWorker(
         { rendererIdentities: { main: identity(renderer) } },
-        {
-          [route.worker]: async () => {
-            throw new Error('missing resources must not import the bundle');
-          },
-        },
+        { [route.worker]: loadBundle },
       );
       const response = await worker.fetch(new Request('https://example.com/'), {
         ASSETS: assetBinding(),
@@ -576,6 +579,7 @@ describe.each(['solid', 'octane'] as const)(
         code: 'missing-native-renderer-resources',
         entryName: 'main',
       });
+      expect(loadBundle).not.toHaveBeenCalled();
     });
   },
 );

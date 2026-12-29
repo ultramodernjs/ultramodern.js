@@ -240,15 +240,10 @@ export async function verifyPackedSupportInputs({
     : new Set(owningPackages.flatMap(owner => owner.supportPackages));
   assert(selected.size, 'Selected packed support owners required');
   signal?.throwIfAborted();
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Verify support inputs through owned-temp-dir',
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Verify support inputs through owned-temp-dir');
   const scratch = fs.mkdtempSync(
-    path.join(
-      fs.realpathSync(process.env['OWNED_TEMP_DIR']),
-      'support-consumer-',
-    ),
+    path.join(fs.realpathSync(ownedTempDir), 'support-consumer-'),
   );
   try {
     const packages = admittedSupportPackages();
