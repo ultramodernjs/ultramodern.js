@@ -48,6 +48,8 @@ export default defineConfig(presetUltramodern({
   output: { ssg: true },
   plugins: [ssgPlugin()],
 }));\n`,
+    'src/routes/layout.tsx': `import { Outlet } from '@modern-js/runtime/router';
+export default function Layout() { return <main><Outlet /></main>; }\n`,
     'src/routes/page.tsx':
       'export default function Home() { return <h1>Independent site</h1>; }\n',
   };
