@@ -21,10 +21,9 @@ import {
 const here = import.meta.dirname;
 /** @param {import('node:test').TestContext} t */
 const temporary = t => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'adapter-candidate-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Use owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'adapter-candidate-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 };

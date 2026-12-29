@@ -14,10 +14,9 @@ import { applyExactPatch, packFiles, reconstruct } from './reconstruct.mjs';
 
 /** @param {import('node:test').TestContext} t */
 function root(t) {
-  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir');
-  const directory = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'native-producer-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Use owned-temp-dir');
+  const directory = fs.mkdtempSync(path.join(ownedTempDir, 'native-producer-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   return directory;
 }

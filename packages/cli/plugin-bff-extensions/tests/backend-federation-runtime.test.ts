@@ -513,7 +513,7 @@ module.exports = {
     ]);
   });
 
-  test('rejects a backend expose without strict Effect metadata', async () => {
+  test('rejects a backend expose without strict Effect metadata', () => {
     const remote: BackendFederationRemote = {
       name: 'verticalNonStrictBackend',
       entry: 'service:verticalNonStrictBackend',
@@ -541,7 +541,7 @@ module.exports = {
       ],
     });
 
-    await expect(
+    return expect(
       loadBackendFederatedEffectApi({
         expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
         hostName: 'nonStrictBackendHost',
@@ -1046,7 +1046,7 @@ describe('caller-pinned backend federation regressions', () => {
     { unitId: 'catalog@21', build: 'another-build' },
   ])(
     'rejects missing or drifting executed identity independently of pinned remote identity: %j',
-    async compatibility => {
+    compatibility => {
       const module = strictEffectApiModule();
       const pinned = createPinnedBackendRuntime({
         module: {
@@ -1057,7 +1057,7 @@ describe('caller-pinned backend federation regressions', () => {
           },
         },
       });
-      await expect(
+      return expect(
         loadBackendFederatedEffectApi({
           expected: { unitId: 'catalog@21', buildMarker: 'catalog-build-123' },
           ...pinned,

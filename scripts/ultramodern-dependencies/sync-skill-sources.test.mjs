@@ -18,10 +18,9 @@ const template = fileURLToPath(
 );
 
 test('sync preserves selection/private config, copies exact bytes/license, removes stale files and is idempotent', () => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Run tests through owned-temp-dir');
-  const temp = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'skill-test-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run tests through owned-temp-dir');
+  const temp = fs.mkdtempSync(path.join(ownedTempDir, 'skill-test-'));
   try {
     const workspace = path.join(temp, 'workspace');
     fs.mkdirSync(path.join(workspace, '.codex'), { recursive: true });

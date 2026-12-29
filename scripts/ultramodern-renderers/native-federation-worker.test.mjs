@@ -88,13 +88,9 @@ test('Worker manifests preserve complete direct Start archives and reject partia
 });
 
 test('packed Worker builds derive their identity from the actual clean fixture commit', async t => {
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Run filesystem tests through owned-temp-dir',
-  );
-  const workRoot = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'worker-source-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run filesystem tests through owned-temp-dir');
+  const workRoot = fs.mkdtempSync(path.join(ownedTempDir, 'worker-source-'));
   t.after(() => fs.rmSync(workRoot, { recursive: true, force: true }));
   const directory = path.join(workRoot, 'workspace');
   fs.mkdirSync(directory);
@@ -193,12 +189,10 @@ test('packed Worker builds derive their identity from the actual clean fixture c
 });
 
 test('packed Worker source preparation rejects a linked foreign Git directory', async t => {
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Run filesystem tests through owned-temp-dir',
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run filesystem tests through owned-temp-dir');
   const workRoot = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'worker-foreign-source-'),
+    path.join(ownedTempDir, 'worker-foreign-source-'),
   );
   t.after(() => fs.rmSync(workRoot, { recursive: true, force: true }));
   const directory = path.join(workRoot, 'workspace');
@@ -223,13 +217,9 @@ test('packed Worker source preparation rejects a linked foreign Git directory', 
 });
 
 test('failed Worker commands preserve bounded compiler output after log cleanup', async t => {
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Run filesystem tests through owned-temp-dir',
-  );
-  const directory = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'worker-command-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run filesystem tests through owned-temp-dir');
+  const directory = fs.mkdtempSync(path.join(ownedTempDir, 'worker-command-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const log = path.join(directory, 'deploy.log');
   /** @type {Error|undefined} */
@@ -269,14 +259,10 @@ test('failed Worker commands preserve bounded compiler output after log cleanup'
 });
 
 test('real SDK Octane Worker contracts preserve authored and topology service bindings', async t => {
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Run filesystem tests through owned-temp-dir',
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run filesystem tests through owned-temp-dir');
   const root = fileURLToPath(new URL('../../', import.meta.url));
-  const workspaceRoot = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'worker-sdk-'),
-  );
+  const workspaceRoot = fs.mkdtempSync(path.join(ownedTempDir, 'worker-sdk-'));
   t.after(() => fs.rmSync(workspaceRoot, { recursive: true, force: true }));
   // The built SDK source checkout intentionally supports workspace mode only.
   // Installed execution separately exercises its exact packed install mode.

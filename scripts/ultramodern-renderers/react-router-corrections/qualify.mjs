@@ -300,22 +300,21 @@ export async function qualifyReactRouter({
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  assert(
-    process.env['OWNED_TEMP_DIR'] &&
-      process.env['REACT_ROUTER_STORE'] &&
-      process.env['REACT_ROUTER_PNPM'] &&
-      process.env['REACT_ROUTER_SOURCE'],
-  );
+/** Local source and transport proofs use the same toolchain and disk guardian.
+ * @param {'react-router' | 'react-router-transport'} name
+ * @returns {Parameters<typeof qualifyReactRouter>[0]}
+ */
+export function localQualificationOptions(name) {
+  const workDirectory = process.env['OWNED_TEMP_DIR'];
+  const storeDirectory = process.env['REACT_ROUTER_STORE'];
+  const pnpm = process.env['REACT_ROUTER_PNPM'];
+  const sourceRepository = process.env['REACT_ROUTER_SOURCE'];
+  assert(workDirectory && storeDirectory && pnpm && sourceRepository);
   const guardian = '/Users/satan/bin/disk-guardian-artifacts';
-  const owner = `react-router-${process.pid}`;
-  const result = await qualifyReactRouter({
-    workDirectory: process.env['OWNED_TEMP_DIR'],
-    toolchain: {
-      pnpm: process.env['REACT_ROUTER_PNPM'],
-      storeDirectory: process.env['REACT_ROUTER_STORE'],
-      sourceRepository: process.env['REACT_ROUTER_SOURCE'],
-    },
+  const owner = `${name}-${process.pid}`;
+  return {
+    workDirectory,
+    toolchain: { pnpm, storeDirectory, sourceRepository },
     lifecycle: {
       register(directory) {
         execFileSync(guardian, [
@@ -333,6 +332,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         execFileSync(guardian, ['release', directory, '--owner', owner]);
       },
     },
+  };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const result = await qualifyReactRouter({
+    ...localQualificationOptions('react-router'),
     writePatch: process.argv.includes('--write-patch'),
   });
   console.log(

@@ -454,9 +454,9 @@ describe('default React runtime composition', () => {
     { viewTransitions: 'yes' },
     { enabled: true },
     { skipPatch: true },
-  ])('rejects invalid redact=%j', async redact => {
+  ])('rejects invalid redact=%j', redact => {
     expect(() => validateRedactConfig(redact)).toThrow('redact must be');
-    await expect(cliConfig({ redact } as ReactRuntimeConfig)).rejects.toThrow(
+    return expect(cliConfig({ redact } as ReactRuntimeConfig)).rejects.toThrow(
       'redact must be',
     );
   });

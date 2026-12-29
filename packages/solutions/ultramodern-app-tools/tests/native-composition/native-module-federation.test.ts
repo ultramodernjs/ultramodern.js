@@ -1521,7 +1521,7 @@ compiler.run((error, stats) => compiler.close(closeError => {
 
   it.each(nativeRenderers)(
     'requires @module-federation/node for %s server containers',
-    async renderer => {
+    renderer => {
       const root = app({
         'package.json': '{}',
         'module-federation.config.mjs': `export default { name: 'remote', exposes: { './Widget': './Widget.tsx' } };`,
@@ -1533,7 +1533,7 @@ compiler.run((error, stats) => compiler.close(closeError => {
       });
       installPackages(root, false, renderer);
       const hooks = setup(renderer, root);
-      await expect(
+      return expect(
         hooks.modifyBundlerChain(chain().chain, {
           environment: { name: 'server' },
         }),
@@ -1717,7 +1717,7 @@ process.stdout.write(JSON.stringify({ selected, hmr }));
 
   it.each(nativeRenderers)(
     'requires @module-federation/enhanced for a %s application',
-    async renderer => {
+    renderer => {
       const hooks = setup(
         renderer,
         app({
@@ -1730,7 +1730,7 @@ process.stdout.write(JSON.stringify({ selected, hmr }));
             }),
         }),
       );
-      await expect(
+      return expect(
         hooks.modifyBundlerChain(chain().chain, {
           environment: { name: 'client' },
         }),

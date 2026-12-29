@@ -164,7 +164,7 @@ describe('renderer head transactions', () => {
     expect(published).toEqual(['node']);
   });
 
-  it('injects one missing terminal marker without truncating multichunk UTF-8', async () => {
+  it('injects one missing terminal marker without truncating multichunk UTF-8', () => {
     const context = {};
     const terminalMarker = '<!-- shell stream end -->';
     const prefix = Buffer.from('x'.repeat(9 * 1024));
@@ -185,12 +185,12 @@ describe('renderer head transactions', () => {
     stripper.write(input.subarray(prefix.length + 1, prefix.length + 3));
     stripper.end(input.subarray(prefix.length + 3));
 
-    await expect(output).resolves.toBe(
+    return expect(output).resolves.toBe(
       `${input.toString('utf8')}${terminalMarker}`,
     );
   });
 
-  it('does not duplicate a split terminal marker or corrupt its tail', async () => {
+  it('does not duplicate a split terminal marker or corrupt its tail', () => {
     const context = {};
     const terminalMarker = '<!-- shell stream end -->';
     const input = Buffer.from(`shell${terminalMarker}č尾`);
@@ -210,7 +210,7 @@ describe('renderer head transactions', () => {
     stripper.write(input.subarray(markerOffset, input.length - 1));
     stripper.end(input.subarray(input.length - 1));
 
-    await expect(output).resolves.toBe(input.toString('utf8'));
+    return expect(output).resolves.toBe(input.toString('utf8'));
   });
 
   it('rejects the destination and reports a source error exactly once', async () => {

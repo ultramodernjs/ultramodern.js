@@ -160,9 +160,10 @@ export function writeConsumer({ directory, reactBytes, coreBytes, store }) {
 }
 
 export async function main() {
-  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir --run');
-  assert(process.env['REACT_ROUTER_STORE'], 'External shared store required');
   const work = process.env['OWNED_TEMP_DIR'];
+  assert(work, 'Use owned-temp-dir --run');
+  const store = process.env['REACT_ROUTER_STORE'];
+  assert(store, 'External shared store required');
   const env = isolatedEnvironment(work);
   /** @param {string} cmd @param {string[]} args @param {string} cwd @param {{input?: Uint8Array}} [options] */
   const run = (cmd, args, cwd, options = {}) =>
@@ -178,7 +179,7 @@ export async function main() {
     directory,
     reactBytes: prepared.react.archiveBytes,
     coreBytes: prepared.coreBytes,
-    store: process.env['REACT_ROUTER_STORE'],
+    store,
   });
   const deps = path.join(directory, 'node_modules');
   fs.mkdirSync(deps);

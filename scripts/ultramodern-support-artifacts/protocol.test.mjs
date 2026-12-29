@@ -83,10 +83,9 @@ test('active v4 has six support identities and seven release assets', () => {
   validateRecipe(recipe);
 });
 test('producer CLI binds the active v4 protocol and rejects retired v3', async t => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'support-cli-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Use owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'support-cli-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   /** @param {ReturnType<typeof manifest>} m */
   const write = m =>

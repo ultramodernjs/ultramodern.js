@@ -381,15 +381,13 @@ async function serveAssets(root, origin) {
  * @param {{signal?:AbortSignal}} [options] */
 export async function runSourceWorkerConsumer(input, { signal } = {}) {
   assert.equal(input.schemaVersion, 1);
-  assert(
-    process.env['OWNED_TEMP_DIR'],
-    'Run source Workers through owned-temp-dir.',
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run source Workers through owned-temp-dir.');
   assert(
     !Boolean(process.env['ULTRAMODERN_MF_PACKED_CONTEXT']),
     'Source validation cannot claim a packed cohort.',
   );
-  const ownerRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
+  const ownerRoot = fs.realpathSync(ownedTempDir);
   const workRoot = fs.mkdtempSync(
     path.join(ownerRoot, 'authored-source-workers-'),
   );
@@ -899,11 +897,12 @@ if (
 ) {
   if (process.argv[2] === '--finalize-topology') {
     assert.equal(process.argv.length, 4);
+    const ownedTempDir = process.env['OWNED_TEMP_DIR'];
     assert(
-      process.env['OWNED_TEMP_DIR'],
+      ownedTempDir,
       'Topology preparation requires the source proof owner.',
     );
-    const root = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
+    const root = fs.realpathSync(ownedTempDir);
     assert(process.argv[3]);
     const workspaceRoot = fs.realpathSync(process.argv[3]);
     assert(workspaceRoot.startsWith(`${root}${path.sep}`));

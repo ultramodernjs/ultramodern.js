@@ -145,10 +145,9 @@ test('upstream SHA512 and registry ECDSA both fail closed', () => {
 });
 
 test('subprocess environment drops ambient credentials and pnpm bypasses', () => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Run tests inside owned-temp-dir');
-  const directory = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'environment-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run tests inside owned-temp-dir');
+  const directory = fs.mkdtempSync(path.join(ownedTempDir, 'environment-'));
   try {
     const env = isolatedEnvironment(directory);
     assert.deepEqual(
@@ -171,10 +170,9 @@ test('subprocess environment drops ambient credentials and pnpm bypasses', () =>
 });
 
 test('canonical patch bytes do not depend on the user git configuration', t => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Run tests inside owned-temp-dir');
-  const directory = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'patch-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run tests inside owned-temp-dir');
+  const directory = fs.mkdtempSync(path.join(ownedTempDir, 'patch-'));
   const home = process.env['HOME'];
   t.after(() => {
     process.env['HOME'] = home;

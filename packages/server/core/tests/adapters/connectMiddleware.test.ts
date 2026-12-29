@@ -51,7 +51,9 @@ describe.each([
     };
     const middleware = adapt(handler);
 
-    await expect(middleware(context, async () => {})).rejects.toBe(error);
+    const next = rstest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    await expect(middleware(context, next)).rejects.toBe(error);
+    expect(next).not.toHaveBeenCalled();
   });
   it('keeps request context when compilation resumes next outside its scope', async () => {
     const { context } = createContext();

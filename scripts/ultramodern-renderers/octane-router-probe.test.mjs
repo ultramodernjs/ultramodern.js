@@ -71,10 +71,9 @@ test('probe failure retains both errors instead of replacing the acceptance fail
 });
 
 test('native discriminator uses fresh read-only APIs, an in-memory import, and retains raw errors', async t => {
-  assert(process.env['OWNED_TEMP_DIR'], 'Run through owned-temp-dir');
-  const root = fs.mkdtempSync(
-    path.join(process.env['OWNED_TEMP_DIR'], 'router-probe-'),
-  );
+  const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+  assert(ownedTempDir, 'Run through owned-temp-dir');
+  const root = fs.mkdtempSync(path.join(ownedTempDir, 'router-probe-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const manifest = path.join(root, 'package.json');
   fs.writeFileSync(manifest, '{}');

@@ -28,8 +28,9 @@ const register = (
     manifest: source,
     mode,
   });
-const remoteUrl = () =>
-  `https://assets.example/${crypto.randomUUID()}/manifest.json`;
+let sequence = 0;
+const uniqueName = () => `${path.basename(directory)}-${++sequence}`;
+const remoteUrl = () => `https://assets.example/${uniqueName()}/manifest.json`;
 
 it('reuses production manifests without rereading files and separates development state', async () => {
   const filename = path.join(directory, 'manifest.json');
@@ -124,7 +125,7 @@ it.each([
 
 it('reuses parsed development manifests when file metadata is unchanged', async () => {
   const filename = path.join(directory, 'manifest.json');
-  const contents = JSON.stringify(manifest(crypto.randomUUID()));
+  const contents = JSON.stringify(manifest(uniqueName()));
   await writeFile(filename, contents);
   const parse = rs.spyOn(JSON, 'parse');
   await register(filename);

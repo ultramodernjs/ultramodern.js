@@ -12,16 +12,15 @@ import vm from 'node:vm';
 import { registerOwnedRoot } from '../ultramodern-production-readiness/react-rsc-worker-proof/lifecycle.mjs';
 import { verifySidecar } from './verify-sidecars.mjs';
 
-assert(process.env['OWNED_TEMP_DIR'], 'Run through owned-temp-dir');
+const ownedTempDir = process.env['OWNED_TEMP_DIR'];
+assert(ownedTempDir, 'Run through owned-temp-dir');
 assert.equal(
   typeof vm.SourceTextModule,
   'function',
   'Run Node with --experimental-vm-modules for actual ESM remote entries',
 );
 
-const directory = fs.mkdtempSync(
-  path.join(process.env['OWNED_TEMP_DIR'], 'mf-node-entry-'),
-);
+const directory = fs.mkdtempSync(path.join(ownedTempDir, 'mf-node-entry-'));
 const packages = path.join(directory, 'node_modules/@module-federation');
 const owner = `mf-node-entry-${process.pid}`;
 const require = createRequire(path.join(directory, 'package.json'));
