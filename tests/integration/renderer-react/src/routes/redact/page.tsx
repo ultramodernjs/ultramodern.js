@@ -31,19 +31,47 @@ function Field({ name }: { name: string }) {
   );
 }
 
+type DeferredName = PromiseLike<unknown>;
+
+function isProbeData(
+  data: unknown,
+): data is Record<keyof RedactLoaderData, DeferredName> {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    'slow' in data &&
+    'fast' in data &&
+    'row' in data &&
+    'svg' in data &&
+    [data.slow, data.fast, data.row, data.svg].every(
+      value =>
+        typeof value === 'object' &&
+        value !== null &&
+        'then' in value &&
+        typeof value.then === 'function',
+    )
+  );
+}
+
+function useDeferredName(value: DeferredName) {
+  const name = use(value);
+  if (typeof name !== 'string') throw new Error('Expected a Redact probe name');
+  return name;
+}
+
 function DeferredField({
   value,
   name,
 }: {
-  value: Promise<string>;
+  value: DeferredName;
   name?: string;
 }) {
-  const resolved = use(value);
+  const resolved = useDeferredName(value);
   return <Field name={name ?? resolved} />;
 }
 
-function DeferredRow({ value }: { value: Promise<string> }) {
-  const name = use(value);
+function DeferredRow({ value }: { value: DeferredName }) {
+  const name = useDeferredName(value);
   const id = useId();
   const clientId = useHydratedId(id);
   return (
@@ -53,8 +81,8 @@ function DeferredRow({ value }: { value: Promise<string> }) {
   );
 }
 
-function DeferredCircle({ value }: { value: Promise<string> }) {
-  const name = use(value);
+function DeferredCircle({ value }: { value: DeferredName }) {
+  const name = useDeferredName(value);
   const id = useId();
   const clientId = useHydratedId(id);
   return (
@@ -78,8 +106,10 @@ function HydrationMarker() {
 }
 
 export default function RedactAcceptance() {
-  const data = useMatch({ strict: false }).loaderData as RedactLoaderData;
+  const data = useMatch({ strict: false }).loaderData;
   const [mounted, setMounted] = useState(false);
+  if (!isProbeData(data))
+    throw new Error('Expected deferred Redact probe data');
   return (
     <section data-testid="redact-probe">
       <HydrationMarker />
