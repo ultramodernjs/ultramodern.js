@@ -5,6 +5,16 @@ const FIXED_NOW = 1_700_000_000_000;
 const MAX_BATCH_BYTES = 1_024;
 
 describe('Effect batch byte limits', () => {
+  function createServerFixture() {
+    const options = {
+      dataPlatform: { batch: { maxBatchBytes: MAX_BATCH_BYTES } },
+      handleItem: async () => Response.json({ ok: true }),
+    };
+    const handleItem = rs.spyOn(options, 'handleItem');
+    const handler = createDataPlatformBatchRequestHandler(options);
+    return { handler, handleItem };
+  }
+
   beforeEach(() => {
     rs.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
   });
@@ -47,10 +57,7 @@ describe('Effect batch byte limits', () => {
   });
 
   test('accepts the exact server limit and rejects plus one', async () => {
-    const handler = createDataPlatformBatchRequestHandler({
-      dataPlatform: { batch: { maxBatchBytes: MAX_BATCH_BYTES } },
-      handleItem: async () => Response.json({ ok: true }),
-    });
+    const { handler, handleItem } = createServerFixture();
     const makePayload = (size: number) => {
       const base = JSON.stringify({
         protocolVersion: 2,
@@ -75,6 +82,7 @@ describe('Effect batch byte limits', () => {
         body: exact,
       }),
     );
+    expect(handleItem).toHaveBeenCalledTimes(1);
     const plusOneResponse = await handler.handle(
       new Request('http://localhost/_data/batch', {
         method: 'POST',
@@ -85,6 +93,7 @@ describe('Effect batch byte limits', () => {
 
     expect(exactResponse.status).toBe(200);
     expect(plusOneResponse.status).toBe(413);
+    expect(handleItem).toHaveBeenCalledTimes(1);
   });
 
   test('fast-rejects declared oversize and cancels streaming input after the cap', async () => {
@@ -98,10 +107,7 @@ describe('Effect batch byte limits', () => {
         controller.enqueue(new Uint8Array([123]));
       },
     });
-    const handler = createDataPlatformBatchRequestHandler({
-      dataPlatform: { batch: { maxBatchBytes: MAX_BATCH_BYTES } },
-      handleItem: async () => Response.json({ ok: true }),
-    });
+    const { handler, handleItem } = createServerFixture();
     const declaredInit: RequestInit & { duplex: 'half' } = {
       method: 'POST',
       duplex: 'half',
@@ -117,6 +123,7 @@ describe('Effect batch byte limits', () => {
     );
     const declaredResponse = await handler.handle(declaredRequest);
     expect(declaredResponse.status).toBe(413);
+    expect(handleItem).not.toHaveBeenCalled();
     expect(declaredPulls).toBe(0);
 
     let streamedPulls = 0;
@@ -140,6 +147,7 @@ describe('Effect batch byte limits', () => {
       new Request('http://localhost/_data/batch', streamedInit),
     );
     expect(streamedResponse.status).toBe(413);
+    expect(handleItem).not.toHaveBeenCalled();
     expect(streamedPulls).toBe(2);
     expect(cancelled).toBe(true);
   });

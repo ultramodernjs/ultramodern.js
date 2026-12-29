@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import {
   createRequestEnvelope,
   type DataBatchBody,
@@ -15,6 +16,9 @@ import {
   Layer,
   Schema,
 } from '@modern-js/bff-effect/effect';
+import { isBatchResponsePayload } from '../src/data-platform/batch/response';
+
+const batchJson = Schema.fromJsonString(Schema.Unknown);
 
 const api = HttpApi.make('DataPlatformEnvelopeApi').add(
   HttpApiGroup.make('greetings')
@@ -79,177 +83,205 @@ const decodeBody = (body?: DataBatchBody) =>
   body === undefined ? '' : Buffer.from(body.data, 'base64').toString('utf8');
 
 describe('Effect data-platform envelope integration', () => {
-  test('dispatches a valid envelope and rejects namespace and origin mismatches', async () => {
-    const handler = createHttpApiHandler({
-      api,
-      layer,
-      dataPlatform: {
-        requireEnvelope: true,
-        expectedNamespace: 'test-app',
-      },
-    });
+  test('dispatches a valid envelope and rejects namespace and origin mismatches', () =>
+    Effect.gen(function* () {
+      const handler = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          createHttpApiHandler({
+            api,
+            layer,
+            dataPlatform: {
+              requireEnvelope: true,
+              expectedNamespace: 'test-app',
+            },
+          }),
+        ),
+        server => Effect.promise(() => server.dispose()),
+      );
 
-    try {
-      const validResponse = await handler.handler(
-        new Request('http://127.0.0.1:3399/ping', {
-          headers: {
-            origin: 'http://allowed.test',
-            [DEFAULT_DATA_ENVELOPE_HEADER]: createEnvelopeHeader({
-              endpoint: 'ping',
-              routePath: '/ping',
+      const validResponse = yield* Effect.promise(() =>
+        handler.handler(
+          new Request('http://127.0.0.1:3399/ping', {
+            headers: {
               origin: 'http://allowed.test',
-            }),
-          },
-        }),
+              [DEFAULT_DATA_ENVELOPE_HEADER]: createEnvelopeHeader({
+                endpoint: 'ping',
+                routePath: '/ping',
+                origin: 'http://allowed.test',
+              }),
+            },
+          }),
+        ),
       );
 
       expect(validResponse.status).toBe(200);
-      await expect(validResponse.json()).resolves.toEqual({ ok: true });
+      expect(yield* Effect.promise(() => validResponse.json())).toEqual({
+        ok: true,
+      });
 
-      const namespaceResponse = await handler.handler(
-        new Request('http://127.0.0.1:3399/ping', {
-          headers: {
-            origin: 'http://allowed.test',
-            [DEFAULT_DATA_ENVELOPE_HEADER]: createEnvelopeHeader({
-              endpoint: 'ping',
-              routePath: '/ping',
-              namespace: 'remote-app',
+      const namespaceResponse = yield* Effect.promise(() =>
+        handler.handler(
+          new Request('http://127.0.0.1:3399/ping', {
+            headers: {
               origin: 'http://allowed.test',
-            }),
-          },
-        }),
+              [DEFAULT_DATA_ENVELOPE_HEADER]: createEnvelopeHeader({
+                endpoint: 'ping',
+                routePath: '/ping',
+                namespace: 'remote-app',
+                origin: 'http://allowed.test',
+              }),
+            },
+          }),
+        ),
       );
 
       expect(namespaceResponse.status).toBe(400);
-      await expect(namespaceResponse.json()).resolves.toMatchObject({
+      expect(
+        yield* Effect.promise(() => namespaceResponse.json()),
+      ).toMatchObject({
         message: 'Invalid data envelope',
         errors: expect.arrayContaining([
           expect.stringContaining('Namespace mismatch'),
         ]),
       });
 
-      const originResponse = await handler.handler(
-        new Request('http://127.0.0.1:3399/ping', {
-          headers: {
-            origin: 'http://allowed.test',
-            [DEFAULT_DATA_ENVELOPE_HEADER]: createEnvelopeHeader({
-              endpoint: 'ping',
-              routePath: '/ping',
-              origin: 'http://forged.test',
-            }),
-          },
-        }),
+      const originResponse = yield* Effect.promise(() =>
+        handler.handler(
+          new Request('http://127.0.0.1:3399/ping', {
+            headers: {
+              origin: 'http://allowed.test',
+              [DEFAULT_DATA_ENVELOPE_HEADER]: createEnvelopeHeader({
+                endpoint: 'ping',
+                routePath: '/ping',
+                origin: 'http://forged.test',
+              }),
+            },
+          }),
+        ),
       );
 
       expect(originResponse.status).toBe(400);
-      await expect(originResponse.json()).resolves.toMatchObject({
+      expect(yield* Effect.promise(() => originResponse.json())).toMatchObject({
         message: 'Invalid data envelope',
         errors: expect.arrayContaining([
           expect.stringContaining('Origin mismatch'),
         ]),
       });
-    } finally {
-      await handler.dispose();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
-  test('validates each protocol-v2 batch envelope and propagates its trace context', async () => {
-    const handler = createHttpApiHandler({
-      api,
-      layer,
-      dataPlatform: {
-        requireEnvelope: true,
-        expectedNamespace: 'test-app',
-        batch: { enabled: true },
-      },
-    });
-
-    try {
-      const response = await handler.handler(
-        new Request('http://localhost/_data/batch', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            protocolVersion: 2,
-            batchId: 'batch-envelope-validation',
-            sentAt: 1_700_000_000_000,
-            items: [
-              {
-                id: 'traced',
-                path: '/trace-header',
-                method: 'GET',
-                headers: {
-                  [DEFAULT_DATA_ENVELOPE_HEADER]: createEnvelopeHeader({
-                    endpoint: 'traceHeader',
-                    routePath: '/trace-header',
-                    traceContext: {
-                      traceId: '11111111111111111111111111111111',
-                      spanId: '2222222222222222',
-                      sampled: true,
-                    },
-                  }),
-                },
-              },
-              {
-                id: 'wrong-namespace',
-                path: '/ping',
-                method: 'GET',
-                headers: {
-                  [DEFAULT_DATA_ENVELOPE_HEADER]: createEnvelopeHeader({
-                    endpoint: 'ping',
-                    routePath: '/ping',
-                    namespace: 'remote-app',
-                  }),
-                },
-              },
-            ],
+  test('validates each protocol-v2 batch envelope and propagates its trace context', () =>
+    Effect.gen(function* () {
+      const handler = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          createHttpApiHandler({
+            api,
+            layer,
+            dataPlatform: {
+              requireEnvelope: true,
+              expectedNamespace: 'test-app',
+              batch: { enabled: true },
+            },
           }),
-        }),
+        ),
+        server => Effect.promise(() => server.dispose()),
       );
-      const payload = (await response.json()) as DataBatchResponsePayload;
 
+      const body = yield* Schema.encodeEffect(batchJson)({
+        protocolVersion: 2,
+        batchId: 'batch-envelope-validation',
+        sentAt: 1_700_000_000_000,
+        items: [
+          {
+            id: 'traced',
+            path: '/trace-header',
+            method: 'GET',
+            headers: {
+              [DEFAULT_DATA_ENVELOPE_HEADER]: createEnvelopeHeader({
+                endpoint: 'traceHeader',
+                routePath: '/trace-header',
+                traceContext: {
+                  traceId: '11111111111111111111111111111111',
+                  spanId: '2222222222222222',
+                  sampled: true,
+                },
+              }),
+            },
+          },
+          {
+            id: 'wrong-namespace',
+            path: '/ping',
+            method: 'GET',
+            headers: {
+              [DEFAULT_DATA_ENVELOPE_HEADER]: createEnvelopeHeader({
+                endpoint: 'ping',
+                routePath: '/ping',
+                namespace: 'remote-app',
+              }),
+            },
+          },
+        ],
+      });
+      const response = yield* Effect.promise(() =>
+        handler.handler(
+          new Request('http://localhost/_data/batch', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body,
+          }),
+        ),
+      );
       expect(response.status).toBe(200);
+      const decoded: unknown = yield* Effect.promise(() => response.json());
+      ok(isBatchResponsePayload(decoded));
+      const payload: DataBatchResponsePayload = decoded;
+
       expect(payload.protocolVersion).toBe(2);
       expect(payload.items.map(item => [item.id, item.status])).toEqual([
         ['traced', 200],
         ['wrong-namespace', 400],
       ]);
-      expect(JSON.parse(decodeBody(payload.items[0]?.body))).toEqual({
+      expect(
+        yield* Schema.decodeEffect(batchJson)(
+          decodeBody(payload.items[0]?.body),
+        ),
+      ).toEqual({
         traceparent: '00-11111111111111111111111111111111-2222222222222222-01',
       });
       expect(decodeBody(payload.items[1]?.body)).toContain(
         'Namespace mismatch',
       );
-    } finally {
-      await handler.dispose();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
-  test('falls through to the HttpApi router when the batch gateway is disabled', async () => {
-    const handler = createHttpApiHandler({
-      api,
-      layer,
-      dataPlatform: { batch: { enabled: false } },
-    });
-
-    try {
-      const response = await handler.handler(
-        new Request('http://localhost/_data/batch', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            protocolVersion: 2,
-            batchId: 'batch-disabled',
-            sentAt: 1_700_000_000_000,
-            items: [{ id: 'ping', path: '/ping', method: 'GET' }],
+  test('falls through to the HttpApi router when the batch gateway is disabled', () =>
+    Effect.gen(function* () {
+      const handler = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          createHttpApiHandler({
+            api,
+            layer,
+            dataPlatform: { batch: { enabled: false } },
           }),
-        }),
+        ),
+        server => Effect.promise(() => server.dispose()),
+      );
+
+      const body = yield* Schema.encodeEffect(batchJson)({
+        protocolVersion: 2,
+        batchId: 'batch-disabled',
+        sentAt: 1_700_000_000_000,
+        items: [{ id: 'ping', path: '/ping', method: 'GET' }],
+      });
+      const response = yield* Effect.promise(() =>
+        handler.handler(
+          new Request('http://localhost/_data/batch', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body,
+          }),
+        ),
       );
 
       expect(response.status).toBe(404);
       expect(response.headers.get('x-modernjs-data-batch')).toBeNull();
-    } finally {
-      await handler.dispose();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 });

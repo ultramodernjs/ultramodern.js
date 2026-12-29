@@ -188,39 +188,51 @@ describe('Effect batch fallback behavior', () => {
     }
   });
 
-  test('demuxes a present read without replaying a missing mutation result', async () => {
-    const calls: string[] = [];
-    const mutationExecutions: string[] = [];
+  function createPartialBatch(
+    mutationMethod: 'DELETE' | 'POST',
+    present: 'read' | 'mutation',
+  ) {
+    const calls: Array<{ method: string; url: string }> = [];
+    const executions: Array<{ method: string; path: string }> = [];
     const transport = createTransport(
       async (input, init) => {
         const url = String(input);
-        calls.push(url);
+        const method = init?.method ?? 'GET';
+        calls.push({ method, url });
         if (url.endsWith(DEFAULT_DATA_BATCH_ENDPOINT)) {
           const payload = parseBatchPayload(init);
-          const mutation = payload.items.find(item => item.method === 'DELETE');
+          const mutation = payload.items.find(
+            item => item.method === mutationMethod,
+          );
           const read = payload.items.find(item => item.method === 'GET');
           if (mutation === undefined || read === undefined) {
             throw new Error('Expected one mutation and one read');
           }
-          mutationExecutions.push(mutation.path);
+          for (const item of payload.items) {
+            executions.push({ method: item.method, path: item.path });
+          }
+          const result = present === 'read' ? read : mutation;
           return jsonResponse({
             protocolVersion: 2,
             batchId: payload.batchId,
             receivedAt: payload.sentAt,
             items: [
-              jsonBatchItem(read, {
-                source: 'batch',
-                path: read.path,
-              }),
+              jsonBatchItem(result, { source: 'batch', path: result.path }),
             ],
           });
         }
-        if (init?.method === 'DELETE') {
-          mutationExecutions.push(new URL(url).pathname);
-        }
+        executions.push({ method, path: new URL(url).pathname });
         return jsonResponse({ source: 'single', url });
       },
-      { allowedMethods: ['GET', 'DELETE'] },
+      { allowedMethods: ['GET', mutationMethod] },
+    );
+    return { transport, calls, executions };
+  }
+
+  test('demuxes a present read without replaying a missing mutation result', async () => {
+    const { transport, calls, executions } = createPartialBatch(
+      'DELETE',
+      'read',
     );
 
     const outcomes = await Promise.allSettled([
@@ -245,43 +257,19 @@ describe('Effect batch fallback behavior', () => {
         },
       },
     ]);
-    expect(mutationExecutions).toEqual(['/api/missing-mutation']);
-    expect(calls).toEqual([`http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`]);
+    expect(executions).toEqual([
+      { method: 'DELETE', path: '/api/missing-mutation' },
+      { method: 'GET', path: '/api/present-read' },
+    ]);
+    expect(calls).toEqual([
+      { method: 'POST', url: `http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}` },
+    ]);
   });
 
   test('demuxes a present mutation and safely replays a missing read result', async () => {
-    const calls: string[] = [];
-    const mutationExecutions: string[] = [];
-    const transport = createTransport(
-      async (input, init) => {
-        const url = String(input);
-        calls.push(url);
-        if (url.endsWith(DEFAULT_DATA_BATCH_ENDPOINT)) {
-          const payload = parseBatchPayload(init);
-          const mutation = payload.items.find(item => item.method === 'POST');
-          const read = payload.items.find(item => item.method === 'GET');
-          if (mutation === undefined || read === undefined) {
-            throw new Error('Expected one mutation and one read');
-          }
-          mutationExecutions.push(mutation.path);
-          return jsonResponse({
-            protocolVersion: 2,
-            batchId: payload.batchId,
-            receivedAt: payload.sentAt,
-            items: [
-              jsonBatchItem(mutation, {
-                source: 'batch',
-                path: mutation.path,
-              }),
-            ],
-          });
-        }
-        if (init?.method === 'POST') {
-          mutationExecutions.push(new URL(url).pathname);
-        }
-        return jsonResponse({ source: 'single', url });
-      },
-      { allowedMethods: ['GET', 'POST'] },
+    const { transport, calls, executions } = createPartialBatch(
+      'POST',
+      'mutation',
     );
 
     const outcomes = await Promise.allSettled([
@@ -305,10 +293,14 @@ describe('Effect batch fallback behavior', () => {
         },
       },
     ]);
-    expect(mutationExecutions).toEqual(['/api/present-mutation']);
+    expect(executions).toEqual([
+      { method: 'POST', path: '/api/present-mutation' },
+      { method: 'GET', path: '/api/missing-read' },
+      { method: 'GET', path: '/api/missing-read' },
+    ]);
     expect(calls).toEqual([
-      `http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`,
-      'http://localhost/api/missing-read',
+      { method: 'POST', url: `http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}` },
+      { method: 'GET', url: 'http://localhost/api/missing-read' },
     ]);
   });
 

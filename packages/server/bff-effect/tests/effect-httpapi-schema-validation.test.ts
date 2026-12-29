@@ -146,6 +146,11 @@ const createRecommendationsHandler = () => {
   };
 };
 
+const recommendationsHandler = Effect.acquireRelease(
+  Effect.sync(createRecommendationsHandler),
+  ({ handler }) => Effect.promise(() => handler.dispose()),
+);
+
 const requestScopedApi = HttpApi.make('RequestScopedContextMuxTestApi').add(
   HttpApiGroup.make('context').add(
     HttpApiEndpoint.get('read', '/context', {
@@ -176,7 +181,7 @@ const createRequestScopedContextHandler = () => {
 };
 
 describe('Effect HttpApi schema and error handling', () => {
-  test('applies the configured path limit before HttpApi validation', async () => {
+  test('applies the configured path limit before HttpApi validation', () => {
     const api = HttpApi.make('LongIds').add(
       HttpApiGroup.make('items').add(
         HttpApiEndpoint.get('read', '/items/:id', {
@@ -188,22 +193,26 @@ describe('Effect HttpApi schema and error handling', () => {
     const group = HttpApiBuilder.group(api, 'items', handlers =>
       handlers.handle('read', ({ params }) => Effect.succeed(params.id)),
     );
-    const { handler, dispose } = defineEffectBff({
+    const runtime = defineEffectBff({
       api,
       layer: HttpApiBuilder.layer(api).pipe(Layer.provide(group)),
       routerConfig: { maxParamLength: 128 },
-    }).createHandler();
-    const read = (length: number) =>
-      handler(new Request(`http://localhost/items/${'a'.repeat(length)}`));
-    try {
-      const valid = await read(120);
+    });
+    return Effect.gen(function* () {
+      const { handler } = yield* Effect.acquireRelease(
+        Effect.sync(() => runtime.createHandler()),
+        server => Effect.promise(() => server.dispose()),
+      );
+      const read = (length: number) =>
+        Effect.promise(() =>
+          handler(new Request(`http://localhost/items/${'a'.repeat(length)}`)),
+        );
+      const valid = yield* read(120);
       expect(valid.status).toBe(200);
-      expect(await valid.json()).toBe('a'.repeat(120));
-      expect((await read(121)).status).toBe(400);
-      expect((await read(129)).status).toBe(404);
-    } finally {
-      await dispose();
-    }
+      expect(yield* Effect.promise(() => valid.json())).toBe('a'.repeat(120));
+      expect((yield* read(121)).status).toBe(400);
+      expect((yield* read(129)).status).toBe(404);
+    }).pipe(Effect.scoped, Effect.runPromise);
   });
 
   test.each([
@@ -288,25 +297,19 @@ describe('Effect HttpApi schema and error handling', () => {
     },
   ])(
     '$name',
-    async ({
-      expectedBody,
-      expectedCalls,
-      expectedStatus,
-      readBody,
-      request,
-    }) => {
-      const { handledCalls, handler } = createRecommendationsHandler();
-
-      try {
-        const response = await handler.handler(request());
+    ({ expectedBody, expectedCalls, expectedStatus, readBody, request }) =>
+      Effect.gen(function* () {
+        const { handledCalls, handler } = yield* recommendationsHandler;
+        const response = yield* Effect.promise(() =>
+          handler.handler(request()),
+        );
 
         expect(response.status).toBe(expectedStatus);
-        await expect(readBody(response)).resolves.toEqual(expectedBody);
+        expect(yield* Effect.promise(() => readBody(response))).toEqual(
+          expectedBody,
+        );
         expect(handledCalls).toEqual(expectedCalls);
-      } finally {
-        await handler.dispose();
-      }
-    },
+      }).pipe(Effect.scoped, Effect.runPromise),
   );
 
   test.each([
@@ -324,39 +327,38 @@ describe('Effect HttpApi schema and error handling', () => {
     },
   ])(
     'returns an opaque failure for invalid $name response schema encoding',
-    async ({ expectedStatus, request }) => {
-      const { handledCalls, handler } = createRecommendationsHandler();
-
-      try {
-        const response = await handler.handler(request());
+    ({ expectedStatus, request }) =>
+      Effect.gen(function* () {
+        const { handledCalls, handler } = yield* recommendationsHandler;
+        const response = yield* Effect.promise(() =>
+          handler.handler(request()),
+        );
 
         expect(response.status).toBe(expectedStatus);
-        await expect(response.text()).resolves.toBe('');
+        expect(yield* Effect.promise(() => response.text())).toBe('');
         expect(handledCalls).toEqual(['get']);
-      } finally {
-        await handler.dispose();
-      }
-    },
+      }).pipe(Effect.scoped, Effect.runPromise),
   );
 
-  test('preserves Effect request context for HttpApi requests when RPC is enabled', async () => {
-    const handler = createRequestScopedContextHandler();
-    const requestContext = Context.make(RequestScopedValue, {
-      value: 'from-request-context',
-    });
-
-    try {
-      const response = await handler.handler(
-        new Request('http://localhost/context'),
-        toEffectServiceContext(requestContext),
+  test('preserves Effect request context for HttpApi requests when RPC is enabled', () =>
+    Effect.gen(function* () {
+      const handler = yield* Effect.acquireRelease(
+        Effect.sync(createRequestScopedContextHandler),
+        server => Effect.promise(() => server.dispose()),
+      );
+      const requestContext = Context.make(RequestScopedValue, {
+        value: 'from-request-context',
+      });
+      const response = yield* Effect.promise(() =>
+        handler.handler(
+          new Request('http://localhost/context'),
+          toEffectServiceContext(requestContext),
+        ),
       );
 
       expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toEqual({
+      expect(yield* Effect.promise(() => response.json())).toEqual({
         value: 'from-request-context',
       });
-    } finally {
-      await handler.dispose();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 });

@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import {
   createDataBatchTransport,
   type DataBatchRequestPayload,
@@ -157,12 +158,17 @@ describe('Effect batch body protocol', () => {
     }
   });
 
-  test('rejects malformed or non-canonical base64 per item without dispatch', async () => {
+  const createMalformedBodyFixture = () => {
     const handleItem = rs.fn(async () => Response.json({ unreachable: true }));
     const handler = createDataPlatformBatchRequestHandler({
       dataPlatform: { batch: { allowedMethods: ['POST'] } },
       handleItem,
     });
+    return { handler, handleItem };
+  };
+
+  test('rejects malformed or non-canonical base64 per item without dispatch', async () => {
+    const { handler, handleItem } = createMalformedBodyFixture();
     const response = await handler.handle(
       new Request('http://localhost/_data/batch', {
         method: 'POST',
@@ -184,7 +190,8 @@ describe('Effect batch body protocol', () => {
         }),
       }),
     );
-    const payload = await response.json();
+    const payload: unknown = await response.json();
+    ok(isBatchResponsePayload(payload));
 
     expect(response.status).toBe(200);
     expect(response.headers.get('x-modernjs-data-batch')).toBe('2');
@@ -197,11 +204,7 @@ describe('Effect batch body protocol', () => {
   });
 
   test('rejects v1 and legacy body shapes without dispatch or object coercion', async () => {
-    const handleItem = rs.fn(async () => Response.json({ unreachable: true }));
-    const handler = createDataPlatformBatchRequestHandler({
-      dataPlatform: { batch: { allowedMethods: ['POST'] } },
-      handleItem,
-    });
+    const { handler, handleItem } = createMalformedBodyFixture();
     const createRequest = (payload: unknown) =>
       new Request('http://localhost/_data/batch', {
         method: 'POST',
@@ -238,6 +241,11 @@ describe('Effect batch body protocol', () => {
     expect(v1Text).not.toContain('[object Object]');
     expect(mismatchedResponse.status).toBe(200);
     expect(mismatchedText).not.toContain('[object Object]');
+    const mismatchedPayload: unknown = JSON.parse(mismatchedText);
+    ok(isBatchResponsePayload(mismatchedPayload));
+    expect(mismatchedPayload.items).toEqual([
+      expect.objectContaining({ id: 'legacy', status: 400 }),
+    ]);
     expect(handleItem).not.toHaveBeenCalled();
   });
 
@@ -359,7 +367,8 @@ describe('Effect batch body protocol', () => {
         }),
       }),
     );
-    const payload = await response.json();
+    const payload: unknown = await response.json();
+    ok(isBatchResponsePayload(payload));
 
     expect(payload.items).toEqual([
       {

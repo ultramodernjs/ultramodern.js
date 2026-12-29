@@ -15,183 +15,208 @@ import {
 } from '../src/effect/edge';
 
 describe('effect edge runtime', () => {
-  test('dispatches direct Web Request/Response handlers with prefix-stripped context', async () => {
-    const response = await dispatchEffectBffRequest(
-      (request, context) => {
-        if (context === undefined || !('operationContext' in context)) {
-          throw new Error('Expected a web request context');
-        }
-        return Response.json({
-          requestPath: new URL(request.url).pathname,
-          contextPath: context.path,
-          routePath: context.operationContext.routePath,
-          mountedPath: context.operationContext.attributes?.['mountedPath'],
-          env: context.env['RUNTIME'],
-        });
-      },
-      new Request('http://localhost/api/ping'),
-      {
-        prefix: '/api',
-        env: {
-          RUNTIME: 'cloudflare',
-        },
-      },
-    );
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
-      requestPath: '/ping',
-      contextPath: '/api/ping',
-      routePath: '/ping',
-      mountedPath: '/api/ping',
-      env: 'cloudflare',
-    });
-  });
-
-  test('dispatches one-argument handlers with Effect context env', async () => {
-    const response = await dispatchEffectBffRequest(
-      request => {
-        const context = useEffectContext();
-
-        return Response.json({
-          requestPath: new URL(request.url).pathname,
-          contextPath: context.path,
-          routePath: context.operationContext.routePath,
-          env: context.env['RUNTIME'],
-        });
-      },
-      new Request('http://localhost/api/context'),
-      {
-        prefix: '/api',
-        env: {
-          RUNTIME: 'cloudflare',
-        },
-      },
-    );
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
-      requestPath: '/context',
-      contextPath: '/api/context',
-      routePath: '/context',
-      env: 'cloudflare',
-    });
-  });
-
-  test('returns handler-thrown Response instances without wrapping them as runtime errors', async () => {
-    const response = await dispatchEffectBffRequest(
-      () => {
-        throw new Response('missing from handler', {
-          status: 404,
-          headers: {
-            'x-effect-edge': 'thrown-response',
+  test('dispatches direct Web Request/Response handlers with prefix-stripped context', () =>
+    Effect.gen(function* () {
+      const response = yield* Effect.promise(() =>
+        dispatchEffectBffRequest(
+          (request, context) => {
+            if (context === undefined || !('operationContext' in context)) {
+              throw new Error('Expected a web request context');
+            }
+            return Response.json({
+              requestPath: new URL(request.url).pathname,
+              contextPath: context.path,
+              routePath: context.operationContext.routePath,
+              mountedPath: context.operationContext.attributes?.['mountedPath'],
+              env: context.env['RUNTIME'],
+            });
           },
-        });
-      },
-      new Request('http://localhost/api/missing'),
-      {
-        prefix: '/api',
-      },
-    );
+          new Request('http://localhost/api/ping'),
+          {
+            prefix: '/api',
+            env: {
+              RUNTIME: 'cloudflare',
+            },
+          },
+        ),
+      );
 
-    expect(response.status).toBe(404);
-    expect(response.headers.get('x-effect-edge')).toBe('thrown-response');
-    await expect(response.text()).resolves.toBe('missing from handler');
-  });
+      expect(response.status).toBe(200);
+      expect(yield* Effect.promise(() => response.json())).toEqual({
+        requestPath: '/ping',
+        contextPath: '/api/ping',
+        routePath: '/ping',
+        mountedPath: '/api/ping',
+        env: 'cloudflare',
+      });
+    }).pipe(Effect.runPromise));
 
-  test('wraps handler-thrown Error instances as JSON runtime errors', async () => {
-    const response = await dispatchEffectBffRequest(
-      () => {
-        throw new Error('edge handler failed');
-      },
-      new Request('http://localhost/api/failure'),
-      {
-        prefix: '/api',
-      },
-    );
+  test('dispatches one-argument handlers with Effect context env', () =>
+    Effect.gen(function* () {
+      const response = yield* Effect.promise(() =>
+        dispatchEffectBffRequest(
+          request => {
+            const context = useEffectContext();
 
-    expect(response.status).toBe(500);
-    expect(response.headers.get('content-type')).toContain('application/json');
-    await expect(response.json()).resolves.toEqual({
-      success: false,
-      error: {
-        code: 'INTERNAL_SERVER_ERROR',
-        message: 'Internal Server Error',
-        status: 500,
-      },
-    });
-  });
+            return Response.json({
+              requestPath: new URL(request.url).pathname,
+              contextPath: context.path,
+              routePath: context.operationContext.routePath,
+              env: context.env['RUNTIME'],
+            });
+          },
+          new Request('http://localhost/api/context'),
+          {
+            prefix: '/api',
+            env: {
+              RUNTIME: 'cloudflare',
+            },
+          },
+        ),
+      );
 
-  test('wraps maintenance errors with Retry-After when no onError response is returned', async () => {
-    const maintenance = Object.assign(new Error('maintenance detail'), {
-      status: 503,
-      retryAfter: '180',
-    });
-    const onErrorCalls: unknown[] = [];
+      expect(response.status).toBe(200);
+      expect(yield* Effect.promise(() => response.json())).toEqual({
+        requestPath: '/context',
+        contextPath: '/api/context',
+        routePath: '/context',
+        env: 'cloudflare',
+      });
+    }).pipe(Effect.runPromise));
 
-    const response = await dispatchEffectBffRequest(
-      () => {
-        throw maintenance;
-      },
-      new Request('http://localhost/api/maintenance'),
-      {
-        prefix: '/api',
-        onError: error => {
-          onErrorCalls.push(error);
-          return undefined as unknown as Response;
+  test('returns handler-thrown Response instances without wrapping them as runtime errors', () =>
+    Effect.gen(function* () {
+      const response = yield* Effect.promise(() =>
+        dispatchEffectBffRequest(
+          () => {
+            throw new Response('missing from handler', {
+              status: 404,
+              headers: {
+                'x-effect-edge': 'thrown-response',
+              },
+            });
+          },
+          new Request('http://localhost/api/missing'),
+          {
+            prefix: '/api',
+          },
+        ),
+      );
+
+      expect(response.status).toBe(404);
+      expect(response.headers.get('x-effect-edge')).toBe('thrown-response');
+      expect(yield* Effect.promise(() => response.text())).toBe(
+        'missing from handler',
+      );
+    }).pipe(Effect.runPromise));
+
+  test('wraps handler-thrown Error instances as JSON runtime errors', () =>
+    Effect.gen(function* () {
+      const response = yield* Effect.promise(() =>
+        dispatchEffectBffRequest(
+          () => {
+            throw new Error('edge handler failed');
+          },
+          new Request('http://localhost/api/failure'),
+          {
+            prefix: '/api',
+          },
+        ),
+      );
+
+      expect(response.status).toBe(500);
+      expect(response.headers.get('content-type')).toContain(
+        'application/json',
+      );
+      expect(yield* Effect.promise(() => response.json())).toEqual({
+        success: false,
+        error: {
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Internal Server Error',
+          status: 500,
         },
-      },
-    );
+      });
+    }).pipe(Effect.runPromise));
 
-    expect(onErrorCalls).toEqual([maintenance]);
-    expect(response.status).toBe(503);
-    expect(response.headers.get('Retry-After')).toBe('180');
-    await expect(response.json()).resolves.toEqual({
-      success: false,
-      error: {
-        code: 'SERVICE_UNAVAILABLE',
-        message: 'Service Unavailable',
+  test('wraps maintenance errors with Retry-After when no onError response is returned', () =>
+    Effect.gen(function* () {
+      const maintenance = Object.assign(new Error('maintenance detail'), {
         status: 503,
-      },
-    });
-  });
+        retryAfter: '180',
+      });
+      const onErrorCalls: unknown[] = [];
 
-  test('does not dispatch to the Effect handler when request path misses the configured prefix', async () => {
-    let handled = false;
-    const response = await dispatchEffectBffRequest(
-      () => {
-        handled = true;
-        return new Response('unexpected');
-      },
-      new Request('http://localhost/assets/logo.png'),
-      {
-        prefix: '/api',
-      },
-    );
+      const response = yield* Effect.promise(() =>
+        dispatchEffectBffRequest(
+          () => {
+            throw maintenance;
+          },
+          new Request('http://localhost/api/maintenance'),
+          {
+            prefix: '/api',
+            onError: error => {
+              onErrorCalls.push(error);
+              return undefined as unknown as Response;
+            },
+          },
+        ),
+      );
 
-    expect(handled).toBe(false);
-    expect(response.status).toBe(404);
-    await expect(response.text()).resolves.toBe('');
-  });
-
-  test('rejects unbranded edge createHandler exports', async () => {
-    const warnings: string[] = [];
-
-    await expect(
-      createEffectBffEdgeHandler({
-        module: {
-          createHandler: () => ({
-            handler: () => new Response('legacy'),
-            dispose: () => Promise.resolve(),
-          }),
+      expect(onErrorCalls).toEqual([maintenance]);
+      expect(response.status).toBe(503);
+      expect(response.headers.get('Retry-After')).toBe('180');
+      expect(yield* Effect.promise(() => response.json())).toEqual({
+        success: false,
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Service Unavailable',
+          status: 503,
         },
-        onWarning: message => warnings.push(message),
-      }),
-    ).rejects.toThrow(/Invalid Effect edge module/u);
-    expect(
-      warnings.some(message => message.includes('strictEffectApproach')),
-    ).toBe(true);
-  });
+      });
+    }).pipe(Effect.runPromise));
+
+  test('does not dispatch to the Effect handler when request path misses the configured prefix', () =>
+    Effect.gen(function* () {
+      let handled = false;
+      const response = yield* Effect.promise(() =>
+        dispatchEffectBffRequest(
+          () => {
+            handled = true;
+            return new Response('unexpected');
+          },
+          new Request('http://localhost/assets/logo.png'),
+          {
+            prefix: '/api',
+          },
+        ),
+      );
+
+      expect(handled).toBe(false);
+      expect(response.status).toBe(404);
+      expect(yield* Effect.promise(() => response.text())).toBe('');
+    }).pipe(Effect.runPromise));
+
+  test('rejects unbranded edge createHandler exports', () =>
+    Effect.gen(function* () {
+      const warnings: string[] = [];
+
+      yield* Effect.promise(() =>
+        expect(
+          createEffectBffEdgeHandler({
+            module: {
+              createHandler: () => ({
+                handler: () => new Response('legacy'),
+                dispose: () => Promise.resolve(),
+              }),
+            },
+            onWarning: message => warnings.push(message),
+          }),
+        ).rejects.toThrow(/Invalid Effect edge module/u),
+      );
+      expect(
+        warnings.some(message => message.includes('strictEffectApproach')),
+      ).toBe(true);
+    }).pipe(Effect.runPromise));
 
   test('rejects factories spoofing the former global validator brand', () => {
     const createHandler = () => ({
@@ -209,141 +234,167 @@ describe('effect edge runtime', () => {
     ).rejects.toThrow(/Invalid Effect edge module/u);
   });
 
-  test('rejects an unbranded RPC factory instead of rebuilding it with a different Effect runtime', async () => {
-    const group = RpcGroup.make(Rpc.make('list', { success: Schema.String }));
-    const layer = group.toLayer({ list: () => Effect.succeed('ok') });
-    const runtime = defineEffectBff({
-      api: HttpApi.make('UnbrandedRpcTransport'),
-      layer: Layer.empty,
-      rpc: {
-        group,
-        layer,
-        path: '/rpc',
-      },
-    });
-    const warnings: string[] = [];
-    await expect(
-      createEffectBffEdgeHandler({
-        module: {
-          default: {
-            ...runtime,
-            createHandler: () => ({
-              handler: () => Response.json({ result: 'unvalidated' }),
-              dispose: () => Promise.resolve(),
-            }),
-          },
+  test('rejects an unbranded RPC factory instead of rebuilding it with a different Effect runtime', () =>
+    Effect.gen(function* () {
+      const group = RpcGroup.make(Rpc.make('list', { success: Schema.String }));
+      const layer = group.toLayer({ list: () => Effect.succeed('ok') });
+      const runtime = defineEffectBff({
+        api: HttpApi.make('UnbrandedRpcTransport'),
+        layer: Layer.empty,
+        rpc: {
+          group,
+          layer,
+          path: '/rpc',
         },
-        onWarning: message => warnings.push(message),
-      }),
-    ).rejects.toThrow(/Invalid Effect edge module/u);
-    expect(warnings).toEqual([
-      expect.stringContaining('Rejected unbranded RPC runtime'),
-    ]);
-  });
-
-  test('serves OpenAPI, method/not-found, and data-platform validation from api/layer fallback', async () => {
-    const api = HttpApi.make('EdgeEffectApi').add(
-      HttpApiGroup.make('greetings').add(
-        HttpApiEndpoint.get('ping', '/ping', {
-          success: Schema.Struct({
-            ok: Schema.Boolean,
+      });
+      const warnings: string[] = [];
+      yield* Effect.promise(() =>
+        expect(
+          createEffectBffEdgeHandler({
+            module: {
+              default: {
+                ...runtime,
+                createHandler: () => ({
+                  handler: () => Response.json({ result: 'unvalidated' }),
+                  dispose: () => Promise.resolve(),
+                }),
+              },
+            },
+            onWarning: message => warnings.push(message),
           }),
-        }),
-      ),
-    );
-    const groupLayer = HttpApiBuilder.group(api, 'greetings', handlers =>
-      handlers.handle('ping', () =>
-        Effect.succeed({
-          ok: true,
-        }),
-      ),
-    );
-    const edge = await createEffectBffEdgeHandler({
-      module: {
-        api,
-        layer: HttpApiBuilder.layer(api).pipe(Layer.provide(groupLayer)),
-      },
-      prefix: '/api',
-      openapi: {
-        path: '/openapi.json',
-      },
-    });
-
-    try {
-      const openApiResponse = await edge.handler(
-        new Request('http://localhost/api/openapi.json'),
+        ).rejects.toThrow(/Invalid Effect edge module/u),
       );
-      expect(openApiResponse.status).toBe(200);
-      await expect(openApiResponse.json()).resolves.toEqual(
-        expect.objectContaining({
-          openapi: expect.any(String),
-          info: expect.any(Object),
-          paths: expect.objectContaining({
-            '/ping': expect.any(Object),
+      expect(warnings).toEqual([
+        expect.stringContaining('Rejected unbranded RPC runtime'),
+      ]);
+    }).pipe(Effect.runPromise));
+
+  test('serves OpenAPI, method/not-found, and data-platform validation from api/layer fallback', () =>
+    Effect.gen(function* () {
+      const api = HttpApi.make('EdgeEffectApi').add(
+        HttpApiGroup.make('greetings').add(
+          HttpApiEndpoint.get('ping', '/ping', {
+            success: Schema.Struct({
+              ok: Schema.Boolean,
+            }),
           }),
-        }),
+        ),
+      );
+      const groupLayer = HttpApiBuilder.group(api, 'greetings', handlers =>
+        handlers.handle('ping', () =>
+          Effect.succeed({
+            ok: true,
+          }),
+        ),
       );
 
-      const postResponse = await edge.handler(
-        new Request('http://localhost/api/ping', {
-          method: 'POST',
-        }),
-      );
-      expect(postResponse.status).toBe(404);
-
-      const missingResponse = await edge.handler(
-        new Request('http://localhost/api/missing'),
-      );
-      expect(missingResponse.status).toBe(404);
-    } finally {
-      await edge.dispose();
-    }
-
-    const disabledOpenApiEdge = await createEffectBffEdgeHandler({
-      module: {
-        api,
-        layer: HttpApiBuilder.layer(api).pipe(Layer.provide(groupLayer)),
-      },
-      prefix: '/api',
-      openapi: false,
-    });
-
-    try {
-      const disabledResponse = await disabledOpenApiEdge.handler(
-        new Request('http://localhost/api/openapi.json'),
-      );
-      expect(disabledResponse.status).toBe(404);
-    } finally {
-      await disabledOpenApiEdge.dispose();
-    }
-
-    const strictEdge = await createEffectBffEdgeHandler({
-      module: {
-        api,
-        layer: HttpApiBuilder.layer(api).pipe(Layer.provide(groupLayer)),
-      },
-      prefix: '/api',
-      dataPlatform: {
-        requireEnvelope: true,
-      },
-    });
-
-    try {
-      const missingEnvelopeResponse = await strictEdge.handler(
-        new Request('http://localhost/api/ping'),
-      );
-      expect(missingEnvelopeResponse.status).toBe(400);
-      await expect(missingEnvelopeResponse.json()).resolves.toEqual(
-        expect.objectContaining({
-          message: expect.stringContaining(
-            'Missing required data envelope header',
+      yield* Effect.gen(function* () {
+        const edge = yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            createEffectBffEdgeHandler({
+              module: {
+                api,
+                layer: HttpApiBuilder.layer(api).pipe(
+                  Layer.provide(groupLayer),
+                ),
+              },
+              prefix: '/api',
+              openapi: {
+                path: '/openapi.json',
+              },
+            }),
           ),
-        }),
-      );
-    } finally {
-      await strictEdge.dispose();
-    }
-  });
+          handler => Effect.promise(() => handler.dispose()),
+        );
+
+        const openApiResponse = yield* Effect.promise(() =>
+          edge.handler(new Request('http://localhost/api/openapi.json')),
+        );
+        expect(openApiResponse.status).toBe(200);
+        expect(yield* Effect.promise(() => openApiResponse.json())).toEqual(
+          expect.objectContaining({
+            openapi: expect.any(String),
+            info: expect.any(Object),
+            paths: expect.objectContaining({
+              '/ping': expect.any(Object),
+            }),
+          }),
+        );
+
+        const postResponse = yield* Effect.promise(() =>
+          edge.handler(
+            new Request('http://localhost/api/ping', {
+              method: 'POST',
+            }),
+          ),
+        );
+        expect(postResponse.status).toBe(404);
+
+        const missingResponse = yield* Effect.promise(() =>
+          edge.handler(new Request('http://localhost/api/missing')),
+        );
+        expect(missingResponse.status).toBe(404);
+      }).pipe(Effect.scoped);
+
+      yield* Effect.gen(function* () {
+        const disabledOpenApiEdge = yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            createEffectBffEdgeHandler({
+              module: {
+                api,
+                layer: HttpApiBuilder.layer(api).pipe(
+                  Layer.provide(groupLayer),
+                ),
+              },
+              prefix: '/api',
+              openapi: false,
+            }),
+          ),
+          handler => Effect.promise(() => handler.dispose()),
+        );
+
+        const disabledResponse = yield* Effect.promise(() =>
+          disabledOpenApiEdge.handler(
+            new Request('http://localhost/api/openapi.json'),
+          ),
+        );
+        expect(disabledResponse.status).toBe(404);
+      }).pipe(Effect.scoped);
+
+      yield* Effect.gen(function* () {
+        const strictEdge = yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            createEffectBffEdgeHandler({
+              module: {
+                api,
+                layer: HttpApiBuilder.layer(api).pipe(
+                  Layer.provide(groupLayer),
+                ),
+              },
+              prefix: '/api',
+              dataPlatform: {
+                requireEnvelope: true,
+              },
+            }),
+          ),
+          handler => Effect.promise(() => handler.dispose()),
+        );
+
+        const missingEnvelopeResponse = yield* Effect.promise(() =>
+          strictEdge.handler(new Request('http://localhost/api/ping')),
+        );
+        expect(missingEnvelopeResponse.status).toBe(400);
+        expect(
+          yield* Effect.promise(() => missingEnvelopeResponse.json()),
+        ).toEqual(
+          expect.objectContaining({
+            message: expect.stringContaining(
+              'Missing required data envelope header',
+            ),
+          }),
+        );
+      }).pipe(Effect.scoped);
+    }).pipe(Effect.runPromise));
 
   test('isolates Effect context between interleaved edge requests', async () => {
     const {

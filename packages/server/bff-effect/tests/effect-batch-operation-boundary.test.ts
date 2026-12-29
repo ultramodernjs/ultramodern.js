@@ -1,5 +1,10 @@
+import { ok } from 'node:assert/strict';
+import { once } from 'node:events';
+import * as Clock from 'effect/Clock';
+import * as Effect from 'effect/Effect';
 import * as Logger from 'effect/Logger';
-import type { DataBatchResponsePayload } from '../src/data-platform';
+import * as Schema from 'effect/Schema';
+import { isBatchResponsePayload } from '../src/data-platform/batch/response';
 import {
   BatchItemTimeoutError,
   promiseWithTimeout,
@@ -7,112 +12,124 @@ import {
 import { createDataPlatformBatchRequestHandler } from '../src/effect/handler/batch-handler';
 
 describe('Effect batch operation boundary', () => {
-  test('preserves the timeout instance passed to cancellation and rejection', async () => {
-    const cancellations: BatchItemTimeoutError[] = [];
-    const { promise: pending, reject } = Promise.withResolvers<never>();
-    const failure = await promiseWithTimeout(pending, 1, error => {
-      cancellations.push(error);
-    }).catch(error => error);
+  test('preserves the timeout instance passed to cancellation and rejection', () =>
+    Effect.gen(function* () {
+      const cancellations: BatchItemTimeoutError[] = [];
+      const { promise: pending, reject } = Promise.withResolvers<never>();
+      const failure = yield* Effect.flip(
+        Effect.tryPromise({
+          try: () =>
+            promiseWithTimeout(pending, 1, error => {
+              cancellations.push(error);
+            }),
+          catch: error => {
+            ok(error instanceof BatchItemTimeoutError);
+            return error;
+          },
+        }),
+      );
+      expect(failure).toBe(cancellations[0]);
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure.name).toBe('Error');
+      expect(failure.message).toBe('Batch item timeout after 1ms');
 
-    const [cancellationError] = cancellations;
-    expect(failure).toBe(cancellationError);
-    expect(failure).toBeInstanceOf(BatchItemTimeoutError);
-    expect(failure).toBeInstanceOf(Error);
-    expect(failure.name).toBe('Error');
-    expect(failure.message).toBe('Batch item timeout after 1ms');
+      reject(new Error('late item failure'));
+      yield* Effect.callback<void>(resume => {
+        setImmediate(() => resume(Effect.void));
+      });
+      expect(cancellations).toHaveLength(1);
+      expect(cancellations[0]).toBe(failure);
+    }).pipe(Effect.runPromise));
 
-    reject(new Error('late item failure'));
-    const turn = Promise.withResolvers<void>();
-    setImmediate(turn.resolve);
-    await turn.promise;
-    expect(cancellations).toHaveLength(1);
-    expect(cancellations[0]).toBe(failure);
-  });
-
-  test('isolates mixed item failures without leaking diagnostics or changing order', async () => {
-    const loggedErrors: unknown[] = [];
-    const loggerSpy = rs
-      .spyOn(Logger.defaultLogger, 'log')
-      .mockImplementation(({ message, logLevel }) => {
+  test('isolates mixed item failures without leaking diagnostics or changing order', () =>
+    Effect.gen(function* () {
+      const loggedErrors: unknown[] = [];
+      const loggerSpy = yield* Effect.acquireRelease(
+        Effect.sync(() => rs.spyOn(Logger.defaultLogger, 'log')),
+        spy => Effect.sync(() => spy.mockRestore()),
+      );
+      loggerSpy.mockImplementation(({ message, logLevel }) => {
         expect(logLevel).toBe('Error');
         loggedErrors.push(message);
       });
-    const abortedIds: string[] = [];
-    const thrownSecret = 'postgres://admin:secret@example.test/private';
-    const querySecret = 'bearer-token-that-must-not-be-logged';
-    const {
-      promise: slowGate,
-      resolve: releaseSlow,
-    }: { promise: Promise<void>; resolve: () => void } =
-      Promise.withResolvers<void>();
-    const handler = createDataPlatformBatchRequestHandler({
-      dataPlatform: {
-        batch: { requestTimeoutMs: 15, maxConcurrency: 4 },
-      },
-      handleItem: async request => {
-        const id = new URL(request.url).pathname.slice(1);
-        if (id === 'slow') {
-          await slowGate;
-          return new Response('slow', { status: 202 });
-        }
-        if (id === 'timeout') {
-          return new Promise<Response>((_resolve, reject) => {
-            request.signal.addEventListener(
-              'abort',
-              () => {
-                abortedIds.push(id);
-                reject(request.signal.reason);
-              },
-              { once: true },
-            );
-          });
-        }
-        if (id === 'throw') {
-          throw new Error(thrownSecret);
-        }
-        if (id === 'ok') {
-          releaseSlow();
-          return new Response('ok');
-        }
-        throw new Error(`Unexpected dispatch: ${id}`);
-      },
-    });
+      const abortedIds: string[] = [];
+      const thrownSecret = 'postgres://admin:secret@example.test/private';
+      const querySecret = 'bearer-token-that-must-not-be-logged';
+      const {
+        promise: slowGate,
+        resolve: releaseSlow,
+      }: { promise: Promise<void>; resolve: () => void } =
+        Promise.withResolvers<void>();
+      const handler = createDataPlatformBatchRequestHandler({
+        dataPlatform: {
+          batch: { requestTimeoutMs: 15, maxConcurrency: 4 },
+        },
+        handleItem: async request => {
+          const id = new URL(request.url).pathname.slice(1);
+          if (id === 'slow') {
+            await slowGate;
+            return new Response('slow', { status: 202 });
+          }
+          if (id === 'timeout') {
+            if (!request.signal.aborted) {
+              await once(request.signal, 'abort');
+            }
+            abortedIds.push(id);
+            throw request.signal.reason;
+          }
+          if (id === 'throw') {
+            throw new Error(thrownSecret);
+          }
+          if (id === 'ok') {
+            releaseSlow();
+            return new Response('ok');
+          }
+          throw new Error(`Unexpected dispatch: ${id}`);
+        },
+      });
 
-    try {
-      const response = await handler.handle(
-        new Request('http://localhost/_data/batch', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            protocolVersion: 2,
-            batchId: 'boundary-batch',
-            sentAt: Date.now(),
-            items: [
-              { id: 'slow-id', path: '/slow', method: 'GET' },
-              {
-                id: 'timeout-id',
-                path: `/timeout?token=${encodeURIComponent(querySecret)}`,
-                method: 'GET',
-              },
-              {
-                id: 'throw-id',
-                path: `/throw?token=${encodeURIComponent(querySecret)}`,
-                method: 'GET',
-              },
-              { id: 'ok-id', path: '/ok', method: 'GET' },
-              {
-                id: 'invalid-header-id',
-                path: '/never-dispatched',
-                method: 'GET',
-                headers: { 'invalid header': 'value' },
-              },
-            ],
-          }),
-        }),
+      const encodeJson = Schema.encodeEffect(
+        Schema.fromJsonString(Schema.Unknown),
       );
-      const payload = (await response.json()) as DataBatchResponsePayload;
-
+      const sentAt = yield* Clock.currentTimeMillis;
+      const body = yield* encodeJson({
+        protocolVersion: 2,
+        batchId: 'boundary-batch',
+        sentAt,
+        items: [
+          { id: 'slow-id', path: '/slow', method: 'GET' },
+          {
+            id: 'timeout-id',
+            path: `/timeout?token=${encodeURIComponent(querySecret)}`,
+            method: 'GET',
+          },
+          {
+            id: 'throw-id',
+            path: `/throw?token=${encodeURIComponent(querySecret)}`,
+            method: 'GET',
+          },
+          { id: 'ok-id', path: '/ok', method: 'GET' },
+          {
+            id: 'invalid-header-id',
+            path: '/never-dispatched',
+            method: 'GET',
+            headers: { 'invalid header': 'value' },
+          },
+        ],
+      });
+      const response = yield* Effect.promise(() =>
+        handler.handle(
+          new Request('http://localhost/_data/batch', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body,
+          }),
+        ),
+      );
       expect(response.status).toBe(200);
+      const payload: unknown = yield* Effect.promise(() => response.json());
+      ok(isBatchResponsePayload(payload));
+
       expect(response.headers.get('x-modernjs-data-batch')).toBe('2');
       expect(payload.protocolVersion).toBe(2);
       expect(payload.items.map(item => item.id)).toEqual([
@@ -141,11 +158,8 @@ describe('Effect batch operation boundary', () => {
           }),
         ]),
       );
-      const serializedDiagnostics = JSON.stringify(loggedErrors);
+      const serializedDiagnostics = yield* encodeJson(loggedErrors);
       expect(serializedDiagnostics).not.toContain(thrownSecret);
       expect(serializedDiagnostics).not.toContain(querySecret);
-    } finally {
-      loggerSpy.mockRestore();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 });

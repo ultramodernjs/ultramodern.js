@@ -127,7 +127,7 @@ describe('Effect BFF runtime assembly', () => {
     }).pipe(Effect.scoped, Effect.runPromise);
   });
 
-  test('acquires the supplied transport lazily and releases it once', async () => {
+  test('acquires the supplied transport lazily and releases it once', () => {
     const lifecycle: string[] = [];
     const transport = Layer.effectDiscard(
       Effect.acquireRelease(
@@ -137,21 +137,29 @@ describe('Effect BFF runtime assembly', () => {
     );
     const runtime = assembleEffectBffRuntime({ ...assembly, transport });
     expect(lifecycle).toEqual([]);
-    const handler = runtime.createHandler();
-
-    try {
-      for (let index = 0; index < 2; index++) {
-        const response = await handler.handler(
-          new Request('http://localhost/status'),
-        );
-        expect(response.status).toBe(200);
-        await expect(response.json()).resolves.toEqual({ ok: true });
-      }
-      expect(lifecycle).toEqual(['acquire']);
-    } finally {
-      await handler.dispose();
-    }
-    await handler.dispose();
-    expect(lifecycle).toEqual(['acquire', 'release']);
+    return Effect.gen(function* () {
+      const handler = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const acquired = yield* Effect.acquireRelease(
+            Effect.sync(() => runtime.createHandler()),
+            handler => Effect.promise(() => handler.dispose()),
+          );
+          for (let index = 0; index < 2; index++) {
+            const response = yield* Effect.promise(() =>
+              acquired.handler(new Request('http://localhost/status')),
+            );
+            expect(response.status).toBe(200);
+            expect(yield* Effect.promise(() => response.json())).toEqual({
+              ok: true,
+            });
+            expect(lifecycle).toEqual(['acquire']);
+          }
+          return acquired;
+        }),
+      );
+      expect(lifecycle).toEqual(['acquire', 'release']);
+      yield* Effect.promise(() => handler.dispose());
+      expect(lifecycle).toEqual(['acquire', 'release']);
+    }).pipe(Effect.runPromise);
   });
 });

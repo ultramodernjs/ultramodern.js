@@ -8,6 +8,11 @@ import {
   createBatchTransportQueue,
 } from '../src/data-platform/batch/queue';
 
+type BatchDispatch = {
+  payload: DataBatchRequestPayload;
+  signal: RequestInit['signal'];
+};
+
 const batchResponse = (payload: DataBatchRequestPayload) =>
   Response.json({
     protocolVersion: 2,
@@ -127,15 +132,14 @@ describe('Effect batch cancellation and deadlines', () => {
   });
 
   test('does not deduplicate a signaled caller or abort its shared-key peer', async () => {
-    let resolveBatch: ((response: Response) => void) | undefined;
-    let payload: DataBatchRequestPayload | undefined;
-    let batchSignal: AbortSignal | null | undefined;
+    const dispatched = Promise.withResolvers<BatchDispatch>();
+    const release = Promise.withResolvers<void>();
+
     const fetchMock = rs.fn(async (_input, init?: RequestInit) => {
-      payload = parseBatchPayload(init);
-      batchSignal = init?.signal;
-      return new Promise<Response>(resolve => {
-        resolveBatch = resolve;
-      });
+      const payload = parseBatchPayload(init);
+      dispatched.resolve({ payload, signal: init?.signal });
+      await release.promise;
+      return batchResponse(payload);
     });
     const request = createQueue(fetchMock, { maxBatchSize: 2 });
     const controller = new AbortController();
@@ -146,14 +150,15 @@ describe('Effect batch cancellation and deadlines', () => {
     });
     const unsignaled = request('http://localhost/same-key');
     const outcomes = Promise.allSettled([signaled, unsignaled]);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(payload?.items).toHaveLength(2);
-
-    controller.abort(reason);
-    await Promise.resolve();
-    expect(batchSignal?.aborted).toBe(false);
-    resolveBatch?.(batchResponse(payload!));
+    try {
+      const { payload, signal } = await dispatched.promise;
+      expect(payload.items).toHaveLength(2);
+      controller.abort(reason);
+      await expect(signaled).rejects.toBe(reason);
+      expect(signal?.aborted).toBe(false);
+    } finally {
+      release.resolve();
+    }
 
     await expect(outcomes).resolves.toEqual([
       { status: 'rejected', reason },
@@ -166,11 +171,12 @@ describe('Effect batch cancellation and deadlines', () => {
     const registry = new BatchBucketRegistry();
     const events: DataBatchTransportEvent[] = [];
     const release = Promise.withResolvers<void>();
-    let batchSignal: AbortSignal | null | undefined;
+    const dispatched = Promise.withResolvers<BatchDispatch>();
     const responses: Response[] = [];
     const fetchMock = rs.fn(async (_input, init?: RequestInit) => {
-      batchSignal = init?.signal;
-      const response = batchResponse(parseBatchPayload(init));
+      const payload = parseBatchPayload(init);
+      dispatched.resolve({ payload, signal: init?.signal });
+      const response = batchResponse(payload);
       responses.push(response);
       await release.promise;
       return response;
@@ -194,8 +200,8 @@ describe('Effect batch cancellation and deadlines', () => {
     ]);
 
     try {
-      await Promise.resolve();
-      await Promise.resolve();
+      const { signal: batchSignal } = await dispatched.promise;
+      expect(batchSignal?.aborted).toBe(false);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       firstController.abort(firstReason);
       expect(batchSignal?.aborted).toBe(false);
@@ -205,7 +211,6 @@ describe('Effect batch cancellation and deadlines', () => {
         { status: 'rejected', reason: firstReason },
         { status: 'rejected', reason: secondReason },
       ]);
-      await Promise.resolve();
       expect(batchSignal?.aborted).toBe(true);
       expect(registry.size).toBe(0);
       expect(
@@ -305,13 +310,13 @@ describe('Effect batch cancellation and deadlines', () => {
     const calls: string[] = [];
     const mutationExecutions: string[] = [];
     const release = Promise.withResolvers<void>();
-    let batchSignal: AbortSignal | null | undefined;
+    const dispatched = Promise.withResolvers<BatchDispatch>();
     const fetchMock = rs.fn(async (input, init?: RequestInit) => {
       const url = String(input);
       calls.push(url);
       if (url.endsWith(DEFAULT_DATA_BATCH_ENDPOINT)) {
-        batchSignal = init?.signal;
         const payload = parseBatchPayload(init);
+        dispatched.resolve({ payload, signal: init?.signal });
         mutationExecutions.push(
           ...payload.items
             .filter(item => item.method === 'POST')
@@ -341,8 +346,8 @@ describe('Effect batch cancellation and deadlines', () => {
     ]);
 
     try {
-      await Promise.resolve();
-      await Promise.resolve();
+      const { signal: batchSignal } = await dispatched.promise;
+
       expect(calls).toEqual([`http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`]);
       await advance(25);
 
