@@ -860,11 +860,17 @@ test('native failure diagnostics truncate at 1024 bytes without truncating the o
   const { pending, jobs } = fetchFailure(original);
   const response = await pending;
   assert.equal(response, original);
+  assert.equal(response.bodyUsed, false);
   assert.equal(await response.text(), body);
   await Promise.all(jobs);
-  const diagnostic = JSON.parse(required(logs[0])[1]);
-  assert.equal(diagnostic.body, body.slice(0, 1024));
-  assert.equal(diagnostic.truncated, true);
+  assert.equal(logs.length, 1);
+  assert.deepEqual(JSON.parse(required(logs[0])[1]), {
+    method: 'GET',
+    path: '/_mf/widget',
+    status: 400,
+    body: body.slice(0, 1024),
+    truncated: true,
+  });
 });
 
 for (const stop of ['abort', 'budget']) {
@@ -994,14 +1000,11 @@ test('header and full-body hangs release their request lease once on cancellatio
 });
 
 test('Worker recovery waits for the entire SSR response before checking cancellation', async () => {
-  /** @type {((value: null) => void) | undefined} */
-  let complete;
   let settled = false;
-  const finished = new Promise(resolve => {
-    complete = resolve;
-  });
+  /** @type {PromiseWithResolvers<null>} */
+  const finished = Promise.withResolvers();
   const pending = waitForWorkerSsrCompletion(
-    { finished: () => finished },
+    { finished: () => finished.promise },
     Date.now(),
   ).then(() => {
     settled = true;
@@ -1012,7 +1015,7 @@ test('Worker recovery waits for the entire SSR response before checking cancella
     false,
     'A visible initial fallback cannot complete SSR recovery',
   );
-  required(complete)(null);
+  finished.resolve(null);
   await pending;
   assert.equal(settled, true);
   const failure = new Error('SSR stream interrupted');

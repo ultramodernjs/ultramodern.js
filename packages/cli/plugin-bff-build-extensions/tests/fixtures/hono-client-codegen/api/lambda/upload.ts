@@ -7,10 +7,10 @@ const FileSchema = z.object({
 
 export const upload = Api(
   Upload('/upload', FileSchema),
-  async ({ formData }: { formData: Record<string, unknown> }) => ({
+  ({ formData }: { formData: Record<string, unknown> }) => ({
     ok: true,
     keys: Object.keys(formData || {}),
   }),
 );
 
-export const get = Api(Get('/'), async () => ({ ok: true }));
+export const get = Api(Get('/'), () => ({ ok: true }));

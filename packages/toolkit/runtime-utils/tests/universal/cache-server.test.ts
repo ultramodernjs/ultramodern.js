@@ -10,15 +10,6 @@ import {
   withRequestCache,
 } from '../../src/universal/cache';
 
-class MockRequest {
-  url: string;
-  method: string;
-  constructor(url = 'http://example.com', method = 'GET') {
-    this.url = url;
-    this.method = method;
-  }
-}
-
 function createSequentialHandler<T>(cachedFn: (param: string) => T) {
   const handler = withRequestCache(async (_req: Request) => {
     const result1 = await cachedFn('param1');
@@ -36,6 +27,10 @@ describe('cache function', () => {
 
   afterEach(() => {
     rs.useRealTimers();
+    configureCache({
+      maxSize: CacheSize.GB,
+      unstable_shouldDisable: undefined,
+    });
   });
 
   it('should cache function call results', async () => {
@@ -159,17 +154,18 @@ describe('cache function', () => {
 
   it('should handle errors correctly', async () => {
     const consoleSpy = rs.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const error = new Error('test error');
+      const mockFn = rs.fn().mockRejectedValue(error);
+      const cachedFn = cache(mockFn, {
+        tag: 'testTag',
+      });
 
-    const error = new Error('test error');
-    const mockFn = rs.fn().mockRejectedValue(error);
-    const cachedFn = cache(mockFn, {
-      tag: 'testTag',
-    });
-
-    await expect(cachedFn('param1')).rejects.toThrow(error);
-    expect(mockFn).toHaveBeenCalledTimes(2);
-
-    consoleSpy.mockRestore();
+      await expect(cachedFn('param1')).rejects.toThrow(error);
+      expect(mockFn).toHaveBeenCalledTimes(2);
+    } finally {
+      consoleSpy.mockRestore();
+    }
   });
 
   describe('concurrent callers of a missing entry', () => {
@@ -208,18 +204,19 @@ describe('cache function', () => {
     });
 
     it('should not share a result that must not be cached', async () => {
-      let calls = 0;
-      const source = rs.fn(async () => {
-        const id = ++calls;
-        await new Promise(resolve => setTimeout(resolve, 5));
-        return id;
-      });
+      const { source, pending, waitForCalls } = createSource();
       const cachedFn = cache(source, { unstable_shouldCache: () => false });
 
-      const results = await Promise.all(
-        Array.from({ length: 5 }, () => cachedFn()),
-      );
-      expect(new Set(results).size).toBe(5);
+      const callers = Array.from({ length: 5 }, () => cachedFn('a'));
+      await waitForCalls(1);
+      assert(pending[0] !== undefined);
+      pending[0].resolve('first');
+
+      await waitForCalls(5);
+      for (const [index, call] of pending.slice(1).entries()) {
+        call.resolve(`independent ${index}`);
+      }
+      expect(new Set(await Promise.all(callers)).size).toBe(5);
     });
 
     it('should not join an execution that started before revalidateTag', async () => {
@@ -241,23 +238,34 @@ describe('cache function', () => {
 
     it('should let waiting callers try themselves when the execution fails', async () => {
       const consoleSpy = rs.spyOn(console, 'warn').mockImplementation(() => {});
-      let calls = 0;
-      const source = rs.fn(async () => {
-        const failed = ++calls === 1;
-        await new Promise(resolve => setTimeout(resolve, 5));
-        if (failed) {
-          throw new Error('timeout');
-        }
-        return 'data';
-      });
-      const cachedFn = cache(source, { maxAge: CacheTime.MINUTE });
+      try {
+        const { source, pending, waitForCalls } = createSource();
+        const cachedFn = cache(source, { maxAge: CacheTime.MINUTE });
 
-      expect(await Promise.all([cachedFn(), cachedFn()])).toEqual([
-        'data',
-        'data',
-      ]);
-      expect(await cachedFn()).toBe('data');
-      consoleSpy.mockRestore();
+        const callers = [cachedFn('a'), cachedFn('a')];
+        await waitForCalls(1);
+        assert(pending[0] !== undefined);
+        pending[0].reject(new Error('timeout'));
+
+        await waitForCalls(3);
+        assert(pending[1] !== undefined && pending[2] !== undefined);
+        pending[1].resolve('fallback one');
+        pending[2].resolve('fallback two');
+        expect(new Set(await Promise.all(callers))).toEqual(
+          new Set(['fallback one', 'fallback two']),
+        );
+
+        const fresh = cachedFn('a');
+        await waitForCalls(4);
+        assert(pending[3] !== undefined);
+        pending[3].resolve('fresh');
+        expect(await fresh).toBe('fresh');
+        source.mockResolvedValue('unexpected miss');
+        expect(await cachedFn('a')).toBe('fresh');
+        expect(source).toHaveBeenCalledTimes(4);
+      } finally {
+        consoleSpy.mockRestore();
+      }
     });
   });
 
@@ -274,7 +282,7 @@ describe('cache function', () => {
       });
 
       const { result1, result2, result3 } = await handler(
-        new MockRequest() as unknown as Request,
+        new Request('http://example.com'),
       );
 
       expect(result1).toBe('test data');
@@ -297,7 +305,7 @@ describe('cache function', () => {
       });
 
       const { result1, result2, result3 } = await handler(
-        new MockRequest() as unknown as Request,
+        new Request('http://example.com'),
       );
 
       expect(result1).toBe('data1');
@@ -311,15 +319,8 @@ describe('cache function', () => {
       const mockFn = rs.fn().mockResolvedValue('test data');
       const cachedFn = cache(mockFn, { maxAge: CacheTime.SECOND });
 
-      const handler1 = withRequestCache(async () => {
-        const result1 = await cachedFn('param1');
-        return result1;
-      });
-
-      const handler2 = withRequestCache(async () => {
-        const result2 = await cachedFn('param1');
-        return result2;
-      });
+      const handler1 = withRequestCache(() => cachedFn('param1'));
+      const handler2 = withRequestCache(() => cachedFn('param1'));
 
       const result1 = await handler1();
       const result2 = await handler2();
@@ -341,8 +342,8 @@ describe('cache function', () => {
 
       const handler = withRequestCache((_req: Request) => cachedFn('param1'));
 
-      const result1 = await handler(new MockRequest() as unknown as Request);
-      const result2 = await handler(new MockRequest() as unknown as Request);
+      const result1 = await handler(new Request('http://example.com'));
+      const result2 = await handler(new Request('http://example.com'));
 
       expect(result1).toBe('test data');
       expect(result2).toBe('test data');
@@ -364,9 +365,9 @@ describe('cache function', () => {
         return undefined;
       });
 
-      await expect(
-        handler(new MockRequest() as unknown as Request),
-      ).rejects.toThrow(error);
+      await expect(handler(new Request('http://example.com'))).rejects.toThrow(
+        error,
+      );
       expect(mockFn).toHaveBeenCalledTimes(2);
     });
 
@@ -385,7 +386,7 @@ describe('cache function', () => {
       });
 
       const { result1, result2 } = await outerHandler(
-        new MockRequest() as unknown as Request,
+        new Request('http://example.com'),
       );
 
       expect(result1).toBe('test data');
@@ -399,7 +400,7 @@ describe('cache function', () => {
 
       const handler = withRequestCache((_req: Request) => cachedFn('param1'));
 
-      const request = new MockRequest() as unknown as Request;
+      const request = new Request('http://example.com');
 
       const results = await Promise.all([
         handler(request),
@@ -418,9 +419,9 @@ describe('cache function', () => {
       const handler = withRequestCache((_req: Request) => cachedFn('param1'));
 
       await Promise.all([
-        handler(new MockRequest() as unknown as Request),
-        handler(new MockRequest() as unknown as Request),
-        handler(new MockRequest() as unknown as Request),
+        handler(new Request('http://example.com')),
+        handler(new Request('http://example.com')),
+        handler(new Request('http://example.com')),
       ]);
 
       expect(mockFn).toHaveBeenCalledTimes(3);
@@ -787,17 +788,12 @@ describe('cache function', () => {
 
       const handler = createSequentialHandler(cachedFn);
 
-      await handler(new MockRequest() as unknown as Request);
+      await handler(new Request('http://example.com'));
       expect(onCacheMock).not.toHaveBeenCalled();
     });
   });
 
   describe('unstable_shouldDisable', () => {
-    afterEach(() => {
-      rs.useRealTimers();
-      configureCache({ maxSize: CacheSize.GB });
-    });
-
     it('should bypass cache when unstable_shouldDisable returns true', async () => {
       const mockFn = rs.fn().mockResolvedValue('test data');
       const cachedFn = cache(mockFn, { maxAge: CacheTime.MINUTE });
@@ -809,9 +805,13 @@ describe('cache function', () => {
 
       const handler = createSequentialHandler(cachedFn);
 
-      await handler(new MockRequest() as unknown as Request);
+      await handler(new Request('https://example.com/'));
 
       expect(mockFn).toHaveBeenCalledTimes(2);
+
+      configureCache({ unstable_shouldDisable: undefined });
+      await handler(new Request('https://example.com/'));
+      expect(mockFn).toHaveBeenCalledTimes(3);
     });
 
     it('should use cache when unstable_shouldDisable returns false', async () => {
@@ -825,7 +825,7 @@ describe('cache function', () => {
 
       const handler = createSequentialHandler(cachedFn);
 
-      await handler(new MockRequest() as unknown as Request);
+      await handler(new Request('http://example.com'));
 
       expect(mockFn).toHaveBeenCalledTimes(1);
     });
@@ -844,13 +844,9 @@ describe('cache function', () => {
 
       const handlerWithoutCache = createSequentialHandler(cachedFn);
 
-      await handlerWithCache(
-        new MockRequest('http://example.com') as unknown as Request,
-      );
+      await handlerWithCache(new Request('http://example.com'));
 
-      await handlerWithoutCache(
-        new MockRequest('http://example.com/no-cache') as unknown as Request,
-      );
+      await handlerWithoutCache(new Request('http://example.com/no-cache'));
 
       expect(mockFn).toHaveBeenCalledTimes(3);
     });
@@ -865,7 +861,7 @@ describe('cache function', () => {
 
       const handler = createSequentialHandler(cachedFn);
 
-      await handler(new MockRequest() as unknown as Request);
+      await handler(new Request('http://example.com'));
 
       expect(mockFn).toHaveBeenCalledTimes(2);
     });
@@ -881,7 +877,7 @@ describe('cache function', () => {
 
       const handler = createSequentialHandler(cachedFn);
 
-      await handler(new MockRequest() as unknown as Request);
+      await handler(new Request('http://example.com'));
 
       expect(mockFn).toHaveBeenCalledTimes(2);
     });
@@ -902,7 +898,7 @@ describe('cache function', () => {
 
       const handler = createSequentialHandler(cachedFn);
 
-      await handler(new MockRequest() as unknown as Request);
+      await handler(new Request('http://example.com'));
 
       expect(mockFn).toHaveBeenCalledTimes(2);
       expect(onCacheMock).toHaveBeenCalledTimes(2);
@@ -1035,14 +1031,14 @@ describe('cache function', () => {
           unstable_shouldCache: ({ result }) => result !== 'rejected',
         });
 
-        await cachedFn('test');
+        expect(await cachedFn('test')).toBe('cached');
 
         rs.advanceTimersByTime(CacheTime.SECOND + 10);
-        await cachedFn('test');
+        expect(await cachedFn('test')).toBe('cached');
         await rs.runAllTimersAsync();
 
         rs.advanceTimersByTime(CacheTime.SECOND + 10);
-        await cachedFn('test');
+        expect(await cachedFn('test')).toBe('new');
 
         expect(mockFn).toHaveBeenCalledTimes(3);
       });

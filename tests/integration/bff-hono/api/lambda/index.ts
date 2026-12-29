@@ -71,7 +71,7 @@ export const postHello = Api(
     }
     return input;
   }),
-  async ({ query, data, params, headers }) => {
+  ({ query, data, params, headers }) => {
     const c = useHonoContext();
     c.res.headers.set('x-bff-api', c.req.path);
     return {
@@ -91,7 +91,7 @@ const GetQuerySchema = z.object({
 export const getHello = Api(
   Get('/hello/get'),
   Query(GetQuerySchema),
-  async ({ query }) => {
+  ({ query }) => {
     try {
       const c = useHonoContext();
       c.res.headers.set('x-bff-api', c.req.path);
@@ -106,7 +106,7 @@ export const getHello = Api(
   },
 );
 
-export const getImage = Api(Get('/hello/image'), async () => {
+export const getImage = Api(Get('/hello/image'), () => {
   const base64Data =
     'iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg==';
   const binaryString = atob(base64Data);

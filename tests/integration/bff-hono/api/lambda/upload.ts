@@ -5,14 +5,9 @@ const FileSchema = z.object({
   images: z.file(),
 });
 
-export const upload = Api(
-  Upload('/upload', FileSchema),
-  async ({ formData }) => {
-    return {
-      data: {
-        code: 10,
-        file_name: formData.images.name,
-      },
-    };
+export const upload = Api(Upload('/upload', FileSchema), ({ formData }) => ({
+  data: {
+    code: 10,
+    file_name: formData.images.name,
   },
-);
+}));
