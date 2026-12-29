@@ -22,9 +22,9 @@ const repo = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../..',
 );
-const temporary = process.env.OWNED_TEMP_DIR;
+const temporary = process.env['OWNED_TEMP_DIR'];
 assert(temporary, 'Run under owned-temp-dir --run svgr-corrections');
-const pnpm = process.env.PNPM_BINARY || 'pnpm';
+const pnpm = process.env['PNPM_BINARY'] || 'pnpm';
 const root = JSON.parse(
   fs.readFileSync(path.join(repo, 'package.json'), 'utf8'),
 );
@@ -32,6 +32,7 @@ const patchName = '@svgr__babel-plugin-transform-svg-component@8.0.0.patch';
 const workspace = path.join(temporary, 'workspace');
 const member = path.join(workspace, 'member');
 
+/** @param {string} command @param {string[]} args */
 function run(command, args) {
   const result = spawnSync(command, args, {
     cwd: workspace,
@@ -40,9 +41,10 @@ function run(command, args) {
     maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, CI: 'true', TMPDIR: temporary },
   });
-  if (result.error) throw result.error;
+  if (result.error !== undefined) throw result.error;
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
+/** @param {string} command @param {string[]} args */
 function succeed(command, args) {
   const result = run(command, args);
   assert.equal(
@@ -52,12 +54,14 @@ function succeed(command, args) {
   );
   return result.output;
 }
+/** @param {string} file @param {string|object} value */
 function write(file, value) {
   fs.writeFileSync(
     path.join(workspace, file),
     typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`,
   );
 }
+/** @param {boolean} patched */
 function settings(patched) {
   const lines = ['packages:', '  - member', 'nodeLinker: isolated'];
   if (patched)
@@ -74,12 +78,14 @@ function typecheck() {
     '--traceResolution',
   ]);
 }
+/** @param {string} output */
 function errors(output) {
   return output
     .split('\n')
     .filter(line => / error TS\d+:/.test(line))
     .map(line => line.replace(/^.*\/(?=[^/]+\/dist\/)/, ''));
 }
+/** @param {string} label */
 function assertPatchedPass(label) {
   const { status, output } = typecheck();
   assert.deepEqual(errors(output), [], `${label}: strict TypeScript 7 errors`);

@@ -3,9 +3,15 @@ import { lstatSync } from 'node:fs';
 import { readdir, readFile, realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseSync, traverse } from '@babel/core';
+import { parseSync, traverse, types } from '@babel/core';
 import { git } from '../check-dependencies/git-index.mjs';
 import { packageImportCheck } from './public-entries.mjs';
+
+/**
+ * @import {types as t} from '@babel/core'
+ * @typedef {{path: string, line?: number, rule: string, message: string}} Diagnostic
+ * @typedef {{staged?: boolean, base?: string, head?: string, requireApproval?: boolean, labels?: unknown, today?: string}} Options
+ */
 
 export const allowlistPath =
   'scripts/test-governance/integration-allowlist.json';
@@ -43,6 +49,9 @@ const otherRunners = [
 ];
 const marker = 'test-governance-allow';
 
+/**
+ * @param {string} path
+ */
 export function isTestFile(path) {
   return (
     /\.[cm]?[jt]sx?$/.test(path) &&
@@ -53,10 +62,19 @@ export function isTestFile(path) {
   );
 }
 
+/**
+ * @param {t.Comment[]} comments
+ * @param {(line: number) => boolean} includesLine
+ * @param {string} today
+ * @param {string} path
+ */
 function exceptionsFor(comments, includesLine, today, path) {
+  /** @type {Map<number, string>} */
   const exceptions = new Map();
+  /** @type {Diagnostic[]} */
   const diagnostics = [];
   for (const comment of comments) {
+    if (comment.loc == null) throw new Error('Missing comment location');
     const commentText =
       comment.type === 'CommentLine' ? `//${comment.value}` : comment.value;
     for (const [offset, text] of commentText.split('\n').entries()) {
@@ -68,8 +86,10 @@ function exceptionsFor(comments, includesLine, today, path) {
       let message;
       if (
         comment.type !== 'CommentLine' ||
-        !match ||
-        !match[2].trim() ||
+        match === null ||
+        match[1] === undefined ||
+        match[2] === undefined ||
+        match[2].trim() === '' ||
         !rules.has(match[1])
       ) {
         message = `Use an inline // ${marker}: <rule> | reason: <why> | expires: YYYY-MM-DD | approved-by: @<handle> with a known rule and a nonempty reason.`;
@@ -86,20 +106,30 @@ function exceptionsFor(comments, includesLine, today, path) {
           message = `The ${match[1]} exception expired on ${expires}. Remove the violation or obtain a renewed, explained human approval.`;
         } else exceptions.set(line, match[1]);
       }
-      if (message)
+      if (message !== undefined)
         diagnostics.push({ path, line, rule: 'invalid-exception', message });
     }
   }
   return { exceptions, diagnostics };
 }
 
+/**
+ * @param {t.Node | undefined} node
+ */
 function stringValue(node) {
   if (node?.type === 'StringLiteral') return node.value;
   // Even a dynamic template beginning with ./ is an internal relative path.
-  if (node?.type === 'TemplateLiteral') return node.quasis[0].value.cooked;
+  if (node?.type === 'TemplateLiteral') return node.quasis[0]?.value.cooked;
   return undefined;
 }
 
+/**
+ * @param {string} path
+ * @param {string} source
+ * @param {ReadonlySet<number>} [touched]
+ * @param {string} [today]
+ * @param {((value: string) => boolean) | undefined} [isInternalImport]
+ */
 export function checkTestSource(
   path,
   source,
@@ -109,27 +139,37 @@ export function checkTestSource(
 ) {
   if (touched?.size === 0) return [];
   // Without a diff filter every line is in scope, including exception comments.
-  const includesLine = line => !touched || touched.has(line);
+  /** @param {number} line */
+  const includesLine = line => touched == null || touched.has(line);
   // Reuse the repository's declared Babel dependency, never contributor configs.
+  /** @type {('typescript' | 'jsx')[]} */
+  const plugins = [];
+  if (/\.[cm]?tsx?$/.test(path)) plugins.push('typescript');
+  if (/\.[jt]sx$/.test(path) || /\.[cm]?js$/.test(path)) plugins.push('jsx');
   const ast = parseSync(source, {
     filename: path,
     babelrc: false,
     configFile: false,
     parserOpts: {
       sourceType: 'unambiguous',
-      plugins: [
-        ...(/\.[cm]?tsx?$/.test(path) ? ['typescript'] : []),
-        ...(/\.[jt]sx$/.test(path) || /\.[cm]?js$/.test(path) ? ['jsx'] : []),
-      ],
+      plugins,
     },
   });
+  if (ast === null) throw new Error(`Cannot parse ${path}`);
   const { exceptions, diagnostics } = exceptionsFor(
     ast.comments || [],
     includesLine,
     today,
     path,
   );
+  /**
+   * @param {string} rule
+   * @param {t.Node} start
+   * @param {t.Node} end
+   */
   function report(rule, start, end = start, detail = '') {
+    if (start.loc == null || end.loc == null)
+      throw new Error('Missing node location');
     let firstLine;
     for (let line = start.loc.start.line; line <= end.loc.end.line; line++) {
       if (!includesLine(line)) continue;
@@ -144,8 +184,18 @@ export function checkTestSource(
         message: detail + rules.get(rule),
       });
   }
+  /**
+   * @param {t.Node} start
+   * @param {t.Node | undefined} module
+   */
   function checkSourceImport(start, module, value = stringValue(module)) {
-    if (value && !module.expressions?.length && isInternalImport?.(value))
+    if (
+      value != null &&
+      value !== '' &&
+      module !== undefined &&
+      (!('expressions' in module) || module.expressions.length === 0) &&
+      isInternalImport?.(value) === true
+    )
       report(
         'internal-src-import',
         start,
@@ -153,11 +203,16 @@ export function checkTestSource(
         `"${value}" accesses package source directly. `,
       );
   }
+  /**
+   * @param {t.Node} start
+   * @param {t.Node | undefined} module
+   */
   function checkImport(start, module) {
     const value = stringValue(module);
     checkSourceImport(start, module, value);
     if (
-      value &&
+      value != null &&
+      value !== '' &&
       otherRunners.some(
         runner => value === runner || value.startsWith(`${runner}/`),
       )
@@ -168,12 +223,16 @@ export function checkTestSource(
     'CallExpression|OptionalCallExpression'({ node }) {
       const { callee, arguments: args } = node;
       if (
-        ['MemberExpression', 'OptionalMemberExpression'].includes(callee.type)
+        callee.type === 'MemberExpression' ||
+        callee.type === 'OptionalMemberExpression'
       ) {
         const method = callee.computed
           ? stringValue(callee.property)
-          : callee.property.name;
+          : 'name' in callee.property
+            ? callee.property.name
+            : undefined;
         if (
+          'name' in callee.object &&
           ((['rstest', 'rs'].includes(callee.object.name) &&
             method === 'mock') ||
             (callee.object.name === 'mock' && method === 'module')) &&
@@ -188,10 +247,11 @@ export function checkTestSource(
         checkImport(callee, args[0]);
     },
     'ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration'({ node }) {
-      if (node.source) checkImport(node, node.source);
+      if (node.source != null) checkImport(node, node.source);
     },
     TSImportType({ node }) {
-      checkSourceImport(node, node.argument);
+      if ('argument' in node && types.isNode(node.argument))
+        checkSourceImport(node, node.argument);
     },
     TSExternalModuleReference({ node }) {
       checkSourceImport(node, node.expression);
@@ -203,9 +263,8 @@ export function checkTestSource(
     StringLiteral({ node, parent }) {
       if (
         node.value === 'invocationCallOrder' &&
-        ['MemberExpression', 'OptionalMemberExpression'].includes(
-          parent.type,
-        ) &&
+        (parent.type === 'MemberExpression' ||
+          parent.type === 'OptionalMemberExpression') &&
         parent.computed &&
         parent.property === node
       )
@@ -215,7 +274,12 @@ export function checkTestSource(
   return diagnostics;
 }
 
+/**
+ * @param {string} content
+ * @returns {Set<string>}
+ */
 function parseAllowlist(content) {
+  /** @type {unknown} */
   const entries = JSON.parse(content);
   if (
     !Array.isArray(entries) ||
@@ -231,12 +295,16 @@ function parseAllowlist(content) {
   return new Set(entries);
 }
 
+/**
+ * @param {string} diff
+ */
 function addedLines(diff) {
+  /** @type {Set<number>} */
   const touched = new Set();
   let line;
   for (const text of diff.split('\n')) {
     const hunk = text.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hunk) line = Number(hunk[1]);
+    if (hunk !== null) line = Number(hunk[1]);
     else if (line !== undefined && text.startsWith('+')) touched.add(line++);
     else if (line !== undefined && text.startsWith(' ')) line++;
   }
@@ -245,8 +313,13 @@ function addedLines(diff) {
 
 // -z accepts literal paths (including newlines). The batch response frames each
 // blob with its byte length, so decode UTF-8 only after slicing the payload.
+/**
+ * @param {string} root
+ * @param {string} revision
+ * @param {string[]} paths
+ */
 function readGitFiles(root, revision, paths) {
-  if (!paths.length) return [];
+  if (paths.length === 0) return [];
   const blobs = execFileSync(
     'git',
     ['cat-file', '--batch=%(objecttype) %(objectsize)', '-z'],
@@ -260,7 +333,8 @@ function readGitFiles(root, revision, paths) {
   return paths.map(path => {
     const end = blobs.indexOf(10, offset);
     const header = blobs.toString('utf8', offset, end).match(/^blob (\d+)$/);
-    if (!header) throw new Error(`Cannot read Git blob ${revision}:${path}`);
+    if (header === null)
+      throw new Error(`Cannot read Git blob ${revision}:${path}`);
     const start = end + 1;
     const size = Number(header[1]);
     offset = start + size + 1;
@@ -268,6 +342,9 @@ function readGitFiles(root, revision, paths) {
   });
 }
 
+/**
+ * @param {string[]} paths
+ */
 function fixtureDirectories(paths) {
   return new Set(
     paths
@@ -275,10 +352,15 @@ function fixtureDirectories(paths) {
         path =>
           path.startsWith(`${integrationPath}/`) && path.split('/').length > 3,
       )
-      .map(path => path.split('/')[2]),
+      .map(path => path.split('/')[2])
+      .filter(directory => directory !== undefined),
   );
 }
 
+/**
+ * @param {string} root
+ * @param {Options} [options]
+ */
 export async function runCheck(
   root,
   {
@@ -290,10 +372,15 @@ export async function runCheck(
     today,
   } = {},
 ) {
-  if (staged && (base || head))
+  if (staged && (Boolean(base) || Boolean(head)))
     throw new Error('--staged cannot be combined with --base or --head.');
-  if (head && !base) throw new Error('--head requires --base.');
+  if (Boolean(head) && !Boolean(base))
+    throw new Error('--head requires --base.');
+  /** @param {string} output */
   const splitPaths = output => output.split('\0').filter(Boolean);
+  /**
+   * @param {string} value
+   */
   async function revision(value) {
     return (
       await git(root, [
@@ -305,7 +392,7 @@ export async function runCheck(
     ).trim();
   }
   const treeMode = Boolean(base);
-  const baseline = treeMode ? await revision(base) : await revision('HEAD');
+  const baseline = await revision(base || 'HEAD');
   const target = treeMode ? await revision(head || 'HEAD') : undefined;
   const diffArgs = [
     'diff',
@@ -316,13 +403,14 @@ export async function runCheck(
   ];
   if (staged) diffArgs.push('--cached', '--ita-invisible-in-index');
   diffArgs.push(baseline);
-  if (target) diffArgs.push(target);
+  if (target !== undefined && target !== '') diffArgs.push(target);
   const basePaths = splitPaths(
     await git(root, ['ls-tree', '-r', '--name-only', '-z', baseline]),
   );
   // Apply the selected diff to the base tree. Unlike ls-files --cached, this
   // includes only real staged additions, not `git add -N` placeholders.
   const files = new Set(basePaths);
+  /** @type {Set<string>} */
   const changed = new Set();
   const changes = splitPaths(
     await git(root, [...diffArgs, '--name-status', '-z', '--']),
@@ -330,6 +418,7 @@ export async function runCheck(
   for (let i = 0; i < changes.length; i += 2) {
     const status = changes[i];
     const path = changes[i + 1];
+    if (path === undefined) throw new Error('Missing Git diff path');
     if (status === 'U') throw new Error(`Unmerged path: ${path}`);
     if (status === 'D') files.delete(path);
     else {
@@ -338,12 +427,16 @@ export async function runCheck(
     }
   }
   const fromGit = staged || treeMode;
+  /** @param {string[]} paths */
   const readFiles = paths =>
     fromGit
       ? readGitFiles(root, target ?? '', paths)
       : Promise.all(paths.map(path => readFile(join(root, path), 'utf8')));
   const [allowlistSource] = await readFiles([allowlistPath]);
+  if (allowlistSource === undefined)
+    throw new Error(`Missing ${allowlistPath}`);
   const allowlist = parseAllowlist(allowlistSource);
+  /** @type {Diagnostic[]} */
   const diagnostics = [];
   let directories;
   if (fromGit) directories = fixtureDirectories([...files]);
@@ -379,13 +472,14 @@ export async function runCheck(
         )
       : new Set();
     const added = [...allowlist].filter(entry => !previous.has(entry));
-    if (added.length && !labels.includes(approvalLabel))
+    if (added.length > 0 && !labels.includes(approvalLabel))
       diagnostics.push({
         path: allowlistPath,
         rule: 'allowlist-approval',
         message: `Allowlist additions (${added.join(', ')}) require explicit human approval and the ${approvalLabel} PR label. Pure entry removals do not require this label. Do not add the label or change the allowlist without human approval.`,
       });
   }
+  /** @type {Set<string>} */
   const untracked = new Set();
   if (!fromGit) {
     // -t marks skip-worktree paths S, deletions R and untracked files ?.
@@ -406,7 +500,7 @@ export async function runCheck(
       if (
         entry[0] === 'R' ||
         (entry[0] === 'S' &&
-          !lstatSync(join(root, path), { throwIfNoEntry: false }))
+          lstatSync(join(root, path), { throwIfNoEntry: false }) === undefined)
       )
         files.delete(path);
       else if (entry[0] === '?') {
@@ -423,28 +517,26 @@ export async function runCheck(
     path =>
       files.has(path) && !path.startsWith('packages/') && isTestFile(path),
   );
-  if (packageTests.length) {
+  if (packageTests.length > 0) {
     const checkPackage = await packageImportCheck(
       files,
       packageTests,
       readFiles,
     );
     const sources = await readFiles(packageTests);
-    for (const [i, path] of packageTests.entries())
+    for (const [i, path] of packageTests.entries()) {
+      const source = sources[i];
+      if (source === undefined) throw new Error(`Missing ${path}`);
       diagnostics.push(
-        ...checkTestSource(
-          path,
-          sources[i],
-          undefined,
-          today,
-          checkPackage(path),
-        ),
+        ...checkTestSource(path, source, undefined, today, checkPackage(path)),
       );
+    }
   }
   const sources = await readFiles(changedTests);
   let lines = 0;
   for (const [i, path] of changedTests.entries()) {
     const source = sources[i];
+    if (source === undefined) throw new Error(`Missing ${path}`);
     const touched = untracked.has(path)
       ? new Set(source.split('\n').map((_, index) => index + 1))
       : addedLines(await git(root, [...diffArgs, '--unified=0', '--', path]));
@@ -468,6 +560,7 @@ async function main() {
     );
     return;
   }
+  /** @type {Options} */
   const options = {};
   let json = false;
   for (let index = 0; index < args.length; index++) {
@@ -477,21 +570,25 @@ async function main() {
     else if (arg === '--json') json = true;
     else if (arg === '--base' || arg === '--head') {
       const value = args[++index];
-      if (!value || value.startsWith('--'))
+      if (value === undefined || value === '' || value.startsWith('--'))
         throw new Error(`${arg} requires a Git revision.`);
-      options[arg.slice(2)] = value;
+      if (arg === '--base') options.base = value;
+      else options.head = value;
     } else throw new Error(`Unknown argument ${arg}. Use --help for usage.`);
   }
-  if (options.requireApproval)
-    options.labels = JSON.parse(process.env.TEST_GOVERNANCE_PR_LABELS || '[]');
+  if (options.requireApproval === true)
+    options.labels = JSON.parse(
+      process.env['TEST_GOVERNANCE_PR_LABELS'] || '[]',
+    );
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const result = await runCheck(root, options);
   if (json) console.log(JSON.stringify(result, null, 2));
   else {
     for (const diagnostic of result.diagnostics)
       console.error(
-        `${diagnostic.path}${diagnostic.line ? `:${diagnostic.line}` : ''}: [${diagnostic.rule}] ${diagnostic.message}`,
+        `${diagnostic.path}${Boolean(diagnostic.line) ? `:${diagnostic.line}` : ''}: [${diagnostic.rule}] ${diagnostic.message}`,
       );
+    /** @type {Map<string, number>} */
     const counts = new Map();
     for (const { rule } of result.diagnostics)
       counts.set(rule, (counts.get(rule) ?? 0) + 1);
@@ -500,11 +597,12 @@ async function main() {
       `Checked ${result.directories} integration directories, ${result.packageFiles} full test files under packages/, and ${result.lines} changed lines in ${result.files} test files outside packages/.`,
     );
   }
-  if (result.diagnostics.length) process.exitCode = 1;
+  if (result.diagnostics.length > 0) process.exitCode = 1;
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   (await realpath(process.argv[1])) === fileURLToPath(import.meta.url)
 ) {
   main().catch(error => {

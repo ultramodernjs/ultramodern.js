@@ -5,9 +5,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-const owned = process.env.OWNED_TEMP_DIR;
+const owned = process.env['OWNED_TEMP_DIR'];
 assert(
-  owned && process.env.PEER_CORRECTIONS_STORE,
+  owned && process.env['PEER_CORRECTIONS_STORE'],
   'caller-owned scratch and external store required',
 );
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -15,20 +15,23 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const detached = path.join(owned, 'detached-source');
 fs.cpSync(here, detached, { recursive: true });
 const { qualifyPeerCorrections } = await import(
-  pathToFileURL(path.join(detached, 'qualify.mjs'))
+  pathToFileURL(path.join(detached, 'qualify.mjs')).href
 );
 const { readArchive, packArchive } = await import(
-  pathToFileURL(path.join(detached, 'archive.mjs'))
+  pathToFileURL(path.join(detached, 'archive.mjs')).href
 );
 const { authenticateArchive } = await import(
-  pathToFileURL(path.join(detached, 'authenticate.mjs'))
+  pathToFileURL(path.join(detached, 'authenticate.mjs')).href
 );
+/** @type {string[]} */
 const registrations = [];
 const lifecycle = {
+  /** @param {string} directory */
   register(directory) {
     registrations.push(directory);
-    if (process.env.ARTIFACT_GUARDIAN)
-      execFileSync(process.env.ARTIFACT_GUARDIAN, [
+    const guardian = process.env['ARTIFACT_GUARDIAN'];
+    if (guardian !== undefined && guardian !== '')
+      execFileSync(guardian, [
         'register',
         directory,
         '--owner',
@@ -39,9 +42,11 @@ const lifecycle = {
         'dependencies',
       ]);
   },
+  /** @param {string} directory */
   release(directory) {
-    if (process.env.ARTIFACT_GUARDIAN)
-      execFileSync(process.env.ARTIFACT_GUARDIAN, [
+    const guardian = process.env['ARTIFACT_GUARDIAN'];
+    if (guardian !== undefined && guardian !== '')
+      execFileSync(guardian, [
         'release',
         directory,
         '--owner',
@@ -49,9 +54,10 @@ const lifecycle = {
       ]);
   },
 };
-const toolchain = { storeDirectory: process.env.PEER_CORRECTIONS_STORE };
-const options = { workDirectory: owned, toolchain, lifecycle };
-const produced = await qualifyPeerCorrections(options);
+const toolchain = { storeDirectory: process.env['PEER_CORRECTIONS_STORE'] };
+const initial = { workDirectory: owned, toolchain, lifecycle };
+/** @type {{artifacts: {name: string, archiveBytes: Buffer}[], upstreams: {tarball: string, archiveBytes: Buffer}[]}} */
+const produced = await qualifyPeerCorrections(initial);
 assert.equal(produced.artifacts.length, 3);
 const payloads = Object.fromEntries(
   produced.artifacts.map(artifact => {
@@ -67,9 +73,14 @@ const payloads = Object.fromEntries(
 const cache = new Map(
   produced.upstreams.map(item => [item.tarball, item.archiveBytes]),
 );
-options.fetchBytes = async url => {
-  assert(cache.has(url));
-  return cache.get(url);
+const options = {
+  ...initial,
+  /** @param {string} url */
+  async fetchBytes(url) {
+    const bytes = cache.get(url);
+    assert(bytes !== undefined);
+    return bytes;
+  },
 };
 const verified = await qualifyPeerCorrections({ ...options, payloads });
 assert(verified.gates.transportedPayloads);

@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { generatorTestTempParent } from '../../tests/utils/generatorTestTemp.mjs';
 
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-generator-temp-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -25,16 +26,16 @@ test('uses the runner temporary directory when configured', t => {
 
 test('local execution without runner temp keeps the OS temporary directory', t => {
   const { repository } = fixture(t);
-  const prior = process.env.RUNNER_TEMP;
-  delete process.env.RUNNER_TEMP;
+  const prior = process.env['RUNNER_TEMP'];
+  delete process.env['RUNNER_TEMP'];
   try {
     assert.equal(
       generatorTestTempParent(repository),
       fs.realpathSync(os.tmpdir()),
     );
   } finally {
-    if (prior === undefined) delete process.env.RUNNER_TEMP;
-    else process.env.RUNNER_TEMP = prior;
+    if (prior === undefined) delete process.env['RUNNER_TEMP'];
+    else process.env['RUNNER_TEMP'] = prior;
   }
 });
 

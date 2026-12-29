@@ -19,10 +19,24 @@ import {
 } from './proof.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const inputs = JSON.parse(fs.readFileSync(path.join(here, 'inputs.json')));
+/** @type {{source: {repository: string, commit: string, paths: string[], archiveIntegrity: string}, corePatchSha256: string}} */
+const inputs = JSON.parse(
+  fs.readFileSync(path.join(here, 'inputs.json'), 'utf8'),
+);
+/** @param {Uint8Array} bytes */
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 // Returns real source/patch/license/archive bytes only after actual install gates.
+/**
+ * @param {{
+ *   workDirectory: string,
+ *   toolchain: {node?: string, pnpm?: string, storeDirectory: string, sourceRepository: string},
+ *   lifecycle?: {register(directory: string): void, release(directory: string): void},
+ *   payloads?: {'@tanstack/react-router': Buffer, '@tanstack/router-core': Buffer},
+ *   writePatch?: boolean,
+ *   log?: (...messages: string[]) => void
+ * }} options
+ */
 export async function qualifyReactRouter({
   workDirectory,
   toolchain,
@@ -43,6 +57,7 @@ export async function qualifyReactRouter({
   const env = isolatedEnvironment(work);
   const node = toolchain.node ?? process.execPath;
   const pnpm = toolchain.pnpm ?? 'pnpm';
+  /** @param {string} cmd @param {string[]} args @param {string} cwd @param {{input?: Uint8Array}} [options] */
   const run = (cmd, args, cwd, options = {}) =>
     execFileSync(cmd, args, {
       cwd,
@@ -52,12 +67,15 @@ export async function qualifyReactRouter({
       maxBuffer: 4 * 1024 ** 2,
       ...options,
     });
+  /** @type {Set<string>} */
   const registered = new Set();
+  /** @param {string} directory */
   const register = directory => {
     fs.mkdirSync(directory, { recursive: true });
     lifecycle?.register(directory);
     registered.add(directory);
   };
+  /** @param {string} directory @param {boolean} [frozen] */
   const install = (directory, frozen = false) => {
     const { bavail, bsize } = fs.statfsSync(work);
     assert(
@@ -67,6 +85,7 @@ export async function qualifyReactRouter({
     register(path.join(directory, 'node_modules'));
     run(pnpm, ['install', ...(frozen ? ['--frozen-lockfile'] : [])], directory);
   };
+  /** @param {string} directory @param {boolean} corrected */
   const behavior = (directory, corrected) => {
     fs.copyFileSync(
       path.join(here, 'runtime.mjs'),
@@ -110,7 +129,10 @@ export async function qualifyReactRouter({
     );
     if (before.singleton) {
       behavior(ordinary, true);
-      return { correctionRequired: false, graph: before };
+      return {
+        correctionRequired: /** @type {const} */ (false),
+        graph: before,
+      };
     }
     assert.equal(before.physicalCores.length, 2);
     assertInstalled(
@@ -135,21 +157,23 @@ export async function qualifyReactRouter({
         fs.readFileSync(patchPath).equals(patchBytes),
         'Canonical metadata patch mismatch',
       );
-    if (payloads) {
+    if (payloads !== undefined) {
       assert.deepEqual(
         Object.keys(payloads).sort(),
         ['@tanstack/react-router', '@tanstack/router-core'].sort(),
       );
     }
-    const reactBytes = payloads
-      ? verifyPayload(
-          payloads['@tanstack/react-router'],
-          corrected.archiveBytes,
-        )
-      : corrected.archiveBytes;
-    const coreBytes = payloads
-      ? verifyPayload(payloads['@tanstack/router-core'], prepared.coreBytes)
-      : prepared.coreBytes;
+    const reactBytes =
+      payloads !== undefined
+        ? verifyPayload(
+            payloads['@tanstack/react-router'],
+            corrected.archiveBytes,
+          )
+        : corrected.archiveBytes;
+    const coreBytes =
+      payloads !== undefined
+        ? verifyPayload(payloads['@tanstack/router-core'], prepared.coreBytes)
+        : prepared.coreBytes;
     const consumer = path.join(work, 'corrected');
     writeConsumer({
       directory: consumer,
@@ -217,13 +241,14 @@ export async function qualifyReactRouter({
     fs.rmSync(path.join(consumer, 'node_modules'), { recursive: true });
     fs.unlinkSync(path.join(consumer, 'pnpm-lock.yaml'));
     const manifestPath = path.join(consumer, 'package.json');
-    const manifest = JSON.parse(fs.readFileSync(manifestPath));
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     manifest.dependencies['@tanstack/router-core'] = '1.171.34';
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
     let rejected;
     try {
       install(consumer);
     } catch (error) {
+      assert(error instanceof Error && 'stdout' in error && 'stderr' in error);
       rejected = error;
     }
     assert(rejected, 'Wrong registry core must fail strict peers');
@@ -235,7 +260,7 @@ export async function qualifyReactRouter({
     assert.match(`${rejected.stdout}\n${rejected.stderr}`, /1\.171\.34/);
     log('WRONG_REGISTRY_CORE_REJECTED strict exact required peer 1.171.39');
     return {
-      correctionRequired: true,
+      correctionRequired: /** @type {const} */ (true),
       before,
       after,
       gates: {
@@ -277,19 +302,19 @@ export async function qualifyReactRouter({
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   assert(
-    process.env.OWNED_TEMP_DIR &&
-      process.env.REACT_ROUTER_STORE &&
-      process.env.REACT_ROUTER_PNPM &&
-      process.env.REACT_ROUTER_SOURCE,
+    process.env['OWNED_TEMP_DIR'] &&
+      process.env['REACT_ROUTER_STORE'] &&
+      process.env['REACT_ROUTER_PNPM'] &&
+      process.env['REACT_ROUTER_SOURCE'],
   );
   const guardian = '/Users/satan/bin/disk-guardian-artifacts';
   const owner = `react-router-${process.pid}`;
   const result = await qualifyReactRouter({
-    workDirectory: process.env.OWNED_TEMP_DIR,
+    workDirectory: process.env['OWNED_TEMP_DIR'],
     toolchain: {
-      pnpm: process.env.REACT_ROUTER_PNPM,
-      storeDirectory: process.env.REACT_ROUTER_STORE,
-      sourceRepository: process.env.REACT_ROUTER_SOURCE,
+      pnpm: process.env['REACT_ROUTER_PNPM'],
+      storeDirectory: process.env['REACT_ROUTER_STORE'],
+      sourceRepository: process.env['REACT_ROUTER_SOURCE'],
     },
     lifecycle: {
       register(directory) {

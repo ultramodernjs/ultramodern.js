@@ -10,19 +10,31 @@ import {
   readArchive,
 } from '../../ultramodern-dependencies/test-peer-corrections/archive.mjs';
 
+/** @param {ReadonlyMap<string, Buffer>} files @param {string} name */
+export function member(files, name) {
+  const bytes = files.get(name);
+  assert(bytes, `Missing archive member: ${name}`);
+  return bytes;
+}
+
+/** @param {Uint8Array} originalBytes */
 export function correctReactArchive(originalBytes) {
   const original = readArchive(originalBytes);
-  const files = new Map(original);
-  files.modes = new Map(original.modes);
-  const manifest = JSON.parse(original.get('package.json'));
+  const files = Object.assign(new Map(original), {
+    modes: new Map(original.modes),
+  });
+  const manifest = JSON.parse(member(original, 'package.json').toString());
   assert.equal(manifest.name, '@tanstack/react-router');
   assert.equal(manifest.version, '1.170.46');
   assert.equal(manifest.dependencies['@tanstack/router-core'], '1.171.39');
-  assert(!manifest.peerDependencies['@tanstack/router-core']);
-  assert(!manifest.peerDependenciesMeta?.['@tanstack/router-core']);
+  assert.equal(manifest.peerDependencies['@tanstack/router-core'], undefined);
+  assert.equal(
+    manifest.peerDependenciesMeta?.['@tanstack/router-core'],
+    undefined,
+  );
   delete manifest.dependencies['@tanstack/router-core'];
   manifest.peerDependencies['@tanstack/router-core'] = '1.171.39';
-  const newline = original.get('package.json').toString().endsWith('\n')
+  const newline = member(original, 'package.json').toString().endsWith('\n')
     ? '\n'
     : '';
   files.set(
@@ -31,26 +43,32 @@ export function correctReactArchive(originalBytes) {
   );
   for (const [file, bytes] of original) {
     if (file !== 'package.json')
-      assert(bytes.equals(files.get(file)), `Non-metadata change: ${file}`);
+      assert(bytes.equals(member(files, file)), `Non-metadata change: ${file}`);
   }
-  const reverted = JSON.parse(files.get('package.json'));
+  const reverted = JSON.parse(member(files, 'package.json').toString());
   delete reverted.peerDependencies['@tanstack/router-core'];
   reverted.dependencies['@tanstack/router-core'] = '1.171.39';
-  assert.deepEqual(reverted, JSON.parse(original.get('package.json')));
+  assert.deepEqual(
+    reverted,
+    JSON.parse(member(original, 'package.json').toString()),
+  );
   return { files, archiveBytes: packArchive(files) };
 }
 
+/** @param {{work: string, originalBytes: Uint8Array, correctedBytes: Uint8Array}} options */
 export function canonicalPatch({ work, originalBytes, correctedBytes }) {
   const before = path.join(work, 'before');
   const after = path.join(work, 'after');
-  for (const [directory, bytes] of [
+  /** @type {[string, Uint8Array][]} */
+  const versions = [
     [before, originalBytes],
     [after, correctedBytes],
-  ]) {
+  ];
+  for (const [directory, bytes] of versions) {
     fs.mkdirSync(directory);
     fs.writeFileSync(
       path.join(directory, 'package.json'),
-      readArchive(bytes).get('package.json'),
+      member(readArchive(bytes), 'package.json'),
     );
   }
   const diff = spawnSync(
@@ -96,16 +114,18 @@ export function canonicalPatch({ work, originalBytes, correctedBytes }) {
   assert(
     fs
       .readFileSync(path.join(before, 'package.json'))
-      .equals(readArchive(correctedBytes).get('package.json')),
+      .equals(member(readArchive(correctedBytes), 'package.json')),
   );
   return patchBytes;
 }
 
+/** @template {Uint8Array} T @param {T} actual @param {Uint8Array} expected */
 export function verifyPayload(actual, expected) {
   assertSameFiles(readArchive(actual), readArchive(expected));
   return actual;
 }
 
+/** @param {{work: string, originalBytes: Uint8Array, sourceRepository: string, source: {commit: string, paths: string[], archiveIntegrity: string}}} options */
 export function qualifySource({
   work,
   originalBytes,
@@ -140,11 +160,14 @@ export function qualifySource({
   assert(sourceFiles > 40);
   const licenseBytes = fs.readFileSync(path.join(directory, 'LICENSE'));
   assert(
-    published.get('LICENSE').equals(licenseBytes),
+    member(published, 'LICENSE').equals(licenseBytes),
     'React git/npm license mismatch',
   );
   const manifest = JSON.parse(
-    fs.readFileSync(path.join(directory, 'packages/react-router/package.json')),
+    fs.readFileSync(
+      path.join(directory, 'packages/react-router/package.json'),
+      'utf8',
+    ),
   );
   assert.equal(manifest.name, '@tanstack/react-router');
   assert.equal(manifest.version, '1.170.46');

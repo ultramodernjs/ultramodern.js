@@ -10,7 +10,7 @@ export async function syncPeerDependencies(repoDir: string): Promise<void> {
 
   for (const { dir, packageJson } of packages) {
     const peers = packageJson.peerDependencies;
-    if (!peers) {
+    if (peers === undefined) {
       continue;
     }
 

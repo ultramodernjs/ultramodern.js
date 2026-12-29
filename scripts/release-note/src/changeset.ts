@@ -1,7 +1,7 @@
 import type { CommitObj, CommitType } from './types';
 import { REPO_FULL_NAME } from './types';
 
-const AuthorMap = new Map<string, string | Promise<string>>();
+const AuthorMap = new Map<string, string | Promise<string | undefined>>();
 
 export function getCommitType(message: string): CommitType {
   if (message.startsWith('perf')) return 'performance';
@@ -20,7 +20,8 @@ async function fetchAuthor(
     return AuthorMap.get(email);
   }
 
-  if (!process.env.GITHUB_AUTH_TOKEN) {
+  const token = process.env['GITHUB_AUTH_TOKEN'];
+  if (token === undefined || token === '') {
     return undefined;
   }
 
@@ -32,14 +33,25 @@ async function fetchAuthor(
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${process.env.GITHUB_AUTH_TOKEN}`,
+            Authorization: `Bearer ${token}`,
           },
         },
       );
       if (!res.ok) {
         throw new Error(`Request failed with status code ${res.status}`);
       }
-      const data = (await res.json()) as { author: { login: string } };
+      const data: unknown = await res.json();
+      if (
+        typeof data !== 'object' ||
+        data === null ||
+        !('author' in data) ||
+        typeof data.author !== 'object' ||
+        data.author === null ||
+        !('login' in data.author) ||
+        typeof data.author.login !== 'string'
+      ) {
+        throw new Error('Missing GitHub author login');
+      }
       return data.author.login;
     } catch (e) {
       console.warn(
@@ -50,10 +62,10 @@ async function fetchAuthor(
     }
   })();
 
-  AuthorMap.set(email, fetchPromise as Promise<string>);
+  AuthorMap.set(email, fetchPromise);
 
   const result = await fetchPromise;
-  if (result) {
+  if (result !== undefined && result !== '') {
     AuthorMap.set(email, result);
   }
   return result;
@@ -66,18 +78,20 @@ export async function getReleaseInfo(
   const commitRegex = /(.*)\(#(\d*)\)/;
   const [commitId, message, email] = commit.split('--');
 
-  const author = await fetchAuthor(commitId, email);
-  if (author) {
+  const author =
+    commitId !== undefined && email !== undefined
+      ? await fetchAuthor(commitId, email)
+      : undefined;
+  if (author !== undefined && author !== '') {
     commitObj.author = author;
   }
 
   const matchTarget = message || commitObj.summary;
   const match = matchTarget.match(commitRegex);
 
-  if (match) {
-    const [, messageShort, pullRequestId] = match;
-    commitObj.pullRequestId = pullRequestId;
-    commitObj.message = messageShort.trim();
+  if (match !== null && match[1] !== undefined && match[2] !== undefined) {
+    commitObj.pullRequestId = match[2];
+    commitObj.message = match[1].trim();
   }
 
   return commitObj;
@@ -88,16 +102,18 @@ export function getReleaseNoteLine(
   lang: 'en' | 'zh' = 'en',
 ) {
   const { pullRequestId, summary, summary_zh, author } = commit;
-  const pullRequest = pullRequestId
-    ? `https://github.com/${REPO_FULL_NAME}/pull/${pullRequestId}`
-    : '';
+  const hasAuthor = author !== undefined && author !== '';
+  const pullRequest =
+    pullRequestId !== undefined && pullRequestId !== ''
+      ? `https://github.com/${REPO_FULL_NAME}/pull/${pullRequestId}`
+      : '';
 
   if (lang === 'en') {
-    return `- ${summary}${author ? ` by @${author}` : ''}${
-      pullRequest ? ` in ${pullRequest}` : ''
+    return `- ${summary}${hasAuthor ? ` by @${author}` : ''}${
+      pullRequest !== '' ? ` in ${pullRequest}` : ''
     }\n`;
   }
-  return `- ${summary_zh}${author ? ` 由 @${author} 实现` : ''}${
-    pullRequest ? `， 详情可查看 ${pullRequest}` : ''
+  return `- ${summary_zh}${hasAuthor ? ` 由 @${author} 实现` : ''}${
+    pullRequest !== '' ? `， 详情可查看 ${pullRequest}` : ''
   }\n`;
 }

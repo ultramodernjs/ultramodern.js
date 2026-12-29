@@ -16,6 +16,15 @@ const {
   FORK_OWNED_PACKAGE_ROOTS,
 } = require('../ultramodern-boundary-check/divergence.js');
 const biomeBin = path.join(repoRoot, 'node_modules/.bin/biome');
+/**
+ * @type {{
+ *   $schema: string,
+ *   formatter: object,
+ *   javascript: object,
+ *   plugins?: string[],
+ *   overrides: { plugins?: string[] }[]
+ * }}
+ */
 const biomeConfig = JSON.parse(
   fs.readFileSync(path.join(repoRoot, 'biome.json'), 'utf8'),
 );
@@ -40,6 +49,11 @@ const biomePluginPaths = [
 
 // Lints probe files laid out at repository-relative paths so biome.json
 // overrides resolve exactly as they do for `pnpm lint`.
+/**
+ * @param {string[]} relativePaths
+ * @param {string} [source]
+ * @param {string[]} [packageManifests]
+ */
 const lintProbes = (
   relativePaths,
   source = PROBE_SOURCE,
@@ -75,7 +89,8 @@ const lintProbes = (
     const rulesByFile = new Map(relativePaths.map(file => [file, new Set()]));
     for (const line of `${result.stdout}${result.stderr}`.split('\n')) {
       const match = /title=([^,]+),file=([^,]+),/.exec(line);
-      if (match) {
+      if (match !== null) {
+        assert.ok(match[2]);
         rulesByFile
           .get(
             path.isAbsolute(match[2])
@@ -85,7 +100,12 @@ const lintProbes = (
           ?.add(match[1]);
       }
     }
-    return rulesByFile;
+    /** @param {string} file */
+    return file => {
+      const rules = rulesByFile.get(file);
+      assert.ok(rules);
+      return rules;
+    };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -142,11 +162,11 @@ test('unused imports, unused variables and @ts-ignore fail lint in fork-owned co
     'scripts/probe.mjs',
   ];
   const upstream = 'packages/runtime/plugin-runtime/src/probe.ts';
-  const rulesByFile = lintProbes([...guarded, upstream]);
-  assert.deepEqual([...rulesByFile.get(upstream)], []);
+  const rulesFor = lintProbes([...guarded, upstream]);
+  assert.deepEqual([...rulesFor(upstream)], []);
   for (const file of guarded) {
     assert.deepEqual(
-      [...rulesByFile.get(file)].sort(),
+      [...rulesFor(file)].sort(),
       PROBE_RULES,
       `${file} must report every correctness rule`,
     );
@@ -156,7 +176,7 @@ test('unused imports, unused variables and @ts-ignore fail lint in fork-owned co
 test('render-time component factories still fail in React source, not isolated test setup', () => {
   const source = 'packages/runtime/runtime-extensions/src/probe.tsx';
   const testSetup = 'packages/runtime/runtime-extensions/tests/probe.test.tsx';
-  const rulesByFile = lintProbes(
+  const rulesFor = lintProbes(
     [source, testSetup],
     `import { useState } from 'react';
 export const Parent = () => {
@@ -170,19 +190,19 @@ export const Parent = () => {
     ['packages/runtime/runtime-extensions/package.json'],
   );
   assert.deepEqual(
-    [...rulesByFile.get(source)],
+    [...rulesFor(source)],
     ['lint/correctness/noComponentHookFactories'],
   );
-  assert.deepEqual([...rulesByFile.get(testSetup)], []);
+  assert.deepEqual([...rulesFor(testSetup)], []);
 });
 
 test('reassigning Module._resolveFilename fails lint in package sources', () => {
   const probe = 'packages/server/bff-core/src/probe.ts';
-  const rulesByFile = lintProbes(
+  const rulesFor = lintProbes(
     [probe],
     `import Module from 'node:module';
 (Module as any)._resolveFilename = () => '';
 `,
   );
-  assert.deepEqual([...rulesByFile.get(probe)], ['plugin']);
+  assert.deepEqual([...rulesFor(probe)], ['plugin']);
 });

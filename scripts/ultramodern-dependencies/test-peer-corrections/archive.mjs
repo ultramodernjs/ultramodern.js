@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
+/** @typedef {Map<string, Buffer> & {modes?: Map<string, number>}} ArchiveFiles */
+/** @param {Buffer} bytes */
 const text = bytes => bytes.toString('utf8').replace(/\0.*$/s, '');
+/** @param {Uint8Array} bytes */
 export function readArchive(bytes) {
   assert(bytes instanceof Uint8Array, 'archive bytes required');
   const tar = gunzipSync(bytes, { maxOutputLength: 64 * 1024 * 1024 });
-  const files = new Map();
-  files.modes = new Map();
+  /** @type {Map<string, number>} */
+  const modes = new Map();
+  /** @type {Map<string, Buffer>} */
+  const members = new Map();
+  const files = Object.assign(members, { modes });
+  /** @type {Record<string, string>} */
   let extended = {};
   for (let offset = 0; offset + 512 <= tar.length; ) {
     const header = tar.subarray(offset, offset + 512);
@@ -59,8 +66,8 @@ export function readArchive(bytes) {
     assert(['', '0', '5'].includes(type), `unsupported tar entry type ${type}`);
     const prefix = text(header.subarray(345, 500));
     const entry =
-      extended.path ??
-      `${prefix ? `${prefix}/` : ''}${text(header.subarray(0, 100))}`;
+      extended['path'] ??
+      `${prefix !== '' ? `${prefix}/` : ''}${text(header.subarray(0, 100))}`;
     assert(
       !('size' in extended) && !('linkpath' in extended),
       'unsupported PAX override',
@@ -89,6 +96,7 @@ export function readArchive(bytes) {
   assert(files.has('package.json'), 'archive missing package.json');
   return files;
 }
+/** @param {ArchiveFiles} files */
 export function packArchive(files) {
   const chunks = [];
   for (const [relative, bytes] of [...files].sort(([a], [b]) =>
@@ -131,6 +139,7 @@ export function packArchive(files) {
   }
   return gzipSync(Buffer.concat([...chunks, Buffer.alloc(1024)]));
 }
+/** @param {ArchiveFiles} actual @param {ArchiveFiles} expected */
 export function assertSameFiles(actual, expected) {
   assert.deepEqual(
     [...actual.keys()].sort(),

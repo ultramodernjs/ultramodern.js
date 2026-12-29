@@ -7,27 +7,36 @@ import inventory from '../../packages/toolkit/ultramodern-create/src/ultramodern
 import { EFFECT_VERSION } from '../../packages/toolkit/ultramodern-create/src/ultramodern-workspace/versions.ts';
 
 const root = new URL('../../', import.meta.url);
+/** @param {string} file */
 const read = file => fs.readFileSync(new URL(file, root));
+/** @param {Uint8Array} bytes */
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const workspace = parse(read('pnpm-workspace.yaml').toString());
-const lock = parseAllDocuments(read('pnpm-lock.yaml').toString())
-  .at(-1)
-  .toJS({ maxAliasCount: -1 });
+const document = parseAllDocuments(read('pnpm-lock.yaml').toString()).at(-1);
+assert.ok(document);
+/**
+ * @typedef {Record<string, Record<string, {specifier:string, version:string}>>} Project
+ * @typedef {Record<string, Record<string, string>>} Snapshot
+ * @type {{importers: Record<string, Project>, snapshots: Record<string, Snapshot>, packages: Record<string, {resolution: unknown}>, patchedDependencies?: Record<string, string>}}
+ */
+const lock = document.toJS({ maxAliasCount: -1 });
 const supportInputs = JSON.parse(
-  read('scripts/ultramodern-support-artifacts/inputs.json'),
+  read('scripts/ultramodern-support-artifacts/inputs.json').toString(),
 );
 
 // Every resolution of a producer-corrected package must be the authenticated
 // archive pinned by its owning descriptor, so pnpm must not reapply the
 // canonical correction on top of bytes that already carry it.
+/** @param {string} packageName @param {string} producerPatchSha256 */
 const assertQualifiedArchiveOnly = (packageName, producerPatchSha256) => {
   const descriptors = new Map();
   const specifiers = [];
   for (const importer of Object.keys(lock.importers)) {
-    const manifest = JSON.parse(read(`${importer}/package.json`));
+    const manifest = JSON.parse(read(`${importer}/package.json`).toString());
     for (const kind of ['nativeArtifacts', 'supportArtifacts']) {
       const descriptor = manifest.ultramodern?.[kind]?.packages?.[packageName];
-      if (descriptor) descriptors.set(JSON.stringify(descriptor), descriptor);
+      if (descriptor != null)
+        descriptors.set(JSON.stringify(descriptor), descriptor);
     }
     for (const block of [
       'dependencies',
@@ -35,7 +44,8 @@ const assertQualifiedArchiveOnly = (packageName, producerPatchSha256) => {
       'optionalDependencies',
     ]) {
       const specifier = manifest[block]?.[packageName];
-      if (specifier) specifiers.push([importer, specifier]);
+      if (specifier != null && specifier !== '')
+        specifiers.push([importer, specifier]);
     }
   }
   assert.equal(descriptors.size, 1, `${packageName} descriptor`);
@@ -53,7 +63,7 @@ const assertQualifiedArchiveOnly = (packageName, producerPatchSha256) => {
     key.startsWith(`${packageName}@`),
   );
   assert.deepEqual(packages, [archive], packageName);
-  assert.deepEqual(lock.packages[archive].resolution, {
+  assert.deepEqual(lock.packages[archive]?.resolution, {
     integrity: descriptor.integrity,
     tarball: descriptor.request,
   });
@@ -61,18 +71,21 @@ const assertQualifiedArchiveOnly = (packageName, producerPatchSha256) => {
   for (const [key, snapshot] of Object.entries(lock.snapshots)) {
     if (key.startsWith(`${packageName}@`))
       references.push(key.slice(packageName.length + 1));
-    for (const block of ['dependencies', 'optionalDependencies'])
-      if (snapshot[block]?.[packageName])
-        references.push(snapshot[block][packageName]);
+    for (const block of ['dependencies', 'optionalDependencies']) {
+      const reference = snapshot[block]?.[packageName];
+      if (reference !== undefined && reference !== '')
+        references.push(reference);
+    }
   }
   for (const project of Object.values(lock.importers))
     for (const block of [
       'dependencies',
       'devDependencies',
       'optionalDependencies',
-    ])
-      if (project[block]?.[packageName])
-        references.push(project[block][packageName].version);
+    ]) {
+      const dependency = project[block]?.[packageName];
+      if (dependency !== undefined) references.push(dependency.version);
+    }
   assert.ok(references.length > 0, packageName);
   for (const reference of references) {
     assert.equal(reference.split('(')[0], descriptor.request, packageName);
@@ -81,6 +94,7 @@ const assertQualifiedArchiveOnly = (packageName, producerPatchSha256) => {
   return descriptor;
 };
 
+/** @param {string} packageName @param {string} version */
 const retiredPatch = (packageName, version) => {
   const patch = inventory.find(
     item => item.packageName === packageName && item.version === version,
@@ -118,7 +132,7 @@ test('repository uses native Effect telemetry without reapplying the historical 
       'optionalDependencies',
     ]) {
       const dependency = project[block]?.[name];
-      if (!dependency) continue;
+      if (dependency === undefined) continue;
       assert.equal(dependency.specifier, EFFECT_VERSION);
       assert.equal(dependency.version.split('(')[0], EFFECT_VERSION);
       assert.doesNotMatch(dependency.version, /patch_hash=/u);

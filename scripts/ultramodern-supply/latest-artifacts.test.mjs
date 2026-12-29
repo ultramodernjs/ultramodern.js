@@ -6,15 +6,29 @@ import { pathToFileURL } from 'node:url';
 import semver from 'semver';
 import { assertRecipeGraph, verifySidecar } from './verify-sidecars.mjs';
 
-assert.ok(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
+assert.ok(process.env['OWNED_TEMP_DIR'], 'Run through owned-temp-dir');
 const directory = fs.mkdtempSync(
-  path.join(process.env.OWNED_TEMP_DIR, 'latest-artifacts-'),
+  path.join(process.env['OWNED_TEMP_DIR'], 'latest-artifacts-'),
 );
 const recipes = JSON.parse(
   fs.readFileSync(new URL('./sidecars.json', import.meta.url), 'utf8'),
 );
+/**
+ * @type {{
+ *   createElement: (type: string | (() => unknown) | symbol, props?: object | null, ...children: unknown[]) => unknown,
+ *   Suspense: symbol | (() => unknown),
+ *   useId: () => string
+ * }}
+ */
 let redact;
+/**
+ * @type {{
+ *   renderToString: (tree: unknown) => string,
+ *   renderToReadableStream: (tree: unknown, options: {identifierPrefix: string}) => Promise<ReadableStream<Uint8Array> & {allReady: Promise<void>}>
+ * }}
+ */
 let server;
+/** @param {string} id */
 const packageDirectory = id => path.join(directory, id);
 
 before(async () => {
@@ -24,11 +38,12 @@ before(async () => {
       materializeTo: packageDirectory(recipe.id),
     });
   }
+  /** @param {string} file */
   const load = file =>
     import(
       pathToFileURL(
         path.join(packageDirectory('tanstack-redact'), 'dist', file),
-      )
+      ).href
     );
   redact = await load('react/index.js');
   server = await load('server/index.js');
@@ -70,10 +85,15 @@ test('Redact emitted runtime keeps tree-position IDs and pre-read boundary compl
   const ids = [...html.matchAll(/ id="([^"]+)"/gu)].map(match => match[1]);
   assert.equal(ids.length, 2);
   assert.notEqual(ids[0], ids[1]);
-  for (const id of ids) assert.match(id, /^_R_[0-9a-z]+_$/u);
+  for (const id of ids) {
+    assert.ok(id !== undefined);
+    assert.match(id, /^_R_[0-9a-z]+_$/u);
+  }
   assert.equal(server.renderToString(tree), html);
+  /** @type {(() => void) | undefined} */
   let finish;
   let ready = false;
+  /** @type {Promise<void>} */
   const pending = new Promise(resolve => {
     finish = resolve;
   });
@@ -86,6 +106,7 @@ test('Redact emitted runtime keeps tree-position IDs and pre-read boundary compl
     { identifierPrefix: 'pref:' },
   );
   ready = true;
+  assert.ok(finish);
   finish();
   await stream.allReady;
   const output = await new Response(stream).text();
@@ -97,6 +118,7 @@ test('Redact regenerated source maps carry the corrected source in its new hydra
   const root = packageDirectory('tanstack-redact');
   const relative = 'dom/features/suspense-hydration/full';
   const source = fs.readFileSync(path.join(root, `src/${relative}.ts`), 'utf8');
+  /** @type {{sourcesContent: string[]}} */
   const map = JSON.parse(
     fs.readFileSync(path.join(root, `dist/${relative}.js.map`), 'utf8'),
   );
@@ -109,8 +131,10 @@ test('Redact regenerated source maps carry the corrected source in its new hydra
 
 test('Redact pending boundaries retain prefixed transport IDs after the shell is read', async () => {
   const { createElement: h, Suspense } = redact;
+  /** @type {(() => void) | undefined} */
   let finish;
   let ready = false;
+  /** @type {Promise<void>} */
   const pending = new Promise(resolve => {
     finish = resolve;
   });
@@ -128,6 +152,7 @@ test('Redact pending boundaries retain prefixed transport IDs after the shell is
   assert.match(output, /waiting/u);
   assert.match(output, /pref:B:0/u);
   ready = true;
+  assert.ok(finish);
   finish();
   for (;;) {
     const { done, value } = await reader.read();

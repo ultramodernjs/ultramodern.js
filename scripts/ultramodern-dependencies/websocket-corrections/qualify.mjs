@@ -8,17 +8,21 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const require = createRequire(path.join(repo, 'package.json'));
+/** @type {typeof import('yaml')} */
 const YAML = require('yaml');
 const { resolvePackage } = require(path.join(here, 'resolve-package.cjs'));
-const temporary = process.env.OWNED_TEMP_DIR;
+const ownedDirectory = process.env['OWNED_TEMP_DIR'];
 assert(
-  temporary,
+  ownedDirectory,
   'Run with owned-temp-dir --run websocket-corrections -- node scripts/ultramodern-dependencies/websocket-corrections/qualify.mjs',
 );
-const pnpm = process.env.PNPM_BINARY || 'pnpm';
+const temporary = ownedDirectory;
+const pnpm = process.env['PNPM_BINARY'] || 'pnpm';
 const guardian = '/Users/satan/bin/disk-guardian-artifacts';
 const owner = `websocket-corrections-${process.pid}`;
+/** @type {string[]} */
 const artifacts = [];
+/** @param {string} command @param {string[]} args @param {string} cwd */
 function run(command, args, cwd, allowFailure = false) {
   const result = spawnSync(command, args, {
     cwd,
@@ -28,16 +32,29 @@ function run(command, args, cwd, allowFailure = false) {
     env: { ...process.env, CI: 'true', TMPDIR: temporary },
   });
   const output = `${result.stdout || ''}${result.stderr || ''}`;
-  if (result.error || (!allowFailure && result.status !== 0))
+  if (result.error !== undefined || (!allowFailure && result.status !== 0))
     throw new Error(`${command} ${args.join(' ')}: ${result.error || output}`);
   return { status: result.status, output };
 }
+/**
+ * @typedef {{ws?: string}} Dependencies
+ * @typedef {{dependencies?: Dependencies, optionalDependencies?: Dependencies}} Snapshot
+ * @typedef {{snapshots?: Record<string, Snapshot>, packages?: Record<string, {peerDependencies?: Dependencies}>, importers?: Record<string, {dependencies: Record<string, {version: string}>}>}} LockDocument
+ */
+/** @param {string} file @returns {LockDocument[]} */
 function documents(file) {
   return YAML.parseAllDocuments(fs.readFileSync(file, 'utf8')).map(d => {
     assert.equal(d.errors.length, 0);
-    return d.toJSON();
+    const document = d.toJSON();
+    assert(
+      document !== null &&
+        typeof document === 'object' &&
+        !Array.isArray(document),
+    );
+    return document;
   });
 }
+/** @param {string} directory */
 function register(directory) {
   fs.mkdirSync(directory, { recursive: true });
   run(
@@ -71,17 +88,15 @@ const corrected = {
   [wsSelector]: wsVersion,
   'isomorphic-ws@5.0.0>ws:peer': '*',
 };
-const receipt = {
+const header = {
   generatedAt: new Date().toISOString(),
   node: process.version,
   pnpm: run(pnpm, ['--version'], temporary).output.trim(),
   policies: { corrected },
   evidenceLimits:
     'Installed selection and runtime qualification; registry metadata only. No fresh package-byte SRI or signature authentication is claimed. historical-proposal.patch records the already-integrated proposal, not a rerun step.',
-  repository: {},
-  cases: [],
 };
-assert.equal(receipt.pnpm, '12.31.0');
+assert.equal(header.pnpm, '12.31.0');
 const rootDocs = documents(path.join(repo, 'pnpm-lock.yaml'));
 const rootPolicy = YAML.parse(
   fs.readFileSync(path.join(repo, 'pnpm-workspace.yaml'), 'utf8'),
@@ -93,12 +108,12 @@ for (const [selector, value] of Object.entries(corrected))
     'Installed repository must use the audited policy',
   );
 assert.equal(rootPolicy[original8], undefined, 'Stale cutoff must not remain');
-receipt.repository.rootWsPolicy = Object.fromEntries(
+const rootWsPolicy = Object.fromEntries(
   Object.entries(rootPolicy).filter(
     ([key]) => key.startsWith('ws@') || key === 'isomorphic-ws@5.0.0>ws:peer',
   ),
 );
-receipt.repository.generatorWsPolicy = fs
+const generatorWsPolicy = fs
   .readFileSync(
     path.join(
       repo,
@@ -108,15 +123,24 @@ receipt.repository.generatorWsPolicy = fs
   )
   .split('\n')
   .filter(line => /['"]ws@/.test(line));
-receipt.repository.lockDocuments = rootDocs.length;
-receipt.repository.wsConsumers = rootDocs.flatMap(d =>
-  Object.entries(d.snapshots || {}).flatMap(([name, snapshot]) =>
-    ['dependencies', 'optionalDependencies'].flatMap(group =>
-      snapshot[group]?.ws ? [{ name, group, ws: snapshot[group].ws }] : [],
+const lockDocuments = rootDocs.length;
+/** @param {LockDocument[]} docs */
+function runtimeEdges(docs) {
+  /** @type {(keyof Snapshot)[]} */
+  const groups = ['dependencies', 'optionalDependencies'];
+  return docs.flatMap(d =>
+    Object.entries(d.snapshots ?? {}).flatMap(([name, snapshot]) =>
+      groups.flatMap(group => {
+        const ws = snapshot[group]?.ws;
+        if (ws === undefined) return [];
+        assert(typeof ws === 'string' && ws.length > 0);
+        return [{ name, group, ws }];
+      }),
     ),
-  ),
-);
-receipt.repository.isomorphicPeers = rootDocs.flatMap(d =>
+  );
+}
+const wsConsumers = runtimeEdges(rootDocs);
+const isomorphicPeers = rootDocs.flatMap(d =>
   Object.entries(d.packages || {})
     .filter(([name]) => name.startsWith('isomorphic-ws@'))
     .map(([name, value]) => ({
@@ -124,15 +148,15 @@ receipt.repository.isomorphicPeers = rootDocs.flatMap(d =>
       peerDependencies: value.peerDependencies,
     })),
 );
-assert(receipt.repository.wsConsumers.length > 0);
-assert(receipt.repository.wsConsumers.every(edge => edge.ws.startsWith('8.')));
+assert(wsConsumers.length > 0);
+assert(wsConsumers.every(edge => edge.ws.startsWith('8.')));
 const metadata = await (
   await fetch('https://registry.npmjs.org/isomorphic-ws/5.0.0', {
     signal: AbortSignal.timeout(30000),
   })
 ).json();
 assert.equal(metadata.peerDependencies.ws, '*');
-receipt.publishedIsomorphic = {
+const publishedIsomorphic = {
   version: metadata.version,
   peerDependencies: metadata.peerDependencies,
   integrity: metadata.dist.integrity,
@@ -154,7 +178,7 @@ const sidecar = await (
 ).json();
 assert.equal(sidecar.dependencies.ws, '8.21.3');
 assert.equal(sidecar.dependencies['isomorphic-ws'], '5.0.0');
-receipt.sidecarMetadata = {
+const sidecarMetadata = {
   name: sidecar.name,
   version: sidecar.version,
   ws: sidecar.dependencies.ws,
@@ -194,7 +218,8 @@ const importer = rootDocs
   .find(Boolean);
 assert(importer, 'Example importer must exist in current lock');
 const enhancedReference =
-  importer.dependencies['@module-federation/enhanced'].version;
+  importer.dependencies['@module-federation/enhanced']?.version;
+assert(typeof enhancedReference === 'string');
 assert(
   enhancedReference.startsWith(
     enhanced.manifest.name + '@' + enhanced.manifest.version + '(',
@@ -229,17 +254,13 @@ assert.equal(
   resolvePackage(installedOwner.require, 'ws').entry,
   installedWs.entry,
 );
-for (const edge of receipt.repository.wsConsumers)
+for (const edge of wsConsumers)
   assert(
     edge.ws === auditedWs || edge.ws.startsWith(auditedWs + '('),
     'Every current ws runtime edge must meet the audited pin',
   );
-assert(
-  receipt.repository.isomorphicPeers.every(
-    record => record.peerDependencies.ws === '*',
-  ),
-);
-receipt.repository.installedIsomorphic = {
+assert(isomorphicPeers.every(record => record.peerDependencies?.ws === '*'));
+const installedIsomorphic = {
   resolutionChain: [enhanced, installedOwner, installedIso, installedWs].map(
     ({ entry, manifest }) => ({
       entry,
@@ -255,12 +276,12 @@ receipt.repository.installedIsomorphic = {
   runtime: JSON.parse(
     run(
       process.execPath,
-      [path.join(here, 'runtime.cjs'), installedOwner.directory],
+      [path.join(here, 'runtime.cjs'), installedOwner.directory, wsVersion],
       repo,
     ).output,
   ),
 };
-receipt.latestWs = {
+const latestWs = {
   version: latest.version,
   integrity: latest.dist.integrity,
 };
@@ -271,17 +292,27 @@ assert(
     !store.startsWith(temporary),
   'Use the existing external shared store',
 );
-receipt.store = store;
+/**
+ * @typedef {object} CaseResult
+ * @property {string} name
+ * @property {string} rootGroup
+ * @property {Record<string, string>} overrides
+ * @property {boolean} strictPeerDependencies
+ * @property {number} status
+ * @property {string} output
+ * @property {string} [peer]
+ * @property {ReturnType<typeof run>} [peerCheck]
+ * @property {string} [rootWs]
+ * @property {string} [installedIsomorphicPeer]
+ * @property {ReturnType<typeof runtimeEdges>} [runtimeEdges]
+ * @property {string} [rejectedAlternative]
+ * @property {object} [runtime]
+ */
+/** @type {CaseResult[]} */
+const cases = [];
 try {
-  for (const [
-    name,
-    overrides,
-    strict,
-    expectedStatus,
-    expectedPeer,
-    rootGroup = 'dependencies',
-    incompatiblePeer = false,
-  ] of [
+  /** @type {[string, Record<string, string>, boolean, 0 | 1, string | null, ('dependencies' | 'devDependencies')?, boolean?][]} */
+  const scenarios = [
     [
       'original-warning',
       { [original7]: '7.5.14', [original8]: wsVersion },
@@ -344,14 +375,25 @@ try {
       'dependencies',
       true,
     ],
-  ]) {
+  ];
+  for (const [
+    name,
+    overrides,
+    strict,
+    expectedStatus,
+    expectedPeer,
+    rootGroup = 'dependencies',
+    incompatiblePeer = false,
+  ] of scenarios) {
     const directory = path.join(temporary, name);
     fs.mkdirSync(directory);
+    /** @param {string} file @param {object} value */
     const write = (file, value) =>
       fs.writeFileSync(
         path.join(directory, file),
         JSON.stringify(value, null, 2),
       );
+    /** @type {{name: string, private: boolean, dependencies: Record<string, string>, devDependencies?: Record<string, string>}} */
     const manifest = {
       name,
       private: true,
@@ -368,12 +410,14 @@ try {
       manifest.dependencies['probe-real-peer-seven'] = 'file:./real-peer-seven';
     manifest[rootGroup] = { ...manifest[rootGroup], ws: '8.21.3' };
     write('package.json', manifest);
-    for (const [local, manifest] of [
+    /** @type {[string, Record<string, Dependencies>][]} */
+    const probes = [
       ['seven', { dependencies: { ws: '7.5.0' } }],
       ['eight', { dependencies: { ws: '8.22.0' } }],
       ['optional', { optionalDependencies: { ws: '8.22.0' } }],
       ['real-peer-seven', { peerDependencies: { ws: '^7.5.14' } }],
-    ]) {
+    ];
+    for (const [local, manifest] of probes) {
       fs.mkdirSync(path.join(directory, local));
       write(`${local}/package.json`, {
         name: `probe-${local}`,
@@ -406,6 +450,7 @@ try {
     );
     console.log(`CASE ${name}: ${result.status}\n${result.output}`);
     assert.equal(result.status, expectedStatus, name);
+    /** @type {CaseResult} */
     const record = {
       name,
       rootGroup,
@@ -424,7 +469,8 @@ try {
       const docs = documents(path.join(directory, 'pnpm-lock.yaml'));
       const iso = docs
         .flatMap(d => Object.entries(d.packages || {}))
-        .find(([key]) => key === 'isomorphic-ws@5.0.0')[1];
+        .find(([key]) => key === 'isomorphic-ws@5.0.0')?.[1];
+      assert(typeof iso?.peerDependencies?.ws === 'string');
       assert.equal(iso.peerDependencies.ws, expectedPeer);
       record.peer = iso.peerDependencies.ws;
       const localRequire = createRequire(path.join(directory, 'package.json'));
@@ -435,15 +481,7 @@ try {
         'isomorphic-ws/package.json',
       ).peerDependencies.ws;
       assert.equal(record.installedIsomorphicPeer, '*');
-      record.runtimeEdges = docs
-        .flatMap(d => Object.entries(d.snapshots || {}))
-        .flatMap(([key, snapshot]) =>
-          ['dependencies', 'optionalDependencies'].flatMap(group =>
-            snapshot[group]?.ws
-              ? [{ name: key, group, ws: snapshot[group].ws }]
-              : [],
-          ),
-        );
+      record.runtimeEdges = runtimeEdges(docs);
       if (name === 'original-warning') {
         console.log(record.peerCheck.output);
         assert.match(record.peerCheck.output, /7\.5\.14/);
@@ -489,14 +527,30 @@ try {
           record.runtime = JSON.parse(
             run(
               process.execPath,
-              [path.join(here, 'runtime.cjs'), directory],
+              [path.join(here, 'runtime.cjs'), directory, wsVersion],
               directory,
             ).output,
           );
       }
     }
-    receipt.cases.push(record);
+    cases.push(record);
   }
+  const receipt = {
+    ...header,
+    repository: {
+      rootWsPolicy,
+      generatorWsPolicy,
+      lockDocuments,
+      wsConsumers,
+      isomorphicPeers,
+      installedIsomorphic,
+    },
+    cases,
+    publishedIsomorphic,
+    sidecarMetadata,
+    latestWs,
+    store,
+  };
   fs.writeFileSync(
     path.join(here, 'proof.json'),
     `${JSON.stringify(receipt, null, 2)}\n`,

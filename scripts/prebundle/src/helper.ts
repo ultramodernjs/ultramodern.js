@@ -11,7 +11,11 @@ export function findDepPath(
   let entry = dirname(resolvedEntry);
   while (true) {
     const manifest = join(entry, 'package.json');
-    if (fs.existsSync(manifest) && fs.readJSONSync(manifest).name) return entry;
+    if (fs.existsSync(manifest)) {
+      const { name: packageName }: { name?: unknown } =
+        fs.readJSONSync(manifest);
+      if (typeof packageName === 'string' && packageName !== '') return entry;
+    }
     const parent = dirname(entry);
     if (parent === entry) throw new Error(`Cannot locate package ${name}`);
     entry = parent;
@@ -26,7 +30,7 @@ const resolveESMDependency = async (entry: string) => {
       moduleResolve(entry, pathToFileURL(`${__dirname}/`), conditions, false),
     );
   } catch {
-    // ignore
+    return undefined;
   }
 };
 
@@ -37,7 +41,12 @@ export async function parseTasks(dependency?: string) {
   for (const { packageName, packageDir, dependencies } of TASKS) {
     for (const dep of dependencies) {
       const depName = typeof dep === 'string' ? dep : dep.name;
-      if (dependency && depName !== dependency) continue;
+      if (
+        dependency !== undefined &&
+        dependency !== '' &&
+        depName !== dependency
+      )
+        continue;
       const importPath = join(packageName, DIST_DIR, depName);
       const packagePath = join(PACKAGES_DIR, packageDir);
       const distPath = join(packagePath, DIST_DIR, depName);
@@ -46,7 +55,7 @@ export async function parseTasks(dependency?: string) {
       const resolvedEsmEntry = await resolveESMDependency(depName);
 
       let depEsmEntry = '';
-      if (resolvedEsmEntry) {
+      if (resolvedEsmEntry !== undefined && resolvedEsmEntry !== '') {
         if (resolvedEsmEntry !== depEntry) {
           depEsmEntry = resolvedEsmEntry;
         } else {
@@ -54,7 +63,7 @@ export async function parseTasks(dependency?: string) {
           const pkg = await findUp('package.json', {
             cwd: dirname(resolvedEsmEntry),
           });
-          if (pkg) {
+          if (pkg !== undefined && pkg !== '') {
             const pkgJson = await fs.readJSON(pkg);
             if (pkgJson.type === 'module') {
               depEsmEntry = resolvedEsmEntry;
@@ -88,13 +97,17 @@ export async function parseTasks(dependency?: string) {
       } else {
         result.push({
           minify: dep.minify ?? true,
-          ignoreDts: dep.ignoreDts,
+          ...(dep.ignoreDts === undefined ? {} : { ignoreDts: dep.ignoreDts }),
           emitDts: dep.emitDts ?? true,
           clear: dep.clear ?? true,
           externals: dep.externals ?? {},
           emitFiles: dep.emitFiles ?? [],
-          afterBundle: dep.afterBundle,
-          beforeBundle: dep.beforeBundle,
+          ...(dep.afterBundle === undefined
+            ? {}
+            : { afterBundle: dep.afterBundle }),
+          ...(dep.beforeBundle === undefined
+            ? {}
+            : { beforeBundle: dep.beforeBundle }),
           packageJsonField: dep.packageJsonField ?? [],
           ...info,
         });
@@ -102,7 +115,7 @@ export async function parseTasks(dependency?: string) {
     }
   }
 
-  if (dependency && result.length === 0) {
+  if (dependency !== undefined && dependency !== '' && result.length === 0) {
     throw new Error(`Unknown prebundle dependency: ${dependency}`);
   }
   return result;

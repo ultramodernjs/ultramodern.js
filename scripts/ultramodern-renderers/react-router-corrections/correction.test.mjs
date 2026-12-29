@@ -13,6 +13,7 @@ import { authenticateArchive } from '../../ultramodern-dependencies/test-peer-co
 import {
   canonicalPatch,
   correctReactArchive,
+  member,
   verifyPayload,
 } from './correction.mjs';
 import { isolatedEnvironment } from './proof.mjs';
@@ -51,16 +52,16 @@ test('metadata correction preserves every runtime/type/license byte and other ma
   const corrected = correctReactArchive(original);
   const actual = readArchive(corrected.archiveBytes);
   const before = readArchive(original);
-  const manifest = JSON.parse(actual.get('package.json'));
+  const manifest = JSON.parse(member(actual, 'package.json').toString());
   assert(!('@tanstack/router-core' in manifest.dependencies));
   assert.equal(manifest.peerDependencies['@tanstack/router-core'], '1.171.39');
-  assert(!manifest.peerDependenciesMeta);
+  assert.equal(manifest.peerDependenciesMeta, undefined);
   assert(
-    !actual.get('package.json').toString().endsWith('\n'),
+    !member(actual, 'package.json').toString().endsWith('\n'),
     'Preserve original newline',
   );
   for (const [name, bytes] of before)
-    if (name !== 'package.json') assert(actual.get(name).equals(bytes));
+    if (name !== 'package.json') assert(member(actual, name).equals(bytes));
   assert(
     correctReactArchive(original).archiveBytes.equals(corrected.archiveBytes),
     'Deterministic package',
@@ -88,7 +89,8 @@ test('actual transported bytes are preserved; changed runtime and declarations f
 });
 
 test('wrong identity/version/dependency and optional peer are not accepted as this owning correction', () => {
-  for (const mutate of [
+  /** @type {Array<(value: {name: string, version: string, dependencies: Record<string, string>, peerDependenciesMeta?: Record<string, {optional: boolean}>}) => void>} */
+  const mutations = [
     value => {
       value.name = 'other';
     },
@@ -103,9 +105,10 @@ test('wrong identity/version/dependency and optional peer are not accepted as th
         '@tanstack/router-core': { optional: true },
       };
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const files = readArchive(fixture());
-    const manifest = JSON.parse(files.get('package.json'));
+    const manifest = JSON.parse(member(files, 'package.json').toString());
     mutate(manifest);
     files.set('package.json', Buffer.from(JSON.stringify(manifest)));
     assert.throws(() => correctReactArchive(packArchive(files)));
@@ -142,9 +145,9 @@ test('upstream SHA512 and registry ECDSA both fail closed', () => {
 });
 
 test('subprocess environment drops ambient credentials and pnpm bypasses', () => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run tests inside owned-temp-dir');
+  assert(process.env['OWNED_TEMP_DIR'], 'Run tests inside owned-temp-dir');
   const directory = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'environment-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'environment-'),
   );
   try {
     const env = isolatedEnvironment(directory);
@@ -159,58 +162,62 @@ test('subprocess environment drops ambient credentials and pnpm bypasses', () =>
         'npm_config_globalconfig',
       ].sort(),
     );
-    assert.equal(env.CI, 'true');
-    assert.equal(fs.readFileSync(env.npm_config_userconfig, 'utf8'), '');
+    assert.equal(env['CI'], 'true');
+    assert(env['npm_config_userconfig']);
+    assert.equal(fs.readFileSync(env['npm_config_userconfig'], 'utf8'), '');
   } finally {
     fs.rmSync(directory, { recursive: true });
   }
 });
 
 test('canonical patch bytes do not depend on the user git configuration', t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run tests inside owned-temp-dir');
+  assert(process.env['OWNED_TEMP_DIR'], 'Run tests inside owned-temp-dir');
   const directory = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'patch-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'patch-'),
   );
-  const home = process.env.HOME;
+  const home = process.env['HOME'];
   t.after(() => {
-    process.env.HOME = home;
+    process.env['HOME'] = home;
     fs.rmSync(directory, { recursive: true });
   });
   const originalBytes = fixture();
   const correctedBytes = correctReactArchive(originalBytes).archiveBytes;
   const patches = [];
-  for (const [name, gitconfig] of [
+  /** @type {[string, string][]} */
+  const configurations = [
     ['clean', ''],
     [
       'adversarial',
       '[diff]\n\talgorithm = patience\n\tindentHeuristic = false\n\tcontext = 1\n\tinterHunkContext = 4\n\tnoprefix = true\n[core]\n\tabbrev = 16\n[color]\n\tdiff = always\n',
     ],
-  ]) {
+  ];
+  for (const [name, gitconfig] of configurations) {
     const work = path.join(directory, name);
     fs.mkdirSync(work);
     fs.writeFileSync(path.join(work, '.gitconfig'), gitconfig);
-    process.env.HOME = work;
+    process.env['HOME'] = work;
     patches.push(
       canonicalPatch({ work, originalBytes, correctedBytes }).toString(),
     );
   }
+  assert(patches[0]);
   assert.equal(patches[1], patches[0]);
   const control = path.join(directory, 'control');
   fs.mkdirSync(control);
   fs.writeFileSync(
     path.join(control, 'before.json'),
-    readArchive(originalBytes).get('package.json'),
+    member(readArchive(originalBytes), 'package.json'),
   );
   fs.writeFileSync(
     path.join(control, 'after.json'),
-    readArchive(correctedBytes).get('package.json'),
+    member(readArchive(correctedBytes), 'package.json'),
   );
   const ambient = spawnSync(
     'git',
     ['diff', '--no-index', 'before.json', 'after.json'],
     {
       cwd: control,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME },
+      env: { PATH: process.env['PATH'], HOME: process.env['HOME'] },
       encoding: 'utf8',
     },
   ).stdout;

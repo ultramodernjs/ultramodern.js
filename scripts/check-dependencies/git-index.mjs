@@ -17,10 +17,15 @@ import { contains, exists, readWorkspace } from './workspace.mjs';
 const execute = promisify(execFile);
 const gitOptions = { maxBuffer: 32 * 1024 * 1024 };
 
+/**
+ * @param {string} root
+ * @param {string[]} args
+ */
 export async function git(root, args, env = process.env) {
   return (await execute('git', args, { ...gitOptions, cwd: root, env })).stdout;
 }
 
+/** @param {string} root */
 export async function stagedChanges(root) {
   return (
     await git(root, ['diff', '--cached', '--name-only', '--no-renames', '-z'])
@@ -29,7 +34,16 @@ export async function stagedChanges(root) {
     .filter(Boolean);
 }
 
+/**
+ * @param {string} repository
+ * @param {string} snapshot
+ * @param {import('./workspace.mjs').WorkspacePackage[]} packages
+ */
 async function linkInstalledModules(repository, snapshot, packages) {
+  /**
+   * @param {string} original
+   * @param {string} target
+   */
   async function linkEntries(original, target, scoped = false) {
     if (!(await exists(original))) return;
     await mkdir(target, { recursive: true });
@@ -45,7 +59,13 @@ async function linkInstalledModules(repository, snapshot, packages) {
       try {
         installed = await realpath(from);
       } catch (error) {
-        if (error.code === 'ENOENT') continue;
+        if (
+          typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          error.code === 'ENOENT'
+        )
+          continue;
         throw error;
       }
       const withinRepository = contains(repository, installed);
@@ -82,10 +102,11 @@ async function linkInstalledModules(repository, snapshot, packages) {
         ),
     );
     const failure = results.find(result => result.status === 'rejected');
-    if (failure) throw failure.reason;
+    if (failure !== undefined) throw failure.reason;
   }
 }
 
+/** @param {string} repository */
 export async function createIndexSnapshot(repository) {
   repository = await realpath(repository);
   const temporary = await mkdtemp(join(tmpdir(), 'modern-source-index-'));
@@ -106,12 +127,20 @@ export async function createIndexSnapshot(repository) {
     try {
       head = (await git(repository, ['rev-parse', '--verify', 'HEAD'])).trim();
     } catch (error) {
-      if (error.code !== 128) throw error;
+      if (
+        !(
+          typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          error.code === 128
+        )
+      )
+        throw error;
     }
     const changes = (
       await git(
         repository,
-        head
+        head !== undefined && head !== ''
           ? ['diff', '--name-only', '--no-renames', '-z', head, tree]
           : ['ls-tree', '-r', '--name-only', '-z', tree],
       )

@@ -12,6 +12,11 @@ import {
   sourceFiles,
 } from './workspace.mjs';
 
+/**
+ * @typedef {import('./workspace.mjs').WorkspacePackage} WorkspacePackage
+ * @typedef {{module: string, resolved?: string | undefined, coreModule?: boolean, couldNotResolve?: boolean, typeOnly?: boolean, preCompilationOnly?: boolean}} Reference
+ */
+
 const declarationFields = [
   'dependencies',
   'devDependencies',
@@ -19,31 +24,43 @@ const declarationFields = [
   'optionalDependencies',
 ];
 
+/** @param {string} specifier */
 export function packageName(specifier) {
   if (
-    !specifier ||
+    specifier === '' ||
     /^[.#/\\]/.test(specifier) ||
     specifier.includes(':') ||
     isBuiltin(specifier)
   )
     return;
-  const clean = specifier.split(/[?#]/)[0];
+  const [clean = ''] = specifier.split(/[?#]/);
   if (clean.startsWith('@')) {
-    const [scope, name] = clean.split('/');
-    if (name && /^@[\w.-]+$/.test(scope) && /^[\w.-]+$/.test(name))
+    const [scope = '', name] = clean.split('/');
+    if (
+      name !== undefined &&
+      name !== '' &&
+      /^@[\w.-]+$/.test(scope) &&
+      /^[\w.-]+$/.test(name)
+    )
       return `${scope}/${name}`;
   } else {
-    const name = clean.split('/')[0];
+    const [name = ''] = clean.split('/');
     if (/^[\w-][\w.-]*$/.test(name)) return name;
   }
+  return undefined;
 }
 
+/** @param {string} name */
 function typesPackage(name) {
   return name.startsWith('@')
     ? `@types/${name.slice(1).replace('/', '__')}`
     : `@types/${name}`;
 }
 
+/**
+ * @param {import('./workspace.mjs').Manifest} manifest
+ * @param {string} name
+ */
 function declared(manifest, name) {
   return (
     manifest.name === name ||
@@ -51,6 +68,10 @@ function declared(manifest, name) {
   );
 }
 
+/**
+ * @param {string} specifier
+ * @param {string} pattern
+ */
 function matchesAlias(specifier, pattern) {
   const star = pattern.indexOf('*');
   return star === -1
@@ -59,6 +80,12 @@ function matchesAlias(specifier, pattern) {
         specifier.endsWith(pattern.slice(star + 1));
 }
 
+/**
+ * @param {WorkspacePackage} pkg
+ * @param {Reference} dependency
+ * @param {WorkspacePackage[]} packages
+ * @param {import('typescript').CompilerOptions} [compilerOptions]
+ */
 export function inspectDependency(
   pkg,
   dependency,
@@ -66,28 +93,37 @@ export function inspectDependency(
   compilerOptions = {},
 ) {
   const specifier = dependency.module;
-  if (isBuiltin(specifier) || dependency.coreModule) return;
+  if (isBuiltin(specifier) || dependency.coreModule === true) return;
   const alias = Object.keys(compilerOptions.paths ?? {}).some(pattern =>
     matchesAlias(specifier, pattern),
   );
-  const resolved =
-    !dependency.couldNotResolve && dependency.resolved
-      ? resolve(packages[0].directory, dependency.resolved)
-      : undefined;
-  const installed = resolved && slash(resolved).includes('/node_modules/');
+  let resolved;
+  if (
+    dependency.couldNotResolve !== true &&
+    dependency.resolved !== undefined &&
+    dependency.resolved !== ''
+  ) {
+    const root = packages[0];
+    if (root === undefined) throw new Error('Missing workspace root');
+    resolved = resolve(root.directory, dependency.resolved);
+  }
+  const installed =
+    resolved !== undefined && slash(resolved).includes('/node_modules/');
   const target =
-    resolved && !installed ? ownerOf(resolved, packages) : undefined;
+    resolved !== undefined && !installed
+      ? ownerOf(resolved, packages)
+      : undefined;
   let name;
-  if (target && target.directory !== pkg.directory) {
+  if (target !== undefined && target.directory !== pkg.directory) {
     name = target.manifest.name;
   } else if (
-    target ||
-    (resolved && contains(pkg.directory, resolved) && !installed)
+    target !== undefined ||
+    (resolved !== undefined && contains(pkg.directory, resolved) && !installed)
   ) {
     return;
   } else if (
-    dependency.couldNotResolve &&
-    (alias || specifier.startsWith('#') || !packageName(specifier))
+    dependency.couldNotResolve === true &&
+    (alias || specifier.startsWith('#') || packageName(specifier) === undefined)
   ) {
     return {
       severity: 'warning',
@@ -98,11 +134,11 @@ export function inspectDependency(
   } else {
     name = packageName(specifier);
   }
-  if (!name) return;
+  if (name === undefined || name === '') return;
   const typeProvider = typesPackage(name);
   const typeReference =
-    dependency.typeOnly ||
-    dependency.preCompilationOnly ||
+    dependency.typeOnly === true ||
+    dependency.preCompilationOnly === true ||
     slash(dependency.resolved ?? '').includes('/node_modules/@types/');
   if (
     declared(pkg.manifest, name) ||
@@ -114,23 +150,28 @@ export function inspectDependency(
     rule: 'undeclared-dependency',
     specifier,
     dependency: name,
-    message: `${JSON.stringify(name)} is referenced by ${JSON.stringify(specifier)} but is not declared in ${pkg.path}/package.json${dependency.couldNotResolve ? ' (also unresolved)' : ''}.`,
+    message: `${JSON.stringify(name)} is referenced by ${JSON.stringify(specifier)} but is not declared in ${pkg.path}/package.json${dependency.couldNotResolve === true ? ' (also unresolved)' : ''}.`,
   };
 }
 
+/**
+ * @param {string} root
+ * @param {{selectedPaths?:string[]}} [options]
+ */
 export async function checkSourceDependencies(root, { selectedPaths } = {}) {
   const started = performance.now();
   root = await realpath(root);
   const packages = await readWorkspace(root);
-  const selected = selectedPaths
-    ? packages.filter(pkg => selectedPaths.includes(pkg.path))
-    : packages;
+  const selected =
+    selectedPaths !== undefined
+      ? packages.filter(pkg => selectedPaths.includes(pkg.path))
+      : packages;
   const inputs = [];
   for (const pkg of selected) {
     const files = await sourceFiles(pkg);
-    if (files.length) inputs.push({ pkg, files });
+    if (files.length > 0) inputs.push({ pkg, files });
   }
-  if (!inputs.length)
+  if (inputs.length === 0)
     return {
       packages: 0,
       files: 0,
@@ -164,7 +205,9 @@ export async function checkSourceDependencies(root, { selectedPaths } = {}) {
           preserveSymlinks: true,
           exoticRequireStrings: ['require.resolve'],
           tsPreCompilationDeps: 'specify',
-          ...(tsConfig ? { tsConfig: { fileName: tsConfigPath } } : {}),
+          ...(tsConfig !== undefined
+            ? { tsConfig: { fileName: tsConfigPath } }
+            : {}),
           enhancedResolveOptions: {
             exportsFields: ['exports'],
             conditionNames: ['types', 'node', 'import', 'require', 'default'],
@@ -180,8 +223,9 @@ export async function checkSourceDependencies(root, { selectedPaths } = {}) {
           },
         },
         {},
-        tsConfig ? { tsConfig } : {},
+        tsConfig !== undefined ? { tsConfig } : {},
       );
+      /** @type {{modules: {source: string, dependencies: Reference[]}[]}} */
       const report =
         typeof result.output === 'string'
           ? JSON.parse(result.output)
@@ -197,12 +241,14 @@ export async function checkSourceDependencies(root, { selectedPaths } = {}) {
       for (const module of modules) {
         const owner = appRequireOwners.get(slash(module.source));
         const appRequests =
-          owner &&
-          appOnlyRequests(await readFile(module.source, 'utf8'), owner);
+          owner === undefined
+            ? undefined
+            : appOnlyRequests(await readFile(module.source, 'utf8'), owner);
         for (const dependency of module.dependencies) {
           let reference = dependency;
           if (
-            Object.keys(tsConfig?.options.paths ?? {}).some(pattern =>
+            tsConfig !== undefined &&
+            Object.keys(tsConfig.options['paths'] ?? {}).some(pattern =>
               matchesAlias(dependency.module, pattern),
             )
           ) {
@@ -215,13 +261,14 @@ export async function checkSourceDependencies(root, { selectedPaths } = {}) {
               tsConfig.options,
               typescript.sys,
             ).resolvedModule;
-            const resolved = resolution
-              ? await realpath(resolution.resolvedFileName)
-              : undefined;
+            const resolved =
+              resolution !== undefined
+                ? await realpath(resolution.resolvedFileName)
+                : undefined;
             reference = {
               ...dependency,
               resolved,
-              couldNotResolve: !resolution,
+              couldNotResolve: resolution === undefined,
             };
           }
           const diagnostic = inspectDependency(
@@ -233,10 +280,10 @@ export async function checkSourceDependencies(root, { selectedPaths } = {}) {
           if (
             diagnostic?.rule === 'undeclared-dependency' &&
             diagnostic.dependency === packageName(dependency.module) &&
-            appRequests?.has(dependency.module)
+            appRequests?.has(dependency.module) === true
           )
             continue;
-          if (diagnostic)
+          if (diagnostic !== undefined)
             diagnostics.push({
               packageName: pkg.manifest.name,
               path: slash(module.source),

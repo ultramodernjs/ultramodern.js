@@ -7,7 +7,9 @@ function getWorkspaceDeps(content: PackageJSON['content']) {
     ...content.devDependencies,
   };
 
-  return Object.keys(deps).filter(key => deps[key].includes('workspace'));
+  return Object.entries(deps)
+    .filter(([, value]) => value.includes('workspace'))
+    .map(([key]) => key);
 }
 
 /**
@@ -66,7 +68,7 @@ export function noCyclicWorkspaceDependencies(packageJSONs: PackageJSON[]) {
 
   const cyclicPackages = Array.from(depsMap.keys()).filter(isCyclic);
 
-  if (cyclicPackages.length) {
+  if (cyclicPackages.length > 0) {
     failed = true;
     const name = styleText(
       'yellow',

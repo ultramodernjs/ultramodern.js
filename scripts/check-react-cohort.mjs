@@ -39,7 +39,7 @@ export function readReactCohortPin(root = repoRoot) {
     'utf8',
   );
   const match = source.match(/export const REACT_VERSION = '([^']+)'/);
-  if (!match) {
+  if (match?.[1] === undefined) {
     throw new Error(
       'check-react-cohort: REACT_VERSION not found in ultramodern-create versions.ts',
     );
@@ -49,11 +49,19 @@ export function readReactCohortPin(root = repoRoot) {
 
 // Snapshot key of a dependency entry: `name@version`, or the aliased target
 // when the version is itself `real-name@version`. Workspace links have none.
+/**
+ * @param {string} name
+ * @param {string} version
+ */
 function snapshotKey(name, version) {
   if (version.startsWith('link:')) return undefined;
   return /^\d/.test(version) ? `${name}@${version}` : version;
 }
 
+/**
+ * @param {string} key
+ * @param {string} pin
+ */
 function offPinReact(key, pin) {
   for (const [, reactName, version] of key.matchAll(REACT_REF)) {
     if (version !== pin) return `${reactName}@${version}`;
@@ -61,6 +69,10 @@ function offPinReact(key, pin) {
   return undefined;
 }
 
+/**
+ * @param {string} lockfileText
+ * @param {string} pin
+ */
 export function findReactCohortViolations(lockfileText, pin) {
   const lockfile = parse(lockfileText);
   const snapshots = lockfile.snapshots ?? {};
@@ -70,21 +82,27 @@ export function findReactCohortViolations(lockfileText, pin) {
     if (EXEMPT_IMPORTERS.has(importer)) continue;
     // Breadth-first over the importer's snapshot graph so each reported chain
     // is the shortest route to an off-pin React; stop descending at a hit.
+    /** @type {string[][]} */
     const queue = [];
     const seen = new Set();
     for (const field of DEPENDENCY_FIELDS) {
       for (const [name, entry] of Object.entries(manifest[field] ?? {})) {
         const key = snapshotKey(name, String(entry.version));
-        if (key && !seen.has(key)) {
+        if (key !== undefined && key !== '' && !seen.has(key)) {
           seen.add(key);
           queue.push([key]);
         }
       }
     }
-    for (let chain = queue.shift(); chain; chain = queue.shift()) {
+    for (
+      let chain = queue.shift();
+      chain !== undefined;
+      chain = queue.shift()
+    ) {
       const key = chain.at(-1);
+      if (key === undefined) throw new Error('Empty snapshot chain');
       const offPin = offPinReact(key, pin);
-      if (offPin) {
+      if (offPin !== undefined) {
         const reactName = offPin.slice(0, offPin.lastIndexOf('@'));
         violations.push(
           chain.length === 1
@@ -99,7 +117,7 @@ export function findReactCohortViolations(lockfileText, pin) {
       for (const field of ['dependencies', 'optionalDependencies']) {
         for (const [name, version] of Object.entries(snapshot[field] ?? {})) {
           const child = snapshotKey(name, String(version));
-          if (child && !seen.has(child)) {
+          if (child !== undefined && child !== '' && !seen.has(child)) {
             seen.add(child);
             queue.push([...chain, child]);
           }

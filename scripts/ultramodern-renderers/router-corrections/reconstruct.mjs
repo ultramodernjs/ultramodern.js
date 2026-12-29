@@ -20,9 +20,16 @@ const patchPath = path.join(
   repository,
   'patches/@tanstack__router-core@1.171.39.patch',
 );
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} [cwd]
+ * @param {import('node:child_process').ExecFileSyncOptions} [options]
+ */
 function run(command, args, cwd, options = {}) {
   return execFileSync(command, args, { cwd, stdio: 'inherit', ...options });
 }
+/** @param {string} file @param {object} value */
 function json(file, value) {
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
@@ -37,6 +44,8 @@ function disk() {
 /**
  * Ordered owning source corrections: the pinned fork diff, then the
  * framework-owned route path type correction that the fork does not carry.
+ * @param {{sourcePatchSha256: string, routePathTypesPatchSha256: string}} provenance
+ * @returns {[string, string][]}
  */
 export function sourcePatches(provenance) {
   return [
@@ -44,30 +53,42 @@ export function sourcePatches(provenance) {
     ['route-path-types.patch', provenance.routePathTypesPatchSha256],
   ];
 }
+/**
+ * @typedef {{types: string, default: string}} Entry
+ * @typedef {{import: Entry, require: Entry}} Server
+ */
+/**
+ * @template {{name: string, version: string, exports: {'./ssr/server': Server}}} M
+ * @param {M} manifest
+ */
 export function portableExports(manifest) {
   const portable = manifest.exports['./ssr/server'];
+  /** @type {Server} */
   const node = JSON.parse(
     JSON.stringify(portable).replaceAll('ssr/server.', 'ssr/server.node.'),
   );
-  manifest.exports['./ssr/server'] = {
+  const server = {
     browser: portable,
     workerd: portable,
     worker: portable,
     node,
     ...portable,
   };
-  manifest.exports['./ssr/server.node'] = node;
-  return manifest;
+  const exports = Object.assign(manifest.exports, {
+    './ssr/server': server,
+    './ssr/server.node': node,
+  });
+  return Object.assign(manifest, { exports });
 }
 export async function main() {
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Use owned-temp-dir --run router-core-corrections -- node .../reconstruct.mjs',
   );
-  const root = process.env.OWNED_TEMP_DIR;
+  const root = process.env['OWNED_TEMP_DIR'];
   const owner = `router-corrections-${process.pid}`;
   const sourceRepo =
-    process.env.ROUTER_REFERENCE_REPOSITORY ??
+    process.env['ROUTER_REFERENCE_REPOSITORY'] ??
     '/Users/satan/workspace/bleedingdev/projects/tanstack-router/code/router';
   const source = path.join(root, 'source');
   const pkg = path.join(source, 'packages/router-core');
@@ -75,7 +96,9 @@ export async function main() {
   const corrected = path.join(root, 'corrected');
   fs.mkdirSync(source);
   fs.mkdirSync(original);
+  /** @type {string[]} */
   const registered = [];
+  /** @param {string} dir @param {string} kind */
   function register(dir, kind) {
     fs.mkdirSync(dir, { recursive: true });
     run('/Users/satan/bin/disk-guardian-artifacts', [
@@ -124,7 +147,7 @@ export async function main() {
       { maxBuffer: 30 * 1024 ** 2 },
     );
     const provenance = JSON.parse(
-      fs.readFileSync(path.join(here, 'provenance.json')),
+      fs.readFileSync(path.join(here, 'provenance.json'), 'utf8'),
     );
     assert.equal(
       createHash('sha512').update(archive).digest('hex'),
@@ -146,6 +169,7 @@ export async function main() {
     );
     for (const file of fs.readdirSync(path.join(original, 'src'), {
       recursive: true,
+      encoding: 'utf8',
     })) {
       const published = path.join(original, 'src', file);
       if (fs.statSync(published).isFile())
@@ -167,7 +191,7 @@ export async function main() {
         path.join(pkg, 'tests', file),
       );
     const sourceManifest = JSON.parse(
-      fs.readFileSync(path.join(pkg, 'package.json')),
+      fs.readFileSync(path.join(pkg, 'package.json'), 'utf8'),
     );
     // Isolated build tools only; never install or mutate the reference checkout.
     sourceManifest.dependencies = {
@@ -234,7 +258,7 @@ export async function main() {
       recursive: true,
     });
     const publishedManifest = portableExports(
-      JSON.parse(fs.readFileSync(path.join(original, 'package.json'))),
+      JSON.parse(fs.readFileSync(path.join(original, 'package.json'), 'utf8')),
     );
     assert.equal(publishedManifest.name, '@tanstack/router-core');
     assert.equal(publishedManifest.version, '1.171.39');
@@ -299,10 +323,11 @@ export async function main() {
     let verifiedMaps = 0;
     for (const file of fs.readdirSync(path.join(reconstructed, 'dist'), {
       recursive: true,
+      encoding: 'utf8',
     })) {
       if (!file.endsWith('.map')) continue;
       const mapFile = path.join(reconstructed, 'dist', file);
-      const map = JSON.parse(fs.readFileSync(mapFile));
+      const map = JSON.parse(fs.readFileSync(mapFile, 'utf8'));
       for (const [index, sourceFile] of map.sources.entries()) {
         const originalSource = path.resolve(path.dirname(mapFile), sourceFile);
         if (

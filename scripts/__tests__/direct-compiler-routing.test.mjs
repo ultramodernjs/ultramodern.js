@@ -17,9 +17,15 @@ for (const [directory, checkScript = 'build'] of [
   ['packages/toolkit/ultramodern-create', 'type-check'],
   ['packages/toolkit/mcp-apps', 'typecheck'],
 ]) {
+  assert.ok(directory);
   const cwd = join(root, directory);
   const manifest = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
 
+  /**
+   * @param {string} script
+   * @param {string[]} extraArgs
+   * @param {number} timeout
+   */
   function runScript(script, extraArgs, timeout) {
     const [command, ...args] = manifest.scripts[script].split(/\s+/u);
     const result = spawnSync(
@@ -34,7 +40,7 @@ for (const [directory, checkScript = 'build'] of [
           PATH: [
             join(cwd, 'node_modules', '.bin'),
             join(root, 'node_modules', '.bin'),
-            process.env.PATH,
+            process.env['PATH'],
           ].join(delimiter),
         },
       },

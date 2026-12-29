@@ -10,6 +10,7 @@ import {
   sourceExtensions,
 } from './workspace.mjs';
 
+/** @param {string} root */
 export async function runCheck(root, { staged = false } = {}) {
   const started = performance.now();
   if (!staged) return checkSourceDependencies(root);
@@ -72,7 +73,8 @@ async function main() {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   (await realpath(process.argv[1])) === fileURLToPath(import.meta.url)
 ) {
   main().catch(error => {

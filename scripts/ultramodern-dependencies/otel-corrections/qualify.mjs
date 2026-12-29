@@ -13,22 +13,25 @@ import { versions } from './inputs.mjs';
 import { port } from './port.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const temporary = process.env.OWNED_TEMP_DIR;
+const temporary = process.env['OWNED_TEMP_DIR'];
 assert(
-  temporary && path.isAbsolute(temporary),
+  temporary !== undefined && path.isAbsolute(temporary),
   'Run using owned-temp-dir --run',
 );
 const artifacts = path.join(temporary, 'artifacts');
 fs.mkdirSync(artifacts);
 const owner = `otel-corrections-${process.pid}`;
 const guardian = '/Users/satan/bin/disk-guardian-artifacts';
-const portable = process.env.OTEL_PORTABLE === '1';
+const portable = process.env['OTEL_PORTABLE'] === '1';
+/** @param {string[]} args */
 function artifactCommand(args) {
   if (!portable) execFileSync(guardian, args);
 }
 let sourceArchiveBytes;
 const modules = path.join(artifacts, 'fixture/node_modules');
+/** @type {Set<string>} */
 const builds = new Set();
+/** @param {string} build */
 function registerBuild(build) {
   artifactCommand([
     'register',
@@ -53,11 +56,18 @@ artifactCommand([
   '--kind',
   'dependencies',
 ]);
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {boolean} [fail]
+ */
 function run(command, args, cwd, fail = false) {
   if (command === 'pnpm') {
-    command = process.env.OTEL_PNPM_BINARY ?? command;
-    if (process.env.OTEL_STORE_DIRECTORY && args[0] === 'install')
-      args = [...args, '--store-dir', process.env.OTEL_STORE_DIRECTORY];
+    command = process.env['OTEL_PNPM_BINARY'] ?? command;
+    const store = process.env['OTEL_STORE_DIRECTORY'];
+    if (store !== undefined && store !== '' && args[0] === 'install')
+      args = [...args, '--store-dir', store];
   }
   const result = spawnSync(command, args, {
     cwd,
@@ -88,6 +98,7 @@ function run(command, args, cwd, fail = false) {
 }
 try {
   const authenticated = [];
+  /** @type {{ name: string, version: string, integrity: string, tarball: string }[]} */
   const expectedIdentities = JSON.parse(
     fs.readFileSync(path.join(here, 'registry-identities.json'), 'utf8'),
   );
@@ -107,7 +118,7 @@ try {
     assert.equal(metadata.dist.integrity, identity.integrity);
     assert.equal(metadata.dist.tarball, identity.tarball);
     verifyArtifact(metadata, bytes, keys);
-    if (!versions[name]) {
+    if (!Object.hasOwn(versions, name)) {
       assert.match(
         metadata.peerDependencies['@opentelemetry/api'],
         /<1\.10\.0/,
@@ -130,9 +141,7 @@ try {
     }
   }
   console.log('AUTHENTICATED', JSON.stringify(authenticated));
-  const dependencies = { ...versions };
-  delete dependencies.typescript;
-  delete dependencies['@types/node'];
+  const { typescript, '@types/node': nodeTypes, ...dependencies } = versions;
   const fixture = path.join(artifacts, 'fixture');
   fs.mkdirSync(fixture, { recursive: true });
   const manifest = {
@@ -141,8 +150,8 @@ try {
     type: 'module',
     dependencies,
     devDependencies: {
-      typescript: versions.typescript,
-      '@types/node': versions['@types/node'],
+      typescript,
+      '@types/node': nodeTypes,
     },
   };
   const writeManifest = () =>
@@ -336,8 +345,9 @@ try {
     'npm pack changed corrected layout',
   );
   validateMaps(unpacked);
-  const transported = process.env.OTEL_TRANSPORT_ARCHIVE;
-  if (transported) {
+  const transported = process.env['OTEL_TRANSPORT_ARCHIVE'];
+  const hasTransport = transported !== undefined && transported !== '';
+  if (hasTransport) {
     assert(path.resolve(transported).startsWith(temporary + '/'));
     const actual = path.join(artifacts, 'actual-transport');
     fs.mkdirSync(actual);
@@ -359,7 +369,7 @@ try {
     );
     validateMaps(actual);
   }
-  manifest.dependencies['@effect/opentelemetry'] = transported
+  manifest.dependencies['@effect/opentelemetry'] = hasTransport
     ? 'file:' + transported
     : 'file:../packed/' + tarball;
   writeManifest();
@@ -418,10 +428,12 @@ try {
     path.join(fixture, 'bff-telemetry.ts'),
   );
   run('node', ['runtime.ts'], fixture);
-  if (process.env.OTEL_RECEIPT_FILE) {
-    assert(process.env.OTEL_RECEIPT_FILE.startsWith(temporary + '/'));
+  const receipt = process.env['OTEL_RECEIPT_FILE'];
+  if (receipt !== undefined && receipt !== '') {
+    assert(sourceArchiveBytes !== undefined);
+    assert(receipt.startsWith(temporary + '/'));
     fs.writeFileSync(
-      process.env.OTEL_RECEIPT_FILE,
+      receipt,
       JSON.stringify({
         sourceArchiveBytes: sourceArchiveBytes.toString('base64'),
         builtPatchBytes: fs.readFileSync(canonical).toString('base64'),

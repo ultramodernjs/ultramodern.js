@@ -5,6 +5,7 @@ const { createRequire } = require('node:module');
 
 // Follow the selected public entry, not a guessed virtual-store directory or
 // an unexported package.json subpath. Only inspect the nearest owning manifest.
+/** @param {NodeRequire} from @param {string} name */
 function resolvePackage(from, name) {
   const entry = fs.realpathSync(from.resolve(name));
   let directory = path.dirname(entry);

@@ -6,10 +6,14 @@ import os from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
-import { resolveEffectTsgoCompiler } from '@modern-js/app-tools-extensions/config';
 import nativeCompilerConfig from '../packages/toolkit/ultramodern-create/templates/tsconfig.base.json' with {
   type: 'json',
 };
+
+/** @type {Pick<typeof import('../packages/solutions/app-tools-extensions/src/build-config/build-environment.ts'), 'resolveEffectTsgoCompiler'>} */
+const { resolveEffectTsgoCompiler } = await import(
+  import.meta.resolve('@modern-js/app-tools-extensions/config')
+);
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const configListPath = join(repoRoot, 'scripts/typescript-critical.txt');
@@ -24,8 +28,12 @@ const nativeFrameworkConfigs = new Set([
   'packages/runtime/plugin-runtime/tsconfig.tsgo.json',
 ]);
 
+/** @param {string} config */
 export function createCriticalCompilerOptions(config) {
   const nativeEffectPlugin = nativeCompilerConfig.compilerOptions.plugins[0];
+  if (nativeEffectPlugin === undefined) {
+    throw new Error('Missing native Effect compiler plugin.');
+  }
   const diagnosticSeverity = { ...nativeEffectPlugin.diagnosticSeverity };
   if (nativeFrameworkConfigs.has(config)) {
     diagnosticSeverity.asyncFunction = 'off';
@@ -55,6 +63,7 @@ const configs = readFileSync(configListPath, 'utf8')
   .filter(line => line && !line.startsWith('#'));
 
 const failures = [];
+/** @type {string[]} */
 const tempConfigs = [];
 const cpuCount = Math.max(
   1,
@@ -63,6 +72,10 @@ const cpuCount = Math.max(
     : os.cpus().length,
 );
 
+/**
+ * @param {string} value
+ * @param {string} label
+ */
 function parsePositiveInt(value, label) {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) {
@@ -72,10 +85,14 @@ function parsePositiveInt(value, label) {
   return parsed;
 }
 
+/**
+ * @param {string[]} names
+ * @param {number} fallback
+ */
 function envPositiveInt(names, fallback) {
   for (const name of names) {
     const value = process.env[name]?.trim();
-    if (value) {
+    if (value !== undefined && value !== '') {
       return parsePositiveInt(value, name);
     }
   }
@@ -94,6 +111,10 @@ const checkers = envPositiveInt(
   Math.min(4, Math.max(1, Math.floor(cpuCount / jobs))),
 );
 
+/**
+ * @param {string} config
+ * @param {number} index
+ */
 function createStrictConfig(config, index) {
   const configPath = join(repoRoot, config);
   const tempConfig = join(
@@ -115,6 +136,11 @@ function createStrictConfig(config, index) {
   return tempConfig;
 }
 
+/**
+ * @param {string} config
+ * @param {number} index
+ * @returns {Promise<{ config: string, durationMs: number, output: string, status: number | null }>}
+ */
 function runTsgoConfig(config, index) {
   const started = performance.now();
   const strictConfig = createStrictConfig(config, index);
@@ -135,7 +161,9 @@ function runTsgoConfig(config, index) {
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     );
+    /** @type {Buffer[]} */
     const stdout = [];
+    /** @type {Buffer[]} */
     const stderr = [];
 
     child.stdout.on('data', chunk => stdout.push(chunk));
@@ -162,6 +190,7 @@ function runTsgoConfig(config, index) {
 }
 
 async function runCriticalChecks() {
+  /** @type {Awaited<ReturnType<typeof runTsgoConfig>>[]} */
   const results = [];
   let nextIndex = 0;
 
@@ -169,7 +198,9 @@ async function runCriticalChecks() {
     while (nextIndex < configs.length) {
       const index = nextIndex;
       nextIndex += 1;
-      results[index] = await runTsgoConfig(configs[index], index);
+      const config = configs[index];
+      if (config === undefined) throw new Error(`Missing config at ${index}`);
+      results[index] = await runTsgoConfig(config, index);
     }
   }
 
@@ -185,7 +216,7 @@ async function runCriticalChecks() {
     }
 
     console.error(`FAIL ${result.config} (${result.durationMs}ms)`);
-    if (result.output) {
+    if (result.output !== '') {
       console.error(result.output);
     }
     failures.push(result.config);

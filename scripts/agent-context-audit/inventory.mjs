@@ -10,6 +10,7 @@ const tree = execFileSync(
   { cwd: repo, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
 );
 
+/** @param {string} file */
 function category(file) {
   const name = path.posix.basename(file);
   const skill = /(?:^|\/)skills\//u.test(file);
@@ -56,7 +57,7 @@ for (const record of tree.split('\0').filter(Boolean)) {
   const boundary = record.indexOf('\t');
   const file = record.slice(boundary + 1);
   const bucket = category(file);
-  if (!bucket) continue;
+  if (bucket === undefined) continue;
   console.log(
     `${record.slice(0, boundary).trim().split(/\s+/u).at(-1)}\t${bucket}\t${file}`,
   );

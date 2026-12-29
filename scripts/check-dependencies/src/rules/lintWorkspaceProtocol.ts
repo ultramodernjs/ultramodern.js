@@ -30,11 +30,13 @@ export function lintWorkspaceProtocol(packageJSONs: PackageJSON[]) {
 
   packageJSONs.forEach(({ path, content }) => {
     const { devDependencies, name } = content;
-    if (devDependencies) {
+    if (devDependencies != null) {
       const incorrectKeys: string[] = [];
 
       for (const key in devDependencies) {
         const value = devDependencies[key];
+        if (value === undefined)
+          throw new TypeError(`Missing version for ${key}`);
 
         if (
           value.startsWith('workspace') &&
@@ -45,7 +47,7 @@ export function lintWorkspaceProtocol(packageJSONs: PackageJSON[]) {
         }
       }
 
-      if (incorrectKeys.length) {
+      if (incorrectKeys.length > 0) {
         failed = true;
         const name = styleText('yellow', 'Lint "devDependencies" failed.');
         console.error(`${name}  ${formatPath(path)}

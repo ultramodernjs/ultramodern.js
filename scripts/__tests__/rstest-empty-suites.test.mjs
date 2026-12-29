@@ -72,9 +72,9 @@ test('every rstest config and project matches at least one test file', async () 
     );
     assert.equal(result.status, 0, `${config}: ${result.stderr}`);
     // rstest lists a literal include path even when the file is gone.
-    const listed = JSON.parse(result.stdout).filter(entry =>
-      existsSync(entry.file),
-    );
+    /** @type {{ file: string, project?: string }[]} */
+    const entries = JSON.parse(result.stdout);
+    const listed = entries.filter(entry => existsSync(entry.file));
     if (listed.length === 0) {
       empty.push(config);
       continue;

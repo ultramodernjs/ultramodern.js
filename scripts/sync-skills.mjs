@@ -27,6 +27,7 @@ Usage:
 不带 --target 且在终端运行时，会交互式让你选择目标 Agent 目录；非交互环境默认 all.`);
 }
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
   const args = {
     target: 'all',
@@ -55,6 +56,7 @@ function parseArgs(argv) {
 }
 
 // 交互式让开发者选择目标 Agent 目录
+/** @returns {Promise<string>} */
 function promptTarget() {
   const rl = readline.createInterface({
     input: process.stdin,
@@ -65,12 +67,14 @@ function promptTarget() {
       '把维护者 skill 同步到哪个 Agent 目录？[claude/codex/cursor/all]（默认 all）: ',
       answer => {
         rl.close();
-        resolve(answer.trim() || 'all');
+        const choice = answer.trim();
+        resolve(choice === '' ? 'all' : choice);
       },
     );
   });
 }
 
+/** @param {string} target */
 function resolveTargets(target) {
   const names =
     target === 'all'
@@ -79,7 +83,18 @@ function resolveTargets(target) {
           .split(',')
           .map(name => name.trim())
           .filter(Boolean);
-  const unknown = names.filter(name => !TARGETS[name]);
+  /**
+   * @param {string} name
+   * @returns {name is keyof typeof TARGETS}
+   */
+  const valid = name => Object.hasOwn(TARGETS, name);
+  /** @type {(keyof typeof TARGETS)[]} */
+  const selected = [];
+  const unknown = [];
+  for (const name of names) {
+    if (valid(name)) selected.push(name);
+    else unknown.push(name);
+  }
 
   if (unknown.length > 0) {
     throw new Error(
@@ -90,7 +105,7 @@ function resolveTargets(target) {
     throw new Error('No target selected.');
   }
 
-  return names;
+  return selected;
 }
 
 function listSkillDirs() {
@@ -108,23 +123,35 @@ function listSkillDirs() {
   );
 }
 
+/**
+ * @param {keyof typeof TARGETS} name
+ * @param {ReadonlySet<string>} skills
+ * @param {boolean} dryRun
+ */
 function syncTarget(name, skills, dryRun) {
   const relativeRoot = TARGETS[name];
   const root = path.join(REPO_ROOT, relativeRoot);
   const host = fs.lstatSync(path.dirname(root), { throwIfNoEntry: false });
-  const target = host?.isDirectory()
-    ? fs.lstatSync(root, { throwIfNoEntry: false })
-    : undefined;
+  const target =
+    host?.isDirectory() === true
+      ? fs.lstatSync(root, { throwIfNoEntry: false })
+      : undefined;
+  /** @param {string} message */
   const log = message => console.log(`${dryRun ? '[dry-run] ' : ''}${message}`);
-  if ((host && !host.isDirectory()) || (target && !target.isDirectory())) {
+  if (
+    (host !== undefined && !host.isDirectory()) ||
+    (target !== undefined && !target.isDirectory())
+  ) {
     log(`skip occupied mirror directory: ${relativeRoot}`);
     return;
   }
+  /** @param {string} skill */
   const linkTarget = skill => path.relative(root, path.join(SOURCE_DIR, skill));
+  /** @param {import('node:fs').BigIntStats} stat */
   const identity = stat => `${stat.dev}:${stat.ino}`;
   const retired = new Set();
   const remove = [];
-  for (const entry of target
+  for (const entry of target !== undefined
     ? fs.readdirSync(root, { withFileTypes: true })
     : []) {
     if (!entry.isSymbolicLink() || skills.has(entry.name)) continue;
@@ -133,6 +160,7 @@ function syncTarget(name, skills, dryRun) {
     retired.add(identity(fs.lstatSync(dest, { bigint: true })));
     remove.push(entry.name);
   }
+  /** @type {[string, string][]} */
   const add = [];
   const occupied = [];
   for (const skill of skills) {
@@ -141,7 +169,10 @@ function syncTarget(name, skills, dryRun) {
     const current = fs.lstatSync(dest, { throwIfNoEntry: false, bigint: true });
     // On a case-insensitive volume a renamed skill can still find the retired
     // link under its old spelling. A multiply linked entry isn't that alias.
-    if (current && !(current.nlink === 1n && retired.has(identity(current)))) {
+    if (
+      current !== undefined &&
+      !(current.nlink === 1n && retired.has(identity(current)))
+    ) {
       if (!current.isSymbolicLink() || fs.readlinkSync(dest) !== expected) {
         occupied.push(skill);
       }

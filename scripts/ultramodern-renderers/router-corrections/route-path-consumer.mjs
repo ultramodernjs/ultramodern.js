@@ -6,6 +6,7 @@ import path from 'node:path';
 // Public-API consumers of the packed declarations. The pristine registry core
 // must reject the runtime id of a flat prefix index (`$lang/`), the corrected
 // core must accept it and keep trailingSlash 'never' links trimmed.
+/** @param {string} specifier */
 const core =
   specifier => `import { BaseRootRoute, BaseRoute } from '${specifier}';
 import type { RouteIds, RouterCore, RouteToPath, ToPathOption } from '${specifier}';
@@ -47,9 +48,11 @@ export const trailing = linkOptions({ to: '/$lang/', params: { lang: 'en' } });
 export const useGo = () => { const navigate = useNavigate(); return () => navigate({ to: '/$lang', params: { lang: 'en' } }); };
 `;
 
+/** @param {{consumer: string, tsc: string, typeRoots: string}} options */
 export function qualifyRoutePathTypes({ consumer, tsc, typeRoots }) {
   const directory = path.join(consumer, 'route-paths');
   fs.mkdirSync(directory);
+  /** @param {string} name @param {string} mode @param {string} text */
   const check = (name, mode, text) => {
     const node = mode !== 'browser';
     const file = path.join(
@@ -87,10 +90,10 @@ export function qualifyRoutePathTypes({ consumer, tsc, typeRoots }) {
     };
   };
   for (const mode of ['browser', 'node-esm', 'node-cjs']) {
-    for (const [name, text] of [
+    for (const [name, text] of /** @type {const} */ ([
       ['core', core('@tanstack/router-core')],
       ['react', react],
-    ]) {
+    ])) {
       const result = check(name, mode, text);
       assert.equal(result.status, 0, result.output);
     }

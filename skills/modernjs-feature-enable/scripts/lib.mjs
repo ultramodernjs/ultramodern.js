@@ -4,10 +4,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/**
+ * @typedef {{ content: string, open: number, close: number, quote: string, kind: 'static' | 'dynamic' | 'require' }} ModuleSpecifier
+ * @typedef {{ hasBinding: false, localName: null, hasRealImport: boolean } | { hasBinding: true, localName: string, hasRealImport: true }} PluginBinding
+ * @typedef {{ props: string[], outIdx: number }} OutputPosition
+ * @typedef {OutputPosition & { outProps: string[], byIdx: number }} OutputFields
+ * @typedef {{ state: 'no-output' } | (OutputPosition & { state: 'no-output' | 'output-not-object' }) |
+ *   (OutputFields & { state: 'none' }) |
+ *   (OutputFields & { state: 'byEntries-enabling' | 'byEntries-off' | 'byEntries-dynamic' | 'ssg-enabling' | 'ssg-off' | 'ssg-invalid' | 'ssg-dynamic', ssgIdx: number })} OutputState
+ */
+
+/** @param {string} f */
 export const readText = f => fs.readFileSync(f, 'utf8');
+/** @param {...string} p */
 export const exists = (...p) => fs.existsSync(path.join(...p));
 
 // 把注释和字符串内容替换为等长空白（保留换行/引号/长度与索引 1:1），用于结构定位
+/** @param {string} code */
 export function maskCommentsAndStrings(code) {
   let out = '';
   const n = code.length;
@@ -63,6 +76,7 @@ export function maskCommentsAndStrings(code) {
 }
 
 // 只剥离注释、保留字符串原样（等长），用于需要字符串「值」（如 import 路径）的匹配
+/** @param {string} code */
 export function maskComments(code) {
   let out = '';
   const n = code.length;
@@ -118,6 +132,10 @@ export function maskComments(code) {
 }
 
 // 单一扫描器：对每个真实模块 specifier（import/export-from/side-effect/dynamic/require）回调
+/**
+ * @param {string} code
+ * @param {(specifier: ModuleSpecifier) => void} visit
+ */
 export function eachModuleSpecifier(code, visit) {
   const n = code.length;
   let i = 0;
@@ -150,12 +168,13 @@ export function eachModuleSpecifier(code, visit) {
         j += 1;
       }
       const close = j;
+      /** @type {ModuleSpecifier['kind'] | null} */
       let kind = null;
       if (/\bimport\s*\(\s*$/.test(acc)) kind = 'dynamic';
       else if (/\brequire\s*\(\s*$/.test(acc)) kind = 'require';
       else if (/\bfrom\s*$/.test(acc) || /\bimport\s*$/.test(acc))
         kind = 'static';
-      if (kind) visit({ content, open, close, quote, kind });
+      if (kind !== null) visit({ content, open, close, quote, kind });
       i = j + 1;
       acc = '';
       continue;
@@ -166,13 +185,16 @@ export function eachModuleSpecifier(code, visit) {
   }
 }
 
+/** @param {string} code */
 export function importSpecifiers(code) {
+  /** @type {string[]} */
   const specs = [];
   eachModuleSpecifier(code, ({ content }) => specs.push(content));
   return specs;
 }
 
 // 对象字面量 `{...}` 顶层属性片段（忽略嵌套/注释/字符串）
+/** @param {string} body */
 export function topLevelProps(body) {
   const inner = body.slice(1, -1);
   const masked = maskCommentsAndStrings(inner);
@@ -193,6 +215,11 @@ export function topLevelProps(body) {
 }
 
 // 从 `{` 处做花括号配平（忽略注释/字符串），返回对象字面量文本与结束位置
+/**
+ * @param {string} text
+ * @param {number} startIdx
+ * @param {string} [maskedText]
+ */
 export function extractBalanced(text, startIdx, maskedText) {
   const masked = maskedText ?? maskCommentsAndStrings(text);
   let depth = 0;
@@ -208,18 +235,26 @@ export function extractBalanced(text, startIdx, maskedText) {
 }
 
 // 定位顶层配置对象起始 `{`：defineConfig({ / defineConfig<...>({ / export default { / module.exports = {
+/**
+ * @param {string} code
+ * @param {string} [maskedText]
+ */
 export function locateConfigObjStart(code, maskedText) {
   const masked = maskedText ?? maskCommentsAndStrings(code);
-  const dcObj = masked.match(/defineConfig\s*(?:<[^>]*>)?\s*\(\s*\{/);
-  if (dcObj) return dcObj.index + dcObj[0].length - 1;
-  const ed = masked.match(/export\s+default\s*\{/);
-  if (ed) return ed.index + ed[0].length - 1;
-  const me = masked.match(/module\.exports\s*=\s*\{/);
-  if (me) return me.index + me[0].length - 1;
+  const dcObj = /defineConfig\s*(?:<[^>]*>)?\s*\(\s*\{/.exec(masked);
+  if (dcObj !== null) return dcObj.index + dcObj[0].length - 1;
+  const ed = /export\s+default\s*\{/.exec(masked);
+  if (ed !== null) return ed.index + ed[0].length - 1;
+  const me = /module\.exports\s*=\s*\{/.exec(masked);
+  if (me !== null) return me.index + me[0].length - 1;
   return -1;
 }
 
 // 把 call 追加到顶层 plugins 数组末尾（保留原顺序、去尾随逗号）
+/**
+ * @param {string} prop
+ * @param {string} call
+ */
 export function appendToPluginsArray(prop, call) {
   const arrStart = prop.indexOf('[');
   if (arrStart === -1) return null;
@@ -240,10 +275,11 @@ export function appendToPluginsArray(prop, call) {
     .slice(arrStart + 1, arrEnd)
     .trim()
     .replace(/,\s*$/, '');
-  const newInner = inner ? `${inner}, ${call}` : call;
+  const newInner = inner.length > 0 ? `${inner}, ${call}` : call;
   return `${prop.slice(0, arrStart)}[${newInner}]${prop.slice(arrEnd + 1)}`;
 }
 
+/** @param {string} s */
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 // 解析 importPkg 的命名绑定。**只承认真实 import/export-from/require 语句**（用 eachModuleSpecifier
@@ -253,14 +289,25 @@ const reEsc = s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 //   hasRealImport=true 表示 importPkg 有真实 import/require（即使没解构出 name）。
 // 是否 `import type ...`（整条 type-only import，运行时被擦除，不是 value 绑定）。
 // beforeMasked：masked 代码到 specifier 路径之前；cut：`{` 或路径下标。
+/**
+ * @param {string} beforeMasked
+ * @param {number} cut
+ */
 function isTypeOnlyStaticImport(beforeMasked, cut) {
   const li = beforeMasked.slice(0, cut).lastIndexOf('import');
   if (li === -1) return false;
   return /\bimport\s+type\b/.test(beforeMasked.slice(li, cut + 1));
 }
 
+/**
+ * @param {string} code
+ * @param {string} importPkg
+ * @param {string} name
+ * @returns {PluginBinding}
+ */
 export function resolvePluginBinding(code, importPkg, name) {
   const masked = maskCommentsAndStrings(code); // 注释+字符串都抹，定位真实代码括号
+  /** @type {PluginBinding} */
   let result = { localName: null, hasBinding: false, hasRealImport: false };
   eachModuleSpecifier(code, ({ content, open, kind }) => {
     if (result.hasBinding) return;
@@ -287,9 +334,9 @@ export function resolvePluginBinding(code, importPkg, name) {
     const m = names.match(
       new RegExp(`\\b${reEsc(name)}\\b\\s*(?:(?:as|:)\\s*(\\w+))?`),
     );
-    if (m)
+    if (m !== null)
       result = {
-        localName: m[1] || name,
+        localName: m[1] ?? name,
         hasBinding: true,
         hasRealImport: true,
       };
@@ -300,6 +347,11 @@ export function resolvePluginBinding(code, importPkg, name) {
 // 确保 code 里有 `name`（来自 importPkg）的命名绑定，返回 { code, localName } | { manual }。
 // 已绑定 → 直接返回本地名；包已 import/require 但缺 name → 把 name 加进现有解构大括号；
 // 包未引入 → 按模块风格插入一条（ESM import / CJS require）。插入后用 resolvePluginBinding 复核。
+/**
+ * @param {string} code
+ * @param {string} importPkg
+ * @param {string} name
+ */
 export function ensureNamedImport(code, importPkg, name) {
   const found = resolvePluginBinding(code, importPkg, name);
   if (found.hasBinding) return { code, localName: found.localName };
@@ -309,9 +361,10 @@ export function ensureNamedImport(code, importPkg, name) {
 
   // 包已有真实 **value** 解构 import/require 但缺 name → 把 name 加进大括号（跳过 type-only）
   if (found.hasRealImport) {
+    /** @type {string | null} */
     let next = null;
     eachModuleSpecifier(code, ({ content, open, kind }) => {
-      if (next || content !== importPkg) return;
+      if (next !== null || content !== importPkg) return;
       if (kind !== 'static' && kind !== 'require') return;
       const beforeMasked = masked.slice(0, open);
       const braceClose = beforeMasked.lastIndexOf('}');
@@ -333,10 +386,11 @@ export function ensureNamedImport(code, importPkg, name) {
         return;
       }
       const inner = code.slice(braceOpen + 1, braceClose).trim();
-      const merged = inner ? `${inner.replace(/,\s*$/, '')}, ${name}` : name;
+      const merged =
+        inner.length > 0 ? `${inner.replace(/,\s*$/, '')}, ${name}` : name;
       next = `${code.slice(0, braceOpen + 1)} ${merged} ${code.slice(braceClose)}`;
     });
-    if (next) {
+    if (next !== null) {
       const verify = resolvePluginBinding(next, importPkg, name);
       if (verify.hasBinding) return { code: next, localName: name };
     }
@@ -355,11 +409,8 @@ export function ensureNamedImport(code, importPkg, name) {
   const lines = code.split('\n');
   const maskedLines = masked.split('\n');
   let lastImp = -1;
-  for (let i = 0; i < maskedLines.length; i++) {
-    if (
-      /^\s*import\b/.test(maskedLines[i]) ||
-      /=\s*require\s*\(/.test(maskedLines[i])
-    ) {
+  for (const [i, line] of maskedLines.entries()) {
+    if (/^\s*import\b/.test(line) || /=\s*require\s*\(/.test(line)) {
       lastImp = i;
     }
   }
@@ -367,8 +418,8 @@ export function ensureNamedImport(code, importPkg, name) {
   if (lastImp !== -1) {
     at = lastImp + 1;
   } else {
-    for (let i = 0; i < maskedLines.length; i++) {
-      const t = maskedLines[i].trim();
+    for (const [i, line] of maskedLines.entries()) {
+      const t = line.trim();
       if (
         t === '' ||
         t.startsWith('//') ||
@@ -393,22 +444,31 @@ export function ensureNamedImport(code, importPkg, name) {
 }
 
 // 顶层 plugins 数组里是否有 `${localName}()` 调用（限定在配置对象顶层 plugins 内）
+/**
+ * @param {string} code
+ * @param {string | null} localName
+ */
 export function topLevelPluginsHasCall(code, localName) {
-  if (!localName) return false;
+  if (localName === null || localName === '') return false;
   const masked = maskCommentsAndStrings(code);
   const objStart = locateConfigObjStart(code, masked);
   if (objStart === -1) return false;
   const obj = extractBalanced(code, objStart, masked);
-  if (!obj) return false;
+  if (obj === null) return false;
   const props = topLevelProps(obj.body);
   const pluginsProp = props.find(p => /^plugins\s*:/.test(p));
-  if (!pluginsProp) return false;
+  if (pluginsProp === undefined) return false;
   return new RegExp(`\\b${reEsc(localName)}\\s*\\(`).test(
     maskCommentsAndStrings(pluginsProp),
   );
 }
 
 // 功能是否已启用：存在真实绑定，且顶层 plugins 调用了其本地名
+/**
+ * @param {string} code
+ * @param {string} importPkg
+ * @param {string} exportName
+ */
 export function isPluginEnabled(code, importPkg, exportName) {
   const b = resolvePluginBinding(code, importPkg, exportName);
   if (!b.hasBinding) return false;
@@ -418,6 +478,7 @@ export function isPluginEnabled(code, importPkg, exportName) {
 // 把 ssg 的值（masked）归类：'enabling'（true / 对象）| 'off'（false/undefined/null/0/空串）|
 // 'invalid'（数组等非 boolean|object 的字面量，类型不接受）| 'dynamic'（标识符/调用/三元等无法静态确认）。
 // 依据 output/ssg.mdx 与类型 `boolean | SSGConfig`：只有 boolean true 或对象才是合法静态开启形态，数组不是。
+/** @param {string} maskedVal */
 function classifySsgValue(maskedVal) {
   const v = maskedVal.trim();
   if (v.startsWith('{') || /^true\b/.test(v)) return 'enabling';
@@ -440,13 +501,14 @@ function classifySsgValue(maskedVal) {
 //   返回：'enabling'（任一 entry 为 true/对象）| 'off'（非空但所有 entry 都是 false/0/null/undefined/空串）|
 //        'empty'（空对象 {} → 源码忽略，回落普通 ssg）| 'dynamic'（含动态/无法静态确认的 entry 值，且无任一静态启用）|
 //        'not-object'（ssgByEntries 值本身不是对象字面量，动态表达式）。
+/** @param {string} rawVal */
 function classifyByEntries(rawVal) {
   const masked = maskCommentsAndStrings(rawVal);
   const t = masked.trim();
   if (!t.startsWith('{')) return 'not-object';
   const start = masked.indexOf('{');
   const bal = extractBalanced(rawVal, start);
-  if (!bal) return 'not-object';
+  if (bal === null) return 'not-object';
   const entries = topLevelProps(bal.body);
   if (entries.length === 0) return 'empty';
   let hasEnabling = false;
@@ -475,30 +537,35 @@ function classifyByEntries(rawVal) {
 //        'none'（无顶层 ssg）| 'ssg-enabling' | 'ssg-off' | 'ssg-invalid'（数组等非法字面量）| 'ssg-dynamic'
 //        | 'byEntries-enabling' | 'byEntries-off'（非空但全关）| 'byEntries-dynamic'（含动态值/值非对象）
 //   注：空 ssgByEntries({}) 源码忽略，回落普通 ssg 分类。
+/**
+ * @param {string} code
+ * @returns {OutputState}
+ */
 export function outputSsgState(code) {
   const masked = maskCommentsAndStrings(code);
   const objStart = locateConfigObjStart(code, masked);
   if (objStart === -1) return { state: 'no-output' };
   const obj = extractBalanced(code, objStart, masked);
-  if (!obj) return { state: 'no-output' };
+  if (obj === null) return { state: 'no-output' };
   const props = topLevelProps(obj.body);
   const outIdx = props.findIndex(p => /^output\s*:/.test(p));
-  if (outIdx === -1) return { state: 'no-output', props, outIdx: -1 };
   const outProp = props[outIdx];
+  if (outProp === undefined) return { state: 'no-output', props, outIdx: -1 };
   const om = maskCommentsAndStrings(outProp);
   // **output 的值本身必须是对象字面量**（冒号后第一个非空白字符是 `{`），否则不解析（动态表达式）
   const colon = om.indexOf(':');
   let vs = colon + 1;
-  while (vs < om.length && /\s/.test(om[vs])) vs += 1;
+  while (vs < om.length && /\s/.test(om.charAt(vs))) vs += 1;
   if (om[vs] !== '{') return { state: 'output-not-object', props, outIdx };
   const outBody = extractBalanced(outProp, vs);
-  if (!outBody) return { state: 'output-not-object', props, outIdx };
+  if (outBody === null) return { state: 'output-not-object', props, outIdx };
   const outProps = topLevelProps(outBody.body);
   const base = { props, outIdx, outProps };
   const byIdx = outProps.findIndex(p => /^ssgByEntries\s*:/.test(p));
   const ssgIdx = outProps.findIndex(p => /^ssg\s*:/.test(p));
-  if (byIdx !== -1) {
-    const byVal = outProps[byIdx].slice(outProps[byIdx].indexOf(':') + 1);
+  const byProp = outProps[byIdx];
+  if (byProp !== undefined) {
+    const byVal = byProp.slice(byProp.indexOf(':') + 1);
     const b = classifyByEntries(byVal);
     if (b === 'enabling')
       return { state: 'byEntries-enabling', byIdx, ssgIdx, ...base };
@@ -507,20 +574,23 @@ export function outputSsgState(code) {
       return { state: 'byEntries-dynamic', byIdx, ssgIdx, ...base };
     // b === 'empty'：源码忽略空 ssgByEntries，回落到普通 ssg 分类
   }
-  if (ssgIdx === -1) return { state: 'none', byIdx, ...base };
-  const val = outProps[ssgIdx].slice(outProps[ssgIdx].indexOf(':') + 1);
+  const ssgProp = outProps[ssgIdx];
+  if (ssgProp === undefined) return { state: 'none', byIdx, ...base };
+  const val = ssgProp.slice(ssgProp.indexOf(':') + 1);
   const cls = classifySsgValue(maskCommentsAndStrings(val));
   return { state: `ssg-${cls}`, ssgIdx, byIdx, ...base };
 }
 
 // 顶层 output 是否**真正开启** SSG（任一入口启用的 ssgByEntries 或顶层 ssg 为 true/对象；
 // false/undefined/动态/空对象/全关都不算）
+/** @param {string} code */
 export function hasOutputSsg(code) {
   const s = outputSsgState(code).state;
   return s === 'byEntries-enabling' || s === 'ssg-enabling';
 }
 
 // 定位 modern.config 文件
+/** @param {string} dir */
 export function findConfigFile(dir) {
   return ['modern.config.ts', 'modern.config.js', 'modern.config.mjs'].find(f =>
     exists(dir, f),
@@ -533,9 +603,14 @@ export const WORKSPACE_PROTO =
   /^(workspace:|link:|catalog:|file:|portal:|npm:|\*$)/;
 // 名称无关、可安全复用给别的包的协议（由 key 决定包）
 export const REUSABLE_PROTO = /^(workspace:|catalog:)/;
+/** @param {unknown} v */
 export const isWorkspaceProto = v =>
   v != null && WORKSPACE_PROTO.test(String(v).trim());
 
+/**
+ * @param {string} dir
+ * @param {string[]} [files]
+ */
 function collectSources(dir, files = []) {
   if (!fs.existsSync(dir)) return files;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -558,6 +633,7 @@ function collectSources(dir, files = []) {
 
 // v2-only 结构信号（v3 不再有）。明确排除 routes / modern.runtime.ts / appTools()（v3 也有）。
 // 用于在 workspace/link 等非语义版本下区分 v2 待迁移 vs 已是 v3。
+/** @param {string} dir */
 export function detectV2Signals(dir) {
   const configFile = findConfigFile(dir) || 'modern.config.cjs';
   const cfgPath = path.join(dir, configFile);
@@ -575,8 +651,10 @@ export function detectV2Signals(dir) {
   const files = collectSources(path.join(dir, 'src'))
     .concat(collectSources(path.join(dir, 'server')))
     .concat(collectSources(path.join(dir, 'api')));
+  /** @param {string} mod */
   const anyImport = mod =>
     files.some(f => importSpecifiers(readText(f)).some(s => s.startsWith(mod)));
+  /** @param {RegExp} re */
   const anyCode = re =>
     files.some(f => re.test(maskCommentsAndStrings(readText(f))));
   const signals = [];
@@ -586,7 +664,7 @@ export function detectV2Signals(dir) {
   if (/\bapplyBaseConfig\s*\(/.test(configText))
     signals.push('applyBaseConfig');
   if (
-    deps['@modern-js/plugin-tailwindcss'] ||
+    Boolean(deps['@modern-js/plugin-tailwindcss']) ||
     /\btailwindcssPlugin\b/.test(configText)
   ) {
     signals.push('plugin-tailwindcss');
@@ -604,6 +682,7 @@ export function detectV2Signals(dir) {
   return signals;
 }
 
+/** @param {string} yaml */
 function hasUltramodernCatalog(yaml) {
   // The generator writes catalogs as a block mapping. Check its direct keys,
   // not dependency names inside other catalogs.
@@ -615,7 +694,7 @@ function hasUltramodernCatalog(yaml) {
   let indent;
   for (const line of lines.slice(start + 1)) {
     if (/^\s*(?:#.*)?$/.test(line)) continue;
-    const spaces = /^ */.exec(line)[0].length;
+    const spaces = line.search(/[^ ]/);
     if (spaces === 0) break;
     indent ??= spaces;
     if (
@@ -630,6 +709,7 @@ function hasUltramodernCatalog(yaml) {
   return false;
 }
 
+/** @param {string} dir */
 function findUltramodernWorkspace(dir) {
   if (!exists(dir)) return null;
   for (let root = fs.realpathSync(dir); ; root = path.dirname(root)) {
@@ -657,9 +737,10 @@ function findUltramodernWorkspace(dir) {
   }
 }
 
+/** @param {string} dir */
 export function classifyProject(dir) {
   const workspace = findUltramodernWorkspace(dir);
-  if (workspace) {
+  if (workspace !== null) {
     return {
       state: 'ultramodern',
       reason: `检测到 UltraModern 工作区：${workspace}。feature-enable 仅用于普通 Modern.js v3 应用。如需添加业务域，请在工作区根目录运行 \`pnpm exec ultramodern-create catalog --vertical\`；其他操作见 https://github.com/ultramodernjs/ultramodern.js/blob/main-ultramodern/docs/ultramodern-native-workflows.md`,
@@ -704,7 +785,7 @@ export function classifyProject(dir) {
   // 非语义协议（workspace/link/catalog/...）：用 v2-only 信号判定，命中即按 v2 处理
   if (isWorkspaceProto(appTools)) {
     const signals = detectV2Signals(dir);
-    if (signals.length) {
+    if (signals.length > 0) {
       return {
         state: 'v2',
         reason: `检测到 v2-only 信号（${signals.join(', ')}）：仅支持当前 Modern.js v3 项目`,
@@ -781,6 +862,7 @@ export const TIER_LABEL = {
   manual: '需架构决策（输出 checklist）',
 };
 
+/** @param {string} dir */
 function hasTailwindConfig(dir) {
   return [
     'tailwind.config.ts',
@@ -791,8 +873,13 @@ function hasTailwindConfig(dir) {
 }
 
 // src 下是否有文件 import 了 tailwind.css（接入完成的标志；未接入则 tailwind 只是「骨架/部分」）
+/** @param {string} dir */
 function tailwindCssWired(dir) {
   const src = path.join(dir, 'src');
+  /**
+   * @param {string} d
+   * @returns {string[]}
+   */
   const walk = d => {
     if (!fs.existsSync(d)) return [];
     return fs.readdirSync(d, { withFileTypes: true }).flatMap(e => {
@@ -806,9 +893,14 @@ function tailwindCssWired(dir) {
 }
 
 // 功能「是否已启用」探测（只读）。返回 true | false | 'unknown'
+/**
+ * @param {string} key
+ * @param {string} dir
+ */
 export function featureEnabled(key, dir) {
   const configFile = findConfigFile(dir);
-  const configText = configFile ? readText(path.join(dir, configFile)) : '';
+  const configText =
+    configFile !== undefined ? readText(path.join(dir, configFile)) : '';
   const pkg = exists(dir, 'package.json')
     ? JSON.parse(readText(path.join(dir, 'package.json')))
     : {};
@@ -852,6 +944,7 @@ export function featureEnabled(key, dir) {
 }
 
 // 功能状态汇总（scan/enable 共用）：[{ key,label,tier,enabled }]
+/** @param {string} dir */
 export function featureMatrix(dir) {
   return FEATURE_CATALOG.map(f => ({
     ...f,

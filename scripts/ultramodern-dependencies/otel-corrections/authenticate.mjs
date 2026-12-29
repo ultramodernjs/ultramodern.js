@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 
+/**
+ * @param {{ name: string, version: string, dist: { integrity: string, signatures?: { keyid: string, sig: string }[] } }} metadata
+ * @param {Uint8Array} bytes
+ * @param {{ keyid: string, key: string }[]} keys
+ */
 export function verifyArtifact(metadata, bytes, keys) {
   assert.equal(
     `sha512-${createHash('sha512').update(bytes).digest('base64')}`,

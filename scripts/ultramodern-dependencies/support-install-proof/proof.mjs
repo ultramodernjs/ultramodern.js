@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as native from '../../ultramodern-renderers/native-artifacts/protocol.mjs';
 
+/** @param {Uint8Array} bytes @param {string} integrity */
 export function authenticate(bytes, integrity) {
   assert.equal(
     `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
@@ -15,6 +17,7 @@ export function authenticate(bytes, integrity) {
   );
 }
 
+/** @param {string} registry @param {string} store */
 export function policy(registry, store) {
   return [
     `registry: ${JSON.stringify(registry)}`,
@@ -30,11 +33,13 @@ export function policy(registry, store) {
 const core = '@tanstack/router-core';
 
 /** The renderer's own admitted native descriptor and the Core tuple it installs. */
+/** @param {{ultramodern: {nativeArtifacts: Parameters<typeof native.validateDescriptor>[0]}, devDependencies?: Record<string,string>, peerDependencies?: Record<string,string>}} manifest */
 export function admittedRouterCore(manifest) {
   const descriptor = native.validateDescriptor(
     manifest.ultramodern?.nativeArtifacts,
   );
   const pin = descriptor.packages[core];
+  assert(pin !== undefined);
   assert.equal(
     manifest.devDependencies?.[core],
     pin.request,
@@ -54,16 +59,24 @@ const root = path.resolve(
 );
 const ownerName = '@support-install-proof/synthetic-parent';
 const ownerVersion = '1.0.0';
+/** @param {Uint8Array} bytes */
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
-async function main() {
-  const owned = process.env.OWNED_TEMP_DIR;
-  const store = process.env.SUPPORT_PROOF_STORE;
-  const guardian = process.env.ARTIFACT_GUARDIAN;
+function proofEnvironment() {
+  const {
+    OWNED_TEMP_DIR: owned,
+    SUPPORT_PROOF_STORE: store,
+    ARTIFACT_GUARDIAN: guardian,
+  } = process.env;
   assert(
     owned && store && guardian,
     'owned-temp-dir, external shared store and guardian required',
   );
+  return { owned, store, guardian };
+}
+
+async function main() {
+  const { owned, store, guardian } = proofEnvironment();
   assert(!path.resolve(store).startsWith(path.resolve(owned) + path.sep));
   assert(!path.resolve(store).startsWith(root + path.sep));
   const generatorPolicy = path.join(
@@ -77,6 +90,7 @@ async function main() {
     JSON.parse(
       fs.readFileSync(
         path.join(root, 'packages/runtime/renderer-solid/package.json'),
+        'utf8',
       ),
     ),
   );
@@ -85,11 +99,11 @@ async function main() {
       .filter(key => process.env[key])
       .map(key => [key, process.env[key]]),
   );
-  env.CI = 'true';
-  env.npm_config_userconfig = path.join(owned, 'empty.npmrc');
-  env.npm_config_globalconfig = path.join(owned, 'empty-global.npmrc');
-  fs.writeFileSync(env.npm_config_userconfig, '');
-  fs.writeFileSync(env.npm_config_globalconfig, '');
+  env['CI'] = 'true';
+  env['npm_config_userconfig'] = path.join(owned, 'empty.npmrc');
+  env['npm_config_globalconfig'] = path.join(owned, 'empty-global.npmrc');
+  fs.writeFileSync(env['npm_config_userconfig'], '');
+  fs.writeFileSync(env['npm_config_globalconfig'], '');
   assert.equal(
     execFileSync('pnpm', ['--version'], { env, encoding: 'utf8' }).trim(),
     '12.31.0',
@@ -111,7 +125,7 @@ async function main() {
   fs.mkdirSync(unpacked);
   execFileSync('tar', ['-xzf', archive, '-C', unpacked]);
   const actual = JSON.parse(
-    fs.readFileSync(path.join(unpacked, 'package/package.json')),
+    fs.readFileSync(path.join(unpacked, 'package/package.json'), 'utf8'),
   );
   assert.equal(actual.name, '@tanstack/router-core');
   assert.equal(actual.version, pin.version);
@@ -126,8 +140,11 @@ async function main() {
     }),
   );
 
+  /** @typedef {{dependencies?: Record<string,string>, peerDependencies?: Record<string,string>}} ParentRequests */
+  /** @type {Map<string, {parent: ParentRequests & {name:string, version:string}, bytes: Buffer, integrity: string}>} */
   const parents = new Map();
-  for (const [name, manifest] of [
+  /** @type {[string, ParentRequests][]} */
+  const fixtures = [
     [ownerName, { dependencies: { [actual.name]: pin.request } }],
     [
       '@support-install-proof/synthetic-peer-parent',
@@ -137,8 +154,9 @@ async function main() {
       '@support-install-proof/synthetic-incompatible-peer-parent',
       { peerDependencies: { [actual.name]: '99.0.0' } },
     ],
-  ]) {
-    const directory = path.join(owned, name.split('/')[1], 'package');
+  ];
+  for (const [name, manifest] of fixtures) {
+    const directory = path.join(owned, path.posix.basename(name), 'package');
     fs.mkdirSync(directory, { recursive: true });
     const parent = { name, version: ownerVersion, ...manifest };
     fs.writeFileSync(
@@ -161,18 +179,19 @@ async function main() {
         'sha512-' + createHash('sha512').update(bytes).digest('base64'),
     });
   }
+  /** @type {string} */
   let registry;
   const server = http.createServer((request, reply) => {
-    const name = decodeURIComponent(request.url)
+    const name = decodeURIComponent(request.url ?? '')
       .replace(/^\//, '')
       .replace(/\.tgz$/, '');
     const entry = parents.get(name);
-    if (!entry) {
+    if (entry === undefined) {
       reply.statusCode = 404;
       reply.end('Synthetic parent registry only');
       return;
     }
-    if (request.url.endsWith('.tgz')) {
+    if (request.url?.endsWith('.tgz') === true) {
       reply.end(entry.bytes);
       return;
     }
@@ -198,10 +217,15 @@ async function main() {
       }),
     );
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  registry = `http://127.0.0.1:${server.address().port}`;
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert(address !== null && typeof address !== 'string');
+  registry = `http://127.0.0.1:${address.port}`;
+  /** @type {string[]} */
   const leases = [];
   const lifecycleOwner = `support-install-proof-${process.pid}`;
+  /** @param {string[]} args @param {string} cwd @returns {Promise<{code:number|null, output:string}>} */
   const run = (args, cwd) =>
     new Promise((resolve, reject) => {
       const child = spawn('pnpm', args, { cwd, env });
@@ -219,6 +243,7 @@ async function main() {
         resolve({ code, output });
       });
     });
+  /** @param {string} name @param {string} [rootRequest] */
   async function scenario(
     name,
     rootRequest,
@@ -245,7 +270,8 @@ async function main() {
     const dependencies = includeParent
       ? { [selectedParent]: ownerVersion }
       : {};
-    if (rootRequest) dependencies[actual.name] = rootRequest;
+    if (rootRequest !== undefined && rootRequest !== '')
+      dependencies[actual.name] = rootRequest;
     fs.writeFileSync(
       path.join(cwd, 'package.json'),
       JSON.stringify({
@@ -329,11 +355,12 @@ async function main() {
       'one physical router payload in isolated install',
     );
     const identity = JSON.parse(
-      fs.readFileSync(path.join(installed, 'package.json')),
+      fs.readFileSync(path.join(installed, 'package.json'), 'utf8'),
     );
     assert.equal(identity.name, actual.name);
     assert.equal(identity.version, actual.version);
     let compared = 0;
+    /** @param {string} directory */
     function compare(directory, relative = '', destination = installed) {
       for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
         const next = path.join(relative, entry.name);
@@ -357,6 +384,7 @@ async function main() {
     const lockBefore = fs.readFileSync(
       path.join(accepted.cwd, 'pnpm-lock.yaml'),
     );
+    /** @param {Buffer} lock */
     const resolvesPin = lock =>
       assert(
         lock
@@ -472,7 +500,8 @@ async function main() {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   main().catch(error => {

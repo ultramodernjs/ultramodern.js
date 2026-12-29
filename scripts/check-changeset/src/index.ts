@@ -44,7 +44,7 @@ function checkChangeset(packages: Package[], changesets: NewChangeset[]) {
           `packages ${release.name} not allow bump major version in ${id}.md file`,
         );
       }
-      if (!packages.find(pkg => pkg.packageJson.name === release.name)) {
+      if (!packages.some(pkg => pkg.packageJson.name === release.name)) {
         throw Error(`package ${release.name} is not found in ${id}.md file`);
       }
     });
@@ -56,7 +56,7 @@ function validatePackagePeerDependencies(packages: Package[]) {
     const { peerDependencies = {} } = packageJson;
     Object.keys(peerDependencies).forEach(dep => {
       const depPkg = packages.find(pkg => pkg.packageJson.name === dep);
-      if (depPkg) {
+      if (depPkg !== undefined) {
         if (
           peerDependencies[dep] !== `workspace:^${depPkg.packageJson.version}`
         ) {
@@ -70,13 +70,13 @@ function validatePackagePeerDependencies(packages: Package[]) {
 }
 async function run() {
   const cwd = process.cwd();
-  const title = process.env.PULL_REQUEST_TITLE;
-  if (title?.includes('[SKIP CHANGESET]')) {
+  const title = process.env['PULL_REQUEST_TITLE'];
+  if (title?.includes('[SKIP CHANGESET]') === true) {
     return;
   }
   const repoDir = path.join(cwd, '../../');
   const { packages } = await getPackages(repoDir);
-  const changesets = await readChangesets(repoDir, process.env.BASE_BRANCH);
+  const changesets = await readChangesets(repoDir, process.env['BASE_BRANCH']);
   checkChangeset(packages, changesets);
   validatePackagePeerDependencies(packages);
 }

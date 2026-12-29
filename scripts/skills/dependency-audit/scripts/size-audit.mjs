@@ -15,21 +15,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
   const rest = argv.slice(2);
   const json = rest.includes('--json');
   const topArg = rest.find(a => a.startsWith('--top='));
-  const top = topArg ? Number(topArg.split('=')[1]) : 20;
+  const top = topArg !== undefined ? Number(topArg.split('=')[1]) : 20;
   const dir = rest.find(a => !a.startsWith('--'));
   const rootArg = rest.find(a => a.startsWith('--install-root='));
+  const rootValue = rootArg?.split('=')[1];
   return {
-    dir: path.resolve(dir || '.'),
+    dir: path.resolve(dir === undefined || dir === '' ? '.' : dir),
     json,
     top,
-    installRoot: rootArg ? path.resolve(rootArg.split('=')[1]) : null,
+    installRoot: rootValue === undefined ? null : path.resolve(rootValue),
   };
 }
 
+/** @param {string} dir */
 function findLockfile(dir) {
   let cur = dir;
   for (;;) {
@@ -42,13 +45,14 @@ function findLockfile(dir) {
 }
 
 // 向上找含 node_modules 的安装根（pnpm workspace 下包在 packages/<x>，装在仓库根）
+/** @param {string} dir */
 function findInstallRoot(dir) {
   let cur = dir;
   let fallback = null;
   for (;;) {
     const nodeModules = path.join(cur, 'node_modules');
     if (fs.existsSync(path.join(nodeModules, '.pnpm'))) return cur;
-    if (!fallback && fs.existsSync(nodeModules)) fallback = cur;
+    if (fallback === null && fs.existsSync(nodeModules)) fallback = cur;
     const parent = path.dirname(cur);
     if (parent === cur) return fallback;
     cur = parent;
@@ -56,6 +60,7 @@ function findInstallRoot(dir) {
 }
 
 // 递归测量真实字节；符号链接不跟随（pnpm store 之外的链接返回 0，避免重复/环）
+/** @param {string} p */
 function dirSize(p) {
   let st;
   try {
@@ -74,6 +79,7 @@ function dirSize(p) {
 }
 
 // pnpm store 目录名 → { name, version }；scoped 用 + 编码
+/** @param {string} entry */
 function parseStoreEntry(entry) {
   // 去掉 peer 后缀：name@ver(peer) / name@ver_peer
   const cleaned = entry.replace(/[(_].*$/, '');
@@ -91,16 +97,18 @@ function parseStoreEntry(entry) {
 }
 
 // 测量 install 结果（无 node_modules 返回 null —— 不推断）
+/** @param {string} dir */
 function measureInstalled(dir) {
   const nm = path.join(dir, 'node_modules');
   if (!fs.existsSync(nm)) return null;
   const store = path.join(nm, '.pnpm');
+  /** @type {Map<string, number>} */
   const sizes = new Map(); // name -> bytes（同名多版本累加）
 
   if (fs.existsSync(store)) {
     for (const entry of fs.readdirSync(store)) {
       const parsed = parseStoreEntry(entry);
-      if (!parsed) continue;
+      if (parsed === null) continue;
       const pkgDir = path.join(
         store,
         entry,
@@ -108,7 +116,7 @@ function measureInstalled(dir) {
         ...parsed.name.split('/'),
       );
       if (!fs.existsSync(pkgDir)) continue;
-      sizes.set(parsed.name, (sizes.get(parsed.name) || 0) + dirSize(pkgDir));
+      sizes.set(parsed.name, (sizes.get(parsed.name) ?? 0) + dirSize(pkgDir));
     }
   } else {
     // 扁平 node_modules（npm/yarn）
@@ -126,15 +134,20 @@ function measureInstalled(dir) {
   return sizes;
 }
 
+/** @param {string} lockPath */
 function readLockNames(lockPath) {
   const text = fs.readFileSync(lockPath, 'utf-8');
+  /** @type {Set<string>} */
   const names = new Set();
   const re = /^\s+'?((?:@[^@/\s]+\/)?[^@/\s']+)@\d+\.\d+\.\d+[^':\s(]*'?:/gm;
   let m;
-  while ((m = re.exec(text))) names.add(m[1]);
+  while ((m = re.exec(text)) !== null) {
+    if (m[1] !== undefined) names.add(m[1]);
+  }
   return names;
 }
 
+/** @param {number} b */
 const mb = b => `${(b / 1024 / 1024).toFixed(2)} MB`;
 
 function main() {
@@ -149,41 +162,42 @@ function main() {
     console.error(`未找到 package.json: ${pkgPath}`);
     process.exit(1);
   }
+  /** @type {{name?: string, dependencies?: Record<string, string>, devDependencies?: Record<string, string>, optionalDependencies?: Record<string, string>}} */
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
   const declared = new Set([
-    ...Object.keys(pkg.dependencies || {}),
-    ...Object.keys(pkg.devDependencies || {}),
-    ...Object.keys(pkg.optionalDependencies || {}),
+    ...Object.keys(pkg.dependencies ?? {}),
+    ...Object.keys(pkg.devDependencies ?? {}),
+    ...Object.keys(pkg.optionalDependencies ?? {}),
   ]);
 
   const lockPath = findLockfile(dir);
-  const lockNames = lockPath ? readLockNames(lockPath) : null;
+  const lockNames = lockPath !== null ? readLockNames(lockPath) : null;
   // install 根：显式 --install-root > 向上找含 node_modules 的目录 > target 自身
-  const installRoot = explicitInstallRoot || findInstallRoot(dir) || dir;
+  const installRoot = explicitInstallRoot ?? findInstallRoot(dir) ?? dir;
   const installed = measureInstalled(installRoot);
 
+  const relativeRoot = path.relative(dir, installRoot);
+  const entries =
+    installed === null
+      ? []
+      : [...installed.entries()].sort((a, b) => b[1] - a[1]);
   const report = {
     target: dir,
-    package: pkg.name || '(unnamed)',
+    package:
+      typeof pkg.name !== 'string' || pkg.name === '' ? '(unnamed)' : pkg.name,
     declaredCount: declared.size,
-    lockfile: lockPath ? path.relative(dir, lockPath) : null,
-    installRoot: installed ? path.relative(dir, installRoot) || '.' : null,
-    installPresent: !!installed,
-    largest: [],
-    declaredNotInstalled: [],
-    totalBytes: null,
+    lockfile: lockPath !== null ? path.relative(dir, lockPath) : null,
+    installRoot:
+      installed === null ? null : relativeRoot === '' ? '.' : relativeRoot,
+    installPresent: installed !== null,
+    largest: entries.slice(0, top).map(([name, bytes]) => ({ name, bytes })),
+    declaredNotInstalled:
+      installed === null
+        ? []
+        : [...declared].filter(d => !installed.has(d)).sort(),
+    totalBytes:
+      installed === null ? null : entries.reduce((s, [, b]) => s + b, 0),
   };
-
-  if (installed) {
-    const entries = [...installed.entries()].sort((a, b) => b[1] - a[1]);
-    report.totalBytes = entries.reduce((s, [, b]) => s + b, 0);
-    report.largest = entries
-      .slice(0, top)
-      .map(([name, bytes]) => ({ name, bytes }));
-    report.declaredNotInstalled = [...declared]
-      .filter(d => !installed.has(d))
-      .sort();
-  }
 
   if (json) {
     console.log(JSON.stringify(report, null, 2));
@@ -192,7 +206,7 @@ function main() {
 
   console.log(`📦 体积 & 耗时归因：${report.package}`);
 
-  if (!installed) {
+  if (report.totalBytes === null) {
     console.log(
       '\nℹ️ 未发现 node_modules（已向上查找安装根）—— install 结果不可用，**不推断体积**。',
     );
@@ -207,7 +221,7 @@ function main() {
     for (const { name, bytes } of report.largest) {
       console.log(`  - ${name.padEnd(36)} ${mb(bytes)}`);
     }
-    if (report.declaredNotInstalled.length) {
+    if (report.declaredNotInstalled.length > 0) {
       console.log(
         `\n⚠️ 声明但未安装（manifest 有、node_modules 无）${report.declaredNotInstalled.length} 个：`,
       );
@@ -218,7 +232,7 @@ function main() {
     );
   }
 
-  if (lockNames) {
+  if (lockNames !== null) {
     console.log(
       `\n（lockfile ${report.lockfile} 解析到 ${lockNames.size} 个包名，可与上面安装结果交叉核对版本/缺失）`,
     );

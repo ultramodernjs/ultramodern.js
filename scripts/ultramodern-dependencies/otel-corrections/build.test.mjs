@@ -5,8 +5,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { assertOwned, createPatch, tree, validateMaps } from './build.mjs';
 
-const temporary = process.env.OWNED_TEMP_DIR;
-assert(temporary, 'Run tests through owned-temp-dir --run');
+const owned = process.env['OWNED_TEMP_DIR'];
+assert(owned, 'Run tests through owned-temp-dir --run');
+const temporary = owned;
+/** @param {string} name */
 function fixture(name) {
   const root = path.join(temporary, name);
   fs.mkdirSync(path.join(root, 'src'), { recursive: true });
@@ -75,9 +77,9 @@ test('missing emitted map artifact is rejected', () => {
 });
 
 test('canonical patch bytes stay the reviewed myers diff under any user git configuration', t => {
-  const home = process.env.HOME;
+  const home = process.env['HOME'];
   t.after(() => {
-    process.env.HOME = home;
+    process.env['HOME'] = home;
   });
   const expected =
     'diff --git a/index.js b/index.js\nindex 410d0bfd9cf3c89b974414cfe9b9773f39127ca1..ea8dfbc8f57a8269e4e6f9daa8f2ce9c2706a305 100644\n--- a/index.js\n+++ b/index.js\n@@ -1,10 +1,8 @@\n+y\n+z\n x\n-x\n-{\n-}\n-{\n+z\n y\n-}\n 1\n 2\n 3\n@@ -12,4 +10,4 @@ y\n 5\n 6\n 7\n-old\n+new\n';
@@ -94,19 +96,21 @@ test('canonical patch bytes stay the reviewed myers diff under any user git conf
       ['b', 'y\nz\nx\nz\ny\n1\n2\n3\n4\n5\n6\n7\nnew\n'],
       ['home', undefined],
     ]) {
+      assert(side !== undefined);
       fs.mkdirSync(path.join(work, side), { recursive: true });
-      if (text) fs.writeFileSync(path.join(work, side, 'index.js'), text);
+      if (text !== undefined)
+        fs.writeFileSync(path.join(work, side, 'index.js'), text);
     }
-    if (gitconfig)
+    if (gitconfig !== undefined)
       fs.writeFileSync(path.join(work, 'home/.gitconfig'), gitconfig);
-    process.env.HOME = path.join(work, 'home');
+    process.env['HOME'] = path.join(work, 'home');
     const destination = path.join(work, 'canonical.patch');
     createPatch(path.join(work, 'a'), path.join(work, 'b'), destination);
     assert.equal(fs.readFileSync(destination, 'utf8'), expected);
-    if (!gitconfig) continue;
+    if (gitconfig === undefined) continue;
     const ambient = spawnSync('git', ['diff', '--no-index', 'a', 'b'], {
       cwd: work,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME },
+      env: { PATH: process.env['PATH'], HOME: process.env['HOME'] },
       encoding: 'utf8',
     }).stdout;
     assert.notEqual(
