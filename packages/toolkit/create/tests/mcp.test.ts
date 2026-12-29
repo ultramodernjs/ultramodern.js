@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import mcpApps from '../../mcp-apps/package.json';
+import create from '../package.json';
 
 const bin = path.resolve(__dirname, '../bin/run.js');
 let workdir: string;
@@ -15,13 +16,7 @@ afterEach(() => {
 
 it.each(['mcp-apps', 'mcp-apps-mf'])(
   'scaffolds %s with official SDK routes',
-  async variant => {
-    const { version } = JSON.parse(
-      await readFile(
-        path.resolve(__dirname, '../../mcp-apps/package.json'),
-        'utf8',
-      ),
-    );
+  variant => {
     const mf = variant === 'mcp-apps-mf';
     execFileSync(
       process.execPath,
@@ -39,7 +34,17 @@ it.each(['mcp-apps', 'mcp-apps-mf'])(
     const pkg = JSON.parse(
       fs.readFileSync(path.join(directory, 'package.json'), 'utf8'),
     );
-    expect(pkg.dependencies['@modelcontextprotocol/server']).toBeTruthy();
+    for (const name of [
+      '@modelcontextprotocol/server',
+      '@modelcontextprotocol/ext-apps',
+      'react',
+      'react-dom',
+      'zod',
+    ] as const) {
+      const expected = create.devDependencies[name];
+      expect(expected).toMatch(/\S/);
+      expect(pkg.dependencies[name]).toBe(expected);
+    }
     // createBffHandlers loads it by default to read the BFF request context.
     expect(pkg.dependencies['@modern-js/server-runtime']).toMatch(/^\d/);
     expect(pkg.devDependencies.typescript).toBe(
@@ -51,7 +56,12 @@ it.each(['mcp-apps', 'mcp-apps-mf'])(
     );
     expect(route).toContain('new McpServer(');
     expect(route).toContain('createBffHandlers(createServer)');
-    expect(fs.existsSync(path.join(directory, 'mcp-views.json'))).toBe(true);
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(directory, 'mcp-views.json'), 'utf8'),
+    );
+    expect(manifest.views.todos).toEqual(
+      mf ? { expose: './Todos' } : './src/components/Todos.tsx',
+    );
     expect(
       fs.existsSync(path.join(directory, 'module-federation.config.ts')),
     ).toBe(mf);
@@ -74,7 +84,9 @@ it.each(['mcp-apps', 'mcp-apps-mf'])(
     expect(
       fs.readFileSync(path.join(directory, 'modern.config.ts'), 'utf8'),
     ).toContain("from '@modern-js/mcp-apps/cli'");
-    expect(pkg.dependencies['@modern-js/mcp-apps']).toBe(version);
+    expect(pkg.dependencies['@modern-js/mcp-apps']).toBe(mcpApps.version);
+    expect(pkg.dependencies['@modern-js/plugin-bff']).toBe(create.version);
+    expect(pkg.dependencies['@modern-js/runtime']).toBe(create.version);
     expect(pkg.devDependencies['@modern-js/plugin-mcp-apps']).toBeUndefined();
     expect(pkg.scripts.inspect).toBeUndefined();
   },
