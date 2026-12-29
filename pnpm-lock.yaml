@@ -3372,9 +3372,30 @@ importers:
 
   packages/toolkit/create:
     devDependencies:
+      '@modelcontextprotocol/client':
+        specifier: 2.6.0
+        version: 2.6.0
+      '@modelcontextprotocol/ext-apps':
+        specifier: 2.2.0
+        version: 2.2.0(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
+      '@modelcontextprotocol/server':
+        specifier: 2.6.0
+        version: 2.6.0
+      '@modern-js/app-tools':
+        specifier: workspace:*
+        version: link:../../solutions/app-tools
       '@modern-js/i18n-utils':
         specifier: workspace:*
         version: link:../i18n-utils
+      '@modern-js/mcp-apps':
+        specifier: workspace:*
+        version: link:../mcp-apps
+      '@modern-js/plugin-bff':
+        specifier: workspace:*
+        version: link:../../cli/plugin-bff
+      '@modern-js/runtime':
+        specifier: workspace:*
+        version: link:../../runtime/plugin-runtime
       '@modern-js/tsconfig':
         specifier: workspace:*
         version: link:../../tsconfig
@@ -3387,12 +3408,27 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
       typescript:
         specifier: 7.1.2
         version: 7.1.2
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/toolkit/i18n-utils:
     dependencies:

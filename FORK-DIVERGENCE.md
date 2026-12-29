@@ -1140,6 +1140,12 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/toolkit/create/package.json","owner":"bleedingdev","reason":"2026-12-29: Check the authored scaffolds with their own Modern.js, MCP SDK, React and Zod development inputs without changing a generated dependency.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/templates/mcp-apps-mf/api/lambda/mcp.ts","owner":"bleedingdev","reason":"2026-12-29: Require the federated Todo view URI before advertising its MCP tool and let the SDK infer the synchronous tool results.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/templates/mcp-apps-mf/src/components/Todos.tsx","owner":"bleedingdev","reason":"2026-12-29: Validate the federated card’s structured Todo before insertion, retain the input on failure and clear the alert on retry.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/templates/mcp-apps/api/lambda/mcp.ts","owner":"bleedingdev","reason":"2026-12-29: Require the local Todo view URI before advertising its MCP tool and let the SDK infer the synchronous tool results.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/templates/mcp-apps/src/components/Todos.tsx","owner":"bleedingdev","reason":"2026-12-29: Validate the local card’s structured Todo before insertion, retain the input on failure and clear the alert on retry.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/tests/mcp.test.ts","owner":"bleedingdev","reason":"2026-12-29: Detect generated SDK and framework version drift and missing or misdirected Todo view entries in both scaffold variants.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-bff/tests/clientGenerator.test.ts","owner":"bleedingdev","reason":"2026-12-29: Prove the artifact hook receives the original generation once and that its exact rejection prevents publication.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/adapters/resourceWarmup.test.ts","owner":"bleedingdev","reason":"2026-12-29: Check that module warmup does not retry failed initialization before reporting the original failure.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/plugins/staticAssetResponder.test.ts","owner":"bleedingdev","reason":"2026-12-29: Verify a rejected static responder runs only once and forwards its original error to the server.","dispositions":["inline-patch"]},
@@ -4604,6 +4610,12 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/toolkit/create/package.json` | bleedingdev | 2026-12-29: Check the authored scaffolds with their own Modern.js, MCP SDK, React and Zod development inputs without changing a generated dependency. | `inline-patch` |
+| `packages/toolkit/create/templates/mcp-apps-mf/api/lambda/mcp.ts` | bleedingdev | 2026-12-29: Require the federated Todo view URI before advertising its MCP tool and let the SDK infer the synchronous tool results. | `inline-patch` |
+| `packages/toolkit/create/templates/mcp-apps-mf/src/components/Todos.tsx` | bleedingdev | 2026-12-29: Validate the federated card’s structured Todo before insertion, retain the input on failure and clear the alert on retry. | `inline-patch` |
+| `packages/toolkit/create/templates/mcp-apps/api/lambda/mcp.ts` | bleedingdev | 2026-12-29: Require the local Todo view URI before advertising its MCP tool and let the SDK infer the synchronous tool results. | `inline-patch` |
+| `packages/toolkit/create/templates/mcp-apps/src/components/Todos.tsx` | bleedingdev | 2026-12-29: Validate the local card’s structured Todo before insertion, retain the input on failure and clear the alert on retry. | `inline-patch` |
+| `packages/toolkit/create/tests/mcp.test.ts` | bleedingdev | 2026-12-29: Detect generated SDK and framework version drift and missing or misdirected Todo view entries in both scaffold variants. | `inline-patch` |
 | `packages/cli/plugin-bff/tests/clientGenerator.test.ts` | bleedingdev | 2026-12-29: Prove the artifact hook receives the original generation once and that its exact rejection prevents publication. | `inline-patch` |
 | `packages/server/core/tests/adapters/resourceWarmup.test.ts` | bleedingdev | 2026-12-29: Check that module warmup does not retry failed initialization before reporting the original failure. | `inline-patch` |
 | `packages/server/core/tests/plugins/staticAssetResponder.test.ts` | bleedingdev | 2026-12-29: Verify a rejected static responder runs only once and forwards its original error to the server. | `inline-patch` |

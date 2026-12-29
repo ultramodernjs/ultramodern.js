@@ -6,6 +6,24 @@ interface Todo {
   title: string;
   completed: boolean;
 }
+
+function isTodoResult(content: unknown): content is { todo: Todo } {
+  if (typeof content !== 'object' || content === null || !('todo' in content)) {
+    return false;
+  }
+  const { todo } = content;
+  return (
+    typeof todo === 'object' &&
+    todo !== null &&
+    'id' in todo &&
+    typeof todo.id === 'string' &&
+    'title' in todo &&
+    typeof todo.title === 'string' &&
+    'completed' in todo &&
+    typeof todo.completed === 'boolean'
+  );
+}
+
 export default function Todos({
   todos = [],
   mcpApp,
@@ -19,13 +37,13 @@ export default function Todos({
       name: 'add_todo',
       arguments: { title },
     });
-    if (result.isError) {
+    const content = result.structuredContent;
+    if (result.isError === true || !isTodoResult(content)) {
       setError('Could not add todo');
       return;
     }
-    const todo = (result.structuredContent as { todo?: Todo } | undefined)
-      ?.todo;
-    if (todo) setItems(previous => [...previous, todo]);
+    setItems(previous => [...previous, content.todo]);
+    setError('');
     setTitle('');
   }
   const submit = () => {
