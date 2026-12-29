@@ -14,7 +14,7 @@ export default function Todos({
   const [title, setTitle] = useState('');
   const [error, setError] = useState('');
   async function add() {
-    if (!title.trim()) return;
+    if (title.trim() === '') return;
     const result = await mcpApp.callServerTool({
       name: 'add_todo',
       arguments: { title },

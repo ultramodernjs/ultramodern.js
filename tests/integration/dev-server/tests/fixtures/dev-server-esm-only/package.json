@@ -1,0 +1,11 @@
+{
+  "name": "dev-server-esm-only",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./index.js"
+    }
+  }
+}

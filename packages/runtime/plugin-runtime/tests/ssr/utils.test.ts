@@ -1,7 +1,7 @@
 import { attributesToString } from '../../src/core/server/utils';
 
 describe('ssr utils', () => {
-  it('should attributesToString return string correctly', async () => {
+  it('should attributesToString return string correctly', () => {
     const str = attributesToString({ nonce: 'test-nonce' });
     expect(str).toMatch(' nonce="test-nonce"');
 

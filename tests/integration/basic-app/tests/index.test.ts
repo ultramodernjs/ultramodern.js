@@ -101,7 +101,7 @@ describe('test build', () => {
     }
   });
 
-  test(`emits route metadata and entry HTML`, async () => {
+  test(`emits route metadata and entry HTML`, () => {
     expect(buildRes.code).toBe(0);
     expect(existsSync('route.json')).toBe(true);
     expect(existsSync('html/index/index.html')).toBe(true);

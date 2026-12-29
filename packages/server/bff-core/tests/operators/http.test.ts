@@ -281,7 +281,7 @@ describe('test api function', () => {
     expect(result).toEqual({ formData: { size: 42 } });
   });
 
-  test('should set response metadata correctly', async () => {
+  test('should set response metadata correctly', () => {
     const expectedStatusCode = 204;
     const expectedUrl = 'https://github.com/web-infra-dev/modern.js';
     const expectedHeaders = {

@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer';
@@ -9,6 +8,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  type RunningChild,
 } from '../../../utils/modernTestUtils';
 
 type OrderState = {
@@ -33,7 +33,7 @@ describe.each([
   'mixed SSR scripts (%s, separate runtime: %s)',
   (implementation, separateRuntime) => {
     let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-    let app: ChildProcess | undefined;
+    let app: RunningChild | undefined;
     let browser: Browser | undefined;
     let origin: string;
 

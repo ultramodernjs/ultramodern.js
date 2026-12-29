@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { describe, expect, it, rstest } from '@rstest/core';
 import { createDataClient, readDataResponse } from '../../src/data/client';
 import { parsePublicData, serializePublicData } from '../../src/data/codec';
@@ -1091,27 +1092,27 @@ describe('renderer-neutral HTTP data outcomes', () => {
         signal: controller.signal,
       }),
     };
+    const reason = new DOMException('cancelled', 'AbortError');
     let entered = false;
+    let observed: unknown;
     const promise = invokeRouteData(async ({ request }) => {
+      const { signal } = request;
       entered = true;
-      await new Promise<void>((_resolve, reject) =>
-        request.signal.addEventListener(
-          'abort',
-          () => reject(request.signal.reason),
-          { once: true },
-        ),
-      );
+      await once(signal, 'abort');
+      observed = signal.reason;
+      signal.throwIfAborted();
       return 'never';
     }, args);
     expect(entered).toBe(true);
-    controller.abort(new DOMException('cancelled', 'AbortError'));
-    await expect(promise).rejects.toThrow('cancelled');
+    controller.abort(reason);
+    await expect(promise).rejects.toBe(reason);
+    expect(observed).toBe(reason);
     let calls = 0;
     await expect(
       invokeRouteData(() => {
         calls++;
       }, args),
-    ).rejects.toThrow('cancelled');
+    ).rejects.toBe(reason);
     expect(calls).toBe(0);
   });
 

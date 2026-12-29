@@ -43,7 +43,7 @@ describe('loadable', () => {
     }
   });
 
-  test('should have correct content in loadable-stats.json', async () => {
+  test('should have correct content in loadable-stats.json', () => {
     const appDir = join(fixtureDir, 'loadable');
     const loadableStatsFile = join(appDir, 'dist', 'loadable-stats.json');
     const stats = JSON.parse(fs.readFileSync(loadableStatsFile, 'utf-8'));

@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { fs } from '@modern-js/utils';
 import puppeteer, { type Browser } from 'puppeteer';
@@ -9,6 +8,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  type RunningChild,
 } from '../../../utils/modernTestUtils';
 
 const fixtureDir = path.resolve(__dirname, '../fixtures');
@@ -20,7 +20,7 @@ describe.each([
   ['streaming SSR', 'streaming'],
   ['CSR', 'base'],
 ] as const)('route module errors in %s', (mode, fixture) => {
-  let app: ChildProcess | undefined;
+  let app: RunningChild | undefined;
   let browser: Browser | undefined;
   let cleanup: (() => Promise<void>) | undefined;
   let port: number;

@@ -47,7 +47,7 @@ test.describe('performance configure multi', () => {
     files = await builder.unwrapOutputJSON();
   });
 
-  test('Disable split chunks', async () => {
+  test('Disable split chunks', () => {
     // expect only one bundle (end with .js)
     const filePaths = Object.keys(files).filter(file => file.endsWith('.js'));
 
