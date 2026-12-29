@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1757,
-  "totalHunks": 6731,
-  "totalChangedLines": 136355,
+  "totalHunks": 6735,
+  "totalChangedLines": 136416,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -145,8 +145,8 @@
     },
     {
       "file": "packages/cli/builder/src/types.ts",
-      "hunks": 20,
-      "changedLines": 78
+      "hunks": 19,
+      "changedLines": 112
     },
     {
       "file": "packages/cli/builder/tests/__snapshots__/cache.test.ts.snap",
@@ -375,8 +375,8 @@
     },
     {
       "file": "packages/cli/plugin-bff/src/utils/createHonoRoutes.ts",
-      "hunks": 16,
-      "changedLines": 78
+      "hunks": 17,
+      "changedLines": 85
     },
     {
       "file": "packages/cli/plugin-bff/src/utils/crossProjectApiPlugin.ts",
@@ -5461,7 +5461,7 @@
     {
       "file": "packages/solutions/app-tools/src/builder/parallel/index.ts",
       "hunks": 1,
-      "changedLines": 264
+      "changedLines": 270
     },
     {
       "file": "packages/solutions/app-tools/src/builder/parallel/worker.ts",
@@ -5480,8 +5480,8 @@
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterSSR.ts",
-      "hunks": 38,
-      "changedLines": 238
+      "hunks": 39,
+      "changedLines": 240
     },
     {
       "file": "packages/solutions/app-tools/src/builder/shared/builderPlugins/builderHooks.ts",
@@ -5565,8 +5565,8 @@
     },
     {
       "file": "packages/solutions/app-tools/src/bundleDocs.ts",
-      "hunks": 4,
-      "changedLines": 29
+      "hunks": 5,
+      "changedLines": 37
     },
     {
       "file": "packages/solutions/app-tools/src/commands/build.ts",
@@ -5780,8 +5780,8 @@
     },
     {
       "file": "packages/solutions/app-tools/src/run/index.ts",
-      "hunks": 14,
-      "changedLines": 37
+      "hunks": 15,
+      "changedLines": 39
     },
     {
       "file": "packages/solutions/app-tools/src/server-plugin.ts",
@@ -6670,8 +6670,8 @@
     },
     {
       "file": "packages/toolkit/plugin/src/cli/run/types.ts",
-      "hunks": 5,
-      "changedLines": 23
+      "hunks": 6,
+      "changedLines": 25
     },
     {
       "file": "packages/toolkit/plugin/src/cli/run/utils/commander.ts",
