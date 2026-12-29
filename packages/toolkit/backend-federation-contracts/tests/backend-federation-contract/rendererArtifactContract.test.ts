@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import {
   assertRendererProfileCompatibility,
   assertUltramodernBuildArtifact,
@@ -53,9 +54,7 @@ const identity = (renderer: RendererName): RendererIdentity => ({
 });
 
 // Controlled owner evidence for schema fixtures, not installed-package admission.
-const controlledRouterBindings = (
-  renderer: RendererName,
-): RendererRouterBindings => {
+const controlledRouterBindings = (renderer: RendererName) => {
   const provider: RouterPackageBinding = {
     framework: renderer === 'react' ? 'react-router' : renderer,
     ...profile(renderer).router,
@@ -67,7 +66,7 @@ const controlledRouterBindings = (
       defaultProvider: provider,
       providers: [provider],
     },
-  };
+  } satisfies RendererRouterBindings;
 };
 
 const artifact = (renderer: RendererName = 'react') =>
@@ -259,7 +258,8 @@ describe('persisted renderer artifact contract', () => {
     'rejects a UI surface without %s',
     field => {
       const value = jsonCopy(artifact());
-      delete (value.surfaces.ui as unknown as Record<string, unknown>)[field];
+      ok(value.surfaces.ui);
+      expect(Reflect.deleteProperty(value.surfaces.ui, field)).toBe(true);
       expect(validateUltramodernBuildArtifact(value).errors).toContainEqual({
         path: `artifact.surfaces.ui.${field}`,
         message: 'must be an object.',
@@ -289,7 +289,8 @@ describe('persisted renderer artifact contract', () => {
 
   it('requires an explicit own router map on parsed UI artifacts', () => {
     const value = jsonCopy(artifact('solid'));
-    Reflect.deleteProperty(value.surfaces.ui!, 'routerBindings');
+    ok(value.surfaces.ui);
+    Reflect.deleteProperty(value.surfaces.ui, 'routerBindings');
     expect(validateUltramodernBuildArtifact(value).errors).toContainEqual({
       path: 'artifact.surfaces.ui.routerBindings',
       message: 'is required on the UI surface.',
@@ -349,7 +350,7 @@ describe('persisted renderer artifact contract', () => {
     },
   );
 
-  it.each([{}, { secondary: controlledRouterBindings('solid').main }])(
+  it.each([{}, { secondary: controlledRouterBindings('solid')['main'] }])(
     'requires the exact primary entry in the router map',
     routerBindings => {
       expect(() =>
@@ -381,7 +382,7 @@ describe('persisted renderer artifact contract', () => {
 
   it('validates nonprimary binding tuples instead of ignoring other entries', () => {
     const value = artifact('solid');
-    const main = controlledRouterBindings('solid').main;
+    const main = controlledRouterBindings('solid')['main'];
     const routerBindings = {
       main,
       secondary: {
@@ -418,7 +419,7 @@ describe('persisted renderer artifact contract', () => {
     const controlled = controlledRouterBindings('solid');
     const routerBindings = {
       ...controlled,
-      'catalog/detail': controlled.main,
+      'catalog/detail': controlled['main'],
     };
     const original = createUltramodernBuildArtifact(record, {
       ui: {
@@ -443,25 +444,27 @@ describe('persisted renderer artifact contract', () => {
       parsed.surfaces.ui?.routerBindings,
     );
     expect(Object.isFrozen(stamped.surfaces.ui?.routerBindings)).toBe(true);
-    for (const binding of Object.values(stamped.surfaces.ui!.routerBindings)) {
+    ok(stamped.surfaces.ui);
+    for (const binding of Object.values(stamped.surfaces.ui.routerBindings)) {
       expect(Object.isFrozen(binding)).toBe(true);
       expect(Object.isFrozen(binding.defaultProvider)).toBe(true);
       expect(Object.isFrozen(binding.providers)).toBe(true);
       expect(Object.isFrozen(binding.providers[0])).toBe(true);
     }
-    Object.assign(
-      parsed.surfaces.ui!.routerBindings['catalog/detail'].providers[0],
-      {
-        coreVersion: '9.0.0',
-      },
-    );
+    const detailProvider =
+      parsed.surfaces.ui?.routerBindings['catalog/detail']?.providers[0];
+    ok(detailProvider);
+    Object.assign(detailProvider, {
+      coreVersion: '9.0.0',
+    });
     expect(stamped.surfaces.ui?.routerBindings).toEqual(before);
     expect(validateUltramodernBuildArtifact(stamped).ok).toBe(true);
   });
 
   it('rejects a fabricated UI marker with a different app identity', () => {
     const value = jsonCopy(artifact('solid'));
-    const ui = value.surfaces.ui!;
+    ok(value.surfaces.ui);
+    const ui = value.surfaces.ui;
     ui.appId = 'another-app';
     Object.assign(ui.rendererIdentity, { appId: 'another-app' });
     expect(validateUltramodernBuildArtifact(value).errors).toContainEqual({
@@ -474,7 +477,8 @@ describe('persisted renderer artifact contract', () => {
     'binds UI renderer %s to the delivery identity',
     field => {
       const value = jsonCopy(artifact('octane'));
-      Object.assign(value.surfaces.ui!.rendererIdentity, {
+      ok(value.surfaces.ui);
+      Object.assign(value.surfaces.ui.rendererIdentity, {
         [field]: 'different',
       });
       expect(
@@ -488,7 +492,8 @@ describe('persisted renderer artifact contract', () => {
 
   it('requires the renderer profile and identity to name the same renderer', () => {
     const value = jsonCopy(artifact('solid'));
-    Object.assign(value.surfaces.ui!.rendererProfile, { renderer: 'react' });
+    ok(value.surfaces.ui);
+    Object.assign(value.surfaces.ui.rendererProfile, { renderer: 'react' });
     expect(validateUltramodernBuildArtifact(value).errors).toContainEqual({
       path: 'artifact.surfaces.ui.rendererProfile.renderer',
       message: 'must match the renderer identity.',
@@ -513,8 +518,9 @@ describe('persisted renderer artifact contract', () => {
 
   it('requires buildMarker even when an old build alias is present', () => {
     const value = jsonCopy(artifact());
-    delete (value.deliveryUnit as unknown as Record<string, unknown>)
-      .buildMarker;
+    expect(Reflect.deleteProperty(value.deliveryUnit, 'buildMarker')).toBe(
+      true,
+    );
     expect(
       validateUltramodernBuildArtifact(value).errors.some(
         error => error.path === 'artifact.deliveryUnit.buildMarker',
@@ -588,7 +594,8 @@ describe('immutable compiled renderer metadata', () => {
     expect(Object.isFrozen(stamped.surfaces.ui?.rendererProfile.compiler)).toBe(
       true,
     );
-    Object.assign(parsed.surfaces.ui!.rendererProfile.compiler, {
+    ok(parsed.surfaces.ui);
+    Object.assign(parsed.surfaces.ui.rendererProfile.compiler, {
       version: '9.0.0',
     });
     expect(stamped.surfaces.ui?.rendererProfile.compiler.version).toBe(
@@ -598,7 +605,10 @@ describe('immutable compiled renderer metadata', () => {
 
   it('rejects explicitly missing UI metadata instead of producing headless output', () => {
     expect(() =>
-      createUltramodernBuildArtifact(record, { ui: undefined }),
+      Reflect.apply(createUltramodernBuildArtifact, undefined, [
+        record,
+        { ui: undefined },
+      ]),
     ).toThrow('explicit identity and profile');
   });
 
@@ -711,19 +721,25 @@ describe('renderer compatibility before remote loading', () => {
     ['router', 'version'],
     ['router', 'coreName'],
     ['router', 'coreVersion'],
-  ])('rejects a different %s.%s compatibility field', (group, field) => {
-    const changed = jsonCopy(profile('react'));
-    const packageIdentity = changed[
-      group as 'compiler' | 'hydration' | 'router'
-    ] as unknown as Record<string, unknown>;
-    packageIdentity[field] = field === 'name' ? 'different-package' : '9.0.0';
-    expect(
-      validateRendererProfileCompatibility(profile('react'), changed).errors,
-    ).toContainEqual({
-      path: `rendererProfile.${group}.${field}`,
-      message: 'must match the consuming renderer profile.',
-    });
-  });
+  ] as const)(
+    'rejects a different %s.%s compatibility field',
+    (group, field) => {
+      const original = profile('react');
+      const changed = {
+        ...original,
+        [group]: {
+          ...original[group],
+          [field]: field === 'name' ? 'different-package' : '9.0.0',
+        },
+      };
+      expect(
+        validateRendererProfileCompatibility(profile('react'), changed).errors,
+      ).toContainEqual({
+        path: `rendererProfile.${group}.${field}`,
+        message: 'must match the consuming renderer profile.',
+      });
+    },
+  );
 
   it.each([
     '^2.0.0',
@@ -749,7 +765,7 @@ describe('renderer compatibility before remote loading', () => {
 
   it('requires router core evidence', () => {
     const candidate = jsonCopy(profile('solid'));
-    delete (candidate.router as unknown as Record<string, unknown>).coreVersion;
+    expect(Reflect.deleteProperty(candidate.router, 'coreVersion')).toBe(true);
     expect(validateRendererProfile(candidate).errors).toContainEqual({
       path: 'rendererProfile.router.coreVersion',
       message: 'must be an exact version.',
@@ -758,7 +774,7 @@ describe('renderer compatibility before remote loading', () => {
 
   it('requires the package that owns the router core', () => {
     const candidate = jsonCopy(profile('solid'));
-    delete (candidate.router as unknown as Record<string, unknown>).coreName;
+    expect(Reflect.deleteProperty(candidate.router, 'coreName')).toBe(true);
     expect(validateRendererProfile(candidate).errors).toContainEqual({
       path: 'rendererProfile.router.coreName',
       message: 'must be a non-empty trimmed string.',

@@ -20,9 +20,15 @@ const outputRoot = path.join(
 );
 const clientOutput = path.join(outputRoot, 'client');
 const require = createRequire(path.join(root, 'package.json'));
-const { rspack } = await import(pathToFileURL(require.resolve('@rspack/core')));
+/** @type {typeof import('@rspack/core')} */
+const { rspack } = await import(
+  pathToFileURL(require.resolve('@rspack/core')).href
+);
+/** @typedef {{transformKind:string}} TransformInfo */
+/** @typedef {{root:string,environment:'server'|'client',transpile:boolean,parallel:boolean}} PluginOptions */
+/** @type {{OctaneRspackPlugin:new(options:PluginOptions)=>import('@rspack/core').RspackPluginInstance & {sourceDependencies:unknown},getOctaneRspackBuildInfo:(module:import('@rspack/core').Module)=>TransformInfo|undefined}} */
 const { OctaneRspackPlugin, getOctaneRspackBuildInfo } = await import(
-  pathToFileURL(require.resolve('@octanejs/rspack-plugin'))
+  pathToFileURL(require.resolve('@octanejs/rspack-plugin')).href
 );
 const privateManifest = JSON.parse(
   fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
@@ -35,7 +41,9 @@ const { packageVersions, nativeArtifact, nativeRouterArtifact } =
     nativeArchives: privateManifest.ultramodernAdmission?.nativeArchives,
   });
 
+/** @type {{environment:'server'|'client',transformed:(TransformInfo & {resource:string|undefined})[],artifacts:{file:string,sha256:string}[],sourceDependencies:unknown}[]} */
 const compilationEvidence = [];
+/** @param {'server'|'client'} environment */
 async function compile(environment) {
   const outputPath = path.join(outputRoot, environment);
   const plugin = new OctaneRspackPlugin({
@@ -79,8 +87,12 @@ async function compile(environment) {
     plugins: [plugin],
     optimization: { minimize: false },
   });
+  assert.ok(compiler);
+  /** @type {import('@rspack/core').Stats | undefined} */
   const stats = await new Promise((resolve, reject) => {
-    compiler.run((error, stats) => (error ? reject(error) : resolve(stats)));
+    compiler.run((error, stats) =>
+      error != null ? reject(error) : resolve(stats),
+    );
   });
   try {
     assert.ok(stats, 'Missing compilation stats');
@@ -99,7 +111,17 @@ async function compile(environment) {
     );
     const transformed = modules.flatMap(module => {
       const info = getOctaneRspackBuildInfo(module);
-      return info ? [{ resource: module.resource, ...info }] : [];
+      return info !== undefined
+        ? [
+            {
+              resource:
+                'resource' in module && typeof module.resource === 'string'
+                  ? module.resource
+                  : undefined,
+              ...info,
+            },
+          ]
+        : [];
     });
     assert.ok(
       transformed.some(info => info.resource?.endsWith('Counter.tsrx')),
@@ -135,7 +157,9 @@ async function compile(environment) {
     });
   } finally {
     await new Promise((resolve, reject) =>
-      compiler.close(error => (error ? reject(error) : resolve())),
+      compiler.close(error =>
+        error != null ? reject(error) : resolve(undefined),
+      ),
     );
   }
   return outputPath;
@@ -145,8 +169,11 @@ const serverPath = await compile('server');
 await compile('client');
 // The Node compiler emits CommonJS while the isolated source package is ESM.
 fs.writeFileSync(path.join(serverPath, 'package.json'), '{"type":"commonjs"}');
+/** @typedef {ReadableStream<Uint8Array> & {allReady:Promise<void>}} RenderStream */
+/** @type {{render:(props:{deferred?:Promise<string>}, options:{signal?:AbortSignal,headChannel?:'separate',nonce?:string,onHeadReady?:(head:string)=>void,onShellReady?:()=>void})=>Promise<RenderStream>,routerRequest:(request:Request)=>Promise<Response>,renderSignals:(props:{url:string},options:{streamedSignals:{buildId:string,documentId:string,url:string},earlySignalBootstrap:'external',nonce:string})=>Promise<RenderStream>,earlySignalBootstrapScript:(options:{nonce:string})=>string}} */
 const server = require(path.join(serverPath, 'server.js'));
 
+/** @param {RenderStream} stream */
 async function consume(stream) {
   // Attach rejection immediately. EOF alone is not successful Octane SSR.
   const completion = stream.allReady.then(
@@ -157,6 +184,7 @@ async function consume(stream) {
   return { html, completion: await completion };
 }
 
+/** @type {(['head',string]|['shell']|['returned'])[]} */
 const order = [];
 const stream = await server.render(
   {},
@@ -172,6 +200,7 @@ const stream = await server.render(
   },
 );
 order.push(['returned']);
+assert.ok(order[0]);
 assert.equal(order[0][0], 'head');
 assert.match(order[0][1], /<title>Octane admission<\/title>/);
 const success = await consume(stream);
@@ -181,10 +210,8 @@ assert.match(success.html, /Count: 0/);
 assert.match(success.html, /Native lazy component/);
 assert.doesNotMatch(success.html, /<title>/);
 
-let resolveDeferred;
-const deferred = new Promise(resolve => {
-  resolveDeferred = resolve;
-});
+/** @type {PromiseWithResolvers<string>} */
+const { promise: deferred, resolve: resolveDeferred } = Promise.withResolvers();
 const deferredStream = await server.render({ deferred }, {});
 const reader = deferredStream.getReader();
 const deferredCompletion = deferredStream.allReady.then(
@@ -203,6 +230,7 @@ while (true) {
 assert.match(deferredHtml, /Native deferred result/);
 assert.equal((await deferredCompletion).ok, true);
 
+/** @type {Promise<never>} */
 const pending = new Promise(() => {});
 const abortController = new AbortController();
 const aborted = await server.render(
@@ -229,10 +257,10 @@ await cancelReader.read();
 await cancelReader.cancel('Admission cancellation');
 assert.equal((await cancelCompletion).ok, false);
 
-for (const [url, text] of [
+for (const [url, text] of /** @type {const} */ ([
   ['/', 'Native home loader'],
   ['/about', 'Native about loader'],
-]) {
+])) {
   const response = await server.routerRequest(
     new Request(`http://admission.local${url}`, {
       headers: { 'user-agent': 'Mozilla/5.0' },
@@ -298,10 +326,12 @@ if (process.argv.includes('--serve')) {
             'utf8',
           ),
         );
+        const address = http.address();
+        assert.ok(address !== null && typeof address !== 'string');
         const identity = {
           buildId: build.buildId,
           documentId: 'octane-admission-document',
-          url: `http://127.0.0.1:${http.address().port}/slow`,
+          url: `http://127.0.0.1:${address.port}/slow`,
         };
         const rendered = await consume(
           await server.renderSignals(
@@ -359,11 +389,13 @@ if (process.argv.includes('--serve')) {
       response.end(String(error));
     }
   });
-  http.listen(0, '127.0.0.1', () =>
+  http.listen(0, '127.0.0.1', () => {
+    const address = http.address();
+    assert.ok(address !== null && typeof address !== 'string');
     console.log(
       JSON.stringify({
-        browserAdmissionUrl: `http://127.0.0.1:${http.address().port}`,
+        browserAdmissionUrl: `http://127.0.0.1:${address.port}`,
       }),
-    ),
-  );
+    );
+  });
 }

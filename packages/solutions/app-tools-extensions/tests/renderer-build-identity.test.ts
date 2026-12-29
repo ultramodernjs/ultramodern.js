@@ -55,7 +55,7 @@ async function fixture(
   );
   await fs.writeFile(path.join(projectRoot, 'pnpm-lock.yaml'), 'lock: 1\n');
   await fs.writeFile(path.join(projectRoot, 'App.tsx'), 'export {};\n');
-  if (options.git) {
+  if (options.git === true) {
     const run = (args: string[]) =>
       execFileSync('git', args, {
         cwd: projectRoot,
@@ -93,7 +93,7 @@ test('one buildId per build feeds every entry identity', async () => {
   const resolved = resolveRendererBuildIdentities(options);
   expect(resolved.buildId).toMatch(/^[a-f0-9]{64}$/u);
   expect(resolved.profileKey).toBe(rendererProfileKey(solidProfile));
-  expect(resolved.identities.main).toEqual({
+  expect(resolved.identities['main']).toEqual({
     renderer: 'solid',
     appId: '@demo/shop',
     entryName: 'main',
@@ -227,7 +227,7 @@ test('apps of one workspace at one clean commit adopt their distinct release ide
       entryNames: ['main'],
       mode,
       appId: app,
-      ...(deliveryUnit ? { deliveryUnit } : {}),
+      ...(deliveryUnit !== undefined ? { deliveryUnit } : {}),
     });
   const shell = resolve('shell');
   const catalog = resolve('catalog');
@@ -240,7 +240,7 @@ test('apps of one workspace at one clean commit adopt their distinct release ide
   expect(shell.buildId).toBe(release('shell').buildMarker);
   expect(catalog.buildId).toBe(release('catalog').buildMarker);
   expect(shell.buildId).toMatch(/^[a-f0-9]{64}$/u);
-  expect(shell.identities.main.buildId).toBe(shell.buildId);
+  expect(shell.identities['main']?.buildId).toBe(shell.buildId);
   // Undeclared apps still get distinct per-app ids.
   expect(resolve('shell', undefined).buildId).not.toBe(
     resolve('catalog', undefined).buildId,

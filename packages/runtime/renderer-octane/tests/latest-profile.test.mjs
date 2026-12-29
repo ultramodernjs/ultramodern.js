@@ -17,12 +17,12 @@ test('generated applications use the renderer serialization dependencies', () =>
 
 test('generated applications install the native archives the renderer admits', () => {
   const { compiler, hydration, router } = octaneProfile;
-  for (const [name, version] of [
+  for (const [name, version] of /** @type {const} */ ([
     [compiler.name, compiler.version],
     [hydration.name, hydration.version],
     [router.name, router.version],
     [router.coreName, router.coreVersion],
-  ]) {
+  ])) {
     assert.equal(version, nativeArtifacts[name].version, name);
     assert.equal(
       octaneProfile.dependencies[name],

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { admissionCompiler, admissionTuple } from './native-artifact.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 const adapter = path.join(workspace, 'packages/runtime/renderer-octane');
@@ -14,6 +15,13 @@ const { OctaneCompilerManifestPlugin } = require(
   path.join(directory, 'compiler-manifest.cjs'),
 );
 
+/**
+ * @typedef {{runtimeVersion:string,compilerVersion:string}} Versions
+ * @typedef {{target:string, plugins?: {options:Record<string,unknown>}[]}} Config
+ * @typedef {(config:Config, context:{environment:{name:string}})=>void} Modify
+ * @param {Versions} versions
+ * @param {(candidate:Versions)=>void} validateManifest
+ */
 function emitManifest(versions, validateManifest) {
   const emitted = new Map();
   const hash = 'actual-native-compilation';
@@ -25,6 +33,7 @@ function emitManifest(versions, validateManifest) {
     protocolVersion: 1,
     buildId: 'source-build-identity',
   };
+  /** @param {string} value */
   const source = value => ({
     source: () => value,
     buffer: () => Buffer.from(value),
@@ -36,6 +45,7 @@ function emitManifest(versions, validateManifest) {
     // Ordinary application control: no Module Federation container entries.
     entries: new Map(),
     entrypoints: new Map([['main', { chunks: [chunk] }]]),
+    /** @param {string} file */
     getAsset(file) {
       return {
         source: source(
@@ -45,11 +55,13 @@ function emitManifest(versions, validateManifest) {
         ),
       };
     },
+    /** @param {string} file @param {{source:()=>string}} asset */
     emitAsset(file, asset) {
       emitted.set(file, JSON.parse(asset.source()));
     },
     hooks: {
       processAssets: {
+        /** @param {unknown} _options @param {()=>void} callback */
         tap(_options, callback) {
           callback();
         },
@@ -61,6 +73,7 @@ function emitManifest(versions, validateManifest) {
     emitClientManifest: true,
     root: workspace,
     rendererIdentities: () => ({ main: identity }),
+    /** @param {string} name */
     manifestFilename: name => `${name}.json`,
     validateManifest,
   });
@@ -69,6 +82,7 @@ function emitManifest(versions, validateManifest) {
     hooks: {
       normalModuleFactory: { tap() {} },
       thisCompilation: {
+        /** @param {string} _name @param {(input:typeof compilation)=>void} callback */
         tap(_name, callback) {
           callback(compilation);
         },
@@ -78,6 +92,7 @@ function emitManifest(versions, validateManifest) {
       Compilation: { PROCESS_ASSETS_STAGE_REPORT: 0 },
       sources: {
         RawSource: class {
+          /** @param {string} value */
           constructor(value) {
             this.value = value;
           }
@@ -90,6 +105,41 @@ function emitManifest(versions, validateManifest) {
   });
   return emitted.get('main.json');
 }
+
+test('native inspection requires the checker’s actual tsrs and Effect compiler versions', () => {
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(adapter, 'package.json'), 'utf8'),
+  );
+  const cli = path.resolve(adapter, manifest.bin['octane-tsc']);
+  const api = path.join(adapter, 'src/typecheck.ts');
+  for (const name of ['tsrs', '@effect/tsgo']) {
+    assert.throws(
+      () =>
+        admissionCompiler(require, cli, api, {
+          ...manifest.dependencies,
+          [name]: '0.0.0',
+        }),
+      error =>
+        error instanceof assert.AssertionError &&
+        error.message.startsWith(
+          `Wrong installed ${name} version for the Octane checker`,
+        ),
+    );
+  }
+  const compiler = admissionCompiler(require, cli, api, manifest.dependencies);
+  assert.equal(compiler.typescriptVersion, admissionTuple.typescript);
+  assert.equal(
+    compiler.tsrsManifest,
+    fs.realpathSync(require.resolve('tsrs/package.json')),
+  );
+  assert.equal(compiler.sync.API, require('tsrs/sync').API);
+  assert.equal(
+    compiler.ast.isImportDeclaration,
+    require('tsrs/ast').isImportDeclaration,
+  );
+  assert.equal(compiler.fs.serverFS, require('tsrs/fs').serverFS);
+  assert.ok(fs.statSync(compiler.tsserverPath).isFile());
+});
 
 test('the owning manifest producer forwards selected SDK versions', () => {
   for (const versions of [
@@ -119,7 +169,7 @@ test('a stale SDK version is rejected before the manifest is emitted', () => {
 test('the factory binds canonical versions only to its owning manifest plugin', async () => {
   const rsbuild = path.dirname(require.resolve('@rsbuild/core/package.json'));
   const { createJiti } = await import(
-    pathToFileURL(path.join(rsbuild, 'compiled/jiti/lib/jiti.mjs'))
+    pathToFileURL(path.join(rsbuild, 'compiled/jiti/lib/jiti.mjs')).href
   );
   const jiti = createJiti(import.meta.url, {
     tryNative: false,
@@ -140,22 +190,25 @@ test('the factory binds canonical versions only to its owning manifest plugin', 
     rendererIdentities: () => ({}),
     workerEnvironmentName: 'workerSSR',
   });
-  let config;
+  /** @type {Config} */
+  const config = { target: 'web' };
   compiler.setup({
     context: { rootPath: adapter },
     modifyRsbuildConfig() {},
+    /** @param {Modify} callback */
     modifyRspackConfig(callback) {
-      config = { target: 'web' };
       callback(config, { environment: { name: 'client' } });
     },
   });
+  assert.ok(config.plugins);
   assert.equal(config.plugins.length, 2);
   const native = config.plugins[0];
   const manifest = config.plugins[1];
+  assert.ok(native && manifest);
   assert.equal(Object.hasOwn(native.options, 'runtimeVersion'), false);
   assert.equal(Object.hasOwn(native.options, 'compilerVersion'), false);
-  assert.equal(manifest.options.runtimeVersion, OCTANE_RUNTIME_VERSION);
-  assert.equal(manifest.options.compilerVersion, OCTANE_COMPILER_VERSION);
+  assert.equal(manifest.options['runtimeVersion'], OCTANE_RUNTIME_VERSION);
+  assert.equal(manifest.options['compilerVersion'], OCTANE_COMPILER_VERSION);
 });
 
 test('the factory uses the application compiler rather than the SDK compiler', async t => {
@@ -173,20 +226,23 @@ exports.OctaneRspackPlugin = class ApplicationCompiler {
   );
   const rsbuild = path.dirname(require.resolve('@rsbuild/core/package.json'));
   const { createJiti } = await import(
-    pathToFileURL(path.join(rsbuild, 'compiled/jiti/lib/jiti.mjs'))
+    pathToFileURL(path.join(rsbuild, 'compiled/jiti/lib/jiti.mjs')).href
   );
   const { createOctaneCompilerPlugin } = await createJiti(import.meta.url, {
     tryNative: false,
   }).import(path.join(directory, 'compiler.ts'));
-  let config;
+  /** @type {Config} */
+  const config = { target: 'web' };
   createOctaneCompilerPlugin({ rendererIdentities: () => ({}) }).setup({
     context: { rootPath: root },
     modifyRsbuildConfig() {},
+    /** @param {Modify} callback */
     modifyRspackConfig(callback) {
-      config = { target: 'web' };
       callback(config, { environment: { name: 'client' } });
     },
   });
-  assert.equal(config.plugins[0].constructor.name, 'ApplicationCompiler');
-  assert.equal(config.plugins[0].options.root, root);
+  const application = config.plugins?.[0];
+  assert.ok(application);
+  assert.equal(application.constructor.name, 'ApplicationCompiler');
+  assert.equal(application.options['root'], root);
 });

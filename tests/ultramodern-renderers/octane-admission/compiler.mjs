@@ -8,21 +8,22 @@ import { isMainThread } from 'node:worker_threads';
 
 const root = process.cwd();
 const workspace = process.argv[2];
-const cliObservation = Boolean(
-  process.env.ULTRAMODERN_OCTANE_OBSERVER_CONSUMER,
-);
+const consumer = process.env['ULTRAMODERN_OCTANE_OBSERVER_CONSUMER'];
+const cliObservation = Boolean(consumer);
 if (!cliObservation)
   assert.ok(workspace, 'Pass the actual UltraModern owning worktree path.');
-const installedConsumer = process.env.ULTRAMODERN_OCTANE_OBSERVER_CONSUMER
-  ? path.resolve(process.env.ULTRAMODERN_OCTANE_OBSERVER_CONSUMER)
-  : process.argv[3]
-    ? path.resolve(process.argv[3])
+const consumerPath = cliObservation ? consumer : process.argv[3];
+const installedConsumer =
+  consumerPath !== undefined && consumerPath !== ''
+    ? path.resolve(consumerPath)
     : undefined;
-const consumerRequire = installedConsumer
-  ? createRequire(path.join(installedConsumer, 'package.json'))
-  : createRequire(import.meta.url);
+const consumerRequire =
+  installedConsumer !== undefined
+    ? createRequire(path.join(installedConsumer, 'package.json'))
+    : createRequire(import.meta.url);
+/** @type {string|undefined} */
 let sdkDependency;
-if (installedConsumer) {
+if (installedConsumer !== undefined) {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(installedConsumer, 'package.json'), 'utf8'),
   );
@@ -42,27 +43,41 @@ if (installedConsumer) {
   );
   [sdkDependency] = owners;
 }
-const sdkEntry = installedConsumer
-  ? consumerRequire.resolve(`${sdkDependency}/rsbuild`)
-  : undefined;
-const providerRequire = sdkEntry ? createRequire(sdkEntry) : consumerRequire;
+const sdkEntry =
+  installedConsumer !== undefined
+    ? consumerRequire.resolve(`${sdkDependency}/rsbuild`)
+    : undefined;
+const providerRequire =
+  sdkEntry !== undefined ? createRequire(sdkEntry) : consumerRequire;
 const octaneProvider = providerRequire.resolve('@octanejs/rspack-plugin');
 const rsbuildProvider = providerRequire.resolve('@rsbuild/core');
 const { getOctaneRspackBuildInfo, inferRspackEnvironment } = await import(
-  pathToFileURL(octaneProvider)
+  pathToFileURL(octaneProvider).href
 );
-const { createRsbuild } = await import(pathToFileURL(rsbuildProvider));
+const { createRsbuild } = await import(pathToFileURL(rsbuildProvider).href);
 const observationFile = path.resolve(
-  process.env.ULTRAMODERN_OCTANE_OBSERVER_OUTPUT ??
+  process.env['ULTRAMODERN_OCTANE_OBSERVER_OUTPUT'] ??
     process.argv[4] ??
     path.join(root, 'plain-tsx-compiler-observation.json'),
 );
+/**
+ * @typedef {{identifier():string, resource?:string, modules?:Iterable<GraphModule>, originalSource():{buffer():Buffer}|null, buildInfo?:{octane?:unknown}, loaders?:{loader:string, options?:{root?:unknown,environment?:unknown,transpile?:unknown}}[]}} GraphModule
+ * @typedef {{modules:Iterable<GraphModule>,hash?:string,chunkGraph:{getModuleChunksIterable(module:GraphModule):Iterable<{files:Iterable<string>}>},hooks:{processAssets:{tap(options:{name:string,stage:number},callback:()=>void):void}}}} Compilation
+ * @typedef {{options:{name?:string,target:unknown},context:string,webpack:{Compilation:{PROCESS_ASSETS_STAGE_REPORT:number}},hooks:{thisCompilation:{tap(name:string,callback:(compilation:Compilation)=>void):void}}}} Compiler
+ * @typedef {{topLevelIndex:number,parent:string|null,identifier:string,resource:string|null,loaders:unknown,native:{transformKind:string}|null,rawOctaneBuildInfo:unknown,buildInfoKeys:string[],emittedSourceSha256:string|null,ownAssets:string[],inheritedAssets:string[],assets:string[],children:string[]}} Row
+ * @typedef {{compilation:Compilation}} BuildStats
+ * @typedef {{resource:string,transformKind:string,assets:string[]}} ManifestSource
+ * @param {Buffer} bytes
+ */
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+/** @type {string[]} */
 let moduleIdentifiers = [];
+/** @type {{environment:string,compilerContext:string,compilationName:string|null,compilationHash:string|null,moduleCount:number,nativeRows:number,rows:Row[]}[]} */
 const compilerObservations = [];
 
 function createRspackCompilerObserver() {
   return {
+    /** @param {Compiler} compiler */
     apply(compiler) {
       compiler.hooks.thisCompilation.tap(
         'admission:plain-tsx-observation',
@@ -73,7 +88,9 @@ function createRspackCompilerObserver() {
               stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_REPORT,
             },
             () => {
+              /** @type {Row[]} */
               const rows = [];
+              /** @param {GraphModule} module @param {number} topLevelIndex @param {string|null} parent @param {string[]} inherited */
               const visit = (module, topLevelIndex, parent, inherited = []) => {
                 const chunks = [
                   ...compilation.chunkGraph.getModuleChunksIterable(module),
@@ -100,7 +117,8 @@ function createRspackCompilerObserver() {
                   native: native ?? null,
                   rawOctaneBuildInfo: buildInfo.octane ?? null,
                   buildInfoKeys: Object.keys(buildInfo).sort(),
-                  emittedSourceSha256: source ? digest(source.buffer()) : null,
+                  emittedSourceSha256:
+                    source != null ? digest(source.buffer()) : null,
                   ownAssets,
                   inheritedAssets: inherited,
                   assets,
@@ -146,15 +164,17 @@ function createRspackCompilerObserver() {
 function createCompilerObservationPlugin() {
   return {
     name: 'admission:compiled-closure',
+    /** @param {{modifyRspackConfig(callback:(config:{plugins?:unknown[]})=>void):void,onAfterBuild(callback:(input:{stats:BuildStats|{stats:BuildStats[]}})=>void):void}} api */
     setup(api) {
       api.modifyRspackConfig(config => {
         config.plugins ??= [];
         config.plugins.push(createRspackCompilerObserver());
       });
       api.onAfterBuild(({ stats }) => {
-        const compilations = stats.stats
-          ? stats.stats.map(item => item.compilation)
-          : [stats.compilation];
+        const compilations =
+          'stats' in stats
+            ? stats.stats.map(item => item.compilation)
+            : [stats.compilation];
         moduleIdentifiers = compilations.flatMap(compilation =>
           [...compilation.modules].map(module => module.identifier()),
         );
@@ -164,7 +184,7 @@ function createCompilerObservationPlugin() {
 }
 
 async function main() {
-  if (installedConsumer) {
+  if (installedConsumer !== undefined) {
     const rspackRequire = createRequire(rsbuildProvider);
     const rspackManifest = JSON.parse(
       fs.readFileSync(
@@ -177,7 +197,8 @@ async function main() {
       '2.2.8',
       'The public failure requires its actual selected Rspack provider.',
     );
-    const sdkNamespace = await import(pathToFileURL(sdkEntry));
+    assert.ok(sdkEntry);
+    const sdkNamespace = await import(pathToFileURL(sdkEntry).href);
     const resolveUltramodernRsbuildConfig =
       sdkNamespace.resolveUltramodernRsbuildConfig ??
       sdkNamespace.default?.resolveUltramodernRsbuildConfig;
@@ -211,11 +232,13 @@ async function main() {
     await observed.build();
     return;
   }
+  assert.ok(workspace);
   const rsbuildDirectory = path.dirname(
     providerRequire.resolve('@rsbuild/core/package.json'),
   );
   const { createJiti } = await import(
     pathToFileURL(path.join(rsbuildDirectory, 'compiled/jiti/lib/jiti.mjs'))
+      .href
   );
   // This admission lane probes owning source; packed acceptance uses shipped exports.
   const jiti = createJiti(import.meta.url, {
@@ -331,9 +354,11 @@ void mountOctaneApplication({
     'The genuine single-entry plain component must later inherit its concatenated parent asset.',
   );
   assert.ok(standalonePlain.topLevelIndex < concatenatedPlain.topLevelIndex);
+  assert.ok(standalonePlain.native);
   assert.equal(standalonePlain.native.transformKind, 'compile');
   const singlePlainSources = singleManifest.sourceModules.filter(
-    source => source.resource === 'src/PlainApp.tsx',
+    /** @param {ManifestSource} source */ source =>
+      source.resource === 'src/PlainApp.tsx',
   );
   assert.equal(
     singlePlainSources.length,
@@ -443,7 +468,7 @@ void mountOctaneApplication({
   assert.ok(plainManifest, 'Missing plain TSX component manifest.');
   assert.ok(
     plainManifest.sourceModules.some(
-      source =>
+      /** @param {ManifestSource} source */ source =>
         source.resource === 'src/PlainApp.tsx' &&
         source.transformKind === 'compile' &&
         source.assets.length > 0,
@@ -452,8 +477,9 @@ void mountOctaneApplication({
   );
   assert.ok(
     manifests.some(manifest =>
-      manifest.sourceModules.some(source =>
-        /tanstack-router.*\.tsrx/u.test(source.resource),
+      manifest.sourceModules.some(
+        /** @param {ManifestSource} source */ source =>
+          /tanstack-router.*\.tsrx/u.test(source.resource),
       ),
     ),
   );
@@ -483,7 +509,8 @@ void mountOctaneApplication({
         path.join(negative, `${name}.tsx`),
         `import Card from ${JSON.stringify(request)}; console.log(Card);\n`,
       );
-    for (const [name, extension, expected] of [
+    /** @type {[string,string,RegExp][]} */
+    const cases = [
       ['svg', 'ts', /unsupported-renderer-capability.*SVG/u],
       [
         'jsx',
@@ -495,7 +522,8 @@ void mountOctaneApplication({
         'tsx',
         /unsupported-renderer-capability.*\.jsx source:.*Card\.jsx/u,
       ],
-    ]) {
+    ];
+    for (const [name, extension, expected] of cases) {
       for (const target of ['web', 'node']) {
         let diagnostic = '';
         let compilationEnvironment;
@@ -504,7 +532,7 @@ void mountOctaneApplication({
           rsbuildConfig: {
             plugins: [
               createOctaneCompilerPlugin({
-                rendererIdentities: () => ({ client: identities.client }),
+                rendererIdentities: () => ({ client: identities['client'] }),
               }),
             ],
             source: {
@@ -518,6 +546,7 @@ void mountOctaneApplication({
               rspack: {
                 plugins: [
                   {
+                    /** @param {{options:{target:unknown},hooks:{done:{tap(name:string,callback:(stats:{toJson(options:{all:boolean,errors:boolean}):{errors:{message:string}[]}})=>void):void}}}} compiler */
                     apply(compiler) {
                       compiler.hooks.done.tap(
                         'admission:rejected-compiler-diagnostic',
@@ -551,11 +580,12 @@ void mountOctaneApplication({
   } finally {
     fs.rmSync(negative, { recursive: true, force: true });
   }
+  assert.ok(identities['client']);
   const evidence = {
     actualNativeCompiler: true,
     sourceAndAssetDigests: true,
     nativeBuildIdentity: nativeBuild.buildId,
-    distinctSharedBuildIdentity: identities.client.buildId,
+    distinctSharedBuildIdentity: identities['client'].buildId,
     rawNativeRouterCompiled: true,
     plainTsxAuthenticated: true,
     concatenatedPlainTsxAuthenticated: true,
@@ -581,7 +611,7 @@ void mountOctaneApplication({
 if (cliObservation) {
   if (isMainThread) {
     assert.ok(
-      process.env.ULTRAMODERN_OCTANE_OBSERVER_OUTPUT,
+      process.env['ULTRAMODERN_OCTANE_OBSERVER_OUTPUT'],
       'Actual CLI observation requires an explicitly owned output path.',
     );
     const rspackRequire = createRequire(rsbuildProvider);
@@ -598,6 +628,7 @@ if (cliObservation) {
     const originalRun = Compiler.prototype.run;
     const observedCompilers = new WeakSet();
     const rspackObserver = createRspackCompilerObserver();
+    /** @this {Compiler} @param {...unknown} args */
     Compiler.prototype.run = function (...args) {
       if (!observedCompilers.has(this)) {
         observedCompilers.add(this);

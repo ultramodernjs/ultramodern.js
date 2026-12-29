@@ -79,7 +79,7 @@ describe('Cloudflare worker route data', () => {
         'index/cloudflare-worker-route-data.js',
       );
 
-      expect(environments.workerSSR?.source?.entry).toEqual({
+      expect(environments['workerSSR']?.source?.entry).toEqual({
         index: ['./src/index.server.jsx'],
         'index-server-loaders': [routeDataModule],
       });

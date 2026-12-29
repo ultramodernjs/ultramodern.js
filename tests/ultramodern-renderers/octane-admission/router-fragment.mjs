@@ -5,12 +5,32 @@ import fs from 'node:fs';
 import { builtinModules, createRequire, Module } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { validateAdmissionPackages } from './native-artifact.mjs';
+import {
+  admissionCompiler,
+  validateAdmissionPackages,
+} from './native-artifact.mjs';
+
+/**
+ * @typedef {{from:string,specifier:string,realpath:string}} NativeResolution
+ * @typedef {{resource?:string,externalType?:string,request?:unknown,modules?:Iterable<CompiledModule>}} CompiledModule
+ * @typedef {{hash?:string|null,hasErrors():boolean,toString(options:{all:false,errors:true,errorDetails:true}):string,compilation:{modules:Iterable<CompiledModule>}}} CompilationStats
+ * @typedef {CompilationStats & {compilation:{assets:{'octane-client-build.json':{source():string}}}}} ClientStats
+ * @typedef {{mounts:number,cleanups:number}} LifecycleCounts
+ * @typedef {{leaf:LifecycleCounts,sibling:LifecycleCounts}} Lifecycle
+ * @typedef {{retainedMain:boolean,retainedHome:boolean,retainedTitle:boolean,routerPathname?:string,pathname:string,loadCalls:number,calls:string[],roots:number}} Observation
+ * @typedef {{inspect():Observation,start():Promise<Observation>,negativeStartup(kind:string):Promise<{kind:string,error:string,authoredImports:number,retainedMain:boolean,unchangedDom:boolean}>,duplicateNativeBridge():Observation & {error:string,retainedIngress:boolean,retainedSelectionRegistration:boolean},dispose():{nodes:number,lifecycle:Lifecycle}}} FragmentFixture
+ * @typedef {typeof globalThis & {__fragment:FragmentFixture,fragmentDocumentSentinel:string,fragmentLifecycle:Lifecycle}} FragmentWindow
+ * @typedef {{calls:string[],cleanups:number,completion:string,html:string}} ServerResult
+ * @typedef {import('@rsbuild/core').RsbuildDevServer} DevServer
+ * @typedef {'closed'|'failed'|'not-created'} Closure
+ */
 
 // This driver admits the installed native pair with the owning framework's
 // Element-fragment source contract. It is separate from packed/generated proof.
 const root = fs.realpathSync(process.cwd());
-const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
+const manifest = JSON.parse(
+  fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
+);
 const strictOnly = process.argv.includes('--strict-only');
 const prepareSourceHost = process.argv.includes('--prepare-source-host');
 const sourceHostArgument = process.argv
@@ -33,21 +53,34 @@ const packages = await validateAdmissionPackages({
 });
 assert.ok(packages.nativeArtifact?.installedBytesVerified);
 assert.ok(packages.nativeRouterArtifact?.installedBytesVerified);
-const { rspack } = await import(pathToFileURL(require.resolve('@rspack/core')));
+const routerReceipt = packages.nativeRouterArtifact;
+const nativeProvenanceSha256 =
+  'provenanceSha256' in packages.nativeArtifact
+    ? packages.nativeArtifact.provenanceSha256
+    : undefined;
+const routerProvenanceSha256 =
+  'provenanceSha256' in routerReceipt
+    ? routerReceipt.provenanceSha256
+    : undefined;
+const { rspack } = await import(
+  pathToFileURL(require.resolve('@rspack/core')).href
+);
 const { OctaneRspackPlugin } = await import(
-  pathToFileURL(require.resolve('@octanejs/rspack-plugin'))
+  pathToFileURL(require.resolve('@octanejs/rspack-plugin')).href
 );
+/** @type {typeof import('@rsbuild/core')} */
 const { createRsbuild } = await import(
-  pathToFileURL(require.resolve('@rsbuild/core'))
+  pathToFileURL(require.resolve('@rsbuild/core')).href
 );
-const { chromium } = require('playwright-core');
+/** @type {Pick<typeof import('playwright'), 'chromium'>} */
+const { chromium } = require(require.resolve('playwright-core'));
 const originalAdapter = path.join(
   workspace,
   'packages/runtime/renderer-octane',
 );
 const originalCore = path.join(workspace, 'packages/runtime/renderer-core');
 const requiresDeclaredSeroval = JSON.parse(
-  fs.readFileSync(path.join(originalCore, 'package.json')),
+  fs.readFileSync(path.join(originalCore, 'package.json'), 'utf8'),
 ).dependencies.seroval;
 assert.match(requiresDeclaredSeroval, /^\d+\.\d+\.\d+$/u);
 const originalSource = path.join(root, 'router-fragment-fixture');
@@ -65,6 +98,7 @@ assert.ok(
   fs.existsSync(originalSource),
   'Copy the authored router-fragment fixtures.',
 );
+/** @param {string} file */
 const digestFile = file =>
   createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const authoredInputs = [
@@ -83,7 +117,9 @@ const strictConfigInput = {
   file: 'router-fragment-fixture/tsconfig.json',
   sha256: digestFile(path.join(originalSource, 'tsconfig.json')),
 };
+/** @type {Map<string,string>} */
 const frameworkSnapshot = new Map();
+/** @param {string} directory */
 function snapshot(directory) {
   for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
     const file = path.join(directory, item.name);
@@ -92,6 +128,7 @@ function snapshot(directory) {
     else assert.fail(`Authored source contains a special file: ${file}`);
   }
 }
+/** @param {string} directory @returns {string[]} */
 function sourceFileSet(directory, relative = '') {
   return fs
     .readdirSync(path.join(directory, relative), { withFileTypes: true })
@@ -112,7 +149,11 @@ const frameworkManifests = [originalAdapter, originalCore].map(directory => ({
   file: path.relative(workspace, path.join(directory, 'package.json')),
   sha256: digestFile(path.join(directory, 'package.json')),
 }));
+/** @type {Map<string,string>} */
 const frameworkModules = new Map();
+const coreManifest = frameworkManifests[1];
+assert.ok(coreManifest);
+const coreManifestSha256 = coreManifest.sha256;
 
 if (prepareSourceHost) {
   assert.deepEqual(
@@ -177,7 +218,7 @@ if (prepareSourceHost) {
     }
     assert.equal(
       digestFile(path.join(sourceHost, 'core-package/package.json')),
-      frameworkManifests[1].sha256,
+      coreManifestSha256,
     );
     for (const input of frameworkManifests)
       assert.equal(digestFile(path.join(workspace, input.file)), input.sha256);
@@ -229,16 +270,19 @@ if (prepareSourceHost) {
   const core = fs.realpathSync(
     path.join(sourceHost, 'node_modules/@modern-js/renderer-core'),
   );
-  for (const [original, staged] of [
+  /** @type {[string,string][]} */
+  const stagedPairs = [
     [originalAdapter, adapter],
     [originalCore, path.join(sourceHost, 'core-package')],
     [originalCore, core],
-  ])
+  ];
+  for (const [original, staged] of stagedPairs)
     assert.deepEqual(
       sourceFileSet(path.join(staged, 'src')),
       sourceFileSet(path.join(original, 'src')),
       `Staged authored source file set differs: ${staged}`,
     );
+  /** @type {Map<string,string>} */
   const stagedOrigins = new Map();
   for (const [file, sha256] of frameworkSnapshot) {
     const packageRoot = file.startsWith(`${originalAdapter}${path.sep}`)
@@ -279,12 +323,9 @@ if (prepareSourceHost) {
     );
   assert.equal(
     digestFile(path.join(sourceHost, 'core-package/package.json')),
-    frameworkManifests[1].sha256,
+    coreManifestSha256,
   );
-  assert.equal(
-    digestFile(path.join(core, 'package.json')),
-    frameworkManifests[1].sha256,
-  );
+  assert.equal(digestFile(path.join(core, 'package.json')), coreManifestSha256);
   const coreRequire = createRequire(path.join(core, 'package.json'));
   const serovalEntry = fs.realpathSync(coreRequire.resolve('seroval'));
   let serovalRoot = path.dirname(serovalEntry);
@@ -293,13 +334,14 @@ if (prepareSourceHost) {
     serovalRoot = path.dirname(serovalRoot);
   }
   const serovalManifest = JSON.parse(
-    fs.readFileSync(path.join(serovalRoot, 'package.json')),
+    fs.readFileSync(path.join(serovalRoot, 'package.json'), 'utf8'),
   );
   assert.equal(serovalManifest.name, 'seroval');
   assert.equal(serovalManifest.version, requiresDeclaredSeroval);
   assert.ok(
     serovalRoot.startsWith(`${sourceHost}${path.sep}node_modules${path.sep}`),
   );
+  /** @type {NativeResolution[]} */
   const nativeImportResolution = [];
   for (const from of [
     path.join(adapter, 'src/client.ts'),
@@ -357,17 +399,19 @@ if (prepareSourceHost) {
     },
     nativeImportResolution,
   };
+  /** @param {Map<string,string>} files */
   const owningModuleEvidence = files =>
     [...files]
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([file, sha256]) => ({
-        file: path.relative(workspace, file),
-        sha256,
-        stagedFile: path.relative(
-          sourceHost,
-          [...stagedOrigins].find(([, origin]) => origin === file)[0],
-        ),
-      }));
+      .map(([file, sha256]) => {
+        const staged = [...stagedOrigins].find(([, origin]) => origin === file);
+        assert.ok(staged);
+        return {
+          file: path.relative(workspace, file),
+          sha256,
+          stagedFile: path.relative(sourceHost, staged[0]),
+        };
+      });
   function recheckSourceHost() {
     for (const [stagedFile, originalFile] of stagedOrigins) {
       const sha256 = frameworkSnapshot.get(originalFile);
@@ -388,11 +432,11 @@ if (prepareSourceHost) {
       assert.equal(digestFile(path.join(workspace, input.file)), input.sha256);
     assert.equal(
       digestFile(path.join(core, 'package.json')),
-      frameworkManifests[1].sha256,
+      coreManifestSha256,
     );
     assert.equal(
       digestFile(path.join(sourceHost, 'core-package/package.json')),
-      frameworkManifests[1].sha256,
+      coreManifestSha256,
     );
     for (const [file, sha256] of frameworkSnapshot) {
       if (file.startsWith(`${originalCore}${path.sep}`))
@@ -423,6 +467,7 @@ if (prepareSourceHost) {
   }
 
   try {
+    /** @param {string} file @param {string} names */
     const sourceExport = (file, names) =>
       `export { ${names} } from ${JSON.stringify(file)};\n`;
     fs.writeFileSync(
@@ -458,10 +503,10 @@ if (prepareSourceHost) {
 
     async function runStrictAdmission() {
       const config = JSON.parse(
-        fs.readFileSync(path.join(source, 'tsconfig.json')),
+        fs.readFileSync(path.join(source, 'tsconfig.json'), 'utf8'),
       );
       const canonical = JSON.parse(
-        fs.readFileSync(path.join(root, 'tsconfig.json')),
+        fs.readFileSync(path.join(root, 'tsconfig.json'), 'utf8'),
       );
       assert.deepEqual(
         config.compilerOptions,
@@ -491,7 +536,9 @@ if (prepareSourceHost) {
         checkerRoot.startsWith(`${root}${path.sep}node_modules${path.sep}`),
         'The canonical Octane checker must belong to the installed consumer.',
       );
-      const checkerManifest = JSON.parse(fs.readFileSync(checkerManifestFile));
+      const checkerManifest = JSON.parse(
+        fs.readFileSync(checkerManifestFile, 'utf8'),
+      );
       assert.equal(checkerManifest.name, '@modern-js/renderer-octane');
       const checkerBin = checkerManifest.bin?.['octane-tsc'];
       assert.equal(typeof checkerBin, 'string');
@@ -501,22 +548,20 @@ if (prepareSourceHost) {
       );
       for (const file of [checker, checkerEntry])
         assert.ok(file.startsWith(`${checkerRoot}${path.sep}`));
-      const typescriptEntry = fs.realpathSync(require.resolve('typescript'));
-      for (const file of [checker, checkerEntry])
-        assert.equal(
-          fs.realpathSync(createRequire(file).resolve('typescript')),
-          typescriptEntry,
-          'The checker and admission API must share the installed native TypeScript.',
-        );
-      assert.equal(
-        require('typescript').version,
-        checkerManifest.dependencies.typescript,
+      const compiler = admissionCompiler(
+        require,
+        checker,
+        checkerEntry,
+        checkerManifest.dependencies,
       );
-      const [{ checkOctaneProject }, { API }, ts] = await Promise.all([
-        import(pathToFileURL(checkerEntry)),
-        import(pathToFileURL(require.resolve('typescript/unstable/sync'))),
-        import(pathToFileURL(require.resolve('typescript/unstable/ast'))),
-      ]);
+      /** @type {typeof import('@modern-js/renderer-octane/typecheck')} */
+      const { checkOctaneProject } = await import(
+        pathToFileURL(checkerEntry).href
+      );
+      const {
+        ast: ts,
+        sync: { API },
+      } = compiler;
       assert.equal(typeof checkOctaneProject, 'function');
       const command = {
         executable: fs.realpathSync(process.execPath),
@@ -533,26 +578,25 @@ if (prepareSourceHost) {
       };
       let result;
       let checkedConfigSha256;
+      /** @type {import('@modern-js/renderer-octane/typecheck').OctaneTypecheckResult} */
       let checked;
       let typeFiles;
+      /** @type {(NativeResolution & {packageId:{name:string,version:string,subModuleName:string},exportKey:string,packageExport:unknown,packageManifestSha256:string,resolution:'actual-native-program-module-symbol'})[]} */
       const nativeTypeImportResolution = [];
-      const api = new API({ cwd: root });
+      const api = new API({ cwd: root, tsserverPath: compiler.tsserverPath });
       try {
         fs.writeFileSync(checkedConfig, `${JSON.stringify(config, null, 2)}\n`);
         checkedConfigSha256 = digestFile(checkedConfig);
         checked = checkOctaneProject({ project: checkedConfig, cwd: root });
-        assert.equal(
-          checked.compilerVersion,
-          checkerManifest.dependencies.typescript,
-        );
+        assert.equal(checked.compilerVersion, compiler.typescriptVersion);
         result = spawnSync(command.executable, command.args, {
           cwd: root,
           encoding: 'utf8',
           timeout: 60_000,
         });
         const project = api
-          .updateSnapshot({ openProjects: [checkedConfig] })
-          .getProject(checkedConfig);
+          .createSnapshot({ openProjects: [checkedConfig] })
+          .getConfiguredProject(checkedConfig);
         assert.ok(project, 'The native API must load the checked fragment.');
         const program = project.program;
         assert.deepEqual(program.getCompilerOptions().customConditions, [
@@ -591,7 +635,7 @@ if (prepareSourceHost) {
             if (
               (!ts.isImportDeclaration(node) &&
                 !ts.isExportDeclaration(node)) ||
-              !node.moduleSpecifier ||
+              node.moduleSpecifier === undefined ||
               !ts.isStringLiteral(node.moduleSpecifier)
             )
               return;
@@ -603,7 +647,7 @@ if (prepareSourceHost) {
                     specifier.startsWith('@octanejs/tanstack-router/')
                   ? '@octanejs/tanstack-router'
                   : undefined;
-            if (!packageName) return;
+            if (packageName === undefined) return;
             const symbol = project.checker.getSymbolAtLocation(
               node.moduleSpecifier,
             );
@@ -611,7 +655,9 @@ if (prepareSourceHost) {
               ...new Set(
                 symbol?.declarations.flatMap(declaration => {
                   const selected = declaration.resolve(project);
-                  return selected ? [selected.getSourceFile().fileName] : [];
+                  return selected !== undefined
+                    ? [selected.getSourceFile().fileName]
+                    : [];
                 }) ?? [],
               ),
             ];
@@ -620,18 +666,20 @@ if (prepareSourceHost) {
               1,
               `Actual native import must select one module: ${file} -> ${specifier}`,
             );
-            const realpath = fs.realpathSync(declarations[0]);
+            const declarationFile = declarations[0];
+            assert.ok(declarationFile);
+            const realpath = fs.realpathSync(declarationFile);
             assert.ok(programFiles.has(realpath));
             assert.ok(
               realpath.startsWith(`${root}${path.sep}node_modules${path.sep}`),
               `Native type import escaped the consumer: ${file} -> ${specifier}`,
             );
-            const metadata = program.getSourceFileMetadata(declarations[0]);
+            const metadata = program.getSourceFileMetadata(declarationFile);
             assert.ok(metadata?.packageJsonDirectory);
             const packageRoot = fs.realpathSync(metadata.packageJsonDirectory);
             const packageManifestFile = path.join(packageRoot, 'package.json');
             const packageManifest = JSON.parse(
-              fs.readFileSync(packageManifestFile),
+              fs.readFileSync(packageManifestFile, 'utf8'),
             );
             assert.equal(packageManifest.name, packageName);
             const exportKey = `.${specifier.slice(packageName.length)}`;
@@ -685,14 +733,16 @@ if (prepareSourceHost) {
       const diagnostics = checked.diagnostics
         .filter(diagnostic => diagnostic.category === 'error')
         .map(diagnostic => ({
-          file: diagnostic.fileName
-            ? path.relative(root, diagnostic.fileName)
-            : '',
+          file:
+            diagnostic.fileName !== undefined && diagnostic.fileName.length > 0
+              ? path.relative(root, diagnostic.fileName)
+              : '',
           line: diagnostic.line,
           column: diagnostic.column,
           code: diagnostic.code,
           message: diagnostic.text,
         }));
+      /** @param {'code'|'file'} key */
       const counts = key =>
         Object.fromEntries(
           [
@@ -710,6 +760,7 @@ if (prepareSourceHost) {
         .sort()
         .map(file => {
           const origin = stagedOrigins.get(file);
+          assert.ok(origin);
           return {
             file: path.relative(workspace, origin),
             stagedFile: path.relative(sourceHost, file),
@@ -746,12 +797,16 @@ if (prepareSourceHost) {
         );
       const receipt = {
         passed:
-          result.status === 0 && !result.error && diagnostics.length === 0,
+          result.status === 0 &&
+          result.error === undefined &&
+          diagnostics.length === 0,
         qualifyingSourceStrictGate:
-          result.status === 0 && !result.error && diagnostics.length === 0,
+          result.status === 0 &&
+          result.error === undefined &&
+          diagnostics.length === 0,
         status: result.status,
         signal: result.signal,
-        failure: result.error ? String(result.error) : undefined,
+        failure: result.error !== undefined ? String(result.error) : undefined,
         independentNativeApplication: true,
         owningFrameworkSourceProbe: true,
         sourceHostEvidence,
@@ -767,7 +822,9 @@ if (prepareSourceHost) {
         },
         nodeDeclarationImportRoot: path.dirname(config.files[0]),
         nativeChecker: {
-          typescript: typescriptEntry,
+          typescript: compiler.typescriptEntry,
+          samePhysicalCompiler: compiler.tsrsManifest,
+          executable: compiler.tsserverPath,
           octaneTsc: checker,
           publicTypecheck: checkerEntry,
           compilerVersion: checked.compilerVersion,
@@ -791,14 +848,14 @@ if (prepareSourceHost) {
         strictConfigInput,
         immutableInputsRechecked: true,
         nativeRuntime: packages.nativeArtifact.version,
-        nativeRouter: packages.nativeRouterArtifact.version,
+        nativeRouter: routerReceipt.version,
         nativeArtifactSha256: packages.nativeArtifact.sha256,
-        nativeProvenanceSha256: packages.nativeArtifact.provenanceSha256,
-        routerArtifactSha256: packages.nativeRouterArtifact.sha256,
-        routerProvenanceSha256: packages.nativeRouterArtifact.provenanceSha256,
+        nativeProvenanceSha256,
+        routerArtifactSha256: routerReceipt.sha256,
+        routerProvenanceSha256,
         nativePublicDependencyURIs: {
           runtime: packages.nativeArtifact.dependencyURI,
-          router: packages.nativeRouterArtifact.dependencyURI,
+          router: routerReceipt.dependencyURI,
         },
         resourcesClosed: true,
         browserClosure: 'not-created',
@@ -836,7 +893,9 @@ if (prepareSourceHost) {
           { loader: 'builtin:swc-loader', options: { detectSyntax: 'auto' } },
         ],
       };
+      /** @type {{environment:'server'|'client',hash:string|null|undefined,nativeResources:number,reactRuntimeModules:boolean,privateNativeRealpaths:boolean,privateDependencyRealpaths:boolean,virtualDataModules:number,virtualDataSourceDigests:{carrier:string,uriSha256:string,sourceContentSha256:string}[],externalImports:{type:string|undefined,request:unknown}[]}[]} */
       const compiled = [];
+      /** @param {CompilationStats} stats @param {'server'|'client'} environment */
       function inspectCompilation(stats, environment) {
         assert.equal(
           stats.hasErrors(),
@@ -844,6 +903,7 @@ if (prepareSourceHost) {
           stats.toString({ all: false, errors: true, errorDetails: true }),
         );
         const modules = [...stats.compilation.modules].flatMap(module => {
+          /** @param {CompiledModule} current @returns {CompiledModule[]} */
           const visit = current => [
             current,
             ...[...(current.modules ?? [])].flatMap(visit),
@@ -852,9 +912,10 @@ if (prepareSourceHost) {
         });
         const resources = modules
           .map(module => module.resource)
-          .filter(Boolean);
+          .filter(resource => typeof resource === 'string')
+          .filter(resource => resource.length > 0);
         const externalImports = modules
-          .filter(module => module.externalType)
+          .filter(module => Boolean(module.externalType))
           .map(module => ({
             type: module.externalType,
             request: module.request,
@@ -866,7 +927,7 @@ if (prepareSourceHost) {
             `Compiled nonbuiltin external escaped dependency checks: ${JSON.stringify(external)}`,
           );
         const filesystemResources = resources.filter(resource => {
-          if (path.isAbsolute(resource.split('?')[0])) return true;
+          if (path.isAbsolute(resource.replace(/\?[\s\S]*$/u, ''))) return true;
           assert.ok(
             resource.startsWith('data:'),
             `Unexpected compiled resource identifier: ${resource}`,
@@ -879,9 +940,9 @@ if (prepareSourceHost) {
           ),
         );
         for (const resource of filesystemResources) {
-          const file = resource.split('?')[0];
+          const file = resource.replace(/\?[\s\S]*$/u, '');
           const original = stagedOrigins.get(fs.realpathSync(file));
-          if (!original) continue;
+          if (original === undefined) continue;
           const sha256 = frameworkSnapshot.get(original);
           assert.ok(sha256, `Framework source was not captured: ${file}`);
           assert.equal(
@@ -899,7 +960,7 @@ if (prepareSourceHost) {
           `${environment} has no native graph`,
         );
         for (const resource of dependencyResources) {
-          const actual = fs.realpathSync(resource.split('?')[0]);
+          const actual = fs.realpathSync(resource.replace(/\?[\s\S]*$/u, ''));
           assert.ok(
             actual.startsWith(`${root}${path.sep}node_modules${path.sep}`) ||
               actual.startsWith(
@@ -911,7 +972,7 @@ if (prepareSourceHost) {
         for (const resource of nativeResources)
           assert.ok(
             fs
-              .realpathSync(resource.split('?')[0])
+              .realpathSync(resource.replace(/\?[\s\S]*$/u, ''))
               .startsWith(`${root}${path.sep}node_modules${path.sep}`),
             `Native dependency escaped its single private owner: ${resource}`,
           );
@@ -953,9 +1014,12 @@ if (prepareSourceHost) {
         return evidence;
       }
 
+      /** @returns {Promise<{renderDocument(buildId:string):Promise<ServerResult>}>} */
       async function compileServer() {
+        /** @type {Map<string,Buffer>} */
         const files = new Map();
         const outputPath = path.join(output, 'server');
+        /** @type {{outputFileSystem:{writeFile(file:string,bytes:Uint8Array,callback:()=>void):void,mkdir(file:string,...args:[()=>void]|[object,()=>void]):void,stat(file:string,callback:(error:Error)=>void):void,readFile(file:string,callback:(error:Error|null,bytes?:Buffer)=>void):void,join:typeof path.join},run(callback:(error:Error|null,stats?:CompilationStats)=>void):void,close(callback:(error?:Error|null)=>void):void}} */
         const compiler = rspack({
           context: root,
           mode: 'development',
@@ -984,7 +1048,8 @@ if (prepareSourceHost) {
             callback();
           },
           mkdir(_file, ...args) {
-            args.at(-1)();
+            const done = args.length === 1 ? args[0] : args[1];
+            done();
           },
           stat(_file, callback) {
             callback(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
@@ -992,7 +1057,7 @@ if (prepareSourceHost) {
           readFile(file, callback) {
             const bytes = files.get(file);
             callback(
-              bytes
+              bytes !== undefined
                 ? null
                 : Object.assign(new Error('ENOENT'), { code: 'ENOENT' }),
               bytes,
@@ -1003,15 +1068,23 @@ if (prepareSourceHost) {
         try {
           const stats = await new Promise((accept, reject) =>
             compiler.run((error, stats) =>
-              error ? reject(error) : accept(stats),
+              error != null ? reject(error) : accept(stats),
             ),
           );
+          assert.ok(stats);
           inspectCompilation(stats, 'server');
+          /** @type {Map<string,Module>} */
           const modules = new Map();
+          /** @param {string} file @returns {NodeJS.Module["exports"]} */
           const load = file => {
-            if (modules.has(file)) return modules.get(file).exports;
+            const cached = modules.get(file);
+            if (cached !== undefined) return cached.exports;
             const entry = new Module(file);
             entry.filename = file;
+            assert.ok(
+              '_nodeModulePaths' in Module &&
+                typeof Module._nodeModulePaths === 'function',
+            );
             entry.paths = Module._nodeModulePaths(root);
             modules.set(file, entry);
             entry.require = function (specifier) {
@@ -1020,30 +1093,49 @@ if (prepareSourceHost) {
                 ? load(target)
                 : Module.prototype.require.call(this, specifier);
             };
-            entry._compile(files.get(file).toString(), file);
+            const bytes = files.get(file);
+            assert.ok(bytes);
+            assert.ok(
+              '_compile' in entry && typeof entry._compile === 'function',
+            );
+            entry._compile(bytes.toString(), file);
             return entry.exports;
           };
           return load(path.join(outputPath, 'server.cjs'));
         } finally {
           await new Promise((accept, reject) =>
-            compiler.close(error => (error ? reject(error) : accept())),
+            compiler.close(error =>
+              error != null ? reject(error) : accept(undefined),
+            ),
           );
         }
       }
 
+      /** @type {import('playwright').Browser|undefined} */
       let browser;
+      /** @type {Promise<import('playwright').Browser>|undefined} */
       let browserCreation;
+      /** @type {Promise<void>|undefined} */
       let browserClosure;
       let browserClosed = false;
+      /** @type {Awaited<ReturnType<DevServer['listen']>>|undefined} */
       let devServer;
+      /** @type {DevServer|undefined} */
       let createdServer;
+      /** @type {Promise<DevServer>|undefined} */
       let devCreation;
       let serverClosed = false;
+      /** @type {Error|undefined} */
       let interruption;
+      /** @type {unknown[]} */
       const nativeShutdownFailures = [];
+      /** @type {unknown} */
       let failure;
+      /** @type {ServerResult} */
       let serverResult;
+      /** @type {{accept:()=>void,reject:(reason:unknown)=>void}} */
       let initialCompile;
+      /** @type {Promise<void>} */
       const firstCompile = new Promise((accept, reject) => {
         initialCompile = { accept, reject };
       });
@@ -1053,21 +1145,24 @@ if (prepareSourceHost) {
       const sibling = path.join(source, 'Sibling.tsx');
       const originalLeaf = fs.readFileSync(leaf, 'utf8');
       const originalSibling = fs.readFileSync(sibling, 'utf8');
+      /** @type {{passed:boolean,owningFrameworkSourceFragmentPair:true,generatedFrameworkProof:false,packedFrameworkProof:false,nativeHydrationBuildId?:string,browserClosure?:Closure,serverClosure?:Closure,resourcesClosed?:boolean}} */
       const evidence = {
         passed: false,
         owningFrameworkSourceFragmentPair: true,
         generatedFrameworkProof: false,
         packedFrameworkProof: false,
       };
+      /** @type {string[]} */
       const errors = [];
       const checkpoint = () => {
-        if (interruption) throw interruption;
+        if (interruption !== undefined) throw interruption;
       };
       const closeBrowser = () => {
-        if (!browserCreation && !browser) return Promise.resolve();
+        if (browserCreation === undefined && browser === undefined)
+          return Promise.resolve();
         return (browserClosure ??= (async () => {
           await browserCreation?.catch(() => {});
-          if (browser) {
+          if (browser !== undefined) {
             await browser.close();
             browserClosed = true;
           }
@@ -1101,6 +1196,7 @@ if (prepareSourceHost) {
               port: 0,
               setup({ server }) {
                 server.middlewares.use(async (request, response, next) => {
+                  assert.ok(request.url);
                   if (
                     !['/', '/products/42'].includes(
                       new URL(request.url, 'http://native.test').pathname,
@@ -1140,6 +1236,7 @@ if (prepareSourceHost) {
             plugins: [
               {
                 name: 'admission:native-router-fragment',
+                /** @param {{modifyRspackConfig(callback:(config:{plugins:unknown[],module:{rules:unknown[]}})=>void):void,onDevCompileDone(callback:(event:{stats:ClientStats & {stats?:ClientStats[]},isFirstCompile:boolean})=>Promise<void>):void}} api */
                 setup(api) {
                   api.modifyRspackConfig(config => {
                     config.plugins.push(
@@ -1157,6 +1254,7 @@ if (prepareSourceHost) {
                       const current = stats.stats?.[0] ?? stats;
                       const compilation = inspectCompilation(current, 'client');
                       if (isFirstCompile) {
+                        /** @type {{buildId:string}} */
                         const nativeBuild = JSON.parse(
                           current.compilation.assets[
                             'octane-client-build.json'
@@ -1213,8 +1311,12 @@ if (prepareSourceHost) {
         page.on('console', message => {
           if (message.type() === 'error') errors.push(message.text());
         });
-        await page.goto(devServer.urls[0], { waitUntil: 'networkidle' });
-        await page.waitForFunction(() => Boolean(globalThis.__fragment));
+        const url = devServer.urls[0];
+        assert.ok(url);
+        await page.goto(url, { waitUntil: 'networkidle' });
+        await page.waitForFunction(() =>
+          Boolean(/** @type {FragmentWindow} */ (globalThis).__fragment),
+        );
         const negatives = [];
         for (const kind of [
           'renderer',
@@ -1225,7 +1327,10 @@ if (prepareSourceHost) {
         ]) {
           negatives.push(
             await page.evaluate(
-              kind => globalThis.__fragment.negativeStartup(kind),
+              kind =>
+                /** @type {FragmentWindow} */ (
+                  globalThis
+                ).__fragment.negativeStartup(kind),
               kind,
             ),
           );
@@ -1239,7 +1344,7 @@ if (prepareSourceHost) {
           ),
         );
         const initial = await page.evaluate(() =>
-          globalThis.__fragment.start(),
+          /** @type {FragmentWindow} */ (globalThis).__fragment.start(),
         );
         assert.deepEqual(initial, {
           retainedMain: true,
@@ -1253,17 +1358,23 @@ if (prepareSourceHost) {
         });
         negatives.push(
           await page.evaluate(() =>
-            globalThis.__fragment.negativeStartup('duplicate-framework-bridge'),
+            /** @type {FragmentWindow} */ (
+              globalThis
+            ).__fragment.negativeStartup('duplicate-framework-bridge'),
           ),
         );
+        const duplicateFramework = negatives.at(-1);
+        assert.ok(duplicateFramework);
         assert.match(
-          negatives.at(-1).error,
+          duplicateFramework.error,
           /signal bridge already owns this document/u,
         );
-        assert.equal(negatives.at(-1).authoredImports, 0);
-        assert.equal(negatives.at(-1).unchangedDom, true);
+        assert.equal(duplicateFramework.authoredImports, 0);
+        assert.equal(duplicateFramework.unchangedDom, true);
         const duplicateNative = await page.evaluate(() =>
-          globalThis.__fragment.duplicateNativeBridge(),
+          /** @type {FragmentWindow} */ (
+            globalThis
+          ).__fragment.duplicateNativeBridge(),
         );
         assert.match(duplicateNative.error, /already installed/u);
         assert.equal(duplicateNative.retainedIngress, true);
@@ -1272,9 +1383,12 @@ if (prepareSourceHost) {
         await page.getByTestId('root-count').click();
         await page.getByTestId('sibling').click();
         const documentState = await page.evaluate(() => {
-          globalThis.fragmentDocumentSentinel = crypto.randomUUID();
+          const pageWindow = /** @type {FragmentWindow} */ (globalThis);
+          pageWindow.fragmentDocumentSentinel = crypto
+            .getRandomValues(new Uint32Array(4))
+            .join('-');
           return {
-            sentinel: globalThis.fragmentDocumentSentinel,
+            sentinel: pageWindow.fragmentDocumentSentinel,
             timeOrigin: performance.timeOrigin,
           };
         });
@@ -1284,8 +1398,8 @@ if (prepareSourceHost) {
             .click();
           await page.waitForFunction(
             pathname =>
-              globalThis.__fragment.inspect().routerPathname === pathname &&
-              location.pathname === pathname,
+              /** @type {FragmentWindow} */ (globalThis).__fragment.inspect()
+                .routerPathname === pathname && location.pathname === pathname,
             pathname,
           );
           assert.equal(
@@ -1297,23 +1411,31 @@ if (prepareSourceHost) {
             'Sibling count: 1',
           );
           const state = await page.evaluate(() => ({
-            sentinel: globalThis.fragmentDocumentSentinel,
+            sentinel: /** @type {FragmentWindow} */ (globalThis)
+              .fragmentDocumentSentinel,
             timeOrigin: performance.timeOrigin,
           }));
           assert.deepEqual(state, documentState);
           assert.equal(
-            (await page.evaluate(() => globalThis.__fragment.inspect()))
-              .retainedMain,
+            (
+              await page.evaluate(() =>
+                /** @type {FragmentWindow} */ (globalThis).__fragment.inspect(),
+              )
+            ).retainedMain,
             true,
           );
         }
         assert.deepEqual(
-          (await page.evaluate(() => globalThis.__fragment.inspect())).calls,
+          (
+            await page.evaluate(() =>
+              /** @type {FragmentWindow} */ (globalThis).__fragment.inspect(),
+            )
+          ).calls,
           ['product'],
         );
         await page.getByTestId('leaf-count').click();
         const beforeHmr = await page.evaluate(
-          () => globalThis.fragmentLifecycle,
+          () => /** @type {FragmentWindow} */ (globalThis).fragmentLifecycle,
         );
         assert.deepEqual(beforeHmr, {
           leaf: { mounts: 2, cleanups: 1 },
@@ -1328,10 +1450,14 @@ if (prepareSourceHost) {
           .filter({ hasText: 'Leaf HMR: 1' })
           .waitFor();
         await page.waitForFunction(
-          () => globalThis.fragmentLifecycle.leaf.mounts === 3,
+          () =>
+            /** @type {FragmentWindow} */ (globalThis).fragmentLifecycle.leaf
+              .mounts === 3,
         );
         assert.deepEqual(
-          await page.evaluate(() => globalThis.fragmentLifecycle),
+          await page.evaluate(
+            () => /** @type {FragmentWindow} */ (globalThis).fragmentLifecycle,
+          ),
           {
             leaf: { mounts: 3, cleanups: 2 },
             sibling: { mounts: 1, cleanups: 0 },
@@ -1346,7 +1472,9 @@ if (prepareSourceHost) {
           .filter({ hasText: 'Sibling HMR: 1' })
           .waitFor();
         await page.waitForFunction(
-          () => globalThis.fragmentLifecycle.sibling.mounts === 2,
+          () =>
+            /** @type {FragmentWindow} */ (globalThis).fragmentLifecycle.sibling
+              .mounts === 2,
         );
         assert.equal(
           await page.getByTestId('leaf-count').innerText(),
@@ -1358,27 +1486,30 @@ if (prepareSourceHost) {
         );
         assert.deepEqual(
           await page.evaluate(() => ({
-            sentinel: globalThis.fragmentDocumentSentinel,
+            sentinel: /** @type {FragmentWindow} */ (globalThis)
+              .fragmentDocumentSentinel,
             timeOrigin: performance.timeOrigin,
           })),
           documentState,
         );
         const afterHmr = await page.evaluate(() =>
-          globalThis.__fragment.inspect(),
+          /** @type {FragmentWindow} */ (globalThis).__fragment.inspect(),
         );
         assert.equal(afterHmr.retainedMain, true);
         assert.equal(afterHmr.routerPathname, '/products/42');
         assert.equal(afterHmr.pathname, '/products/42');
         assert.equal(afterHmr.roots, 1);
         assert.deepEqual(
-          await page.evaluate(() => globalThis.fragmentLifecycle),
+          await page.evaluate(
+            () => /** @type {FragmentWindow} */ (globalThis).fragmentLifecycle,
+          ),
           {
             leaf: { mounts: 3, cleanups: 2 },
             sibling: { mounts: 2, cleanups: 1 },
           },
         );
         const disposed = await page.evaluate(() =>
-          globalThis.__fragment.dispose(),
+          /** @type {FragmentWindow} */ (globalThis).__fragment.dispose(),
         );
         assert.deepEqual(disposed, {
           nodes: 0,
@@ -1391,13 +1522,12 @@ if (prepareSourceHost) {
         Object.assign(evidence, {
           passed: true,
           nativeRuntime: packages.nativeArtifact.version,
-          nativeRouter: packages.nativeRouterArtifact.version,
+          nativeRouter: routerReceipt.version,
           publicArtifactBytesVerified: true,
           nativeArtifactSha256: packages.nativeArtifact.sha256,
-          nativeProvenanceSha256: packages.nativeArtifact.provenanceSha256,
-          routerArtifactSha256: packages.nativeRouterArtifact.sha256,
-          routerProvenanceSha256:
-            packages.nativeRouterArtifact.provenanceSha256,
+          nativeProvenanceSha256,
+          routerArtifactSha256: routerReceipt.sha256,
+          routerProvenanceSha256,
           nativeHmrBuildIdentityPolicy: 'initial-dev-session-snapshot',
           retainedSsrFragmentDom: true,
           retainedServerHead: true,
@@ -1435,7 +1565,7 @@ if (prepareSourceHost) {
           closeBrowser(),
           Promise.resolve().then(async () => {
             const server = devServer?.server ?? createdServer;
-            if (server) {
+            if (server !== undefined) {
               await server.close();
               serverClosed = true;
             }
@@ -1449,25 +1579,27 @@ if (prepareSourceHost) {
             .filter(result => result.status === 'rejected')
             .map(result => result.reason),
         ].map(String);
-        if (interruption) {
+        if (interruption !== undefined) {
           failure ??= interruption;
           Object.assign(evidence, { passed: false, failure: String(failure) });
         }
-        evidence.browserClosure = browser
-          ? browserClosed
-            ? 'closed'
-            : 'failed'
-          : 'not-created';
-        evidence.serverClosure = createdServer
-          ? serverClosed
-            ? 'closed'
-            : 'failed'
-          : 'not-created';
+        evidence.browserClosure =
+          browser !== undefined
+            ? browserClosed
+              ? 'closed'
+              : 'failed'
+            : 'not-created';
+        evidence.serverClosure =
+          createdServer !== undefined
+            ? serverClosed
+              ? 'closed'
+              : 'failed'
+            : 'not-created';
         evidence.resourcesClosed =
-          (!browser || browserClosed) &&
-          (!createdServer || serverClosed) &&
+          (browser === undefined || browserClosed) &&
+          (createdServer === undefined || serverClosed) &&
           cleanupFailures.length === 0;
-        if (cleanupFailures.length) {
+        if (cleanupFailures.length > 0) {
           Object.assign(evidence, { passed: false, cleanupFailures });
           failure ??= new Error(cleanupFailures.join('\n'));
         }
@@ -1497,7 +1629,7 @@ if (prepareSourceHost) {
             owningFrameworkModules: owningModuleEvidence(frameworkModules),
             nativePublicDependencyURIs: {
               runtime: packages.nativeArtifact.dependencyURI,
-              router: packages.nativeRouterArtifact.dependencyURI,
+              router: routerReceipt.dependencyURI,
             },
           });
           recheckSourceHost();
@@ -1517,7 +1649,7 @@ if (prepareSourceHost) {
         );
         console.log(JSON.stringify(evidence));
       }
-      if (failure) throw failure;
+      if (failure !== undefined) throw failure;
     }
 
     if (strictOnly) await runStrictAdmission();

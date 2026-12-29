@@ -20,6 +20,15 @@ export const admissionTuple = Object.freeze({
   '@tanstack/store': '0.11.2',
 });
 
+/**
+ * @import {Descriptor, Package, Reader, Transfer, Release} from '../../../scripts/ultramodern-artifacts/transport.mjs'
+ * @typedef {Record<string,string>} Pins
+ * @typedef {{name?:string, dependencies?:Pins, devDependencies?:Pins, [key:string]:unknown}} Template
+ * @typedef {ReturnType<typeof packageAt>} Installed
+ * @typedef {{unpackedSize:number,packageJson:Record<string,unknown>,fileContents:Map<string,Buffer>}} Archive
+ * @typedef {{name:string,version:string,dependencyURI:string,integrity:string,sha256:string,descriptorManifestIntegrity:string,producer:Descriptor['producer'],packageRoot:string,installedBytesVerified:true,fileCount:number,fileHashes:Pins,peerPackageRoots?:ReturnType<typeof nativePeerResolution>}} Receipt
+ * @param {unknown} workspacePath
+ */
 async function owningProtocol(workspacePath) {
   assert(
     typeof workspacePath === 'string' && path.isAbsolute(workspacePath),
@@ -31,26 +40,34 @@ async function owningProtocol(workspacePath) {
         workspacePath,
         'scripts/ultramodern-renderers/native-artifacts/protocol.mjs',
       ),
-    )
+    ).href
   );
 }
 
-/** Select only real producer requests; never synthesize an unpublished URL. */
+/** Select only real producer requests; never synthesize an unpublished URL.
+ * @param {{descriptor?:unknown,workspacePath?:string|undefined,manifest?:Template}} options
+ */
 export async function nativeAdmissionPlan({
   descriptor,
   workspacePath,
   manifest = {},
 }) {
   assert(
-    descriptor?.protocol,
+    typeof descriptor === 'object' &&
+      descriptor !== null &&
+      'protocol' in descriptor &&
+      descriptor.protocol,
     'Latest native acceptance is pending its typed owning native descriptor',
   );
-  const { validateDescriptor, cohort } = await owningProtocol(workspacePath);
+  const { cohort, validateDescriptor: validate } =
+    await owningProtocol(workspacePath);
+  /** @type {(value:unknown)=>asserts value is Descriptor} */
+  const validateDescriptor = validate;
   validateDescriptor(descriptor);
   for (const [name, version] of Object.entries(cohort))
     assert.equal(
       version,
-      admissionTuple[name],
+      reviewed[name],
       `Reviewed native cohort drift: ${name}`,
     );
   const nativeRequests = Object.fromEntries(
@@ -59,28 +76,91 @@ export async function nativeAdmissionPlan({
       artifact.request,
     ]),
   );
+  /** @type {Template & {dependencies:Pins,ultramodernAdmission:{workspacePath:string|undefined,nativeArtifacts:Descriptor}}} */
   const plan = {
     ...manifest,
     dependencies: { ...manifest.dependencies, ...nativeRequests },
     ultramodernAdmission: { workspacePath, nativeArtifacts: descriptor },
   };
-  if (manifest.devDependencies)
+  if (manifest.devDependencies != null)
     plan.devDependencies = { ...manifest.devDependencies };
-  for (const block of ['dependencies', 'devDependencies'])
-    for (const name of Object.keys(plan[block] ?? {}))
-      if (nativeRequests[name]) plan[block][name] = nativeRequests[name];
-      else if (admissionTuple[name]) plan[block][name] = admissionTuple[name];
+  for (const pins of [plan.dependencies, plan.devDependencies]) {
+    if (pins == null) continue;
+    for (const name of Object.keys(pins)) {
+      const request = nativeRequests[name] ?? reviewed[name];
+      if (request !== undefined) pins[name] = request;
+    }
+  }
   return plan;
 }
 
+/** Resolve the same native compiler as the installed SDK, not a second CLI from the probe's PATH.
+ * @param {NodeJS.Require} consumer
+ * @param {string} checker
+ * @param {string} publicApi
+ * @param {Record<string,string>} dependencies
+ */
+export function admissionCompiler(consumer, checker, publicApi, dependencies) {
+  const sdk = createRequire(publicApi);
+  const cli = createRequire(checker);
+  const tsrsManifest = fs.realpathSync(sdk.resolve('tsrs/package.json'));
+  const typescriptEntry = fs.realpathSync(consumer.resolve('typescript'));
+  for (const name of ['tsrs', '@effect/tsgo']) {
+    const specifier = `${name}/package.json`;
+    const manifest = fs.realpathSync(sdk.resolve(specifier));
+    assert.equal(
+      fs.realpathSync(cli.resolve(specifier)),
+      manifest,
+      `The Octane CLI and public checker must share ${name}`,
+    );
+    const installed = sdk(manifest);
+    assert.equal(installed.name, name);
+    assert.equal(
+      installed.version,
+      dependencies[name],
+      `Wrong installed ${name} version for the Octane checker`,
+    );
+  }
+  /** @type {typeof import('tsrs')} */
+  const { typescriptVersion } = sdk('tsrs');
+  assert.equal(typescriptVersion, admissionTuple.typescript);
+  assert.equal(consumer('typescript').version, typescriptVersion);
+  /** @type {typeof import('@modern-js/app-tools-extensions/build-config')} */
+  const { resolveEffectTsrsCompiler } = sdk(
+    '@modern-js/app-tools-extensions/build-config',
+  );
+  const tsserverPath = resolveEffectTsrsCompiler({ from: publicApi });
+  assert.equal(resolveEffectTsrsCompiler({ from: checker }), tsserverPath);
+  /** @type {typeof import('tsrs/sync')} */
+  const sync = sdk('tsrs/sync');
+  /** @type {typeof import('tsrs/ast')} */
+  const ast = sdk('tsrs/ast');
+  /** @type {typeof import('tsrs/fs')} */
+  const nativeFS = sdk('tsrs/fs');
+  return {
+    tsrsManifest,
+    typescriptEntry,
+    typescriptVersion,
+    tsserverPath,
+    sync,
+    ast,
+    fs: nativeFS,
+  };
+}
+
+/** @type {Readonly<Pins>} */
+const reviewed = admissionTuple;
+/** @param {string} algorithm @param {Buffer} bytes @param {import('node:crypto').BinaryToTextEncoding} encoding */
 function digest(algorithm, bytes, encoding = 'hex') {
   return createHash(algorithm).update(bytes).digest(encoding);
 }
 
+/** @param {string} file */
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
+/** @param {NodeJS.Require} require @param {string} name */
 function packageAt(require, name) {
   const entry = fs.realpathSync(require.resolve(name));
   let directory = path.dirname(entry);
@@ -104,19 +184,21 @@ function packageAt(require, name) {
   }
 }
 
+/** @param {unknown} value @param {string[]} result */
 function exportFiles(value, result = []) {
   if (typeof value === 'string') result.push(value);
   else if (Array.isArray(value))
     value.forEach(item => exportFiles(item, result));
-  else if (value && typeof value === 'object')
+  else if (value !== null && typeof value === 'object')
     Object.values(value).forEach(item => exportFiles(item, result));
   return result;
 }
 
+/** @param {string} directory @param {string} relative @param {Map<string,Buffer>} result */
 function installedFiles(directory, relative = '', result = new Map()) {
   for (const name of fs.readdirSync(path.join(directory, relative))) {
     if (relative === '' && name === 'node_modules') continue;
-    const file = relative ? `${relative}/${name}` : name;
+    const file = relative !== '' ? `${relative}/${name}` : name;
     const absolute = path.join(directory, ...file.split('/'));
     const stat = fs.lstatSync(absolute);
     assert.ok(
@@ -132,12 +214,13 @@ function installedFiles(directory, relative = '', result = new Map()) {
   return result;
 }
 
+/** @param {{archive:Archive,expected:Package,dependency:string,installed:Installed}} options */
 function verifyInstalledArchive({ archive, expected, dependency, installed }) {
   assert.ok(
     archive.unpackedSize <= 256 * 1024 * 1024,
     'Native package exceeds the admission limit',
   );
-  for (const target of exportFiles(archive.packageJson.exports)) {
+  for (const target of exportFiles(archive.packageJson['exports'])) {
     assert.ok(
       target.startsWith('./') && !target.includes('*'),
       `Native export is not an exact package file: ${target}`,
@@ -181,21 +264,25 @@ function verifyInstalledArchive({ archive, expected, dependency, installed }) {
       `Installed native ${field} conditions differ from the tarball`,
     );
   for (const [file, content] of archive.fileContents)
-    if (file !== 'package.json')
+    if (file !== 'package.json') {
+      const actual = actualFiles.get(file);
+      assert.ok(actual);
       assert.ok(
-        content.equals(actualFiles.get(file)),
+        content.equals(actual),
         `Installed native bytes differ: ${file}`,
       );
+    }
   const relativeEntry = path
     .relative(installed.directory, installed.entry)
     .split(path.sep)
     .join('/');
   assert.ok(
-    exportFiles(archive.packageJson.exports).includes(`./${relativeEntry}`),
+    exportFiles(archive.packageJson['exports']).includes(`./${relativeEntry}`),
     'Installed native root resolves outside the packed exports',
   );
 }
 
+/** @param {Map<string,Installed>} packages @param {Installed} native */
 function nativePeerResolution(packages, native) {
   const peers = [];
   const nativeRequire = createRequire(
@@ -210,9 +297,9 @@ function nativePeerResolution(packages, native) {
     );
   for (const [name, installed] of packages) {
     if (
-      !installed.manifest.dependencies?.octane &&
-      !installed.manifest.peerDependencies?.octane &&
-      !installed.manifest.optionalDependencies?.octane
+      !Boolean(installed.manifest.dependencies?.octane) &&
+      !Boolean(installed.manifest.peerDependencies?.octane) &&
+      !Boolean(installed.manifest.optionalDependencies?.octane)
     )
       continue;
     const scopedRequire = createRequire(
@@ -240,7 +327,9 @@ function nativePeerResolution(packages, native) {
 }
 
 /** Live admission consumes the same authenticated four-asset producer protocol
- * as packed federation. Historical v1 receipts are not latest acceptance. */
+ * as packed federation. Historical v1 receipts are not latest acceptance.
+ * @param {Transfer & {root:string,workspacePath?:string,nativeArtifacts?:unknown,nativeArchives?:Pins,nativeArtifact?:unknown,nativeRouterArtifact?:unknown,readGithub?:Reader}} options
+ */
 export async function validateAdmissionPackages({
   root,
   workspacePath,
@@ -255,19 +344,24 @@ export async function validateAdmissionPackages({
   const manifest = readJson(path.join(root, 'package.json'));
   const admission = manifest.ultramodernAdmission ?? {};
   assert(
-    !nativeArtifact && !nativeRouterArtifact,
+    !Boolean(nativeArtifact) && !Boolean(nativeRouterArtifact),
     'Historical nativeArtifact/nativeRouterArtifact receipts cannot admit the latest native descriptor',
   );
-  const descriptor = nativeArtifacts ?? admission.nativeArtifacts;
+  const candidate = nativeArtifacts ?? admission.nativeArtifacts;
   workspacePath ??= admission.workspacePath;
-  await nativeAdmissionPlan({ descriptor, workspacePath });
+  const plan = await nativeAdmissionPlan({
+    descriptor: candidate,
+    workspacePath,
+  });
+  const descriptor = plan.ultramodernAdmission.nativeArtifacts;
+  assert.ok(workspacePath);
   const { authenticateDescriptor, readBytes } = await import(
     pathToFileURL(
       path.join(
         workspacePath,
         'scripts/ultramodern-renderers/native-artifacts/transport.mjs',
       ),
-    )
+    ).href
   );
   const { inspectNpmTarball } = await import(
     pathToFileURL(
@@ -275,9 +369,11 @@ export async function validateAdmissionPackages({
         workspacePath,
         'scripts/ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs',
       ),
-    )
+    ).href
   );
+  /** @type {Pins} */
   const archives = nativeArchives ?? admission.nativeArchives ?? {};
+  /** @type {Pins} */
   const requests = { ...manifest.devDependencies, ...manifest.dependencies };
   // Reject drift before touching the network or declaring any installed package.
   for (const [name, artifact] of Object.entries(descriptor.packages)) {
@@ -301,15 +397,18 @@ export async function validateAdmissionPackages({
     if (requests[name] !== undefined)
       assert.equal(
         requests[name],
-        admissionTuple[name],
+        reviewed[name],
         `Live native tooling cohort: ${name}`,
       );
+  /** @type {Release} */
   const release = await authenticateDescriptor(descriptor, {
     readGithub,
     fetchArtifact,
   });
   const packages = new Map();
+  /** @type {Pins} */
   const packageVersions = {};
+  /** @type {Record<string, Receipt>} */
   const verified = {};
   for (const [name, request] of Object.entries(requests)) {
     if (request.startsWith('workspace:')) continue; // Owning SDK, never a native archive.
@@ -317,7 +416,7 @@ export async function validateAdmissionPackages({
     packages.set(name, installed);
     packageVersions[name] = installed.manifest.version;
     const artifact = descriptor.packages[name];
-    if (!artifact) {
+    if (artifact === undefined) {
       if (name.startsWith('@modern-js/')) {
         // Framework transport is admitted by its own packed release gate.
         // Keep it in the physical Octane peer-resolution check below.
@@ -343,9 +442,11 @@ export async function validateAdmissionPackages({
       );
       continue;
     }
-    const bytes = archives[name]
-      ? fs.readFileSync(archives[name])
-      : await readBytes(artifact.request, { fetchArtifact });
+    const archivePath = archives[name];
+    const bytes =
+      archivePath !== undefined && archivePath !== ''
+        ? fs.readFileSync(archivePath)
+        : await readBytes(artifact.request, { fetchArtifact });
     assert(
       bytes.length <= 128 * 1024 * 1024,
       'Native tarball exceeds admission limit',
@@ -398,6 +499,8 @@ export async function validateAdmissionPackages({
     Object.keys(descriptor.packages).sort(),
     'Every descriptor asset must be installed and byte-verified',
   );
+  const octane = verified['octane'];
+  assert.ok(octane);
   const native = packages.get('octane');
   for (const file of [
     'LICENSE',
@@ -409,7 +512,7 @@ export async function validateAdmissionPackages({
     'dist/hydration/streamed-signals.js',
   ])
     assert(
-      verified.octane.fileHashes[file],
+      octane.fileHashes[file],
       `Owning emitted native file absent: ${file}`,
     );
   const router = packages.get('@octanejs/tanstack-router');
@@ -418,21 +521,21 @@ export async function validateAdmissionPackages({
     admissionTuple['@tanstack/router-core'],
     'Adapter must bind the exact admitted shared Core',
   );
-  verified.octane.peerPackageRoots = nativePeerResolution(packages, native);
+  octane.peerPackageRoots = nativePeerResolution(packages, native);
   const routerRequire = createRequire(
     path.join(router.directory, 'package.json'),
   );
   for (const name of ['@tanstack/history', '@tanstack/store'])
     assert.equal(
       packageAt(routerRequire, name).manifest.version,
-      admissionTuple[name],
+      reviewed[name],
       `Adapter must actually resolve reviewed ${name}`,
     );
   return {
     packageVersions,
     nativeDescriptor: descriptor,
     nativeArtifacts: verified,
-    nativeArtifact: verified.octane,
+    nativeArtifact: octane,
     nativeRouterArtifact: verified['@octanejs/tanstack-router'],
   };
 }

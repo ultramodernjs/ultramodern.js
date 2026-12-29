@@ -27,13 +27,14 @@ test('descriptor plan preserves supplied owning requests and rejects stale or in
   );
   assert.deepEqual(plan.ultramodernAdmission.nativeArtifacts, descriptor);
   const liveTemplate = JSON.parse(
-    fs.readFileSync(new URL('./package.json', import.meta.url)),
+    fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
   );
   const selected = await nativeAdmissionPlan({
     descriptor,
     workspacePath,
     manifest: liveTemplate,
   });
+  assert.ok(selected.devDependencies);
   assert.equal(selected.name, liveTemplate.name);
   assert.equal(
     selected.devDependencies['@tsrx/oxc'],
@@ -44,7 +45,7 @@ test('descriptor plan preserves supplied owning requests and rejects stale or in
     admissionTuple['@types/node'],
   );
   assert.equal(
-    selected.dependencies.octane,
+    selected.dependencies['octane'],
     descriptor.packages.octane.request,
   );
   assert.equal(
@@ -52,7 +53,9 @@ test('descriptor plan preserves supplied owning requests and rejects stale or in
     descriptor.packages['@tanstack/router-core'].request,
   );
   assert.deepEqual(
-    JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url))),
+    JSON.parse(
+      fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+    ),
     liveTemplate,
     'Plan selection never rewrites the authored manifest',
   );
@@ -76,9 +79,9 @@ test('descriptor plan preserves supplied owning requests and rejects stale or in
 });
 
 test('unpublished producer stops live admission before any package can be accepted', async () => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run inside owned-temp-dir');
+  assert(process.env['OWNED_TEMP_DIR'], 'Run inside owned-temp-dir');
   const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'unpublished-native-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'unpublished-native-'),
   );
   try {
     const { descriptor } = fixture();
@@ -106,9 +109,9 @@ test('unpublished producer stops live admission before any package can be accept
 });
 
 test('live admission cannot accept bare latest registry versions without the owning descriptor', async () => {
-  assert(process.env.OWNED_TEMP_DIR, 'Run inside owned-temp-dir');
+  assert(process.env['OWNED_TEMP_DIR'], 'Run inside owned-temp-dir');
   const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'native-admission-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'native-admission-'),
   );
   try {
     fs.writeFileSync(

@@ -21,9 +21,14 @@ try {
     stdio: 'pipe',
   });
 } catch (error) {
-  const output = [error?.message, error?.stdout, error?.stderr]
+  if (!(error instanceof Error)) throw error;
+  const output = [
+    error.message,
+    'stdout' in error ? error.stdout : '',
+    'stderr' in error ? error.stderr : '',
+  ]
     .filter(Boolean)
-    .map(value => value.toString())
+    .map(String)
     .join('\n');
   assert.fail(`Public config type consumer failed to compile.\n${output}`);
 }

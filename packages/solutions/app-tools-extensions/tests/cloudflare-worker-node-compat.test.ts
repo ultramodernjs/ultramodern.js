@@ -578,10 +578,10 @@ export default {
         });
         // The query reaches workerd's `cloudflare:sockets` connect through
         // `pg-cloudflare`; only the network refusal remains.
-        expect(result.query).not.toMatch(
+        expect(result['query']).not.toMatch(
           /not a constructor|require is not defined|No such module/u,
         );
-        expect(result.query).not.toBe('connected');
+        expect(result['query']).not.toBe('connected');
       } finally {
         await worker?.dispose();
         fs.rmSync(root, { force: true, recursive: true });

@@ -6,10 +6,13 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  admissionCompiler,
   admissionTuple,
   validateAdmissionPackages,
 } from './native-artifact.mjs';
 
+/** @typedef {ReturnType<typeof nativeInspection>} Inspection */
+/** @typedef {{kind:'Imported'|'Referenced',specifier:string,from:string,to:string}} Edge */
 const root = process.cwd();
 const receipt = path.join(root, 'tooling-evidence.json');
 fs.writeFileSync(
@@ -47,38 +50,34 @@ assert.equal(typeof sdkManifest.bin?.['octane-tsc'], 'string');
 const checker = fs.realpathSync(
   path.resolve(path.dirname(sdkManifestFile), sdkManifest.bin['octane-tsc']),
 );
-const typescriptManifest = fs.realpathSync(
-  require.resolve('typescript/package.json'),
-);
-assert.equal(
-  JSON.parse(fs.readFileSync(typescriptManifest, 'utf8')).version,
-  sdkManifest.dependencies.typescript,
-);
-assert.equal(
-  fs.realpathSync(createRequire(checker).resolve('typescript/package.json')),
-  typescriptManifest,
-  'The installed Octane checker and native API must share the same TypeScript installation',
-);
 const sdkPublicApiFile = fs.realpathSync(
   require.resolve('@modern-js/renderer-octane/typecheck'),
 );
-const { checkOctaneProject } = await import(pathToFileURL(sdkPublicApiFile));
-const ts = await import(
-  pathToFileURL(require.resolve('typescript/unstable/ast'))
+const compiler = admissionCompiler(
+  require,
+  checker,
+  sdkPublicApiFile,
+  sdkManifest.dependencies,
 );
-const { API, SignatureKind, SymbolFlags } = await import(
-  pathToFileURL(require.resolve('typescript/unstable/sync'))
+/** @type {typeof import('@modern-js/renderer-octane/typecheck')} */
+const { checkOctaneProject } = await import(
+  pathToFileURL(sdkPublicApiFile).href
 );
-const { createVirtualFileSystem } = await import(
-  pathToFileURL(require.resolve('typescript/unstable/fs'))
-);
+const {
+  ast: ts,
+  sync: { API, SignatureKind, SymbolFlags },
+  fs: { serverFS },
+} = compiler;
 const compilerEntry = fs.realpathSync(require.resolve('octane/compiler/volar'));
 assert.equal(
   fs.realpathSync(createRequire(checker).resolve('octane/compiler/volar')),
   compilerEntry,
   'The installed checker and native inspection must use the same physical Octane projection compiler',
 );
-const { compileToVolarMappings } = await import(pathToFileURL(compilerEntry));
+/** @type {{compileToVolarMappings:(source:string,file:string,options:{loose:true})=>{code:string}}} */
+const { compileToVolarMappings } = await import(
+  pathToFileURL(compilerEntry).href
+);
 const formatter = path.join(root, 'node_modules/.bin/oxfmt');
 const config = JSON.parse(
   fs.readFileSync(path.join(root, 'tsconfig.json'), 'utf8'),
@@ -109,6 +108,7 @@ config.files = [
   ),
 ];
 const checkedConfig = path.join(root, 'tooling-native-tsconfig.json');
+/** @param {string} executable @param {string[]} args */
 function command(executable, args) {
   const actualExecutable =
     executable === checker ? process.execPath : executable;
@@ -117,7 +117,7 @@ function command(executable, args) {
     cwd: root,
     encoding: 'utf8',
   });
-  if (result.error) throw result.error;
+  if (result.error !== undefined) throw result.error;
   return {
     executable: actualExecutable,
     args: actualArgs,
@@ -130,10 +130,12 @@ function command(executable, args) {
   };
 }
 
+/** @param {Uint8Array} bytes */
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/** @param {string} file @param {string} [expectedHash] */
 function fileEvidence(file, expectedHash) {
   const realpath = fs.realpathSync(file);
   const bytes = fs.readFileSync(realpath);
@@ -143,9 +145,12 @@ function fileEvidence(file, expectedHash) {
   return { realpath, sha256: actualHash, size: bytes.length };
 }
 
+/** @param {string[]} typeFiles */
 function nativeInspection(typeFiles) {
   const inspectionConfig = path.join(root, '.tooling-native-inspection.json');
+  /** @type {Map<string,string>} */
   const projectionSources = new Map();
+  /** @type {Record<string,string>} */
   const files = {};
   for (const file of typeFiles) {
     if (!file.endsWith('.tsrx')) continue;
@@ -165,21 +170,38 @@ function nativeInspection(typeFiles) {
     include: [],
     exclude: [],
   });
-  const virtual = createVirtualFileSystem(files);
+  const virtual = new Map(Object.entries(files));
   const api = new API({
     cwd: root,
+    tsserverPath: compiler.tsserverPath,
     fs: {
-      readFile: virtual.readFile,
-      fileExists: file => virtual.fileExists(file) || undefined,
-      directoryExists: directory =>
-        virtual.directoryExists(directory) || undefined,
-      realpath: file => (virtual.fileExists(file) ? file : undefined),
+      readFile: file => virtual.get(path.normalize(file)) ?? serverFS.useOS,
+      fileExists: file =>
+        virtual.has(path.normalize(file)) ? true : serverFS.useOS,
+      directoryExists: serverFS.useOS,
+      getAccessibleEntries: serverFS.useOS,
+      realpath: file =>
+        virtual.has(path.normalize(file)) ? file : serverFS.useOS,
+      stat(file) {
+        const content = virtual.get(path.normalize(file));
+        return content === undefined
+          ? serverFS.useOS
+          : {
+              mode: 0o100444,
+              size: Buffer.byteLength(content),
+              mtime: fs.statSync(
+                projectionSources.get(path.normalize(file)) ?? checkedConfig,
+              ).mtime,
+            };
+      },
+      writeFile: serverFS.error,
+      removeFile: serverFS.error,
     },
   });
   try {
     const project = api
-      .updateSnapshot({ openProjects: [inspectionConfig] })
-      .getProject(inspectionConfig);
+      .createSnapshot({ openProjects: [inspectionConfig] })
+      .getConfiguredProject(inspectionConfig);
     assert.ok(
       project,
       'Native TypeScript must inspect the actual checked closure',
@@ -197,6 +219,7 @@ function nativeInspection(typeFiles) {
       [],
       'Native declaration inspection must fully typecheck',
     );
+    /** @param {string} file */
     const canonical = file =>
       projectionSources.get(file) ?? fs.realpathSync(file);
     assert.deepEqual(
@@ -211,10 +234,18 @@ function nativeInspection(typeFiles) {
   }
 }
 
+/** @param {Inspection} inspection */
 function nativeDeclarationInterfaces(inspection) {
   const { project, projectionSources } = inspection;
+  /** @type {Record<string,{file:string,property:string,optional:boolean,type:string,propertyCount:number,signatureCount:number}>} */
   const interfaces = {};
-  for (const [name, file, property, expectedType, optional] of [
+  for (const [
+    name,
+    file,
+    property,
+    expectedType,
+    optional,
+  ] of /** @type {const} */ ([
     [
       'App',
       path.join(root, 'src/App.tsx'),
@@ -223,7 +254,7 @@ function nativeDeclarationInterfaces(inspection) {
       true,
     ],
     ['Signals', path.join(root, 'src/Signals.tsrx'), 'url', 'string', false],
-  ]) {
+  ])) {
     const nativeFile =
       [...projectionSources].find(([, source]) => source === file)?.[0] ?? file;
     const source = project.program.getSourceFile(nativeFile);
@@ -231,7 +262,12 @@ function nativeDeclarationInterfaces(inspection) {
     const declaration = source.statements.find(
       node => ts.isFunctionDeclaration(node) && node.name?.text === name,
     );
-    assert.ok(declaration, `Missing actual exported ${name} declaration`);
+    assert.ok(
+      declaration !== undefined &&
+        ts.isFunctionDeclaration(declaration) &&
+        declaration.name !== undefined,
+      `Missing actual exported ${name} declaration`,
+    );
     const symbol = project.checker.getSymbolAtLocation(declaration.name);
     assert.ok(symbol, `Missing native ${name} symbol`);
     const signatures = project.checker.getSignaturesOfType(
@@ -243,6 +279,7 @@ function nativeDeclarationInterfaces(inspection) {
       1,
       `Native ${name} must expose one call signature`,
     );
+    assert.ok(signatures[0]);
     const props = project.checker.getParameterType(signatures[0], 0);
     assert.ok(props, `Missing native ${name} props`);
     assert.deepEqual(
@@ -250,6 +287,7 @@ function nativeDeclarationInterfaces(inspection) {
       [property],
     );
     const prop = project.checker.getPropertyOfType(props, property);
+    assert.ok(prop);
     assert.equal(
       Boolean(prop.flags & SymbolFlags.Optional),
       optional,
@@ -277,13 +315,16 @@ function nativeDeclarationInterfaces(inspection) {
   return interfaces;
 }
 
+/** @param {Inspection} inspection */
 function incomingGraph(inspection) {
   const { project, canonical } = inspection;
+  /** @type {Map<string,Edge[]>} */
   const graph = new Map(
     project.program.getSourceFileNames().map(file => [canonical(file), []]),
   );
   for (const file of project.program.getSourceFileNames()) {
     const source = project.program.getSourceFile(file);
+    assert.ok(source);
     const from = canonical(file);
     for (const specifier of source.imports) {
       if (!ts.isStringLiteral(specifier)) continue;
@@ -291,7 +332,7 @@ function incomingGraph(inspection) {
       const targets = new Set(
         symbol?.declarations.flatMap(handle => {
           const declaration = handle.resolve(project);
-          return declaration
+          return declaration !== undefined
             ? [canonical(declaration.getSourceFile().fileName)]
             : [];
         }) ?? [],
@@ -309,22 +350,28 @@ function incomingGraph(inspection) {
         `Native reference is not in the checked program: ${referenced}`,
       );
       const to = canonical(target.fileName);
-      graph
-        .get(to)
-        .push({ kind: 'Referenced', specifier: reference.fileName, from, to });
+      incomingEdges(graph, to).push({
+        kind: 'Referenced',
+        specifier: reference.fileName,
+        from,
+        to,
+      });
     }
   }
   return graph;
 }
 
+/** @param {Map<string,Edge[]>} graph @param {string} file */
 function incomingEdges(graph, file) {
+  const edges = graph.get(file);
   assert.ok(
-    graph.has(file),
+    edges !== undefined,
     `Required native declaration is not loaded: ${file}`,
   );
-  return graph.get(file);
+  return edges;
 }
 
+/** @param {Edge} edge @param {string} expectedStatement */
 function edgeSourceEvidence(edge, expectedStatement) {
   const lines = fs.readFileSync(edge.from, 'utf8').split('\n');
   const matches = lines.flatMap((statement, index) =>
@@ -335,6 +382,7 @@ function edgeSourceEvidence(edge, expectedStatement) {
     1,
     `Exact native type-owner statement: ${edge.from}`,
   );
+  assert.ok(matches[0] !== undefined);
   const line = matches[0] + 1;
   const statement = lines[matches[0]];
   return {
@@ -345,11 +393,13 @@ function edgeSourceEvidence(edge, expectedStatement) {
   };
 }
 
+/** @param {Inspection} inspection */
 function rejectForeignAugmentations(inspection) {
   const foreignModule =
     /^(?:react(?:\/|$)|react-dom(?:\/|$)|@tanstack\/(?:react-router|solid-router)(?:\/|$))/u;
   for (const file of inspection.project.program.getSourceFileNames()) {
     const source = inspection.project.program.getSourceFile(file);
+    /** @param {import('tsrs/ast').Node} node */
     const visit = node => {
       if (ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name))
         assert.ok(
@@ -358,13 +408,16 @@ function rejectForeignAugmentations(inspection) {
         );
       node.forEachChild(visit);
     };
+    assert.ok(source);
     visit(source);
   }
 }
 
+/** @param {Inspection} inspection @param {string[]} typeFiles */
 async function maintainedTypeInterop(inspection, typeFiles) {
   const verified = admittedPackages;
   assert.equal(verified.nativeArtifact.version, admissionTuple.octane);
+  assert.ok(verified.nativeRouterArtifact);
   assert.equal(
     verified.nativeRouterArtifact.version,
     admissionTuple['@octanejs/tanstack-router'],
@@ -386,7 +439,12 @@ async function maintainedTypeInterop(inspection, typeFiles) {
   const publicTypes = owner.get('octane/dist/public-types.d.ts');
   const index = owner.get('octane/dist/index.d.ts');
   assert.ok(
-    graph.has(jsx) && graph.has(publicTypes) && graph.has(index),
+    jsx !== undefined &&
+      publicTypes !== undefined &&
+      index !== undefined &&
+      graph.has(jsx) &&
+      graph.has(publicTypes) &&
+      graph.has(index),
     'Load the actual native public type owner',
   );
   const reactTypes = typeFiles.filter(file =>
@@ -424,13 +482,17 @@ async function maintainedTypeInterop(inspection, typeFiles) {
     [...reactTypes].sort(),
     reactFiles.map(file => file.realpath).sort(),
   );
-  const reactGlobal = reactFiles.find(file =>
+  const globalFile = reactFiles.find(file =>
     file.packagePath.endsWith('/global.d.ts'),
-  ).realpath;
+  );
+  assert.ok(globalFile);
+  const reactGlobal = globalFile.realpath;
+  /** @type {[Edge,Edge]} */
   const expectedReactEdges = [
     { kind: 'Imported', specifier: 'react', from: jsx, to: reactIndex },
     { kind: 'Imported', specifier: 'react', from: publicTypes, to: reactIndex },
   ];
+  /** @param {Edge[]} edges */
   const sortEdges = edges =>
     [...edges].sort((left, right) =>
       JSON.stringify(left).localeCompare(JSON.stringify(right)),
@@ -440,6 +502,7 @@ async function maintainedTypeInterop(inspection, typeFiles) {
     sortEdges(expectedReactEdges),
     'Only native owner declarations import React types',
   );
+  /** @type {[Edge]} */
   const globalEdges = [
     {
       kind: 'Referenced',
@@ -477,14 +540,10 @@ async function maintainedTypeInterop(inspection, typeFiles) {
   const runtimeScopes = [
     { name: 'consumer', directory: root },
     { name: 'octane', directory: ownerRoot },
-    ...(verified.nativeRouterArtifact
-      ? [
-          {
-            name: '@octanejs/tanstack-router',
-            directory: verified.nativeRouterArtifact.packageRoot,
-          },
-        ]
-      : []),
+    {
+      name: '@octanejs/tanstack-router',
+      directory: verified.nativeRouterArtifact.packageRoot,
+    },
   ];
   for (const scope of runtimeScopes) {
     const scopedRequire = createRequire(
@@ -570,10 +629,7 @@ try {
     project: checkedConfig,
     cwd: root,
   });
-  assert.equal(
-    checkedProgram.compilerVersion,
-    sdkManifest.dependencies.typescript,
-  );
+  assert.equal(checkedProgram.compilerVersion, compiler.typescriptVersion);
   assert.deepEqual(
     checkedProgram.diagnostics,
     [],
@@ -675,7 +731,8 @@ export function Broken() @{
       compilerVersion: checkedProgram.compilerVersion,
       bin: checker,
       publicApi: '@modern-js/renderer-octane/typecheck',
-      samePhysicalCompiler: typescriptManifest,
+      samePhysicalCompiler: compiler.tsrsManifest,
+      executable: compiler.tsserverPath,
       command: {
         executable: checked.executable,
         args: checked.args,
@@ -696,7 +753,7 @@ export function Broken() @{
       },
     },
     negativeAuthoredDiagnostics: true,
-    ...(nativeTypeInterop ? { nativeTypeInterop } : {}),
+    nativeTypeInterop,
   };
   fs.writeFileSync(receipt, `${JSON.stringify(evidence, null, 2)}\n`);
   console.log(JSON.stringify(evidence));

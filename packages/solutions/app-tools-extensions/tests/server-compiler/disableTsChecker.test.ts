@@ -22,7 +22,10 @@ describe('server type-checker policy', () => {
   const compileWith = (disableTsChecker?: boolean) =>
     compile(
       appDirectory,
-      { disableTsChecker, sourceMap: false },
+      {
+        ...(disableTsChecker === undefined ? {} : { disableTsChecker }),
+        sourceMap: false,
+      },
       {
         sourceDirs: [path.join(appDirectory, 'server')],
         distDir,

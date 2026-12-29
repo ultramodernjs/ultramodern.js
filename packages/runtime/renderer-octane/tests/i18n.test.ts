@@ -19,6 +19,12 @@ import {
   createRouter,
 } from '../src/router';
 
+declare module '@tanstack/history' {
+  interface HistoryState {
+    cart?: string | number;
+  }
+}
+
 function createFakeI18nInstance(language: string): I18nInstanceLike & {
   emit: (lng: string) => void;
 } {
@@ -36,7 +42,7 @@ function createFakeI18nInstance(language: string): I18nInstanceLike & {
       return translator.getFixedT(instance.language);
     },
     changeLanguage: async (lng?: string) => {
-      if (!lng) return;
+      if (lng === undefined || lng === '') return;
       instance.language = lng;
       for (const listener of listeners) listener(lng);
     },
@@ -81,13 +87,14 @@ async function mount(
         createElement(I18nProvider, {
           instance,
           languages: ['en', 'cs'],
-          children: link
-            ? createElement(
-                LocalizedLink,
-                { to: '/products', language: 'cs', ...link },
-                'Česky',
-              )
-            : createElement(Consumer),
+          children:
+            link !== undefined
+              ? createElement(
+                  LocalizedLink,
+                  { to: '/products', language: 'cs', ...link },
+                  'Česky',
+                )
+              : createElement(Consumer),
         }),
     }),
     history: createMemoryHistory({
@@ -555,7 +562,7 @@ async function mountNative(
     },
   );
   const instance = await localization.create('en');
-  const loader = rstest.fn(() => 'products');
+  const loader = rstest.fn((_context: unknown) => 'products');
   const rootRoute = createRootRoute({
     ...(rootMiddleware
       ? {
@@ -563,7 +570,10 @@ async function mountNative(
             middlewares: [
               ({ search, next }) => {
                 const resolved = next(search);
-                return { ...resolved, chain: `${resolved.chain ?? ''}root` };
+                return {
+                  ...resolved,
+                  chain: `${Reflect.get(resolved, 'chain') ?? ''}root`,
+                };
               },
             ],
           },
@@ -573,7 +583,9 @@ async function mountNative(
       createElement(I18nProvider, {
         instance,
         languages: localization.languages,
-        localisedUrls: localization.localisedUrls,
+        ...(localization.localisedUrls === undefined
+          ? {}
+          : { localisedUrls: localization.localisedUrls }),
         children: createElement(
           'main',
           null,
@@ -605,7 +617,7 @@ async function mountNative(
         ? {
             validateSearch: search => ({
               ...search,
-              mode: search.mode ?? 'listing',
+              mode: search['mode'] ?? 'listing',
             }),
             loaderDeps: ({ search }) => search,
             search: {
@@ -739,7 +751,9 @@ describe('native localized Link semantics', () => {
   test('native callbacks use current search, hash and history state and retain canonical search middleware', async () => {
     const { instance, router, history, root, dispose } = await mountNative(
       {
-        search: previous => ({ revision: Number(previous.revision ?? 0) + 1 }),
+        search: (previous: Record<string, unknown>) => ({
+          revision: Number(previous['revision'] ?? 0) + 1,
+        }),
         hash: previous => `${previous}-details`,
         state: previous => ({
           cart: Number(Reflect.get(previous, 'cart') ?? 0) + 1,

@@ -177,7 +177,7 @@ it('renders every entry without reading assets, keeping requests apart', async (
     ['/', mainHtml],
     ['/admin', adminHtml],
     ['/', mainHtml],
-  ]) {
+  ] as const) {
     await expect((await worker.get(pathname)).json()).resolves.toEqual({
       htmlTemplate: asTemplate(html),
       routeManifest: routesManifest,

@@ -53,8 +53,10 @@ const build = () =>
     compiler.run((error, stats) => {
       // Release the persistent cache before the next build or cleanup.
       compiler.close(closeError => {
-        if (error ?? closeError) reject(error ?? closeError);
-        else if (stats?.hasErrors()) reject(new Error(stats.toString()));
+        const failure = error ?? closeError;
+        if (failure !== null && failure !== undefined) reject(failure);
+        else if (stats?.hasErrors() === true)
+          reject(new Error(stats.toString()));
         else resolve();
       });
     });
