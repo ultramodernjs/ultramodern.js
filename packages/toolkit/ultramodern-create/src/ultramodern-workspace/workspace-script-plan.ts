@@ -6,7 +6,6 @@ import {
   shellApp,
 } from './descriptors';
 import { relativeRootFor } from './naming';
-import { createPublicSurfaceGenerationCommand } from './public-surface';
 import { hasNativeAppGeneration } from './renderer-generations';
 import {
   resolveAppGenerationProfile,
@@ -151,7 +150,6 @@ function createWorkspaceAppScriptPlan(
     [
       routesGenerate,
       `ultramodern build --deploy-target node${mode === 'local' ? ` ${WORKSPACE_LOCAL_BUILD_FLAG}` : ''}`,
-      createPublicSurfaceGenerationCommand(app, 'dist'),
       mode === 'local'
         ? undefined
         : 'ultramodern deploy --skip-build --deploy-target node',
@@ -165,12 +163,7 @@ function createWorkspaceAppScriptPlan(
   const cloudflareBuildSteps = (requirePublicUrls: boolean) =>
     [
       routesGenerate,
-      'ultramodern build --deploy-target cloudflare',
-      createPublicSurfaceGenerationCommand(
-        app,
-        'cloudflare-dist',
-        requirePublicUrls,
-      ),
+      `ultramodern build --deploy-target cloudflare${requirePublicUrls ? ' --require-public-origin' : ''}`,
       'ultramodern deploy --skip-build --deploy-target cloudflare',
       requirePublicUrls
         ? `${cloudflareOutputVerify} --require-public-urls`

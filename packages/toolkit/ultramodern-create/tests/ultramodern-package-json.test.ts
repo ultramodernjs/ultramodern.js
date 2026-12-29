@@ -105,15 +105,15 @@ test('workspace package source uses workspace versions for generated framework d
   const scripts = packageRecord(packageJson['scripts']);
   assert.match(
     scripts['build'] as string,
-    /(?:^| && )ultramodern build --deploy-target node --workspace-local && .* public-surface --app catalog --target dist$/u,
+    /(?:^| && )ultramodern build --deploy-target node --workspace-local$/u,
   );
   assert.match(
     scripts['node:build'] as string,
-    /(?:^| && )ultramodern build --deploy-target node && .* && ultramodern deploy --skip-build --deploy-target node$/u,
+    /(?:^| && )ultramodern build --deploy-target node && ultramodern deploy --skip-build --deploy-target node$/u,
   );
   assert.match(
     scripts['cloudflare:build'] as string,
-    /(?:^| && )ultramodern build --deploy-target cloudflare && .* && ultramodern deploy --skip-build --deploy-target cloudflare && .* cloudflare-output-verify --app catalog$/u,
+    /(?:^| && )ultramodern build --deploy-target cloudflare && ultramodern deploy --skip-build --deploy-target cloudflare && .* cloudflare-output-verify --app catalog$/u,
   );
   assert.match(
     scripts['cloudflare:deploy'] as string,

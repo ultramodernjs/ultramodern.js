@@ -67,13 +67,12 @@ const isMissingPathError = (error: unknown) =>
   'code' in error &&
   (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-const pathExists = async (filePath: string) => {
+const pathInfo = async (filePath: string) => {
   try {
-    await fs.lstat(filePath);
-    return true;
+    return await fs.lstat(filePath);
   } catch (error) {
     if (isMissingPathError(error)) {
-      return false;
+      return undefined;
     }
     throw error;
   }
@@ -143,15 +142,13 @@ export const listDeclaredPublicAssetFiles = async (
     let parent = appDirectory;
     for (const component of asset.from.split('/').slice(0, -1)) {
       parent = path.join(parent, component);
-      if (
-        (await fs.lstat(parent, { throwIfNoEntry: false }))?.isSymbolicLink()
-      ) {
+      if ((await pathInfo(parent))?.isSymbolicLink()) {
         throw new Error(
           `${scope.label}[${asset.index}].from must not contain symbolic links: ${asset.from}`,
         );
       }
     }
-    if (!(await pathExists(sourcePath))) {
+    if (!(await pathInfo(sourcePath))) {
       throw new Error(
         `${scope.label}[${asset.index}].from does not exist: ${asset.from}`,
       );
@@ -188,7 +185,7 @@ export const resolveAddedDeclaredPublicAssetPaths = async ({
     assets,
     scope,
   )) {
-    if (!(await pathExists(path.join(generatedRoot, file.logicalPath)))) {
+    if (!(await pathInfo(path.join(generatedRoot, file.logicalPath)))) {
       added.push(file.logicalPath);
     }
   }
@@ -220,7 +217,7 @@ export const stageDeclaredPublicAssets = async ({
   const added: string[] = [];
   for (const file of files) {
     const destination = path.join(outputDirectory, file.logicalPath);
-    const replacesGeneratedFile = await pathExists(destination);
+    const replacesGeneratedFile = await pathInfo(destination);
     await fs.mkdir(path.dirname(destination), { recursive: true });
     await fs.copyFile(path.join(appDirectory, file.sourcePath), destination);
     if (!replacesGeneratedFile) {

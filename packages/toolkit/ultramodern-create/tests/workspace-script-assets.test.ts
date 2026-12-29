@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { addUltramodernVertical } from '../src/ultramodern-workspace';
 import { shellApp } from '../src/ultramodern-workspace/descriptors';
 import { createSharedContractsIndex } from '../src/ultramodern-workspace/package-json';
-import { createPublicSurfaceGenerationCommand } from '../src/ultramodern-workspace/public-surface';
 import { createWorkspaceAppPackageScripts } from '../src/ultramodern-workspace/workspace-script-plan';
 import { createWorkspaceScriptArtifacts } from '../src/ultramodern-workspace/workspace-scripts';
 import { createWorkspace } from './helpers/workspace-kit';
@@ -63,11 +62,7 @@ for (const renderer of ['solid', 'octane'] as const) {
   });
 }
 
-test('public surface generation invokes the installed CLI from the workspace root', () => {
-  assert.equal(
-    createPublicSurfaceGenerationCommand(shellApp, 'cloudflare-dist', true),
-    'pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app shell-super-app --target cloudflare-dist --require-public-origin',
-  );
+test('generated scripts do not change sealed builds after compilation', () => {
   const routesGenerate =
     'pnpm --dir ../.. exec ultramodern-create ultramodern routes-generate --app shell-super-app --manifest-only';
   const scripts = createWorkspaceAppPackageScripts(shellApp);
@@ -75,10 +70,17 @@ test('public surface generation invokes the installed CLI from the workspace roo
   assert(scripts['node:build']);
   assert(scripts['cloudflare:build']);
   assert.equal(scripts['dev'], `${routesGenerate} && ultramodern dev`);
-  assert(
-    scripts['build'].startsWith(
-      `${routesGenerate} && ultramodern build --deploy-target node --workspace-local && `,
-    ),
+  assert.equal(
+    scripts['build'],
+    `${routesGenerate} && ultramodern build --deploy-target node --workspace-local`,
+  );
+  assert.doesNotMatch(
+    Object.values(scripts).join(' '),
+    /ultramodern public-surface/u,
+  );
+  assert.match(
+    scripts['cloudflare:deploy']!,
+    /build --deploy-target cloudflare --require-public-origin && ultramodern deploy/u,
   );
   assert(
     scripts['node:build'].startsWith(

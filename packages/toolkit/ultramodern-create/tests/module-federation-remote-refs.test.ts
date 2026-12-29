@@ -130,7 +130,7 @@ test('root and app builds compile locally; node:build stages a fresh strict rele
     assert.doesNotMatch(scripts.build!, /ultramodern deploy/u);
     assert.match(
       scripts.build!,
-      /ultramodern build --deploy-target node --workspace-local && /u,
+      /ultramodern build --deploy-target node --workspace-local$/u,
     );
     assert.match(
       scripts['node:build']!,

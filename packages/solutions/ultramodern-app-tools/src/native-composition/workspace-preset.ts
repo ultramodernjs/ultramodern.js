@@ -24,6 +24,7 @@ import { createLoadedConfig, mergeConfig } from '@modern-js/plugin/cli';
 import { resolveBrowserManifestAddress } from '@modern-js/surface-resolution';
 import { composePreset, type PresetUltramodernOptions } from './preset';
 import type { AppUserConfig } from './types';
+import { workspacePublicSurfacePlugin } from './workspace-public-surface';
 
 export interface PresetUltramodernWorkspaceOptions
   extends Omit<PresetUltramodernOptions, 'appId' | 'deliveryUnit'> {
@@ -597,6 +598,11 @@ const resolveWorkspaceConfig = (
               services,
             ),
           ]
+        : []),
+      ...(record(packageManifest['modernjs']) &&
+      packageManifest['modernjs']['preset'] === 'presetUltramodern' &&
+      (headless || (declaredRenderer ?? config.renderer ?? 'react') === 'react')
+        ? [workspacePublicSurfacePlugin(workspaceRoot, options.appId)]
         : []),
       ...(headless ? [] : [zephyrBuildPlugin(configFilename, environment)]),
     ],

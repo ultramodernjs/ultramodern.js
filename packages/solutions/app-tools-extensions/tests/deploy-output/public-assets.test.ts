@@ -157,9 +157,11 @@ describe('declared deploy public assets', () => {
     );
 
     await expect(
-      stage(appDirectory, outputDirectory, [{ from: 'missing', to: 'x' }]),
+      stage(appDirectory, outputDirectory, [
+        { from: 'missing/nested.txt', to: 'x' },
+      ]),
     ).rejects.toThrow(
-      'deploy.node.publicAssets[0].from does not exist: missing',
+      'deploy.node.publicAssets[0].from does not exist: missing/nested.txt',
     );
     await expect(
       stage(appDirectory, outputDirectory, [{ from: '../outside', to: 'x' }]),

@@ -1,6 +1,7 @@
 import type { AppTools, CliPlugin } from '@modern-js/app-tools/cli-config';
 import { WORKSPACE_LOCAL_BUILD_FLAG } from '@modern-js/app-tools-extensions/release-identity';
 import type { Command } from '@modern-js/utils';
+import { REQUIRE_PUBLIC_ORIGIN } from './workspace-public-surface';
 
 /** Build help without loading authored configuration or preparing plugins. */
 export function createRouteGenerationCommand(program: Command): Command {
@@ -24,6 +25,10 @@ export function nativeEntryCommandPlugin(): CliPlugin<AppTools> {
         build.option(
           WORKSPACE_LOCAL_BUILD_FLAG,
           'Compile with local discovery and a non-promotable identity (requires --deploy-target node)',
+        );
+        build.option(
+          REQUIRE_PUBLIC_ORIGIN,
+          'Require a production origin for indexable workspace routes',
         );
         createRouteGenerationCommand(program).action(async () => {
           try {
