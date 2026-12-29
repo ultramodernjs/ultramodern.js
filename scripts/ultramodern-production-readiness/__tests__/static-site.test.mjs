@@ -163,7 +163,7 @@ for (const [target, hydration] of /** @type {const} */ ([
       fetchImpl: transport(target, hydration),
     });
     assert.equal(rows.filter(row => row.status === 200).length, 28);
-    assert.equal(rows.filter(row => row.status === 404).length, 16);
+    assert.equal(rows.filter(row => row.status === 404).length, 24);
     assert.equal(
       rows.filter(row => row.initialStatus !== row.status).length,
       target === 'worker' ? 0 : 12,

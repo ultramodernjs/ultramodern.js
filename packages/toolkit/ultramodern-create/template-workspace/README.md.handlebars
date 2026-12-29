@@ -66,14 +66,16 @@ In that app's `modern.config.ts`, import `{ ssgPlugin }` from
 `@modern-js/plugin-ssg` and append `ssgPlugin()` to the existing plugins.
 Keep `presetUltramodernWorkspace`, `tanstackRouterPlugin()` and
 `moduleFederationPlugin()`. Set `localePathRedirect: false` in the i18n
-plugin's `localeDetection`. Provide a root page and concrete locale pages
-instead of the sample `[lang]` page. In the first preset argument, set
+plugin's `localeDetection`. Replace `src/routes/[lang]/page.tsx` with a root
+page and concrete locale pages. Remove the request-only SSR endpoint
+`src/routes/[lang]/_mf/fragment/widget/page.tsx`, not the browser widget.
+In the first preset argument, set
 `output: { ssg: { hydrate: false } }`. The shell can still load `./Route`
 and `./Widget`, but direct visits need no framework JavaScript.
 
 To hydrate just the home page of a two-page site, use
 `ssg: { hydrate: false, routes: [{ url: '/', hydrate: true }, '/en/blog/hello/'] }`.
-From home use TanStack's `<Link to="/en/blog/hello/" reloadDocument>Read</Link>` to
+From home use TanStack's `<Link to="/en/blog/hello" reloadDocument>Read</Link>` to
 load the static document. A regular `<a href="/">Home</a>` works in reverse.
 
 The default Worker serves prerendered pages even with `deploy.worker.ssr: false`.

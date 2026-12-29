@@ -18,6 +18,7 @@ import { assertStaticDocumentUrls } from '../cloudflare/static-capabilities';
 import { isRecord } from '../cloudflare/utils';
 import {
   readStaticDocuments,
+  type StaticDocumentEvidence,
   staticDocumentPath,
 } from '../deploy-output/static-documents';
 import { resolveBrowserFederationDemand } from '../module-federation-config/demand';
@@ -70,7 +71,7 @@ function ssrReferences(
   routes: Record<string, unknown>[],
   modules: string[],
   target: MicroVerticalReleaseTarget,
-  hasStaticDocuments: boolean,
+  evidence: StaticDocumentEvidence | undefined,
   backendProducer: boolean,
 ) {
   const field = target === 'node' ? 'bundle' : 'worker';
@@ -100,10 +101,16 @@ function ssrReferences(
     references.add(reference);
   }
   if (!references.size) {
-    if (backendProducer && hasStaticDocuments)
+    if (backendProducer && evidence && evidence.documents.length > 0)
       throw new Error(
         '[ultramodern-release-envelope] An SSG site with an API/BFF requires a live SSR route. Enable request-time SSR or move the API to a separate unit and declare a UI-only static site.',
       );
+    if (evidence && evidence.unresolved.length > 0) {
+      const paths = evidence.unresolved.map(route => route.urlPath).join(', ');
+      throw new Error(
+        `[ultramodern-release-envelope] No live SSR renderer for unresolved SSG routes: ${paths}. Supply concrete paths or ssgParams for static pages, or remove request-only routes from the static site.`,
+      );
+    }
     return fail(undefined);
   }
   return references;
@@ -274,7 +281,7 @@ export async function classifyFrameworkOutput({
       routes,
       execution,
       target,
-      documents.length > 0,
+      evidence,
       backendProducer,
     );
     // In a mixed build an unreferenced Node prerender bundle is not a live

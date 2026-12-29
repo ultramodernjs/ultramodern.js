@@ -121,15 +121,19 @@ In `verticals/website/package.json`, add this `devDependencies` entry, replacing
 }
 ```
 
-In `verticals/website`, replace the sample `src/routes/[lang]/page.tsx` with
-these two files. Keep the layout, route metadata and federation exposes.
+In `verticals/website`, replace the dynamic sample pages with the two files
+below. Remove `src/routes/[lang]/page.tsx` and
+`src/routes/[lang]/_mf/fragment/widget/page.tsx`. The latter renders a widget
+from request props; it has no static document. Keep the layout, route metadata
+and both browser federation exposes. If a shell needs server-rendered widget
+fragments, use a live SSR deployment instead.
 
 ```tsx
 // src/routes/page.tsx
 import { Link } from '@modern-js/plugin-tanstack/runtime';
 
 export default function Home() {
-  return <Link to="/en/blog/hello/" reloadDocument>Read the post</Link>;
+  return <Link to="/en/blog/hello" reloadDocument>Read the post</Link>;
 }
 ```
 
@@ -179,7 +183,7 @@ Hydration defaults to `true`. A route override wins over the entry setting;
 string routes, discovered pages and paths from `ssgParams` inherit it.
 TanStack's `reloadDocument` loads the post as a new document rather than
 running it inside the hydrated router. The imperative equivalent is
-`navigate({ to: '/en/blog/hello/', reloadDocument: true })`. The return link
+`navigate({ to: '/en/blog/hello', reloadDocument: true })`. The return link
 works without JavaScript.
 
 Node serves `/` directly and redirects a known non-root SSG path such as

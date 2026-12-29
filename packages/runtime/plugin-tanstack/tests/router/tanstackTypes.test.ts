@@ -7,7 +7,10 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { applyLocalisedUrlsToRoutes } from '@modern-js/i18n-runtime-extensions';
 import { createMemoryHistory, createRouter } from '@tanstack/react-router';
-import { writeTanstackRegisterFile } from '../../src/cli/artifacts';
+import {
+  writeTanstackRegisterFile,
+  writeTanstackRouterTypesForEntries,
+} from '../../src/cli/artifacts';
 import {
   collectCanonicalRoutesForEntry,
   generateTanstackRouterTypesSourceForEntry,
@@ -263,7 +266,7 @@ describe('tanstack router type generation', () => {
     }
   });
 
-  test('the public runtime Link accepts native reloadDocument navigation', async () => {
+  test('the public runtime Link accepts native reloadDocument navigation to a registered file route', async () => {
     tempDir = await mkdtemp(path.join(tmpdir(), 'modern-tanstack-link-'));
     const modules = path.join(tempDir, 'node_modules');
     await mkdir(path.join(modules, '@modern-js'), { recursive: true });
@@ -280,14 +283,44 @@ describe('tanstack router type generation', () => {
         'junction',
       );
     }
-    await mkdir(path.join(tempDir, 'src'));
+    const srcDirectory = path.join(tempDir, 'src');
+    await writeTanstackRouterTypesForEntries({
+      appContext: { srcDirectory, internalSrcAlias: '@/_', entrypoints: [] },
+      routesByEntry: {
+        index: [
+          {
+            type: 'nested',
+            origin: 'file-system',
+            id: 'layout',
+            isRoot: true,
+            children: [
+              {
+                type: 'nested',
+                origin: 'file-system',
+                id: 'page',
+                index: true,
+              },
+              {
+                type: 'nested',
+                origin: 'file-system',
+                id: 'en/blog/hello/page',
+                path: 'en/blog/hello',
+              },
+            ],
+          },
+        ],
+      },
+    });
     await writeFile(
-      path.join(tempDir, 'src', 'link.tsx'),
+      path.join(srcDirectory, 'link.tsx'),
       [
-        "import { Link } from '@modern-js/plugin-tanstack/runtime';",
-        'export const article = <Link to="/en/blog/hello/" reloadDocument>Read</Link>;',
+        "import { Link, useNavigate } from '@modern-js/plugin-tanstack/runtime';",
+        "export const useOpenPost = () => { const navigate = useNavigate(); return () => navigate({ to: '/en/blog/hello', reloadDocument: true }); };",
+        'export const article = <Link to="/en/blog/hello" reloadDocument>Read</Link>;',
+        '// @ts-expect-error reloadDocument must not bypass route registration',
+        'export const missing = <Link to="/en/missing" reloadDocument />;',
         '// @ts-expect-error reloadDocument is a boolean, not an arbitrary anchor attribute',
-        'export const invalid = <Link to="/en/blog/hello/" reloadDocument="no" />;',
+        'export const invalid = <Link to="/en/blog/hello" reloadDocument="no" />;',
       ].join('\n'),
     );
     await writeTsconfig(tempDir, {

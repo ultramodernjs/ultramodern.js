@@ -337,6 +337,16 @@ it('cannot substitute a different emitted route script for the one in hydrated H
   await expect(f.emit()).rejects.toThrow(/hydrat|client|script/iu);
 });
 
+it('names unresolved request routes when a static producer lacks live SSR', async () => {
+  const f = await releaseFixture(root, 'node', { producer: true });
+  const urlPath = '/:lang/_mf/fragment/widget';
+  await f.put('route.json', {
+    ...f.spec,
+    ssg: { ...f.spec.ssg, unresolved: [{ entryName: 'main', urlPath }] },
+  });
+  await expect(f.emit()).rejects.toThrow(`unresolved SSG routes: ${urlPath}`);
+});
+
 it('requires complete route evidence, not just all surviving routes marked SSG', async () => {
   const f = await releaseFixture(root, 'node', { hydration: 'all' });
   const routes = f.spec.routes.filter(row => row.urlPath !== story.urlPath);

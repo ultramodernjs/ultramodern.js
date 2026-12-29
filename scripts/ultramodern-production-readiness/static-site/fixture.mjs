@@ -47,7 +47,7 @@ function pageSource(page) {
     .filter(other => other.path !== page.path)
     .map(other =>
       root && other.path === '/en/blog/hello/'
-        ? `<Link to="/en/blog/hello/" reloadDocument data-testid="read-post">${other.heading}</Link>`
+        ? `<Link to="/en/blog/hello" reloadDocument data-testid="read-post">${other.heading}</Link>`
         : `<a href="${other.path}">${other.heading}</a>`,
     );
   return `import { Helmet } from '@modern-js/runtime/head';
@@ -112,10 +112,17 @@ export function configureStaticSite({ projectDir, release, ...variant }) {
   assert.match(config, /\bplugins:\s*\[/u);
   assert.match(config, /moduleFederationPlugin\(\)/u);
   const routes = path.join(appDir, 'src/routes');
-  // route.meta.ts remains the generator's namespace input, not a dynamic page.
+  // Replace both dynamic sample pages. The widget's SSR endpoint needs a
+  // request; its browser expose and the route metadata are separate inputs.
   const demo = path.join(routes, '[lang]/page.tsx');
+  const fragment = path.join(routes, '[lang]/_mf/fragment/widget/page.tsx');
   assert.match(fs.readFileSync(demo, 'utf8'), /WebsiteHome/u);
+  assert.match(
+    fs.readFileSync(fragment, 'utf8'),
+    /useDistributedSsrFragmentProps/u,
+  );
   fs.unlinkSync(demo);
+  fs.unlinkSync(fragment);
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   fs.writeFileSync(
     path.join(appDir, 'src/static-site.css'),

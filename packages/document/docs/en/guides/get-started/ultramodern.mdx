@@ -491,7 +491,9 @@ Run `pnpm install` at the root.
 
 For two pages, replace the example `src/routes/[lang]/page.tsx` with default
 React components at `src/routes/page.tsx` and `src/routes/en/blog/hello/page.tsx`.
-Keep the generated layout, route metadata and plugins. In `modern.config.ts`,
+Remove `src/routes/[lang]/_mf/fragment/widget/page.tsx`: this endpoint renders
+request-specific props and requires live SSR. Keep the browser widget, layout,
+route metadata and plugins. In `modern.config.ts`,
 import `{ ssgPlugin }` from `@modern-js/plugin-ssg`, append `ssgPlugin()` to
 `plugins` and set `localePathRedirect: false` in `i18nPlugin`'s `localeDetection`.
 In `presetUltramodernWorkspace`'s first argument, add:
@@ -519,11 +521,11 @@ native `reloadDocument`, not a client-side transition:
 import { Link } from '@modern-js/plugin-tanstack/runtime';
 
 export default function Home() {
-  return <Link to="/en/blog/hello/" reloadDocument>Read the post</Link>;
+  return <Link to="/en/blog/hello" reloadDocument>Read the post</Link>;
 }
 ```
 
-The imperative equivalent is `navigate({ to: '/en/blog/hello/', reloadDocument: true })`.
+The imperative equivalent is `navigate({ to: '/en/blog/hello', reloadDocument: true })`.
 A plain `<a href="/">Home</a>` works in reverse. Node handles `/` directly and
 returns **308** for a known non-root SSG path with a trailing slash, redirecting
 `/en/blog/hello/?ref=home` to `/en/blog/hello?ref=home`.

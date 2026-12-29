@@ -8,7 +8,14 @@ import { alternates, isHydrated, pages, siteOrigin } from './pages.mjs';
  * @typedef {'node' | 'worker' | 'assets-only'} Target
  * @typedef {(url: URL, init: RequestInit) => Promise<Response>} Fetch
  */
-const missing = ['/nope', '/en/nope/', '/en/xyz/abc', '/en/blog/nope/'];
+const missing = [
+  '/nope',
+  '/en/nope/',
+  '/en/xyz/abc',
+  '/en/blog/nope/',
+  '/en/_mf/fragment/widget',
+  '/cs/_mf/fragment/widget',
+];
 
 /**
  * Parse the response without running scripts or loading resources. In

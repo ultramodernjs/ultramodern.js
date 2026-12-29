@@ -451,7 +451,8 @@ JSON-LD。公开路由 owner 可以在本地化路径旁显式添加 `jsonLd`，
 
 以两个页面为例：将示例 `src/routes/[lang]/page.tsx` 换为
 `src/routes/page.tsx` 和 `src/routes/en/blog/hello/page.tsx`，分别默认导出
-React 组件。保留已有布局、路由元数据和插件。在 `modern.config.ts` 中从
+React 组件。删除 `src/routes/[lang]/_mf/fragment/widget/page.tsx`，该端点依赖请求参数，
+需要运行时 SSR。保留浏览器端的组件、布局、路由元数据和插件。在 `modern.config.ts` 中从
 `@modern-js/plugin-ssg` 导入 `{ ssgPlugin }`，将 `ssgPlugin()` 追加到 `plugins`，
 在 `i18nPlugin` 的 `localeDetection` 中设置 `localePathRedirect: false`。
 在 `presetUltramodernWorkspace` 的第一个参数中添加：
@@ -478,11 +479,11 @@ Node 会在构建时预渲染这些页面，不要为相同路由设置 `server.
 import { Link } from '@modern-js/plugin-tanstack/runtime';
 
 export default function Home() {
-  return <Link to="/en/blog/hello/" reloadDocument>阅读文章</Link>;
+  return <Link to="/en/blog/hello" reloadDocument>阅读文章</Link>;
 }
 ```
 
-命令式导航使用 `navigate({ to: '/en/blog/hello/', reloadDocument: true })`。
+命令式导航使用 `navigate({ to: '/en/blog/hello', reloadDocument: true })`。
 返回首页则用普通的 `<a href="/">首页</a>`。Node 直接响应 `/`，对于已生成且非根路径的
 SSG 页面，使用 **308** 去掉尾部斜杠，并保留查询参数。例如
 `/en/blog/hello/?ref=home` 会重定向到 `/en/blog/hello?ref=home`。
