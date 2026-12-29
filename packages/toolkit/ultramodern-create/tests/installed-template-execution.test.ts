@@ -263,62 +263,65 @@ async function createWorkerdEnvelopeFixture(
 }
 
 for (const profile of ['ui-only', 'full-stack', 'api-only'] as const) {
-  test(`installed workerd proof authenticates current schema 6 ${profile} envelopes before VM creation`, async () => {
-    const fixture = await createWorkerdEnvelopeFixture(profile);
+  test(`installed workerd proof authenticates current schema 6 ${profile} envelopes before VM creation`, () =>
+    createWorkerdEnvelopeFixture(profile).then(fixture => {
+      try {
+        assert.match(
+          fixture.run(),
+          /inventory Hyperdrive binding PREFLIGHT needs a local PostgreSQL connection string/u,
+        );
+      } finally {
+        fs.rmSync(fixture.root, { recursive: true, force: true });
+      }
+    }));
+}
+
+test('a live UI-only Worker cannot omit its SSR route without static evidence', () =>
+  createWorkerdEnvelopeFixture('ui-only').then(fixture => {
     try {
+      const inventory = fixture.topology.verticals[0];
+      assert.ok(inventory);
+      delete inventory.cloudflare;
+      fs.writeFileSync(fixture.topologyPath, JSON.stringify(fixture.topology));
       assert.match(
         fixture.run(),
-        /inventory Hyperdrive binding PREFLIGHT needs a local PostgreSQL connection string/u,
+        /inventory declares no cloudflare\.routes\.ssr to prove on its own Worker/u,
       );
     } finally {
       fs.rmSync(fixture.root, { recursive: true, force: true });
     }
-  });
-}
+  }));
 
-test('a live UI-only Worker cannot omit its SSR route without static evidence', async () => {
-  const fixture = await createWorkerdEnvelopeFixture('ui-only');
-  try {
-    const inventory = fixture.topology.verticals[0];
-    assert.ok(inventory);
-    delete inventory.cloudflare;
-    fs.writeFileSync(fixture.topologyPath, JSON.stringify(fixture.topology));
-    assert.match(
-      fixture.run(),
-      /inventory declares no cloudflare\.routes\.ssr to prove on its own Worker/u,
-    );
-  } finally {
-    fs.rmSync(fixture.root, { recursive: true, force: true });
-  }
-});
-
-test('installed workerd proof rejects schema 5 and changed UI-only artifact bytes', async () => {
-  const fixture = await createWorkerdEnvelopeFixture('ui-only');
-  try {
-    const outputRoot = path.join(fixture.root, 'apps/shell/.output/cloudflare');
-    const envelopePath = path.join(
-      outputRoot,
-      'release/microvertical-release-envelope.json',
-    );
-    const envelope = fixture.shellEnvelope;
-    fs.writeFileSync(
-      envelopePath,
-      JSON.stringify({ ...envelope, schemaVersion: 5 }),
-    );
-    assert.match(fixture.run(), /envelope.schemaVersion must be 6/u);
-    fs.writeFileSync(envelopePath, JSON.stringify(envelope));
-    fs.appendFileSync(
-      path.join(outputRoot, 'public/static/js/main.js'),
-      '\n// changed',
-    );
-    assert.match(
-      fixture.run(),
-      /Artifact "public\/static\/js\/main.js" digest does not match/u,
-    );
-  } finally {
-    fs.rmSync(fixture.root, { recursive: true, force: true });
-  }
-});
+test('installed workerd proof rejects schema 5 and changed UI-only artifact bytes', () =>
+  createWorkerdEnvelopeFixture('ui-only').then(fixture => {
+    try {
+      const outputRoot = path.join(
+        fixture.root,
+        'apps/shell/.output/cloudflare',
+      );
+      const envelopePath = path.join(
+        outputRoot,
+        'release/microvertical-release-envelope.json',
+      );
+      const envelope = fixture.shellEnvelope;
+      fs.writeFileSync(
+        envelopePath,
+        JSON.stringify({ ...envelope, schemaVersion: 5 }),
+      );
+      assert.match(fixture.run(), /envelope.schemaVersion must be 6/u);
+      fs.writeFileSync(envelopePath, JSON.stringify(envelope));
+      fs.appendFileSync(
+        path.join(outputRoot, 'public/static/js/main.js'),
+        '\n// changed',
+      );
+      assert.match(
+        fixture.run(),
+        /Artifact "public\/static\/js\/main.js" digest does not match/u,
+      );
+    } finally {
+      fs.rmSync(fixture.root, { recursive: true, force: true });
+    }
+  }));
 
 test('installed workerd proof rejects an unbound UI-only selected worker module', async () => {
   const fixture = await createWorkerdEnvelopeFixture('ui-only');

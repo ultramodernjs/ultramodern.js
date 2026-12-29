@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { resolveWorkerDeliveryUnitStamp } from '@modern-js/app-tools-extensions/cloudflare/delivery-unit';
 import { stageCloudflarePublication } from '@modern-js/app-tools-extensions/cloudflare/publication';
 import {
@@ -21,7 +19,10 @@ import {
   DELIVERY_UNIT_SCHEMA_VERSION,
   type DeliveryUnitRecord,
 } from '@modern-js/backend-federation-contracts';
+import { fs, upath } from '@modern-js/utils';
 import { uiBuildArtifactOptions } from '../../../solutions/app-tools-extensions/tests/renderer-release-fixture';
+
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 
 export const deliveryUnit = (appId: string): DeliveryUnitRecord => ({
   appId,
@@ -53,7 +54,7 @@ type ProofApp = {
 
 // Treat tiny route inputs as compiler output. Let the actual framework emit
 // both release envelopes and the private/public projection under test.
-export async function stageProofApp(
+export function stageProofApp(
   root: string,
   app: ProofApp,
   options: {
@@ -88,10 +89,10 @@ export async function stageProofApp(
       ? { bff: { runtimeFramework: 'effect' as const, prefix: `/${id}-api` } }
       : {}),
   };
-  const write = async (directory: string, file: string, value: unknown) => {
+  const write = (directory: string, file: string, value: unknown) => {
     const target = path.join(directory, file);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(
       target,
       typeof value === 'string' ? value : JSON.stringify(value),
     );
@@ -100,15 +101,15 @@ export async function stageProofApp(
     write(distDirectory, file, value);
   const stage = (file: string, value: unknown) =>
     write(outputDirectory, file, value);
-  await write(appDirectory, 'package.json', {
+  write(appDirectory, 'package.json', {
     name: unit.packageName,
     version: unit.version,
     dependencies: { '@modern-js/ultramodern-app-tools': '3.8.3' },
   });
-  await fs.mkdir(path.join(appDirectory, 'node_modules/@modern-js'), {
+  fs.mkdirSync(path.join(appDirectory, 'node_modules/@modern-js'), {
     recursive: true,
   });
-  await fs.symlink(
+  fs.symlinkSync(
     path.resolve(__dirname, '../../../solutions/ultramodern-app-tools'),
     path.join(appDirectory, 'node_modules/@modern-js/ultramodern-app-tools'),
     process.platform === 'win32' ? 'junction' : 'dir',
@@ -117,15 +118,15 @@ export async function stageProofApp(
     unit,
     apiOnly ? {} : uiBuildArtifactOptions(unit.buildMarker, id),
   );
-  await write(appDirectory, 'shared/ultramodern-build.json', build);
-  await put('ultramodern-build.json', build);
+  write(appDirectory, 'shared/ultramodern-build.json', build);
+  put('ultramodern-build.json', build);
   const client = 'static/js/main.js';
   const exposes = app.moduleFederation?.exposes ?? [];
   const remotes = app.verticalRefs ?? [];
   if (!apiOnly) {
     const ui = build.surfaces.ui;
     assert.ok(ui);
-    await put('renderer-build.json', {
+    put('renderer-build.json', {
       schema: 'ultramodern-renderer-build',
       version: 2,
       buildId: unit.buildMarker,
@@ -135,12 +136,12 @@ export async function stageProofApp(
       worker: { nativeDocuments: false, rsc: false },
     });
     const scripts = ssr || exposes.length > 0 ? [client] : [];
-    await put('routes-manifest.json', {
+    put('routes-manifest.json', {
       routeAssets: { main: { assets: scripts } },
     });
-    if (scripts.length > 0) await put(client, `globalThis.app = '${id}';`);
+    if (scripts.length > 0) put(client, `globalThis.app = '${id}';`);
     if (remotes.length > 0 || exposes.length > 0) {
-      await put('mf-manifest.json', {
+      put('mf-manifest.json', {
         name: id,
         metaData: {
           publicPath: '/',
@@ -162,11 +163,11 @@ export async function stageProofApp(
         })),
       });
       if (exposes.length > 0)
-        await put('remoteEntry.js', 'globalThis.producer = true;');
+        put('remoteEntry.js', 'globalThis.producer = true;');
     }
   }
   if (isStatic) {
-    await put('route.json', {
+    put('route.json', {
       routes: staticPages.map(page => ({
         ...page,
         isSSG: true,
@@ -177,13 +178,10 @@ export async function stageProofApp(
       ssg: { version: 1, expected: staticPages, skipped: [], unresolved: [] },
     });
     for (const page of staticPages) {
-      await put(
-        page.entryPath,
-        `<html><body>${id} — ${page.urlPath}</body></html>`,
-      );
+      put(page.entryPath, `<html><body>${id} — ${page.urlPath}</body></html>`);
     }
   } else {
-    await put('route.json', {
+    put('route.json', {
       routes: ssr
         ? [
             {
@@ -197,71 +195,82 @@ export async function stageProofApp(
         : [],
     });
     if (ssr) {
-      await put('html/main/index.html', '<div id="root"></div>');
-      await put('worker/main.mjs', options.worker ?? 'export default {};');
+      put('html/main/index.html', '<div id="root"></div>');
+      put('worker/main.mjs', options.worker ?? 'export default {};');
     }
   }
   if (hasApi) {
-    await put('backend-mf-manifest.json', {
+    put('backend-mf-manifest.json', {
       backendFederation: {
         deliveryUnit: unit,
         versionBoundary: { deliveryUnit: unit },
       },
     });
-    await put('backendRemoteEntry.cjs', 'module.exports = {};');
-    await put(
+    put('backendRemoteEntry.cjs', 'module.exports = {};');
+    put(
       'worker/__modern_bff_effect.js',
       'export function __modern_create_effect_bff_dispatcher() {}',
     );
   }
-  await emitFrameworkMicroVerticalReleaseEnvelope({
+  const stageWorker = () => {
+    if (!isStatic) {
+      fs.cpSync(
+        path.join(distDirectory, 'worker'),
+        path.join(outputDirectory, 'worker'),
+        { recursive: true },
+      );
+      stage('worker/package.json', { type: 'commonjs' });
+    }
+    return resolveWorkerDeliveryUnitStamp(appDirectory, distDirectory)
+      .then(stamp =>
+        createWorkerManifest(outputDirectory, modernConfig, appContext, stamp),
+      )
+      .then(manifest => {
+        stage('server/modern-worker-manifest.json', manifest);
+        stage('package.json', { type: 'module' });
+        if (isStatic && options.worker === undefined) {
+          return bundleWorkerRuntime().then(runtime =>
+            renderWorkerEntry(runtime, manifest),
+          );
+        }
+        return ssr
+          ? "export { default } from '../worker/main.mjs';"
+          : (options.worker ?? 'export default {};');
+      })
+      .then(entry => stage('server/index.mjs', entry));
+  };
+  return emitFrameworkMicroVerticalReleaseEnvelope({
     appDirectory,
     distDirectory,
     apiOnly,
     target: 'cloudflare',
     mode,
-  });
-  const publication = await stageCloudflarePublication({
-    appContext,
-    modernConfig,
-    outputDirectory,
-    mode,
-  });
-  if (mode === 'worker') {
-    if (!isStatic) {
-      await fs.cp(
-        path.join(distDirectory, 'worker'),
-        path.join(outputDirectory, 'worker'),
-        { recursive: true },
-      );
-      await stage('worker/package.json', { type: 'commonjs' });
-    }
-    const manifest = await createWorkerManifest(
-      outputDirectory,
-      modernConfig,
-      appContext,
-      await resolveWorkerDeliveryUnitStamp(appDirectory, distDirectory),
-    );
-    await stage('server/modern-worker-manifest.json', manifest);
-    await stage('package.json', { type: 'module' });
-    const entry = isStatic
-      ? (options.worker ??
-        renderWorkerEntry(await bundleWorkerRuntime(), manifest))
-      : ssr
-        ? "export { default } from '../worker/main.mjs';"
-        : (options.worker ?? 'export default {};');
-    await stage('server/index.mjs', entry);
-  }
-  await stage('wrangler.json', {
-    ...createWranglerConfig(appDirectory, modernConfig),
-    ...options.wrangler,
-  });
-  const envelope = await emitCloudflareStagedReleaseEnvelope({
-    distDirectory,
-    outputDirectory,
-    mode,
-    publication,
-  });
-  assert.ok(envelope);
-  return envelope;
+  })
+    .then(() =>
+      stageCloudflarePublication({
+        appContext,
+        modernConfig,
+        outputDirectory,
+        mode,
+      }),
+    )
+    .then(publication => {
+      const seal = () => {
+        stage('wrangler.json', {
+          ...createWranglerConfig(appDirectory, modernConfig),
+          ...options.wrangler,
+        });
+        return emitCloudflareStagedReleaseEnvelope({
+          distDirectory,
+          outputDirectory,
+          mode,
+          publication,
+        });
+      };
+      return mode === 'worker' ? stageWorker().then(seal) : seal();
+    })
+    .then(envelope => {
+      assert.ok(envelope);
+      return envelope;
+    });
 }

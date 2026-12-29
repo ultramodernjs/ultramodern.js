@@ -606,103 +606,112 @@ describe('workerd SSR proof fixture execution', () => {
 });
 
 describe('workerd mixed static and live delivery', () => {
-  test('proves every staged document in both modes alongside live SSR, composition and API Workers', async () => {
-    const root = await createFixtureWorkspace({
-      renderBoundary: true,
-      headless: true,
-      staticModes: ['assets-only', 'worker'],
-      artifactDirectory: 'artifacts',
-    });
-    try {
-      const artifactRoot = path.join(root, 'artifacts');
-      const { status, output } = runProof(root, {
-        ULTRAMODERN_WORKERD_ARTIFACT_ROOT: artifactRoot,
-      });
-      assert.equal(status, 0, output);
-      const report = readReport(root);
-      assert.deepEqual(
-        report.executions.map(({ appId }: { appId: string }) => appId),
-        ['shell', 'site-1', 'contacts', 'pricing'],
-      );
-      assert.deepEqual(
-        report.executions[1].modules.map(
-          ({ logicalPath }: { logicalPath: string }) => logicalPath,
-        ),
-        ['server/index.mjs'],
-      );
-      assert.equal(
-        report.proofs[0].fragmentBindingRequests[0].service,
-        'app-contacts',
-      );
-      assert.deepEqual(
-        report.verticalProofs.map(({ appId }: { appId: string }) => appId),
-        ['contacts'],
-      );
-      assert.equal(report.apiProofs[0].binding, 'CONTACTS');
-      assert.equal(report.apiProofs[1].directTarget.appId, 'pricing');
-      assert.equal(
-        report.apiProofs[1].direct.releaseMarker.build,
-        deliveryUnit('pricing').buildMarker,
-      );
-      assert.equal(report.staticProofs.length, 2);
-      for (const [index, mode] of ['assets-only', 'worker'].entries()) {
-        const proof = report.staticProofs[index];
-        const id = `site-${index}`;
-        const directory = `verticals/${id}/.output/cloudflare`;
-        const envelopePath = `${directory}/release/microvertical-release-envelope.json`;
-        const envelope = JSON.parse(
-          fs.readFileSync(path.join(artifactRoot, envelopePath), 'utf8'),
-        );
-        assert.equal(proof.appId, id);
-        assert.equal(proof.mode, mode);
-        assert.equal(proof.envelopePath, envelopePath);
-        assert.equal(proof.envelopeDigest, envelope.envelopeDigest);
-        assert.deepEqual(proof.identity, envelope.identity);
-        assert.equal(envelope.schemaVersion, 6);
-        assert.deepEqual(envelope.surfaces.ssr, []);
-        assert.equal(
-          envelope.surfaces.staticDocuments.producer,
-          mode === 'worker',
-        );
-        assert.equal(
-          fs.existsSync(path.join(artifactRoot, directory, 'server/index.mjs')),
-          mode === 'worker',
-        );
-        assert.deepEqual(
-          proof.documents,
-          [
-            ['/', 'html/main/index.html', 'public/index.html'],
-            ['/en/story', 'edition/post.html', 'public/en/story/index.html'],
-          ].map(([urlPath, entryPath, assetPath]) => {
-            const bytes = Buffer.from(
-              `<html><body>${id} — ${urlPath}</body></html>`,
+  test(
+    'proves every staged document in both modes alongside live SSR, composition and API Workers',
+    () =>
+      createFixtureWorkspace({
+        renderBoundary: true,
+        headless: true,
+        staticModes: ['assets-only', 'worker'],
+        artifactDirectory: 'artifacts',
+      }).then(root => {
+        try {
+          const artifactRoot = path.join(root, 'artifacts');
+          const { status, output } = runProof(root, {
+            ULTRAMODERN_WORKERD_ARTIFACT_ROOT: artifactRoot,
+          });
+          assert.equal(status, 0, output);
+          const report = readReport(root);
+          assert.deepEqual(
+            report.executions.map(({ appId }: { appId: string }) => appId),
+            ['shell', 'site-1', 'contacts', 'pricing'],
+          );
+          assert.deepEqual(
+            report.executions[1].modules.map(
+              ({ logicalPath }: { logicalPath: string }) => logicalPath,
+            ),
+            ['server/index.mjs'],
+          );
+          assert.equal(
+            report.proofs[0].fragmentBindingRequests[0].service,
+            'app-contacts',
+          );
+          assert.deepEqual(
+            report.verticalProofs.map(({ appId }: { appId: string }) => appId),
+            ['contacts'],
+          );
+          assert.equal(report.apiProofs[0].binding, 'CONTACTS');
+          assert.equal(report.apiProofs[1].directTarget.appId, 'pricing');
+          assert.equal(
+            report.apiProofs[1].direct.releaseMarker.build,
+            deliveryUnit('pricing').buildMarker,
+          );
+          assert.equal(report.staticProofs.length, 2);
+          for (const [index, mode] of ['assets-only', 'worker'].entries()) {
+            const proof = report.staticProofs[index];
+            const id = `site-${index}`;
+            const directory = `verticals/${id}/.output/cloudflare`;
+            const envelopePath = `${directory}/release/microvertical-release-envelope.json`;
+            const envelope = JSON.parse(
+              fs.readFileSync(path.join(artifactRoot, envelopePath), 'utf8'),
             );
-            return {
-              urlPath,
-              entryPath,
-              entryName: 'main',
-              hydrate: false,
-              logicalPath:
-                mode === 'worker' ? `public/${entryPath}` : assetPath,
-              byteLength: bytes.byteLength,
-              sha256: createHash('sha256').update(bytes).digest('hex'),
-              status: 200,
-            };
-          }),
-        );
-      }
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  }, 60_000);
+            assert.equal(proof.appId, id);
+            assert.equal(proof.mode, mode);
+            assert.equal(proof.envelopePath, envelopePath);
+            assert.equal(proof.envelopeDigest, envelope.envelopeDigest);
+            assert.deepEqual(proof.identity, envelope.identity);
+            assert.equal(envelope.schemaVersion, 6);
+            assert.deepEqual(envelope.surfaces.ssr, []);
+            assert.equal(
+              envelope.surfaces.staticDocuments.producer,
+              mode === 'worker',
+            );
+            assert.equal(
+              fs.existsSync(
+                path.join(artifactRoot, directory, 'server/index.mjs'),
+              ),
+              mode === 'worker',
+            );
+            assert.deepEqual(
+              proof.documents,
+              [
+                ['/', 'html/main/index.html', 'public/index.html'],
+                [
+                  '/en/story',
+                  'edition/post.html',
+                  'public/en/story/index.html',
+                ],
+              ].map(([urlPath, entryPath, assetPath]) => {
+                const bytes = Buffer.from(
+                  `<html><body>${id} — ${urlPath}</body></html>`,
+                );
+                return {
+                  urlPath,
+                  entryPath,
+                  entryName: 'main',
+                  hydrate: false,
+                  logicalPath:
+                    mode === 'worker' ? `public/${entryPath}` : assetPath,
+                  byteLength: bytes.byteLength,
+                  sha256: createHash('sha256').update(bytes).digest('hex'),
+                  status: 200,
+                };
+              }),
+            );
+          }
+        } finally {
+          fs.rmSync(root, { recursive: true, force: true });
+        }
+      }),
+    60_000,
+  );
 
-  test('valid digests do not let an assets site gain a main or either type of Worker lose it', async () => {
-    const root = await createFixtureWorkspace({
+  test('valid digests do not let an assets site gain a main or either type of Worker lose it', () =>
+    createFixtureWorkspace({
       renderBoundary: true,
       staticModes: ['assets-only', 'worker'],
-    });
-    try {
-      for (const id of ['site-0', 'site-1', 'contacts']) {
+    }).then(root =>
+      Array.fromAsync(['site-0', 'site-1', 'contacts'], id => {
         const artifactRoot = path.join(
           root,
           'verticals',
@@ -723,105 +732,111 @@ describe('workerd mixed static and live delivery', () => {
         writeFile(configPath, JSON.stringify(config));
         // Seal the malformed config with the generic v6 API: only staged
         // classification can catch its conflict with the deployment mode.
-        const altered = await createMicroVerticalReleaseEnvelope({
+        return createMicroVerticalReleaseEnvelope({
           ...envelope,
           artifactRoot,
           artifacts: envelope.artifacts.map(({ logicalPath, runtime }) => ({
             logicalPath,
             runtime,
           })),
+        }).then(altered => {
+          writeFile(envelopePath, JSON.stringify(altered));
+          const { status, output } = runProof(root);
+          assert.equal(status, 1, output);
+          assert.match(
+            output,
+            id === 'site-0'
+              ? /main is not supported.*assets-only/u
+              : /main must be server\/index.mjs/u,
+          );
+          writeFile(configPath, configBytes);
+          writeFile(envelopePath, envelopeBytes);
         });
-        writeFile(envelopePath, JSON.stringify(altered));
+      })
+        .then(() => undefined)
+        .finally(() => {
+          fs.rmSync(root, { recursive: true, force: true });
+        }),
+    ));
+
+  test('rejects missing private evidence, deleted and substituted HTML, and missing live SSR code in a mixed workspace', () =>
+    createFixtureWorkspace({
+      renderBoundary: true,
+      staticModes: ['assets-only', 'worker'],
+    }).then(root => {
+      try {
+        for (const [id, file] of [
+          ['site-0', 'server/route.json'],
+          ['site-1', 'server/routes-manifest.json'],
+          ['site-0', 'public/en/story/index.html'],
+          ['site-1', 'public/edition/post.html'],
+          ['contacts', 'worker/main.mjs'],
+        ] as const) {
+          const target = path.join(
+            root,
+            'verticals',
+            id,
+            '.output/cloudflare',
+            file,
+          );
+          const original = fs.readFileSync(target, 'utf8');
+          if (file === 'public/edition/post.html')
+            writeFile(target, '<html>wrong page</html>');
+          else fs.unlinkSync(target);
+          const { status, output } = runProof(root);
+          assert.equal(status, 1, output);
+          assert.ok(output.includes(`Artifact "${file}"`), output);
+          assert.match(output, /does not exist|digest does not match/u);
+          writeFile(target, original);
+        }
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }));
+
+  test(
+    'rejects a sealed static-dispatch Worker that serves the wrong HTML with HTTP 200',
+    () =>
+      createFixtureWorkspace({
+        renderBoundary: true,
+        staticModes: ['worker'],
+        staticWorker: `export default { fetch() { return new Response('<html>fallback</html>', { headers: { 'content-type': 'text/html' } }); } };`,
+      }).then(root => {
+        try {
+          const { status, output } = runProof(root);
+          assert.equal(status, 1, output);
+          assert.match(
+            output,
+            /site-0 worker response for \/ does not match public\/html\/main\/index.html \(HTTP 200\)/u,
+          );
+        } finally {
+          fs.rmSync(root, { recursive: true, force: true });
+        }
+      }),
+    60_000,
+  );
+
+  test('rejects a static producer named as a server-rendered remote', () =>
+    createFixtureWorkspace({
+      renderBoundary: true,
+      staticModes: ['worker'],
+    }).then(root => {
+      try {
+        const file = path.join(root, 'topology/reference-topology.json');
+        const declared = JSON.parse(fs.readFileSync(file, 'utf8'));
+        declared.shell.verticalRefs.push('site-0');
+        declared.verticals[0].moduleFederation.exposes.push('./Widget');
+        writeFile(file, JSON.stringify(declared));
         const { status, output } = runProof(root);
         assert.equal(status, 1, output);
         assert.match(
           output,
-          id === 'site-0'
-            ? /main is not supported.*assets-only/u
-            : /main must be server\/index.mjs/u,
+          /shell cannot compose static MicroVertical site-0 through distributed SSR/u,
         );
-        writeFile(configPath, configBytes);
-        writeFile(envelopePath, envelopeBytes);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
       }
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test('rejects missing private evidence, deleted and substituted HTML, and missing live SSR code in a mixed workspace', async () => {
-    const root = await createFixtureWorkspace({
-      renderBoundary: true,
-      staticModes: ['assets-only', 'worker'],
-    });
-    try {
-      for (const [id, file] of [
-        ['site-0', 'server/route.json'],
-        ['site-1', 'server/routes-manifest.json'],
-        ['site-0', 'public/en/story/index.html'],
-        ['site-1', 'public/edition/post.html'],
-        ['contacts', 'worker/main.mjs'],
-      ] as const) {
-        const target = path.join(
-          root,
-          'verticals',
-          id,
-          '.output/cloudflare',
-          file,
-        );
-        const original = fs.readFileSync(target, 'utf8');
-        if (file === 'public/edition/post.html')
-          writeFile(target, '<html>wrong page</html>');
-        else fs.unlinkSync(target);
-        const { status, output } = runProof(root);
-        assert.equal(status, 1, output);
-        assert.ok(output.includes(`Artifact "${file}"`), output);
-        assert.match(output, /does not exist|digest does not match/u);
-        writeFile(target, original);
-      }
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test('rejects a sealed static-dispatch Worker that serves the wrong HTML with HTTP 200', async () => {
-    const root = await createFixtureWorkspace({
-      renderBoundary: true,
-      staticModes: ['worker'],
-      staticWorker: `export default { fetch() { return new Response('<html>fallback</html>', { headers: { 'content-type': 'text/html' } }); } };`,
-    });
-    try {
-      const { status, output } = runProof(root);
-      assert.equal(status, 1, output);
-      assert.match(
-        output,
-        /site-0 worker response for \/ does not match public\/html\/main\/index.html \(HTTP 200\)/u,
-      );
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  }, 60_000);
-
-  test('rejects a static producer named as a server-rendered remote', async () => {
-    const root = await createFixtureWorkspace({
-      renderBoundary: true,
-      staticModes: ['worker'],
-    });
-    try {
-      const file = path.join(root, 'topology/reference-topology.json');
-      const declared = JSON.parse(fs.readFileSync(file, 'utf8'));
-      declared.shell.verticalRefs.push('site-0');
-      declared.verticals[0].moduleFederation.exposes.push('./Widget');
-      writeFile(file, JSON.stringify(declared));
-      const { status, output } = runProof(root);
-      assert.equal(status, 1, output);
-      assert.match(
-        output,
-        /shell cannot compose static MicroVertical site-0 through distributed SSR/u,
-      );
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
+    }));
 });
 
 describe('workerd SSR proof artifact root', () => {

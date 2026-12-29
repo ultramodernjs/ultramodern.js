@@ -199,7 +199,7 @@ const createWorkerModules = (outputRoot, main) => {
  * @param {string} outputRoot
  * @param {RawApp} rawApp
  */
-const readExecutionEnvelope = async (appId, appRoot, outputRoot, rawApp) => {
+const readExecutionEnvelope = (appId, appRoot, outputRoot, rawApp) => {
   // Use the workspace app's own SDK even when proving downloaded output.
   const appRequire = createRequire(path.join(appRoot, "package.json"));
   const sdkRequire = createRequire(appRequire.resolve("@modern-js/ultramodern-app-tools"));
@@ -225,33 +225,36 @@ const readExecutionEnvelope = async (appId, appRoot, outputRoot, rawApp) => {
   const marker = candidate.surfaces?.staticDocuments;
   const mode = marker === undefined ? "worker" : marker?.mode;
   assert(mode === "worker" || mode === "assets-only", `${appId} invalid Cloudflare release mode`);
-  const envelope = await verifyCloudflareReleaseEnvelopeStaging(outputRoot, mode);
-  assert(
-    envelope?.schemaVersion === 6 &&
-      envelope.kind === (rawApp.kind === "shell" ? SHELL_RELEASE_ENVELOPE_KIND : MICROVERTICAL_RELEASE_ENVELOPE_KIND),
-    `${appId} Cloudflare release kind or schema does not match topology`,
-  );
-  const deliveryUnit = await resolveTopologyDeliveryUnit(appRoot);
-  assert(
-    deliveryUnit !== undefined && deliveryUnit.appId === appId &&
-      envelope.identity.unitId === deliveryUnit.unitId &&
-      envelope.identity.buildMarker === deliveryUnit.buildMarker &&
-      envelope.identity.sourceRevision === deliveryUnit.sourceRevision &&
-      envelope.identity.releaseVersion === rawApp.deliveryUnit?.version,
-    `${appId} executed envelope unit identity is invalid`,
-  );
-  const { surfaces } = envelope;
-  const expected = expectedEnvelopeSurfaces(rawApp.kind, rawApp.surfaceProfile);
-  assert(
-    matchesSurface(expected.apiBackend, surfaces.apiBackend.length > 0) &&
-      Boolean(surfaces.backendFederation) === expected.backendFederation &&
-      (surfaces.uiClient.length > 0) === expected.uiClient,
-    `${appId} executed envelope surfaces differ from its declared application profile`,
-  );
-  // Never import a downloaded Worker into Node. The actual entry runs below
-  // inside workerd, with the proof's restricted outbound network.
-  await assertCloudflareOutput({ outputDirectory: outputRoot, mode, deliveryUnit, importWorker: false });
-  return { envelope, envelopePath, mode };
+  return Promise.all([
+    verifyCloudflareReleaseEnvelopeStaging(outputRoot, mode),
+    resolveTopologyDeliveryUnit(appRoot),
+  ]).then(([envelope, deliveryUnit]) => {
+    assert(
+      envelope?.schemaVersion === 6 &&
+        envelope.kind === (rawApp.kind === "shell" ? SHELL_RELEASE_ENVELOPE_KIND : MICROVERTICAL_RELEASE_ENVELOPE_KIND),
+      `${appId} Cloudflare release kind or schema does not match topology`,
+    );
+    assert(
+      deliveryUnit !== undefined && deliveryUnit.appId === appId &&
+        envelope.identity.unitId === deliveryUnit.unitId &&
+        envelope.identity.buildMarker === deliveryUnit.buildMarker &&
+        envelope.identity.sourceRevision === deliveryUnit.sourceRevision &&
+        envelope.identity.releaseVersion === rawApp.deliveryUnit?.version,
+      `${appId} executed envelope unit identity is invalid`,
+    );
+    const { surfaces } = envelope;
+    const expected = expectedEnvelopeSurfaces(rawApp.kind, rawApp.surfaceProfile);
+    assert(
+      matchesSurface(expected.apiBackend, surfaces.apiBackend.length > 0) &&
+        Boolean(surfaces.backendFederation) === expected.backendFederation &&
+        (surfaces.uiClient.length > 0) === expected.uiClient,
+      `${appId} executed envelope surfaces differ from its declared application profile`,
+    );
+    // Never import a downloaded Worker into Node. The actual entry runs below
+    // inside workerd, with the proof's restricted outbound network.
+    return Promise.resolve(assertCloudflareOutput({ outputDirectory: outputRoot, mode, deliveryUnit, importWorker: false }))
+      .then(() => ({ envelope, envelopePath, mode }));
+  });
 };
 
 /**
@@ -470,7 +473,7 @@ export const resolveAppOutputRoot = (artifactRoot, appId, appPath) => {
  */
 const loadApps = async (workspaceRoot, artifactRoot, topology, overlay) => {
   const { plans, rawApps } = planWorkerdSsrProof(topology);
-  const apps = await Promise.all(rawApps.map(async (rawApp, index) => {
+  const apps = await Promise.all(rawApps.map((rawApp, index) => Promise.try(() => {
     const plan = plans[index];
     assert(plan !== undefined, "Missing Worker proof plan");
     const appPath = rawApp.path;
@@ -497,52 +500,53 @@ const loadApps = async (workspaceRoot, artifactRoot, topology, overlay) => {
       `${plan.id} has an invalid local proof port from ${portEnv}`,
     );
     const appRoot = path.join(workspaceRoot, appPath);
-    const executedEnvelope = await readExecutionEnvelope(plan.id, appRoot, outputRoot, rawApp);
-    const { surfaces } = executedEnvelope.envelope;
-    const { staticDocuments } = surfaces;
-    if (staticDocuments !== undefined) {
-      assert(
-        plan.kind === "vertical" && rawApp.surfaceProfile === "ui-only" &&
-          staticDocuments.phase === "staged" && staticDocuments.mode === executedEnvelope.mode &&
-          staticDocuments.documents.length > 0 && surfaces.ssr.length === 0 &&
-          ((rawApp.moduleFederation?.exposes?.length ?? 0) === 0 || staticDocuments.producer) &&
-          (plan.verticalRefs.length === 0 || staticDocuments.consumer) &&
-          (rawApp.cloudflare?.distributedSsrProofRoutes?.length ?? 0) === 0,
-        `${plan.id} static documents conflict with the declared application or distributed SSR topology`,
-      );
-    } else {
-      assert(
-        plan.apiOnly || normalizeRoutes([rawApp.cloudflare?.routes?.ssr]).length === 1,
-        `${plan.id} declares no cloudflare.routes.ssr to prove on its own Worker`,
-      );
-    }
+    return readExecutionEnvelope(plan.id, appRoot, outputRoot, rawApp).then((executedEnvelope) => {
+      const { surfaces } = executedEnvelope.envelope;
+      const { staticDocuments } = surfaces;
+      if (staticDocuments !== undefined) {
+        assert(
+          plan.kind === "vertical" && rawApp.surfaceProfile === "ui-only" &&
+            staticDocuments.phase === "staged" && staticDocuments.mode === executedEnvelope.mode &&
+            staticDocuments.documents.length > 0 && surfaces.ssr.length === 0 &&
+            ((rawApp.moduleFederation?.exposes?.length ?? 0) === 0 || staticDocuments.producer) &&
+            (plan.verticalRefs.length === 0 || staticDocuments.consumer) &&
+            (rawApp.cloudflare?.distributedSsrProofRoutes?.length ?? 0) === 0,
+          `${plan.id} static documents conflict with the declared application or distributed SSR topology`,
+        );
+      } else {
+        assert(
+          plan.apiOnly || normalizeRoutes([rawApp.cloudflare?.routes?.ssr]).length === 1,
+          `${plan.id} declares no cloudflare.routes.ssr to prove on its own Worker`,
+        );
+      }
 
-    return {
-      ...plan,
-      ssrRoutes: staticDocuments === undefined ? plan.ssrRoutes : [],
-      staticDocuments,
-      hasApiSurface: Boolean(surfaces.backendFederation),
-      path: appPath,
-      apiPrefix:
-        typeof rawApp.api?.bff?.prefix === "string"
-          ? rawApp.api.bff.prefix.replace(/\/+$/u, "")
-          : undefined,
-      apiProtocol: rawApp.api?.protocol ?? "rest",
-      rpcRoute: rawApp.api?.protocol === "rpc" ? rawApp.cloudflare?.routes?.rpc : undefined,
-      ssrHtmlMaxBytes: Number(
-        rawApp.cloudflare?.qualityGates?.budgets?.ssrHtmlMaxBytes ??
-          defaultSsrHtmlMaxBytes,
-      ),
-      jsonSmokeChecks: Array.isArray(rawApp.cloudflare?.jsonSmokeChecks)
-        ? rawApp.cloudflare.jsonSmokeChecks
-        : [],
-      ...executedEnvelope,
-      devVars: executedEnvelope.mode === "worker" ? readDevVars(appRoot) : {},
-      outputRoot,
-      port,
-      wrangler,
-    };
-  }));
+      return {
+        ...plan,
+        ssrRoutes: staticDocuments === undefined ? plan.ssrRoutes : [],
+        staticDocuments,
+        hasApiSurface: Boolean(surfaces.backendFederation),
+        path: appPath,
+        apiPrefix:
+          typeof rawApp.api?.bff?.prefix === "string"
+            ? rawApp.api.bff.prefix.replace(/\/+$/u, "")
+            : undefined,
+        apiProtocol: rawApp.api?.protocol ?? "rest",
+        rpcRoute: rawApp.api?.protocol === "rpc" ? rawApp.cloudflare?.routes?.rpc : undefined,
+        ssrHtmlMaxBytes: Number(
+          rawApp.cloudflare?.qualityGates?.budgets?.ssrHtmlMaxBytes ??
+            defaultSsrHtmlMaxBytes,
+        ),
+        jsonSmokeChecks: Array.isArray(rawApp.cloudflare?.jsonSmokeChecks)
+          ? rawApp.cloudflare.jsonSmokeChecks
+          : [],
+        ...executedEnvelope,
+        devVars: executedEnvelope.mode === "worker" ? readDevVars(appRoot) : {},
+        outputRoot,
+        port,
+        wrangler,
+      };
+    });
+  })));
   const staticIds = new Set(apps.filter((app) => app.staticDocuments).map((app) => app.id));
   for (const app of apps) {
     for (const remoteId of app.serverRenderedRemoteIds) {
@@ -1398,7 +1402,7 @@ const decodeDistributedSsrFragmentRequest = (request) => {
  * @param {App[]} apps
  * @param {Fixture} fixture
  */
-const createIsolatedRuntime = async (workers, log, app, apps, fixture) => {
+const createIsolatedRuntime = (workers, log, app, apps, fixture) => {
   const workerOptions = app.mode === "assets-only"
     ? createAssetsOptions(app)
     : workers.find((worker) => worker.name === workerName(app));
@@ -1409,13 +1413,11 @@ const createIsolatedRuntime = async (workers, log, app, apps, fixture) => {
       workers: [workerOptions],
     }),
   );
-  try {
-    if (app.mode === "worker") await seedWorkerdProofKv(runtime, [app], apps, fixture);
-    return runtime;
-  } catch (error) {
-    await runtime.dispose();
-    throw error;
-  }
+  if (app.mode === "assets-only") return Promise.resolve(runtime);
+  return seedWorkerdProofKv(runtime, [app], apps, fixture).then(
+    () => runtime,
+    (error) => runtime.dispose().then(() => { throw error; }),
+  );
 };
 
 /**
@@ -1597,11 +1599,10 @@ const proveRoute = async (app, route, fetchRoute, apps, recorders, log) => {
  * @param {Miniflare} runtime
  * @param {string} artifactRoot
  */
-const proveStaticDocuments = async (app, runtime, artifactRoot) => {
+const proveStaticDocuments = (app, runtime, artifactRoot) => {
   assert(app.staticDocuments !== undefined, `${app.id} is missing static document evidence`);
   const origin = `https://${workerName(app)}.invalid`;
-  const documents = [];
-  for (const document of app.staticDocuments.documents) {
+  return Array.fromAsync(app.staticDocuments.documents, (document) => {
     const { entryPath, urlPath } = document;
     const logicalPath = app.mode === "assets-only"
       ? path.posix.join("public", decodeURIComponent(urlPath.slice(1)), "index.html")
@@ -1615,34 +1616,35 @@ const proveStaticDocuments = async (app, runtime, artifactRoot) => {
     const url = new URL(urlPath, origin);
     assert(url.origin === origin, `${app.id} invalid document URL ${urlPath}`);
     const init = /** @type {const} */ ({ headers: { accept: "text/html" }, redirect: "manual" });
-    let response = await runtime.dispatchFetch(url.href, init);
-    if (app.mode === "assets-only" && [301, 307, 308].includes(response.status)) {
+    return runtime.dispatchFetch(url.href, init).then((response) => {
+      if (app.mode !== "assets-only" || ![301, 307, 308].includes(response.status)) return response;
       const location = response.headers.get("location");
-      await response.body?.cancel();
+      return Promise.resolve(response.body?.cancel()).then(() => {
+        assert(
+          location !== null && urlPath !== "/" && new URL(location, url).href === `${url.href}/`,
+          `${app.id} unexpected static redirect for ${urlPath}: ${location}`,
+        );
+        return runtime.dispatchFetch(`${url.href}/`, init);
+      });
+    }).then((response) => response.arrayBuffer().then((buffer) => {
+      const bytes = Buffer.from(buffer);
+      const digest = sha256(bytes);
       assert(
-        location !== null && urlPath !== "/" && new URL(location, url).href === `${url.href}/`,
-        `${app.id} unexpected static redirect for ${urlPath}: ${location}`,
+        response.status === 200 && response.headers.get("content-type")?.split(";")[0] === "text/html" &&
+          bytes.byteLength === artifact.byteLength && digest === artifact.sha256,
+        `${app.id} ${app.mode} response for ${urlPath} does not match ${logicalPath} (HTTP ${response.status})${response.status === 200 ? "" : `: ${diagnosticText(bytes.toString("utf8"), 1024).preview}`}`,
       );
-      response = await runtime.dispatchFetch(`${url.href}/`, init);
-    }
-    const bytes = Buffer.from(await response.arrayBuffer());
-    const digest = sha256(bytes);
-    assert(
-      response.status === 200 && response.headers.get("content-type")?.split(";")[0] === "text/html" &&
-        bytes.byteLength === artifact.byteLength && digest === artifact.sha256,
-      `${app.id} ${app.mode} response for ${urlPath} does not match ${logicalPath} (HTTP ${response.status})${response.status === 200 ? "" : `: ${diagnosticText(bytes.toString("utf8"), 1024).preview}`}`,
-    );
-    assert(bytes.byteLength <= app.ssrHtmlMaxBytes, `${app.id} static document ${urlPath} exceeds ssrHtmlMaxBytes`);
-    documents.push({ ...document, logicalPath, byteLength: bytes.byteLength, sha256: digest, status: response.status });
-  }
-  return {
+      assert(bytes.byteLength <= app.ssrHtmlMaxBytes, `${app.id} static document ${urlPath} exceeds ssrHtmlMaxBytes`);
+      return { ...document, logicalPath, byteLength: bytes.byteLength, sha256: digest, status: response.status };
+    }));
+  }).then((documents) => ({
     appId: app.id,
     mode: app.mode,
     envelopeDigest: app.envelope.envelopeDigest,
     envelopePath: normalizePath(path.relative(artifactRoot, app.envelopePath)),
     identity: app.envelope.identity,
     documents,
-  };
+  }));
 };
 
 /**
