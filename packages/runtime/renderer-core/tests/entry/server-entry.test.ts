@@ -157,7 +157,7 @@ function adapter() {
 }
 
 const component = () => null;
-const loader = async () => ({ kind: 'page' });
+const loader = () => Promise.resolve({ kind: 'page' });
 const routed: NativeApplicationModule = {
   basePath: '/',
   routeIR: [
@@ -185,7 +185,7 @@ function localization(): NativeEntryI18n<I18nInstance, never> {
         : { kind: 'redirect', language: 'en', location: '/en/items' },
     redirect: location =>
       new Response(null, { status: 302, headers: { location } }),
-    create: async language => ({ language }),
+    create: language => Promise.resolve({ language }),
     rewrite: () => ({}),
     handoff: (language, instance) => ({
       id: 'handoff',
@@ -200,7 +200,7 @@ describe('generated native server entry', () => {
   it('requires the exact entry identity and the session request', async () => {
     const { adapter: recording } = adapter();
     const entry = createNativeServerEntry(
-      { identity, app: async () => ({ default: component }) },
+      { identity, app: () => Promise.resolve({ default: component }) },
       recording,
     );
     expect(entry.rendererIdentity).toEqual(identity);
@@ -225,7 +225,7 @@ describe('generated native server entry', () => {
     const entry = createNativeServerEntry(
       {
         identity,
-        app: async () => ({ default: component }),
+        app: () => Promise.resolve({ default: component }),
         rootId: 'application',
       },
       recording,
@@ -240,7 +240,7 @@ describe('generated native server entry', () => {
   it('renders a component application into a renderer document', async () => {
     const { adapter: recording, calls } = adapter();
     const entry = createNativeServerEntry(
-      { identity, app: async () => ({ default: component }) },
+      { identity, app: () => Promise.resolve({ default: component }) },
       recording,
     );
     const request = new Request('https://example.test/');
@@ -270,12 +270,12 @@ describe('generated native server entry', () => {
       payload: '{"feature":true}',
     };
     const i18n = localization();
-    const create = rstest.fn(async () => instance);
+    const create = rstest.fn(() => Promise.resolve(instance));
     const handoff = rstest.fn(i18n.handoff);
     const entry = createNativeServerEntry(
       {
         identity,
-        app: async () => ({ default: component }),
+        app: () => Promise.resolve({ default: component }),
         i18n: { ...i18n, create, handoff },
       },
       {
@@ -329,7 +329,7 @@ describe('generated native server entry', () => {
     const entry = createNativeServerEntry(
       {
         identity,
-        app: async () => ({ default: component }),
+        app: () => Promise.resolve({ default: component }),
         i18n: { ...localization(), create, redirect: () => redirected },
       },
       recording,
@@ -355,7 +355,7 @@ describe('generated native server entry', () => {
       const entry = createNativeServerEntry(
         {
           identity,
-          app: async () => ({ default: component }),
+          app: () => Promise.resolve({ default: component }),
           ...(localized ? { i18n: localization() } : {}),
         },
         {
@@ -383,7 +383,7 @@ describe('generated native server entry', () => {
   it('answers data requests before rendering and keeps private values out of the router', async () => {
     const { adapter: recording, calls, routers } = adapter();
     const entry = createNativeServerEntry(
-      { identity, app: async () => routed },
+      { identity, app: () => Promise.resolve(routed) },
       recording,
     );
     const data = new Request('https://example.test/items?__loader=page');
@@ -420,7 +420,7 @@ describe('generated native server entry', () => {
   it('releases aborted requests whose application load never settles', async () => {
     const { adapter: recording } = adapter();
     const entry = createNativeServerEntry(
-      { identity, app: () => new Promise(() => {}) },
+      { identity, app: () => Promise.withResolvers<never>().promise },
       recording,
     );
     for (const handle of [
@@ -458,7 +458,7 @@ describe('generated native server entry', () => {
         env[key] = mode;
         const { adapter: recording, routers } = adapter();
         const entry = createNativeServerEntry(
-          { identity, app: async () => failing },
+          { identity, app: () => Promise.resolve(failing) },
           recording,
         );
         const data = new Request('https://example.test/items?__loader=page');
@@ -496,7 +496,7 @@ describe('generated native server entry', () => {
     });
     let collected: DataOutcome[] = [];
     const entry = createNativeServerEntry(
-      { identity, app: async () => routed },
+      { identity, app: () => Promise.resolve(routed) },
       {
         ...recording,
         async renderRoutes(input) {
@@ -524,7 +524,7 @@ describe('generated native server entry', () => {
     const entry = createNativeServerEntry(
       {
         identity,
-        app: async () => routed,
+        app: () => Promise.resolve(routed),
         i18n: { ...i18n, create, handoff, redirect },
       },
       recording,
@@ -557,7 +557,7 @@ describe('generated native server entry', () => {
       const entry = createNativeServerEntry(
         {
           identity,
-          app: async () => ({ default: component }),
+          app: () => Promise.resolve({ default: component }),
           i18n: {
             ...localization(),
             resolveRequest: () => ({
@@ -586,7 +586,7 @@ describe('generated native server entry', () => {
     const entry = createNativeServerEntry(
       {
         identity,
-        app: async () => routed,
+        app: () => Promise.resolve(routed),
         i18n: {
           ...localization(),
           resolveRequest: () => ({
@@ -611,7 +611,7 @@ describe('generated native server entry', () => {
   it('localizes CSR and SSR documents and redirects unprefixed URLs', async () => {
     const { adapter: recording, calls } = adapter();
     const entry = createNativeServerEntry(
-      { identity, app: async () => routed, i18n: localization() },
+      { identity, app: () => Promise.resolve(routed), i18n: localization() },
       recording,
     );
     const unprefixed = new Request('https://example.test/items');

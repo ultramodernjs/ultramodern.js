@@ -61,7 +61,7 @@ describe('request response and body ownership', () => {
     const session = createSession();
     expect(() => session.startRendering()).toThrow('blocking HTTP outcome');
     expect(() => session.respond(null)).toThrow('blocking HTTP outcome');
-    const headers: [string, string][] = [['content-type', 'text/html']];
+    const headers: [[string, string]] = [['content-type', 'text/html']];
     session.resolveResponse(policy({ headers }));
     headers[0][1] = 'application/json';
     session.startRendering();

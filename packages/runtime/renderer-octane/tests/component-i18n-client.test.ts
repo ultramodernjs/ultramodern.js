@@ -34,7 +34,7 @@ test('a component-only CSR document starts with the handed-off instance and chan
     on: (_event, listener) => listeners.add(listener),
     off: (_event, listener) => listeners.delete(listener),
   };
-  const create = rstest.fn(async () => instance);
+  const create = rstest.fn(() => Promise.resolve(instance));
   const syncWithRouter = rstest.fn();
   let view: ReturnType<typeof useI18n> | undefined;
   let dispose: (() => void) | undefined;
@@ -56,16 +56,17 @@ test('a component-only CSR document starts with the handed-off instance and chan
     startNativeClient({
       identity,
       nativeHydrationBuildId: 'native-component-build',
-      load: async () => ({
-        default: () => {
-          view = useI18n();
-          return createElement(
-            'main',
-            null,
-            `${view.language}: ${view.t('greeting')}`,
-          );
-        },
-      }),
+      load: () =>
+        Promise.resolve({
+          default: () => {
+            view = useI18n();
+            return createElement(
+              'main',
+              null,
+              `${view.language}: ${view.t('greeting')}`,
+            );
+          },
+        }),
       hot: {
         dispose: (callback: () => void) => {
           dispose = callback;

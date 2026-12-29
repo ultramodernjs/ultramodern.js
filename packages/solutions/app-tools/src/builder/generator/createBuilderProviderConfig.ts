@@ -59,7 +59,9 @@ export function createBuilderProviderConfig(
     serverConfig.cors = resolveConfig.dev?.server?.cors;
   }
 
-  const config = {
+  const config: AppNormalizedConfig & {
+    dev: { port: AppToolsContext['port'] };
+  } = {
     ...resolveConfig,
     plugins: [],
     resolve: {
@@ -110,10 +112,10 @@ export function createBuilderProviderConfig(
     config.source?.enableAsyncEntry === true &&
     config.source?.enableAsyncPreEntry === true
   ) {
-    delete (config.source as any).preEntry;
+    delete config.source.preEntry;
   }
 
   modifyOutputConfig(config, appContext);
 
-  return config as AppNormalizedConfig;
+  return config;
 }

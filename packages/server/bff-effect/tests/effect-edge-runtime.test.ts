@@ -182,7 +182,7 @@ describe('effect edge runtime', () => {
         module: {
           createHandler: () => ({
             handler: () => new Response('legacy'),
-            dispose: async () => {},
+            dispose: () => Promise.resolve(),
           }),
         },
         onWarning: message => warnings.push(message),
@@ -196,7 +196,7 @@ describe('effect edge runtime', () => {
   test('rejects factories spoofing the former global validator brand', async () => {
     const createHandler = () => ({
       handler: () => new Response('forged'),
-      dispose: async () => {},
+      dispose: () => Promise.resolve(),
     });
     Object.defineProperty(
       createHandler,
@@ -346,18 +346,21 @@ describe('effect edge runtime', () => {
   });
 
   test('isolates Effect context between interleaved edge requests', async () => {
-    let markFirstEntered!: () => void;
-    let markSecondEntered!: () => void;
-    let markFirstFinished!: () => void;
-    const firstEntered = new Promise<void>(resolve => {
-      markFirstEntered = resolve;
-    });
-    const secondEntered = new Promise<void>(resolve => {
-      markSecondEntered = resolve;
-    });
-    const firstFinished = new Promise<void>(resolve => {
-      markFirstFinished = resolve;
-    });
+    const {
+      promise: firstEntered,
+      resolve: markFirstEntered,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
+    const {
+      promise: secondEntered,
+      resolve: markSecondEntered,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
+    const {
+      promise: firstFinished,
+      resolve: markFirstFinished,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
 
     const firstResponsePromise = dispatchEffectBffRequest(
       async () => {

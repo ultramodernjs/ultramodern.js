@@ -135,8 +135,8 @@ describe('static loader payloads', () => {
       request: new Request('https://example.test/products/7'),
     });
     const value = (outcome as { value: Record<string, unknown> }).value;
-    expect(value.critical).toBe(true);
-    expect(await value.part2).toHaveLength(700 * 1024);
+    expect(value['critical']).toBe(true);
+    expect(await value['part2']).toHaveLength(700 * 1024);
   });
 
   it('stops waiting for a static payload fetch that ignores the aborted loader', async () => {

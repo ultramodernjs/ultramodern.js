@@ -62,7 +62,7 @@ function store() {
   const documents = new Map<string, CachedNativeDocument>();
   return {
     documents,
-    get: rstest.fn(async (key: string) => documents.get(key)),
+    get: rstest.fn((key: string) => Promise.resolve(documents.get(key))),
     set: rstest.fn(async (key: string, value: CachedNativeDocument) => {
       documents.set(key, value);
     }),
@@ -227,13 +227,11 @@ describe('production native Node Fetch dispatch', () => {
   it('stops waiting for a manifest load or error fallback after request cancellation', async () => {
     for (const stage of ['manifest', 'fallback'] as const) {
       const controller = new AbortController();
-      let reached!: () => void;
-      const stageStarted = new Promise<void>(resolve => {
-        reached = resolve;
-      });
+      const { promise: stageStarted, resolve: reached } =
+        Promise.withResolvers<void>();
       const pending = () => {
         reached();
-        return new Promise<never>(() => {});
+        return Promise.withResolvers<never>().promise;
       };
       const handler = rstest.fn(() => {
         throw new Error('handler failure');
@@ -254,10 +252,8 @@ describe('production native Node Fetch dispatch', () => {
 
   it('stops waiting for a selective-SSR matcher after request cancellation', async () => {
     const controller = new AbortController();
-    let matched!: () => void;
-    const matchStarted = new Promise<void>(resolve => {
-      matched = resolve;
-    });
+    const { promise: matchStarted, resolve: matched } =
+      Promise.withResolvers<void>();
     const handler = rstest.fn();
     const dispatched = dispatchNativeNodeRequest(
       new Request('https://example.test/', { signal: controller.signal }),
@@ -269,7 +265,7 @@ describe('production native Node Fetch dispatch', () => {
           nativeCSRRequestHandler: handler,
           nativeMatchRouteIds: () => {
             matched();
-            return new Promise(() => {});
+            return Promise.withResolvers<never>().promise;
           },
         }),
       }),
@@ -282,10 +278,8 @@ describe('production native Node Fetch dispatch', () => {
 
   it('stops waiting for a cache lookup after request cancellation', async () => {
     const controller = new AbortController();
-    let looked!: () => void;
-    const lookupStarted = new Promise<void>(resolve => {
-      looked = resolve;
-    });
+    const { promise: lookupStarted, resolve: looked } =
+      Promise.withResolvers<void>();
     const handler = rstest.fn();
     const onCacheError = rstest.fn();
     const dispatched = dispatchNativeNodeRequest(
@@ -294,7 +288,7 @@ describe('production native Node Fetch dispatch', () => {
         cache: {
           get: () => {
             looked();
-            return new Promise(() => {});
+            return Promise.withResolvers<never>().promise;
           },
           set: rstest.fn(),
         },
@@ -310,25 +304,21 @@ describe('production native Node Fetch dispatch', () => {
 
   it('stops waiting for a handler that ignores request cancellation', async () => {
     const controller = new AbortController();
-    let finish!: (response: Response) => void;
-    let started!: () => void;
-    const handlerStarted = new Promise<void>(resolve => {
-      started = resolve;
-    });
+    const { promise: handlerStarted, resolve: started } =
+      Promise.withResolvers<(response: Response) => void>();
     const fallback = rstest.fn();
     const dispatched = dispatchNativeNodeRequest(
       new Request('https://example.test/', { signal: controller.signal }),
       options(
         () => {
-          started();
-          return new Promise<Response>(resolve => {
-            finish = resolve;
-          });
+          const { promise, resolve } = Promise.withResolvers<Response>();
+          started(resolve);
+          return promise;
         },
         { onError: fallback },
       ),
     );
-    await handlerStarted;
+    const finish = await handlerStarted;
     controller.abort(new Error('client disconnected'));
     await expect(dispatched).rejects.toThrow('client disconnected');
     expect(fallback).not.toHaveBeenCalled();
@@ -341,7 +331,7 @@ describe('production native Node Fetch dispatch', () => {
 
   it('answers HEAD without waiting on, or failing with, its body cancellation', async () => {
     for (const cancel of [
-      () => new Promise<void>(() => {}),
+      () => Promise.withResolvers<never>().promise,
       () => Promise.reject(new Error('cancel failed')),
     ]) {
       const response = await dispatchNativeNodeRequest(
@@ -451,7 +441,7 @@ describe('production native Node Fetch dispatch', () => {
 
   it('ends the response without waiting for a stalled cache write', async () => {
     const cache = store();
-    cache.set.mockImplementation(() => new Promise<void>(() => {}));
+    cache.set.mockImplementation(() => Promise.withResolvers<never>().promise);
     const response = await dispatchNativeNodeRequest(
       new Request('https://example.test/'),
       options(
@@ -868,7 +858,7 @@ describe('production native Node Fetch dispatch', () => {
 
   it('cancels a cached body without waiting on, or failing with, its source cancellation', async () => {
     for (const cancel of [
-      () => new Promise<void>(() => {}),
+      () => Promise.withResolvers<never>().promise,
       () => Promise.reject(new Error('cancel failed')),
     ]) {
       const cache = store();
@@ -908,10 +898,9 @@ describe('production native Node Fetch dispatch', () => {
 
   it('closes the consumer before transport confirmation and checks final wire privacy', async () => {
     const cache = store();
-    let confirm!: (headers: Headers | undefined) => void;
-    const delivery = new Promise<Headers | undefined>(resolve => {
-      confirm = resolve;
-    });
+    const { promise: delivery, resolve: confirm } = Promise.withResolvers<
+      Headers | undefined
+    >();
     const response = await dispatchNativeNodeRequest(
       new Request('https://example.test/'),
       options(
@@ -937,10 +926,9 @@ describe('production native Node Fetch dispatch', () => {
 
   it('stores only after successful transport confirmation', async () => {
     const cache = store();
-    let confirm!: (headers: Headers | undefined) => void;
-    const delivery = new Promise<Headers | undefined>(resolve => {
-      confirm = resolve;
-    });
+    const { promise: delivery, resolve: confirm } = Promise.withResolvers<
+      Headers | undefined
+    >();
     const response = await dispatchNativeNodeRequest(
       new Request('https://example.test/'),
       options(
@@ -978,7 +966,8 @@ describe('production native Node Fetch dispatch', () => {
       (_request, context) => publicDocument(`render ${++renders}`, context),
       {
         cache,
-        confirmDelivery: async response => new Headers(response.headers),
+        confirmDelivery: response =>
+          Promise.resolve(new Headers(response.headers)),
       },
     );
     const first = host(
@@ -1021,20 +1010,22 @@ describe('production native Node Fetch dispatch', () => {
             (_request, context) => publicDocument('delivered shell', context),
             {
               cache,
-              confirmDelivery: async () =>
-                new Headers({
-                  'content-type': 'text/html',
-                  'cache-control': cacheControl,
-                  ...(age === undefined
-                    ? {}
-                    : age.startsWith('date-')
-                      ? {
-                          date: new Date(
-                            Date.now() - Number(age.slice(5)) * 1000,
-                          ).toUTCString(),
-                        }
-                      : { age }),
-                }),
+              confirmDelivery: () =>
+                Promise.resolve(
+                  new Headers({
+                    'content-type': 'text/html',
+                    'cache-control': cacheControl,
+                    ...(age === undefined
+                      ? {}
+                      : age.startsWith('date-')
+                        ? {
+                            date: new Date(
+                              Date.now() - Number(age.slice(5)) * 1000,
+                            ).toUTCString(),
+                          }
+                        : { age }),
+                  }),
+                ),
             },
           ),
         );
@@ -1060,7 +1051,7 @@ describe('production native Node Fetch dispatch', () => {
         (_request, context) => publicDocument('source complete', context),
         {
           cache,
-          confirmDelivery: async () => undefined,
+          confirmDelivery: () => Promise.resolve(undefined),
         },
       ),
     );
@@ -1202,8 +1193,8 @@ describe('production native Node Fetch dispatch', () => {
     expect(response.headers.get('x-native')).toBe('wrapped');
   });
 
-  it('rejects status changes after the native policy is committed', async () => {
-    await expect(
+  it('rejects status changes after the native policy is committed', () =>
+    expect(
       dispatchNativeNodeRequest(
         new Request('https://example.test/'),
         options((_request, context) => {
@@ -1211,8 +1202,7 @@ describe('production native Node Fetch dispatch', () => {
           return new Response(owned.body, { status: 404 });
         }),
       ),
-    ).rejects.toThrow('changed HTTP status after committing');
-  });
+    ).rejects.toThrow('changed HTTP status after committing'));
 
   it('rejects status text changes after the native policy is committed', async () => {
     const cleanup = rstest.fn();
@@ -1269,8 +1259,8 @@ describe('production native Node Fetch dispatch', () => {
         },
         {
           cache,
-          confirmDelivery: async () =>
-            new Headers({ 'content-type': 'text/html' }),
+          confirmDelivery: () =>
+            Promise.resolve(new Headers({ 'content-type': 'text/html' })),
         },
       ),
     );

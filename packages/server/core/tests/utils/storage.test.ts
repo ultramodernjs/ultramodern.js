@@ -27,10 +27,8 @@ describe('public request context', () => {
   });
 
   it('isolates contexts across concurrent requests', async () => {
-    let release!: () => void;
-    const bothEntered = new Promise<void>(resolve => {
-      release = resolve;
-    });
+    const { promise: bothEntered, resolve: release } =
+      Promise.withResolvers<void>();
     let entered = 0;
     const app = new Hono();
     app.get('/:id', c =>

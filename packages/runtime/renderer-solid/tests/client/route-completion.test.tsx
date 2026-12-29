@@ -294,10 +294,9 @@ describe('native Solid progressive route completion', () => {
       'index_page',
     );
     initial.complete();
-    let releaseInvalidation!: (response: Response) => void;
-    const invalidation = new Promise<Response>(resolve => {
-      releaseInvalidation = resolve;
-    });
+    const { promise: invalidation, resolve } =
+      Promise.withResolvers<Response>();
+    const releaseInvalidation: (response: Response) => void = resolve;
     const deferred = byteResponse(
       { critical: 'deferred-index' },
       ['later'],
@@ -486,10 +485,8 @@ describe('native Solid progressive route completion', () => {
     const stream = byteResponse({ critical: 'native-pending-navigation' }, [
       'later',
     ]);
-    let releaseResponse!: (response: Response) => void;
-    const response = new Promise<Response>(resolve => {
-      releaseResponse = resolve;
-    });
+    const { promise: response, resolve } = Promise.withResolvers<Response>();
+    const releaseResponse: (response: Response) => void = resolve;
     const app = fixture(() => response, {
       initialEntry: '/done',
       staleTime: 0,
@@ -591,10 +588,8 @@ describe('native Solid progressive route completion', () => {
   });
 
   test('critical data paints before the real producer resolves deferred data', async () => {
-    let resolveLater!: (value: string) => void;
-    const later = new Promise<string>(resolve => {
-      resolveLater = resolve;
-    });
+    const { promise: later, resolve } = Promise.withResolvers<string>();
+    const resolveLater: (value: string) => void = resolve;
     const app = fixture((_generation, signal) =>
       createDataResponse(
         {

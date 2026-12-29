@@ -68,10 +68,6 @@ export function createDefaultConfig(
   };
 
   const server: AppUserConfig['server'] = {
-    routes: undefined,
-    publicRoutes: undefined,
-    ssr: undefined,
-    ssrByEntries: undefined,
     baseUrl: '/',
     port: 8080,
   };

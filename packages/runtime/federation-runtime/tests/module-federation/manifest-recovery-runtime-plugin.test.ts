@@ -234,11 +234,12 @@ describe('Module Federation manifest recovery runtime plugin', () => {
     expect(calls).toBe(1);
   });
 
-  test('returns structurally invalid JSON to runtime-core for typed RUNTIME-013 validation', async () => {
+  test('returns structurally invalid JSON to runtime-core for typed RUNTIME-013 validation', () => {
     const invalidManifest = { metaData: { name: 'inventory' } };
-    const fetchImpl: typeof fetch = async () => Response.json(invalidManifest);
+    const fetchImpl: typeof fetch = () =>
+      Promise.resolve(Response.json(invalidManifest));
 
-    await expect(
+    return expect(
       hook({
         attempts: 1,
         fetchImpl,
@@ -265,7 +266,7 @@ describe('Module Federation manifest recovery runtime plugin', () => {
       return listeners;
     };
 
-    test('gives up on a remote that never answers', async () => {
+    test('gives up on a remote that never answers', () => {
       const [listener] = register({
         remoteTimeoutMs: 5,
         fetchImpl: (_input, init) =>
@@ -277,7 +278,7 @@ describe('Module Federation manifest recovery runtime plugin', () => {
       });
 
       if (listener === undefined) throw new Error('Missing fetch listener');
-      await expect(
+      return expect(
         listener('http://127.0.0.1:3999/remoteEntry.js', {}),
       ).rejects.toMatchObject({ name: 'TimeoutError' });
     });

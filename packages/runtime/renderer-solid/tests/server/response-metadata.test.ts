@@ -376,10 +376,11 @@ describe('native Solid response metadata before session commit', () => {
     'native HTTP %i abandons pending SSR without starting a document transport',
     async status => {
       const session = sessionFor();
-      let resolve!: (value: string) => void;
-      const future = new Promise<string>(accept => {
-        resolve = accept;
-      });
+      const {
+        promise: future,
+        resolve,
+      }: { promise: Promise<string>; resolve: (value: string) => void } =
+        Promise.withResolvers<string>();
       let cleanup = 0;
       const response = await renderApplication({
         session,

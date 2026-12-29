@@ -116,11 +116,8 @@ function fixture(
   };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(accept => {
-    resolve = accept;
-  });
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  const { promise, resolve } = Promise.withResolvers<T>();
   return { promise, resolve };
 }
 

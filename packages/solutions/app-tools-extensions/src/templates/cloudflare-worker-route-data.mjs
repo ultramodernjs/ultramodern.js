@@ -37,6 +37,25 @@ import {
 } from '@modern-js/server-runtime-extensions/localised-loader';
 import { LOADER_REPORTER_NAME } from '@modern-js/utils/universal/constants';
 
+/**
+ * @typedef {Parameters<typeof expandLocalisedLoaderRoutes>[0]} LoaderRoutes
+ * @typedef {Parameters<typeof import('@modern-js/plugin-data-loader/runtime').handleRequest>[0]} NodeOptions
+ * @typedef {{request: Request, serverRoutes: NodeOptions['serverRoutes'], context?: Partial<NodeOptions['context']>, onTiming?: NodeOptions['onTiming']}} WorkerOptions
+ * @typedef {{id: string, caseSensitive: boolean | undefined, index: boolean, path: string | undefined, loaderRoute: LoaderRoutes[number], children?: Route[]}} Route
+ * @typedef {{route: Route, relativePath: string, caseSensitive: boolean, childrenIndex: number}} RouteMeta
+ * @typedef {{paramName: string, isOptional?: boolean}} PathParam
+ * @typedef {{path: string, score: number, routesMeta: (RouteMeta & ReturnType<typeof compilePath>)[]}} Branch
+ * @typedef {Record<string, string | undefined>} Params
+ * @typedef {{params: Params, pathname: string, pathnameBase: string, route: Route}} Match
+ * @typedef {Pick<URL, 'pathname' | 'search' | 'hash'>} LocationPath
+ * @typedef {ReturnType<typeof createRequestContext>} RequestContext
+ * @typedef {{request: Request, url: URL, pattern: string, params: Params, context: RequestContext}} HandlerArgs
+ * @typedef {(args: HandlerArgs) => unknown} Handler
+ * @typedef {{type: 'data' | 'error', result: unknown}} HandlerResult
+ * @typedef {(route: LoaderRoutes[number], args: HandlerArgs) => Promise<unknown>} LoadRoute
+ * @typedef {{_tracked: true, _data?: unknown, _error?: unknown}} Tracked
+ */
+
 const LOADER_ID_PARAM = '__loader';
 const CONTENT_TYPE_DEFERRED = 'text/modernjs-deferred';
 const DEFERRED_VALUE_PLACEHOLDER_PREFIX = '__deferred_promise:';
@@ -46,6 +65,12 @@ const REQUEST_METHODS = new Set(['GET', ...MUTATION_METHODS]);
 const ABSOLUTE_URL_PATTERN = /^(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i;
 const PARAM_SEGMENT_PATTERN = /^:[\w-]+$/;
 
+/**
+ * @template T
+ * @param {T} value
+ * @param {string} message
+ * @returns {asserts value is Exclude<T, false | null | undefined>}
+ */
 function invariant(value, message) {
   if (value === false || value === null || typeof value === 'undefined') {
     throw new Error(message);
@@ -58,6 +83,10 @@ function invariant(value, message) {
  * Give loader routes the IDs and shape react-router gives the routes the
  * data loader runtime renders: a route's own `id`, or its position in the
  * tree, and no children on index routes.
+ * @param {LoaderRoutes} routes
+ * @param {number[]} [parentPath]
+ * @param {Set<string>} [ids]
+ * @returns {Route[]}
  */
 function createRouteTree(routes, parentPath = [], ids = new Set()) {
   return routes.map((loaderRoute, position) => {
@@ -68,6 +97,7 @@ function createRouteTree(routes, parentPath = [], ids = new Set()) {
       `Found a route id collision on id "${id}".  Route id's must be globally unique within Data Router usages`,
     );
     ids.add(id);
+    /** @type {Route} */
     const route = {
       id,
       caseSensitive: loaderRoute.caseSensitive,
@@ -75,16 +105,23 @@ function createRouteTree(routes, parentPath = [], ids = new Set()) {
       path: loaderRoute.path,
       loaderRoute,
     };
-    if (!route.index && loaderRoute.children) {
+    if (
+      !route.index &&
+      loaderRoute.children != null &&
+      Boolean(loaderRoute.children)
+    ) {
       route.children = createRouteTree(loaderRoute.children, treePath, ids);
     }
     return route;
   });
 }
 
+/** @param {string} path */
 const removeDoubleSlashes = path => path.replace(/[\\/]{2,}/g, '/');
+/** @param {(string|undefined)[]} paths */
 const joinPaths = paths => removeDoubleSlashes(paths.join('/'));
 
+/** @param {string} path */
 function removeTrailingSlash(path, minLength = 0) {
   let end = path.length;
   while (end > minLength && path.charCodeAt(end - 1) === 47) {
@@ -93,15 +130,20 @@ function removeTrailingSlash(path, minLength = 0) {
   return end === path.length ? path : path.slice(0, end);
 }
 
+/** @param {string} pathname */
 const normalizePathname = pathname =>
   removeTrailingSlash(pathname).replace(/^\/*/, '/');
 
+/**
+ * @param {string} path
+ * @returns {string[]}
+ */
 function explodeOptionalSegments(path) {
   const segments = path.split('/');
-  if (segments.length === 0) {
+  const [first, ...rest] = segments;
+  if (first === undefined) {
     return [];
   }
-  const [first, ...rest] = segments;
   const isOptional = first.endsWith('?');
   const required = first.replace(/\?$/, '');
   if (rest.length === 0) {
@@ -119,6 +161,10 @@ function explodeOptionalSegments(path) {
   );
 }
 
+/**
+ * @param {string} path
+ * @param {boolean} index
+ */
 function computeScore(path, index) {
   const segments = path.split('/');
   let initialScore = segments.length;
@@ -138,14 +184,24 @@ function computeScore(path, index) {
     );
 }
 
+/**
+ * @param {number[]} a
+ * @param {number[]} b
+ */
 function compareIndexes(a, b) {
   const siblings =
     a.length === b.length && a.slice(0, -1).every((n, i) => n === b[i]);
   // Siblings keep their declaration order; other branches rank equally.
-  return siblings ? a[a.length - 1] - b[b.length - 1] : 0;
+  const lastA = a[a.length - 1];
+  const lastB = b[b.length - 1];
+  return siblings && lastA !== undefined && lastB !== undefined
+    ? lastA - lastB
+    : 0;
 }
 
+/** @param {string} path */
 function compilePath(path, caseSensitive = false, end = true) {
+  /** @type {PathParam[]} */
   const params = [];
   let regexpSource = `^${path
     .replace(/\/*\*?$/, '')
@@ -153,11 +209,17 @@ function compilePath(path, caseSensitive = false, end = true) {
     .replace(/[\\.*+^${}|()[\]]/g, '\\$&')
     .replace(
       /\/:([\w-]+)(\?)?/g,
+      /**
+       * @param {string} paramName
+       * @param {string | undefined} isOptional
+       * @param {number} index
+       * @param {string} str
+       */
       (match, paramName, isOptional, index, str) => {
         params.push({ paramName, isOptional: isOptional != null });
-        if (isOptional) {
+        if (isOptional != null) {
           const nextChar = str.charAt(index + match.length);
-          if (nextChar && nextChar !== '/') {
+          if (nextChar !== '' && nextChar !== '/') {
             return '/([^\\/]*)';
           }
           return '(?:/([^\\/]*))?';
@@ -181,6 +243,11 @@ function compilePath(path, caseSensitive = false, end = true) {
   };
 }
 
+/**
+ * @param {Route[]} routes
+ * @param {Branch[]} [branches]
+ * @param {RouteMeta[]} [parentsMeta]
+ */
 function flattenRoutes(
   routes,
   branches = [],
@@ -188,6 +255,12 @@ function flattenRoutes(
   parentPath = '',
   parentHasOptionalSegments = false,
 ) {
+  /**
+   * @param {Route} route
+   * @param {number} childrenIndex
+   * @param {boolean} [hasOptionalSegments]
+   * @param {string} [relativePath]
+   */
   const flattenRoute = (
     route,
     childrenIndex,
@@ -196,7 +269,7 @@ function flattenRoutes(
   ) => {
     const meta = {
       relativePath:
-        relativePath === undefined ? route.path || '' : relativePath,
+        relativePath === undefined ? (route.path ?? '') : relativePath,
       caseSensitive: route.caseSensitive === true,
       childrenIndex,
       route,
@@ -213,7 +286,7 @@ function flattenRoutes(
     }
     const path = joinPaths([parentPath, meta.relativePath]);
     const routesMeta = parentsMeta.concat(meta);
-    if (route.children && route.children.length > 0) {
+    if (route.children != null && route.children.length > 0) {
       flattenRoutes(
         route.children,
         branches,
@@ -239,7 +312,7 @@ function flattenRoutes(
     });
   };
   routes.forEach((route, childrenIndex) => {
-    if (route.path === '' || !route.path?.includes('?')) {
+    if (route.path === '' || route.path?.includes('?') !== true) {
       flattenRoute(route, childrenIndex);
     } else {
       for (const exploded of explodeOptionalSegments(route.path)) {
@@ -250,6 +323,7 @@ function flattenRoutes(
   return branches;
 }
 
+/** @param {Route[]} routes */
 function flattenAndRankRoutes(routes) {
   return flattenRoutes(routes).sort((a, b) =>
     a.score !== b.score
@@ -261,35 +335,46 @@ function flattenAndRankRoutes(routes) {
   );
 }
 
+/**
+ * @param {string} pathname
+ * @param {RegExp} matcher
+ * @param {PathParam[]} compiledParams
+ */
 function matchPathImpl(pathname, matcher, compiledParams) {
   const match = pathname.match(matcher);
-  if (!match) {
+  if (match == null) {
     return null;
   }
   const matchedPathname = match[0];
   let pathnameBase = removeTrailingSlash(matchedPathname, 1);
   const captureGroups = match.slice(1);
-  const params = compiledParams.reduce(
-    (memo, { paramName, isOptional }, index) => {
-      if (paramName === '*') {
-        const splatValue = captureGroups[index] || '';
-        pathnameBase = removeTrailingSlash(
-          matchedPathname.slice(0, matchedPathname.length - splatValue.length),
-          1,
-        );
-      }
-      const value = captureGroups[index];
-      memo[paramName] =
-        isOptional && !value ? undefined : (value || '').replace(/%2F/g, '/');
-      return memo;
-    },
-    {},
-  );
+  /** @type {Params} */
+  const params = {};
+  compiledParams.forEach(({ paramName, isOptional }, index) => {
+    if (paramName === '*') {
+      const splatValue = captureGroups[index] || '';
+      pathnameBase = removeTrailingSlash(
+        matchedPathname.slice(0, matchedPathname.length - splatValue.length),
+        1,
+      );
+    }
+    const value = captureGroups[index];
+    params[paramName] =
+      isOptional === true && (value === undefined || value === '')
+        ? undefined
+        : (value || '').replace(/%2F/g, '/');
+  });
   return { params, pathname: matchedPathname, pathnameBase };
 }
 
+/**
+ * @param {Branch} branch
+ * @param {string} pathname
+ * @returns {Match[] | null}
+ */
 function matchRouteBranch(branch, pathname) {
   // Every match of a branch shares the params of the whole branch.
+  /** @type {Params} */
   const matchedParams = {};
   let matchedPathname = '/';
   const matches = [];
@@ -297,13 +382,15 @@ function matchRouteBranch(branch, pathname) {
     const remainingPathname =
       matchedPathname === '/'
         ? pathname
-        : pathname.slice(matchedPathname.length) || '/';
+        : pathname.length > matchedPathname.length
+          ? pathname.slice(matchedPathname.length)
+          : '/';
     const match = matchPathImpl(
       remainingPathname,
       meta.matcher,
       meta.compiledParams,
     );
-    if (!match) {
+    if (match == null) {
       return null;
     }
     Object.assign(matchedParams, match.params);
@@ -322,6 +409,7 @@ function matchRouteBranch(branch, pathname) {
   return matches;
 }
 
+/** @param {string} value */
 function decodePath(value) {
   try {
     return value
@@ -333,6 +421,10 @@ function decodePath(value) {
   }
 }
 
+/**
+ * @param {string} pathname
+ * @param {string} basename
+ */
 function stripBasename(pathname, basename) {
   if (basename === '/') {
     return pathname;
@@ -344,12 +436,17 @@ function stripBasename(pathname, basename) {
     ? basename.length - 1
     : basename.length;
   const nextChar = pathname.charAt(startIndex);
-  if (nextChar && nextChar !== '/') {
+  if (nextChar !== '' && nextChar !== '/') {
     return null;
   }
   return pathname.slice(startIndex) || '/';
 }
 
+/**
+ * @param {Branch[]} branches
+ * @param {string} pathname
+ * @param {string} basename
+ */
 function matchRoutes(branches, pathname, basename) {
   const strippedPathname = stripBasename(pathname || '/', basename);
   if (strippedPathname == null) {
@@ -358,7 +455,7 @@ function matchRoutes(branches, pathname, basename) {
   const decodedPathname = decodePath(strippedPathname);
   for (const branch of branches) {
     const matches = matchRouteBranch(branch, decodedPathname);
-    if (matches) {
+    if (matches !== null) {
       return matches;
     }
   }
@@ -368,6 +465,11 @@ function matchRoutes(branches, pathname, basename) {
 // --- Route requests (react-router createStaticHandler().queryRoute) -------
 
 class ErrorResponseImpl {
+  /**
+   * @param {number} status
+   * @param {string} statusText
+   * @param {unknown} data
+   */
   constructor(status, statusText, data, internal = false) {
     this.status = status;
     this.statusText = statusText || '';
@@ -381,16 +483,25 @@ class ErrorResponseImpl {
   }
 }
 
+/**
+ * @param {unknown} error
+ * @returns {error is ErrorResponseImpl}
+ */
 function isRouteErrorResponse(error) {
   return (
     error != null &&
-    typeof error.status === 'number' &&
-    typeof error.statusText === 'string' &&
-    typeof error.internal === 'boolean' &&
+    (typeof error === 'object' || typeof error === 'function') &&
+    typeof Reflect.get(error, 'status') === 'number' &&
+    typeof Reflect.get(error, 'statusText') === 'string' &&
+    typeof Reflect.get(error, 'internal') === 'boolean' &&
     'data' in error
   );
 }
 
+/**
+ * @param {number} status
+ * @param {{pathname?:string,routeId?:string,method?:string}} [details]
+ */
 function getInternalRouterError(status, { pathname, routeId, method } = {}) {
   let statusText = 'Unknown Server Error';
   let errorMessage = 'Unknown @remix-run/router error';
@@ -402,9 +513,16 @@ function getInternalRouterError(status, { pathname, routeId, method } = {}) {
     errorMessage = `No route matches URL "${pathname}"`;
   } else if (status === 405) {
     statusText = 'Method Not Allowed';
-    if (method && pathname && routeId) {
+    if (
+      method != null &&
+      method !== '' &&
+      pathname != null &&
+      pathname !== '' &&
+      routeId != null &&
+      routeId !== ''
+    ) {
       errorMessage = `You made a ${method.toUpperCase()} request to "${pathname}" but did not provide an \`action\` for route "${routeId}", so there is no way to handle the request.`;
-    } else if (method) {
+    } else if (method != null && method !== '') {
       errorMessage = `Invalid request method "${method.toUpperCase()}"`;
     }
   }
@@ -416,18 +534,25 @@ function getInternalRouterError(status, { pathname, routeId, method } = {}) {
   );
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Response}
+ */
 function isResponse(value) {
   return (
     value != null &&
-    typeof value.status === 'number' &&
-    typeof value.statusText === 'string' &&
-    typeof value.headers === 'object' &&
-    typeof value.body !== 'undefined'
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'status') === 'number' &&
+    typeof Reflect.get(value, 'statusText') === 'string' &&
+    typeof Reflect.get(value, 'headers') === 'object' &&
+    typeof Reflect.get(value, 'body') !== 'undefined'
   );
 }
 
+/** @param {number} status */
 const isRedirectStatus = status => REDIRECT_STATUS_CODES.has(status);
 
+/** @param {unknown} value */
 function isRouterRedirectResponse(value) {
   return (
     isResponse(value) &&
@@ -436,6 +561,10 @@ function isRouterRedirectResponse(value) {
   );
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is {type:'DataWithResponseInit', data:unknown, init:ResponseInit|null}}
+ */
 function isDataWithResponseInit(value) {
   return (
     typeof value === 'object' &&
@@ -447,6 +576,10 @@ function isDataWithResponseInit(value) {
   );
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is HandlerResult}
+ */
 function isHandlerResult(value) {
   return (
     value != null &&
@@ -457,9 +590,11 @@ function isHandlerResult(value) {
   );
 }
 
+/** @param {string} path */
 function parsePath(path) {
+  /** @type {Partial<LocationPath>} */
   const parsedPath = {};
-  if (path) {
+  if (path !== '') {
     let rest = path;
     const hashIndex = rest.indexOf('#');
     if (hashIndex >= 0) {
@@ -471,7 +606,7 @@ function parsePath(path) {
       parsedPath.search = rest.substring(searchIndex);
       rest = rest.substring(0, searchIndex);
     }
-    if (rest) {
+    if (rest !== '') {
       parsedPath.pathname = rest;
     }
   }
@@ -480,15 +615,19 @@ function parsePath(path) {
 
 function createPath({ pathname = '/', search = '', hash = '' }) {
   let path = pathname;
-  if (search && search !== '?') {
+  if (search !== '' && search !== '?') {
     path += search.charAt(0) === '?' ? search : `?${search}`;
   }
-  if (hash && hash !== '#') {
+  if (hash !== '' && hash !== '#') {
     path += hash.charAt(0) === '#' ? hash : `#${hash}`;
   }
   return path;
 }
 
+/**
+ * @param {string} relativePath
+ * @param {string} fromPathname
+ */
 function resolvePathname(relativePath, fromPathname) {
   const segments = removeTrailingSlash(fromPathname).split('/');
   for (const segment of relativePath.split('/')) {
@@ -503,19 +642,22 @@ function resolvePathname(relativePath, fromPathname) {
   return segments.length > 1 ? segments.join('/') : '/';
 }
 
+/** @param {string} search */
 const normalizeSearch = search =>
-  !search || search === '?'
+  search === '' || search === '?'
     ? ''
     : search.startsWith('?')
       ? search
       : `?${search}`;
+/** @param {string} hash */
 const normalizeHash = hash =>
-  !hash || hash === '#' ? '' : hash.startsWith('#') ? hash : `#${hash}`;
+  hash === '' || hash === '#' ? '' : hash.startsWith('#') ? hash : `#${hash}`;
 
+/** @param {Partial<LocationPath>} to */
 function resolvePath(to, fromPathname = '/') {
   const { pathname: toPathname, search = '', hash = '' } = to;
   let pathname = fromPathname;
-  if (toPathname) {
+  if (toPathname != null && toPathname !== '') {
     const normalizedPathname = removeDoubleSlashes(toPathname);
     pathname =
       normalizedPathname.startsWith('/') || normalizedPathname.startsWith('\\')
@@ -529,6 +671,11 @@ function resolvePath(to, fromPathname = '/') {
   };
 }
 
+/**
+ * @param {string} toArg
+ * @param {string[]} routePathnames
+ * @param {string} locationPathname
+ */
 function resolveTo(toArg, routePathnames, locationPathname) {
   const to = parsePath(toArg);
   const isEmptyPath = toArg === '' || to.pathname === '';
@@ -562,10 +709,17 @@ function resolveTo(toArg, routePathnames, locationPathname) {
   return path;
 }
 
+/** @param {string} search */
 const hasNakedIndexQuery = search =>
   new URLSearchParams(search).getAll('index').some(value => value === '');
 
 /** Resolve a relative redirect `Location` against the matched route. */
+/**
+ * @param {URL} requestUrl
+ * @param {Match[]} matches
+ * @param {string} basename
+ * @param {string} to
+ */
 function normalizeRedirectLocation(requestUrl, matches, basename, to) {
   const pathMatches = matches.filter(
     (match, index) =>
@@ -580,12 +734,11 @@ function normalizeRedirectLocation(requestUrl, matches, basename, to) {
     routePathnames,
     stripBasename(requestUrl.pathname, basename) || requestUrl.pathname,
   );
-  if (to === '.' && activeRouteMatch) {
+  if (to === '.' && activeRouteMatch !== undefined) {
     const nakedIndex = hasNakedIndexQuery(path.search);
     if (activeRouteMatch.route.index && !nakedIndex) {
-      path.search = path.search
-        ? path.search.replace(/^\?/, '?index&')
-        : '?index';
+      path.search =
+        path.search !== '' ? path.search.replace(/^\?/, '?index&') : '?index';
     } else if (!activeRouteMatch.route.index && nakedIndex) {
       const params = new URLSearchParams(path.search);
       const indexValues = params.getAll('index');
@@ -594,7 +747,7 @@ function normalizeRedirectLocation(requestUrl, matches, basename, to) {
         params.append('index', value);
       }
       const qs = params.toString();
-      path.search = qs ? `?${qs}` : '';
+      path.search = qs !== '' ? `?${qs}` : '';
     }
   }
   if (basename !== '/') {
@@ -604,6 +757,13 @@ function normalizeRedirectLocation(requestUrl, matches, basename, to) {
   return createPath(path);
 }
 
+/**
+ * @param {Response} response
+ * @param {Request} request
+ * @param {string} routeId
+ * @param {Match[]} matches
+ * @param {string} basename
+ */
 function normalizeRelativeRedirectResponse(
   response,
   request,
@@ -630,17 +790,21 @@ function normalizeRelativeRedirectResponse(
   return response;
 }
 
+/**
+ * @param {Request} request
+ * @param {LocationPath} location
+ */
 function createDataFunctionUrl(request, location) {
   const url = new URL(request.url);
   url.pathname = location.pathname || '/';
-  if (location.search) {
+  if (location.search !== '') {
     const searchParams = new URLSearchParams(location.search);
     const indexValues = searchParams.getAll('index');
     searchParams.delete('index');
     for (const value of indexValues.filter(Boolean)) {
       searchParams.append('index', value);
     }
-    url.search = searchParams.size ? `?${searchParams.toString()}` : '';
+    url.search = searchParams.size > 0 ? `?${searchParams.toString()}` : '';
   } else {
     url.search = '';
   }
@@ -648,6 +812,7 @@ function createDataFunctionUrl(request, location) {
   return url;
 }
 
+/** @param {Request} request */
 function throwAbortedError(request) {
   if (request.signal.reason !== undefined) {
     throw request.signal.reason;
@@ -660,14 +825,24 @@ function throwAbortedError(request) {
 /**
  * Run a route loader or action, settling as a `{ type, result }` handler
  * result. An aborted request settles it as an error without a value.
+ * @param {Handler|boolean|undefined} handler
+ * @param {HandlerArgs} args
+ * @param {Request} request
+ * @param {Match} match
+ * @param {boolean} isAction
+ * @returns {Promise<HandlerResult>}
  */
 async function callRouteHandler(handler, args, request, match, isAction) {
+  /** @type {(() => void) | undefined} */
   let onAbort;
   try {
+    /** @type {Promise<never>} */
     const abortPromise = new Promise((_, reject) => {
       onAbort = () => reject();
     });
+    invariant(onAbort, 'Missing abort listener');
     request.signal.addEventListener('abort', onAbort);
+    /** @type {Promise<HandlerResult>} */
     const handlerPromise = (async () => {
       try {
         if (typeof handler !== 'function') {
@@ -686,7 +861,7 @@ async function callRouteHandler(handler, args, request, match, isAction) {
   } catch (error) {
     return { type: 'error', result: error };
   } finally {
-    if (onAbort) {
+    if (onAbort !== undefined) {
       request.signal.removeEventListener('abort', onAbort);
     }
   }
@@ -696,6 +871,8 @@ async function callRouteHandler(handler, args, request, match, isAction) {
  * Settle a route request like react-router's static handler `queryRoute()`.
  * Resolves with the loader or action value, or with a Response that the
  * route returned or that redirects; rejects with what the route threw.
+ * @param {Request} request
+ * @param {{branches:Branch[],basename:string,routeId:string,context:{loadRoute:LoadRoute,requestContext:RequestContext}}} options
  */
 async function queryRoute(request, { branches, basename, routeId, context }) {
   const { method } = request;
@@ -713,11 +890,11 @@ async function queryRoute(request, { branches, basename, routeId, context }) {
   ) {
     throw getInternalRouterError(405, { method });
   }
-  if (!matches) {
+  if (matches === null) {
     throw getInternalRouterError(404, { pathname: location.pathname });
   }
   const match = matches.find(m => m.route.id === routeId);
-  if (!match) {
+  if (match == null) {
     throw getInternalRouterError(403, {
       pathname: location.pathname,
       routeId,
@@ -728,7 +905,9 @@ async function queryRoute(request, { branches, basename, routeId, context }) {
   let result;
   try {
     const { loaderRoute } = match.route;
-    if (isAction && !loaderRoute.action) {
+    /** @type {Handler | boolean | undefined} */
+    const action = isAction ? loaderRoute.action : undefined;
+    if (isAction && (action == null || action === false)) {
       throw getInternalRouterError(405, {
         method,
         pathname: url.pathname,
@@ -736,9 +915,7 @@ async function queryRoute(request, { branches, basename, routeId, context }) {
       });
     }
     const handlerResult = await callRouteHandler(
-      isAction
-        ? loaderRoute.action
-        : args => context.loadRoute(loaderRoute, args),
+      isAction ? action : args => context.loadRoute(loaderRoute, args),
       {
         request,
         url: createDataFunctionUrl(request, location),
@@ -796,8 +973,10 @@ async function queryRoute(request, { branches, basename, routeId, context }) {
 // --- Response encoding (@modern-js/plugin-data-loader/runtime) ------------
 
 const isProductionErrorMode = () =>
-  process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test';
+  process.env['NODE_ENV'] !== 'development' &&
+  process.env['NODE_ENV'] !== 'test';
 
+/** @param {Error} error */
 function serializeError(error) {
   const sanitized =
     error instanceof Error && isProductionErrorMode()
@@ -808,6 +987,7 @@ function serializeError(error) {
   return { message: sanitized.message, stack: sanitized.stack };
 }
 
+/** @param {ErrorResponseImpl} errorResponse */
 function errorResponseToJson(errorResponse) {
   return Response.json(
     serializeError(errorResponse.error || new Error('Unexpected Server Error')),
@@ -822,9 +1002,14 @@ function errorResponseToJson(errorResponse) {
   );
 }
 
+/**
+ * @param {Headers} headers
+ * @param {string} basename
+ */
 function convertModernRedirectResponse(headers, basename) {
   const newHeaders = new Headers(headers);
   let redirectUrl = headers.get('Location');
+  invariant(redirectUrl, 'Missing redirect Location');
   // The client loader handles the basename.
   if (basename !== '/') {
     redirectUrl = redirectUrl.replace(basename, '');
@@ -834,19 +1019,50 @@ function convertModernRedirectResponse(headers, basename) {
   return new Response(null, { status: 204, headers: newHeaders });
 }
 
+/**
+ * @param {unknown} error
+ * @returns {{message: unknown, stack: unknown}}
+ */
 function serializeDeferredError(error) {
-  return isProductionErrorMode()
-    ? { message: 'Unexpected Server Error', stack: undefined }
-    : { message: error.message, stack: error.stack };
+  if (isProductionErrorMode()) {
+    return { message: 'Unexpected Server Error', stack: undefined };
+  }
+  if (error == null) {
+    throw new TypeError(
+      'Cannot read deferred error details from a nullish rejection',
+    );
+  }
+  if (typeof error !== 'object' && typeof error !== 'function') {
+    return { message: undefined, stack: undefined };
+  }
+  return {
+    message: Reflect.get(error, 'message'),
+    stack: Reflect.get(error, 'stack'),
+  };
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Tracked}
+ */
 function isTrackedPromise(value) {
   return (
-    value != null && typeof value.then === 'function' && value._tracked === true
+    value != null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function' &&
+    Reflect.get(value, '_tracked') === true
   );
 }
 
+/**
+ * @param {ReadableStreamDefaultController<Uint8Array>} controller
+ * @param {TextEncoder} encoder
+ * @param {string} settledKey
+ * @param {unknown} promise
+ */
 function enqueueTrackedPromise(controller, encoder, settledKey, promise) {
+  if (!isTrackedPromise(promise))
+    throw new TypeError('Expected a tracked promise');
   if ('_error' in promise) {
     controller.enqueue(
       encoder.encode(
@@ -864,10 +1080,15 @@ function enqueueTrackedPromise(controller, encoder, settledKey, promise) {
   }
 }
 
+/**
+ * @param {DeferredData} deferredData
+ * @param {AbortSignal} signal
+ */
 function createDeferredReadableStream(deferredData, signal) {
   const encoder = new TextEncoder();
   return new ReadableStream({
     async start(controller) {
+      /** @type {Record<string, unknown>} */
       const criticalData = {};
       const preresolvedKeys = [];
       for (const [key, value] of Object.entries(deferredData.data)) {
@@ -893,7 +1114,7 @@ function createDeferredReadableStream(deferredData, signal) {
         );
       }
       const unsubscribe = deferredData.subscribe((_aborted, settledKey) => {
-        if (settledKey) {
+        if (settledKey !== undefined && settledKey !== '') {
           enqueueTrackedPromise(
             controller,
             encoder,
@@ -909,11 +1130,16 @@ function createDeferredReadableStream(deferredData, signal) {
   });
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
 const isObjectLiteral = value =>
   value != null &&
   typeof value === 'object' &&
   Object.getPrototypeOf(value) === Object.prototype;
 
+/** @param {string} pathname */
 function hasFileExtension(pathname) {
   const lastSegment = pathname.split('/').pop() || '';
   const dotIndex = lastSegment.lastIndexOf('.');
@@ -922,6 +1148,10 @@ function hasFileExtension(pathname) {
   );
 }
 
+/**
+ * @param {string} pathname
+ * @param {NodeOptions['serverRoutes']} serverRoutes
+ */
 const matchEntry = (pathname, serverRoutes) =>
   [...serverRoutes]
     .sort((a, b) => b.urlPath.length - a.urlPath.length)
@@ -934,11 +1164,14 @@ const matchEntry = (pathname, serverRoutes) =>
  * The handler takes the Node data handler's options and resolves to
  * `undefined` for requests that are not route data requests of a known entry,
  * so the caller renders the page instead.
+ * @param {LoaderRoutes} routes
+ * @returns {(options: WorkerOptions) => Promise<Response | undefined>}
  */
 export function createRouteDataRequestHandler(routes) {
+  /** @type {{loaderRoutes: LoaderRoutes, branches: Branch[]} | undefined} */
   let routeTable;
   const getRouteTable = () => {
-    if (!routeTable) {
+    if (routeTable === undefined) {
       const loaderRoutes = expandLocalisedLoaderRoutes(routes);
       invariant(
         loaderRoutes.length > 0,
@@ -959,13 +1192,18 @@ export function createRouteDataRequestHandler(routes) {
       return undefined;
     }
     const entry = matchEntry(url.pathname, serverRoutes);
-    if (!requestedRouteId || !entry) {
+    if (
+      requestedRouteId === null ||
+      requestedRouteId === '' ||
+      entry === undefined
+    ) {
       return undefined;
     }
 
     const basename = entry.urlPath;
     const end = time();
     const { reporter, loaderContext, monitors } = context;
+    /** @type {Map<string, DeferredData>} */
     const activeDeferreds = new Map();
 
     return storage.run(
@@ -989,14 +1227,22 @@ export function createRouteDataRequestHandler(routes) {
 
         // Route loaders run like the data loader runtime's nested route
         // loaders: plain object data is served as deferred data.
+        /** @type {LoadRoute} */
         const loadRoute = async (loaderRoute, args) => {
-          if (!loaderRoute.loader) {
+          /** @type {Handler | boolean | undefined} */
+          const loader = loaderRoute.loader;
+          if (loader == null || loader === false) {
             return null;
           }
           const endLoader = time();
-          const data = await loaderRoute.loader(args);
+          if (typeof loader !== 'function') {
+            throw new TypeError('loaderRoute.loader is not a function');
+          }
+          const data = await Reflect.apply(loader, loaderRoute, [args]);
           if (isObjectLiteral(data)) {
-            activeDeferreds.set(loaderRoute.id, new DeferredData(data));
+            const deferred = new DeferredData(data);
+            if (loaderRoute.id !== undefined)
+              activeDeferreds.set(loaderRoute.id, deferred);
           }
           monitors?.timing(
             `${LOADER_REPORTER_NAME}-${loaderRoute.id?.replace(/\//g, '_')}`,
@@ -1021,7 +1267,7 @@ export function createRouteDataRequestHandler(routes) {
               response.headers,
               basename,
             );
-          } else if (deferredData) {
+          } else if (deferredData !== undefined) {
             response = new Response(
               createDeferredReadableStream(deferredData, request.signal),
               {

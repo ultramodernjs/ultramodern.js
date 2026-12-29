@@ -556,10 +556,11 @@ module.exports = {
   describe('shared manifest-plus-entry load deadline', () => {
     function createHangingFetch() {
       let settled = false;
-      let resolveResponse!: (response: Response) => void;
-      const response = new Promise<Response>(resolve => {
-        resolveResponse = resolve;
-      });
+      const {
+        promise: response,
+        resolve: resolveResponse,
+      }: { promise: Promise<Response>; resolve: (response: Response) => void } =
+        Promise.withResolvers<Response>();
       const fetch = rs.fn(async () => response);
       return {
         fetch,
@@ -849,12 +850,13 @@ module.exports = {
 
       test('rejects promptly on an external abort while a loadEntry plugin hangs, and observes its late rejection', async () => {
         const controller = new AbortController();
-        let rejectHangingEntry!: (error: unknown) => void;
-        const hangingEntry = new Promise<BackendFederationEntryExports>(
-          (_resolve, reject) => {
-            rejectHangingEntry = reject;
-          },
-        );
+        const {
+          promise: hangingEntry,
+          reject: rejectHangingEntry,
+        }: {
+          promise: Promise<BackendFederationEntryExports>;
+          reject: (error: unknown) => void;
+        } = Promise.withResolvers<BackendFederationEntryExports>();
 
         const resultPromise = loadBackendFederatedEffectApiFromManifest({
           ...manifestOptions(),

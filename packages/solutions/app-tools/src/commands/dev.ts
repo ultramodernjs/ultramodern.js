@@ -43,6 +43,8 @@ export const dev = async (
     .concat(normalizedConfig?.resolve?.alias ?? [])
     .concat(normalizedConfig?.source?.alias ?? []) as ConfigChain<Alias>;
 
+  const tsconfigPath = normalizedConfig?.server?.tsconfigPath;
+
   // Setup Node-native TypeScript path alias support.
   await setupTsRuntime(
     appContext.appDirectory,
@@ -50,7 +52,7 @@ export const dev = async (
     combinedAlias,
     {
       moduleType: appContext.moduleType,
-      tsconfigPath: normalizedConfig?.server?.tsconfigPath,
+      ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
     },
   );
 

@@ -467,14 +467,10 @@ test('the same native CJS host reloads a lazy-only revision, reruns admission, a
     expect(counts.get('GET /mf-manifest.json')).toBe(
       (manifestRequests ?? 0) + 1,
     );
-    let releaseOld!: () => void;
-    let reachedOld!: () => void;
-    const oldGate = new Promise<void>(resolve => {
-      releaseOld = resolve;
-    });
-    const oldReached = new Promise<void>(resolve => {
-      reachedOld = resolve;
-    });
+    const { promise: oldGate, resolve: releaseOld } =
+      Promise.withResolvers<void>();
+    const { promise: oldReached, resolve: reachedOld } =
+      Promise.withResolvers<void>();
     let nestedOld:
       | Awaited<ReturnType<typeof loadFederatedModule<{ value: string }>>>
       | undefined;
@@ -483,35 +479,21 @@ test('the same native CJS host reloads a lazy-only revision, reruns admission, a
     let shareNestedLoad: Promise<NonNullable<typeof nestedOld>> | undefined;
     let shareDetachedLoad: typeof shareNestedLoad;
     let retaining = false;
-    let releaseShareOther!: () => void;
-    let reachedShareOther!: () => void;
-    const shareOtherGate = new Promise<void>(resolve => {
-      releaseShareOther = resolve;
-    });
-    const shareOtherReached = new Promise<void>(resolve => {
-      reachedShareOther = resolve;
-    });
-    let releaseShareDetached!: () => void;
-    let reachedShareDetached!: () => void;
-    const shareDetachedGate = new Promise<void>(resolve => {
-      releaseShareDetached = resolve;
-    });
-    const shareDetachedReached = new Promise<void>(resolve => {
-      reachedShareDetached = resolve;
-    });
-    let retainedShare!: () => void;
-    const shareRetained = new Promise<void>(resolve => {
-      retainedShare = resolve;
-    });
+    const { promise: shareOtherGate, resolve: releaseShareOther } =
+      Promise.withResolvers<void>();
+    const { promise: shareOtherReached, resolve: reachedShareOther } =
+      Promise.withResolvers<void>();
+    const { promise: shareDetachedGate, resolve: releaseShareDetached } =
+      Promise.withResolvers<void>();
+    const { promise: shareDetachedReached, resolve: reachedShareDetached } =
+      Promise.withResolvers<void>();
+    const { promise: shareRetained, resolve: retainedShare } =
+      Promise.withResolvers<void>();
     let detached: Promise<NonNullable<typeof nestedOld>> | undefined;
-    let releaseDetached!: () => void;
-    let reachedDetached!: () => void;
-    const detachedGate = new Promise<void>(resolve => {
-      releaseDetached = resolve;
-    });
-    const detachedReached = new Promise<void>(resolve => {
-      reachedDetached = resolve;
-    });
+    const { promise: detachedGate, resolve: releaseDetached } =
+      Promise.withResolvers<void>();
+    const { promise: detachedReached, resolve: reachedDetached } =
+      Promise.withResolvers<void>();
     let revisionProbed: (() => void) | undefined;
     let pauseOld = true;
     hostB = new ModuleFederation({
@@ -639,9 +621,9 @@ test('the same native CJS host reloads a lazy-only revision, reruns admission, a
       refreshesB++;
       registerB(remotes, options);
     };
-    const revisionSeen = new Promise<void>(resolve => {
-      revisionProbed = resolve;
-    });
+    const { promise: revisionSeen, resolve: markRevisionProbed } =
+      Promise.withResolvers<void>();
+    revisionProbed = markRevisionProbed;
     let freshFinished = false;
     const freshB = loadFederatedModule<{ value: string }>(
       hostB,

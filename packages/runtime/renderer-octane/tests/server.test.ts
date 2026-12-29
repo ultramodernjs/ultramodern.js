@@ -44,14 +44,12 @@ const document = {
 const decode = (value: Uint8Array | undefined) =>
   new TextDecoder().decode(value);
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: unknown) => void;
+} {
+  return Promise.withResolvers<T>();
 }
 
 function streamedApp() {
@@ -208,10 +206,8 @@ describe('native Octane server application', () => {
       const cleanup = rstest.fn();
       session.registerCleanup(cleanup);
       const App = rstest.fn(() => ssrHtml('<main>must not render</main>'));
-      let resolving!: () => void;
-      const started = new Promise<void>(resolve => {
-        resolving = resolve;
-      });
+      const { promise: started, resolve: resolving } =
+        Promise.withResolvers<void>();
       const rendering = render({
         session,
         App,

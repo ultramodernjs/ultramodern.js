@@ -47,10 +47,11 @@ test('HMR disposal during the initial load cancels its pending route matches', a
   const root = document.createElement('div');
   root.id = 'root';
   document.body.append(root);
-  let loading!: () => void;
-  const started = new Promise<void>(resolve => {
-    loading = resolve;
-  });
+  const {
+    promise: started,
+    resolve: loading,
+  }: { promise: Promise<void>; resolve: () => void } =
+    Promise.withResolvers<void>();
   let loaderSignal: AbortSignal | undefined;
   let dispose: (() => void) | undefined;
   const history = observeBrowserHistory();

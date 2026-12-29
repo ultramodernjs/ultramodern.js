@@ -166,7 +166,7 @@ export { effectApi as api, effectLayer as layer };
               raw: new Request(`https://example.com${prefix}/value`),
             },
           },
-          async () => {},
+          () => Promise.resolve(),
         )) as Response;
         return response.json();
       };
@@ -315,7 +315,7 @@ export { effectApi as api, effectLayer as layer };
               raw: request,
             },
           },
-          async () => {},
+          () => Promise.resolve(),
         ) as Promise<Response>;
 
       const defaultMiddlewares: Middleware[] = [];
@@ -480,7 +480,7 @@ export { effectApi as api, effectLayer as layer };
             raw: new Request('https://example.com/api/marker'),
           },
         },
-        async () => {},
+        () => Promise.resolve(),
       )) as Response;
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toBe('dev-build-marker');
@@ -569,7 +569,7 @@ export { effectApi as api, effectLayer as layer };
             raw: new Request('https://example.com/api/value'),
           },
         },
-        async () => {},
+        () => Promise.resolve(),
       )) as Response;
       expect(response.status).toBe(200);
 
@@ -591,14 +591,16 @@ export { effectApi as api, effectLayer as layer };
     const gateMarker = Symbol.for(
       `modernjs.effect-server.retire.${path.basename(appDirectory)}`,
     );
-    let releaseLoad!: () => void;
-    const loadGate = new Promise<void>(resolve => {
-      releaseLoad = resolve;
-    });
-    let reportStarted!: () => void;
-    const started = new Promise<void>(resolve => {
-      reportStarted = resolve;
-    });
+    const {
+      promise: loadGate,
+      resolve: releaseLoad,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
+    const {
+      promise: started,
+      resolve: reportStarted,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
     const testGlobal = globalThis as typeof globalThis & {
       [gateMarker]?: {
         loadGate: Promise<void>;

@@ -633,8 +633,8 @@ describe('renderer-neutral HTTP data outcomes', () => {
     ).toEqual({ mode: 'public', maxAgeSeconds: 60 });
   });
 
-  it('drops hop-by-hop and Connection-named loader fields', async () => {
-    const outcome = await normalizeDataResult(
+  it('drops hop-by-hop and Connection-named loader fields', () =>
+    normalizeDataResult(
       Response.json(
         { value: true },
         {
@@ -648,25 +648,25 @@ describe('renderer-neutral HTTP data outcomes', () => {
           },
         },
       ),
-    );
-    const document = new Headers(
-      dataMetadataToDocumentPolicy(
-        mergeDataResponseMetadata([outcome], { status: 200 }),
-      ).headers.map(([name, value]) => [name, value]),
-    );
-    const envelope = createDataResponse(outcome, identity, expected).headers;
-    for (const headers of [document, envelope]) {
-      for (const name of [
-        'connection',
-        'keep-alive',
-        'trailer',
-        'upgrade',
-        'x-hop',
-      ])
-        expect(headers.has(name), name).toBe(false);
-      expect(headers.get('x-owner')).toBe('route');
-    }
-  });
+    ).then(outcome => {
+      const document = new Headers(
+        dataMetadataToDocumentPolicy(
+          mergeDataResponseMetadata([outcome], { status: 200 }),
+        ).headers.map(([name, value]) => [name, value]),
+      );
+      const envelope = createDataResponse(outcome, identity, expected).headers;
+      for (const headers of [document, envelope]) {
+        for (const name of [
+          'connection',
+          'keep-alive',
+          'trailer',
+          'upgrade',
+          'x-hop',
+        ])
+          expect(headers.has(name), name).toBe(false);
+        expect(headers.get('x-owner')).toBe('route');
+      }
+    }));
 
   it('rejects deferred keys the wire format would drop', () => {
     const pending = Promise.resolve(1);
@@ -700,18 +700,19 @@ describe('renderer-neutral HTTP data outcomes', () => {
     }
   });
 
-  it('cancels a discarded redirect body', async () => {
+  it('cancels a discarded redirect body', () => {
     let cancelled = false;
     const body = new ReadableStream({
       cancel() {
         cancelled = true;
       },
     });
-    const outcome = await normalizeDataResult(
+    return normalizeDataResult(
       new Response(body, { status: 302, headers: { location: '/next' } }),
-    );
-    expect(outcome.kind).toBe('redirect');
-    expect(cancelled).toBe(true);
+    ).then(outcome => {
+      expect(outcome.kind).toBe('redirect');
+      expect(cancelled).toBe(true);
+    });
   });
 
   it('does not repeat list fields the terminal redirect already carries', async () => {
@@ -745,32 +746,33 @@ describe('renderer-neutral HTTP data outcomes', () => {
     );
   });
 
-  it('keeps commas inside quoted and bracketed list elements', async () => {
+  it('keeps commas inside quoted and bracketed list elements', () => {
     const timing = 'db;desc="read, write";dur=3';
     const link = '</a,b.css>; rel=preload; title="x, y"';
     const native = new Response(null, {
       status: 302,
       headers: { location: '/next', 'server-timing': timing, link },
     });
-    const loader = await normalizeDataResult(
+    return normalizeDataResult(
       new Response(null, {
         headers: {
           'server-timing': `${timing}, cache;dur=1`,
           link,
         },
       }),
-    );
-    const response = mergeDataResponseIntoResponse(
-      native,
-      mergeDataResponseMetadata([loader], { status: 302 }),
-    );
-    expect(response.headers.get('server-timing')).toBe(
-      `${timing}, cache;dur=1`,
-    );
-    expect(response.headers.get('link')).toBe(link);
+    ).then(loader => {
+      const response = mergeDataResponseIntoResponse(
+        native,
+        mergeDataResponseMetadata([loader], { status: 302 }),
+      );
+      expect(response.headers.get('server-timing')).toBe(
+        `${timing}, cache;dur=1`,
+      );
+      expect(response.headers.get('link')).toBe(link);
+    });
   });
 
-  it('keeps terminal singleton fields over loader metadata', async () => {
+  it('keeps terminal singleton fields over loader metadata', () => {
     const native = new Response(null, {
       status: 302,
       headers: {
@@ -778,25 +780,26 @@ describe('renderer-neutral HTTP data outcomes', () => {
         'cross-origin-opener-policy': 'same-origin',
       },
     });
-    const loader = await normalizeDataResult(
+    return normalizeDataResult(
       new Response(null, {
         headers: {
           'cross-origin-opener-policy': 'unsafe-none',
           'x-loader': '1',
         },
       }),
-    );
-    const response = mergeDataResponseIntoResponse(
-      native,
-      mergeDataResponseMetadata([loader], { status: 302 }),
-    );
-    expect(response.headers.get('cross-origin-opener-policy')).toBe(
-      'same-origin',
-    );
-    expect(response.headers.get('x-loader')).toBe('1');
+    ).then(loader => {
+      const response = mergeDataResponseIntoResponse(
+        native,
+        mergeDataResponseMetadata([loader], { status: 302 }),
+      );
+      expect(response.headers.get('cross-origin-opener-policy')).toBe(
+        'same-origin',
+      );
+      expect(response.headers.get('x-loader')).toBe('1');
+    });
   });
 
-  it('accumulates CSP, Server-Timing and Vary into a terminal response', async () => {
+  it('accumulates CSP, Server-Timing and Vary into a terminal response', () => {
     const native = new Response('native error', {
       status: 500,
       headers: {
@@ -805,7 +808,7 @@ describe('renderer-neutral HTTP data outcomes', () => {
         vary: 'Cookie',
       },
     });
-    const loader = await normalizeDataResult(
+    return normalizeDataResult(
       new Response(null, {
         headers: {
           'content-security-policy': "script-src 'self'",
@@ -813,18 +816,19 @@ describe('renderer-neutral HTTP data outcomes', () => {
           vary: 'Accept-Language, cookie',
         },
       }),
-    );
-    const response = mergeDataResponseIntoResponse(
-      native,
-      mergeDataResponseMetadata([loader], { status: 500 }),
-    );
-    expect(response.headers.get('content-security-policy')).toBe(
-      "default-src 'self', script-src 'self'",
-    );
-    expect(response.headers.get('server-timing')).toBe(
-      'render;dur=2, loader;dur=4',
-    );
-    expect(response.headers.get('vary')).toBe('Cookie, Accept-Language');
+    ).then(loader => {
+      const response = mergeDataResponseIntoResponse(
+        native,
+        mergeDataResponseMetadata([loader], { status: 500 }),
+      );
+      expect(response.headers.get('content-security-policy')).toBe(
+        "default-src 'self', script-src 'self'",
+      );
+      expect(response.headers.get('server-timing')).toBe(
+        'render;dur=2, loader;dur=4',
+      );
+      expect(response.headers.get('vary')).toBe('Cookie, Accept-Language');
+    });
   });
 
   it('uses the shortest public lifetime and rejects malformed cache ages', async () => {
@@ -1121,10 +1125,8 @@ describe('renderer-neutral HTTP data outcomes', () => {
 
   it('stops awaiting route selection after the request aborts', async () => {
     const controller = new AbortController();
-    let selecting!: () => void;
-    const started = new Promise<void>(resolve => {
-      selecting = resolve;
-    });
+    const { promise: started, resolve: selecting } =
+      Promise.withResolvers<void>();
     const pending = handleDataRequest({
       request: new Request('https://example.test/products?__loader=products', {
         signal: controller.signal,
@@ -1141,7 +1143,7 @@ describe('renderer-neutral HTTP data outcomes', () => {
     await expect(pending).rejects.toThrow('superseded');
   });
 
-  it('stops awaiting a data handler that ignores its aborted request', async () => {
+  it('stops awaiting a data handler that ignores its aborted request', () => {
     const controller = new AbortController();
     let entered = false;
     const promise = invokeRouteData(
@@ -1160,7 +1162,7 @@ describe('renderer-neutral HTTP data outcomes', () => {
     );
     expect(entered).toBe(true);
     controller.abort(new DOMException('superseded', 'AbortError'));
-    await expect(promise).rejects.toThrow('superseded');
+    return expect(promise).rejects.toThrow('superseded');
   });
 
   it('rejects data identity and schema mismatches before exposing a value', async () => {

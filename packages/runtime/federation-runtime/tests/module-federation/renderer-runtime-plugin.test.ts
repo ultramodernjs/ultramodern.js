@@ -210,9 +210,9 @@ describe('renderer federation publication admission', () => {
     ['missing metadata', { exposes: [], shared: [] }],
     ['missing renderer metadata', { metaData: {}, exposes: [], shared: [] }],
     ['null renderer metadata', manifest(null)],
-  ])('rejects %s', async (_name, manifestJson) => {
+  ])('rejects %s', (_name, manifestJson) => {
     const plugin = createRendererFederationRuntimePlugin(consumingRenderer);
-    await expect(
+    return expect(
       plugin.loadRemoteSnapshot({
         from: 'manifest',
         manifestJson,
@@ -278,9 +278,9 @@ describe('renderer federation publication admission', () => {
     }
   });
 
-  test('checks a direct container returned by the native match hook', async () => {
+  test('checks a direct container returned by the native match hook', () => {
     const plugin = createRendererFederationRuntimePlugin(consumingRenderer);
-    await expect(
+    return expect(
       plugin.afterMatchRemote({
         remote: {
           name: 'inventory',
@@ -386,7 +386,7 @@ describe('renderer federation native snapshot cache', () => {
 
   test.each(['global', 'afterLoadSnapshot'] as const)(
     'rejects bare serialized metadata in the %s cache gate',
-    async hook => {
+    hook => {
       const plugin = createRendererFederationRuntimePlugin(consumingRenderer);
       const remoteSnapshot = {
         ...snapshot(),
@@ -396,7 +396,7 @@ describe('renderer federation native snapshot cache', () => {
         hook === 'global'
           ? plugin.loadRemoteSnapshot({ from: 'global', remoteSnapshot })
           : plugin.afterLoadSnapshot({ remoteSnapshot });
-      await expect(load).rejects.toThrow('attestation');
+      return expect(load).rejects.toThrow('attestation');
     },
   );
 
@@ -493,9 +493,9 @@ describe('renderer federation native container cache', () => {
     );
   });
 
-  test('rejects resolution without an attested native snapshot', async () => {
+  test('rejects resolution without an attested native snapshot', () => {
     const plugin = createRendererFederationRuntimePlugin(consumingRenderer);
-    await expect(
+    return expect(
       plugin.afterResolve({
         remote: { name: 'inventory' },
         remoteInfo: remoteInfo(),

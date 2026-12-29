@@ -297,14 +297,16 @@ export const shadowed = ((ULTRAMODERN_BUILD_MARKER: string) => ULTRAMODERN_BUILD
     );
     const entryPath = path.join(appDir, 'api', 'index.ts');
     const originalLink = fs.promises.link.bind(fs.promises);
-    let firstPublicationReachedResolve!: () => void;
-    const firstPublicationReached = new Promise<void>(resolve => {
-      firstPublicationReachedResolve = resolve;
-    });
-    let releaseFirstPublication!: () => void;
-    const firstPublicationRelease = new Promise<void>(resolve => {
-      releaseFirstPublication = resolve;
-    });
+    const {
+      promise: firstPublicationReached,
+      resolve: firstPublicationReachedResolve,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
+    const {
+      promise: firstPublicationRelease,
+      resolve: releaseFirstPublication,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
     let publicationCount = 0;
     const linkSpy = rstest
       .spyOn(fs.promises, 'link')

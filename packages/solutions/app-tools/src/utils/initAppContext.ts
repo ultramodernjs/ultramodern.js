@@ -1,6 +1,7 @@
 import type { BffRuntimeFramework } from '@modern-js/plugin/server';
 import { fs, ip } from '@modern-js/utils';
 import path from 'path';
+import type { AppToolsContext } from '../types/plugin';
 
 function isSymlinkedNodeModules(appDirectory: string): boolean {
   try {
@@ -22,6 +23,28 @@ function getDefaultInternalDirectory(
   return path.resolve(appDirectory, `./node_modules/.${metaName}`);
 }
 
+type InitialAppContext = Required<
+  Pick<
+    AppToolsContext,
+    | 'runtimeConfigFile'
+    | 'port'
+    | 'moduleType'
+    | 'apiDirectory'
+    | 'lambdaDirectory'
+    | 'sharedDirectory'
+    | 'serverPlugins'
+    | 'internalDirectory'
+    | 'htmlTemplates'
+    | 'serverRoutes'
+    | 'entrypoints'
+    | 'checkedEntries'
+    | 'apiOnly'
+    | 'internalDirAlias'
+    | 'internalSrcAlias'
+    | 'bffRuntimeFramework'
+  >
+> & { ip: AppToolsContext['ip'] };
+
 export const initAppContext = ({
   metaName,
   appDirectory,
@@ -40,7 +63,7 @@ export const initAppContext = ({
     bffRuntimeFramework?: BffRuntimeFramework;
   };
   tempDir?: string | undefined;
-}) => {
+}): InitialAppContext => {
   const {
     apiDir = 'api',
     sharedDir = 'shared',

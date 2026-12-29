@@ -312,21 +312,21 @@ export function injectServerManifest(
 export async function getRscServerManifest(pwd: string) {
   const rscServerManifest = await compatibleRequire(
     path.join(pwd, 'bundles', 'react-server-manifest.json'),
-  ).catch(_ => undefined);
+  ).catch((): undefined => undefined);
   return rscServerManifest;
 }
 
 export async function getClientManifest(pwd: string) {
   const rscClientManifest = await compatibleRequire(
     path.join(pwd, 'react-client-manifest.json'),
-  ).catch(_ => undefined);
+  ).catch((): undefined => undefined);
   return rscClientManifest;
 }
 
 export async function getRscSSRManifest(pwd: string) {
   const rscSSRManifest = await compatibleRequire(
     path.join(pwd, 'react-ssr-manifest.json'),
-  ).catch(_ => undefined);
+  ).catch((): undefined => undefined);
   return rscSSRManifest;
 }
 

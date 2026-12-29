@@ -10,16 +10,6 @@ const remote = {
   entry: 'https://catalog.example/mf-manifest.json',
 };
 
-function deferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
-
 function harness(shared?: readonly string[]) {
   const plugin = nativeDevRefreshRuntimePlugin({
     remotes: [remote],
@@ -231,8 +221,8 @@ describe('native Node federation development refresh', () => {
     const fixture = harness();
     await fixture.host.loadRemote('store/Widget');
     fixture.change(v2);
-    const admitted = deferred();
-    const finish = deferred();
+    const admitted = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
     fixture.delay(finish.promise, () => admitted.resolve());
     const refresh = fixture.host.loadRemote('store/Widget');
     try {
@@ -268,7 +258,7 @@ describe('native Node federation development refresh', () => {
     const fixture = harness();
     await fixture.host.loadRemote('store/Widget');
     fixture.change(v2);
-    const gate = deferred();
+    const gate = Promise.withResolvers<void>();
     fixture.probeDelay(gate.promise);
     const before = fixture.requests.length;
     const loads = ['Widget', 'Other', 'Widget'].map(name =>
@@ -289,7 +279,7 @@ describe('native Node federation development refresh', () => {
   test('lets old native loads finish before evicting and blocks new loads at the transition', async () => {
     const fixture = harness();
     await fixture.host.loadRemote('store/Widget');
-    const oldGate = deferred();
+    const oldGate = Promise.withResolvers<void>();
     fixture.delay(oldGate.promise);
     const old = fixture.host.loadRemote<{ revision: string }>('store/Widget');
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -311,7 +301,7 @@ describe('native Node federation development refresh', () => {
   test('captures admitted assets before releasing an old load for force registration', async () => {
     const fixture = harness();
     await fixture.host.loadRemote('store/Widget');
-    const gate = deferred();
+    const gate = Promise.withResolvers<void>();
     fixture.delay(gate.promise);
     const method = Reflect.get(
       fixture.host,
@@ -359,7 +349,7 @@ describe('native Node federation development refresh', () => {
   test('retires a revision probe even if an authored fetch hook ignores its signal', async () => {
     const fixture = harness();
     await fixture.host.loadRemote('store/Widget');
-    const late = deferred();
+    const late = Promise.withResolvers<void>();
     fixture.probeDelay(late.promise);
     await expect(fixture.host.loadRemote('store/Widget')).rejects.toMatchObject(
       { name: 'TimeoutError' },
@@ -375,7 +365,7 @@ describe('native Node federation development refresh', () => {
   test('cancels a late authored response body after the probe deadline without retaining its rejection', async () => {
     const fixture = harness();
     await fixture.host.loadRemote('store/Widget');
-    const late = deferred<Response>();
+    const late = Promise.withResolvers<Response>();
     const nativeFetch = fixture.host.loaderHook.lifecycle.fetch.emit;
     fixture.host.loaderHook.lifecycle.fetch.emit = async () => late.promise;
     await expect(fixture.host.loadRemote('store/Widget')).rejects.toMatchObject(

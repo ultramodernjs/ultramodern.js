@@ -138,8 +138,8 @@ function fixture() {
     initShareScopeMap() {
       throw new Error('Working host stays untouched');
     },
-    async loadRemote() {
-      throw new Error('Working host stays untouched');
+    loadRemote() {
+      return Promise.reject(new Error('Working host stays untouched'));
     },
     loaderHook: {
       lifecycle: {
@@ -421,18 +421,14 @@ test('a forged matching native outcome from exposed code cannot transfer the wor
 
 test('disposed loading cannot reactivate an old or candidate socket or execute the exposed graph', async () => {
   const h = fixture();
-  let finish!: () => void;
-  h.setGate(
-    new Promise(resolve => {
-      finish = resolve;
-    }),
-  );
+  const gate = Promise.withResolvers<void>();
+  h.setGate(gate.promise);
   h.setProcess('restarted-process');
   h.update();
   await settle();
   h.oldClient();
   h.unbind();
-  finish();
+  gate.resolve();
   await settle();
   expect(Socket.instances).toHaveLength(1);
   expect(Socket.instances[0]!.closed).toBe(true);

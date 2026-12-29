@@ -115,7 +115,7 @@ async function main() {
   const bridge = readBridgeCliOptions(args);
 
   if (!dryRun) {
-    console.log(`\n${i18n.t(localeKeys.message.welcome)}\n`);
+    process.stdout.write(`\n${i18n.t(localeKeys.message.welcome)}\n\n`);
   }
 
   const createPackage = readCreatePackageJson();
@@ -153,9 +153,8 @@ async function main() {
     };
 
     if (dryRun) {
-      console.log(
-        JSON.stringify(await planUltramodernVertical(verticalOptions), null, 2),
-      );
+      const plan = await planUltramodernVertical(verticalOptions);
+      process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
       return;
     }
 
@@ -164,8 +163,9 @@ async function main() {
     const dim = '\x1b[2m\x1b[3m';
     const reset = '\x1b[0m';
 
-    console.log(`${i18n.t(localeKeys.message.success)}\n`);
-    console.log(`${dim}   pnpm check${reset}\n`);
+    process.stdout.write(
+      `${i18n.t(localeKeys.message.success)}\n\n${dim}   pnpm check${reset}\n\n`,
+    );
     return;
   }
 
@@ -217,26 +217,29 @@ async function main() {
   const dim = '\x1b[2m\x1b[3m';
   const reset = '\x1b[0m';
 
-  console.log(`${i18n.t(localeKeys.message.success)}\n`);
+  const lines = [i18n.t(localeKeys.message.success), ''];
   if (generateAgentFiles) {
-    console.log(`${i18n.t(localeKeys.message.agentsMd)}\n`);
+    lines.push(i18n.t(localeKeys.message.agentsMd), '');
   }
-  console.log(i18n.t(localeKeys.message.nextSteps));
+  lines.push(i18n.t(localeKeys.message.nextSteps));
   if (!useCurrentDir) {
-    console.log(
+    lines.push(
       `${dim}   ${i18n.t(localeKeys.message.step1, { projectName })}${reset}`,
     );
   }
-  console.log(`${dim}   ${i18n.t(localeKeys.message.step2)}${reset}`);
-  console.log(`${dim}   pnpm check${reset}`);
+  lines.push(
+    `${dim}   ${i18n.t(localeKeys.message.step2)}${reset}`,
+    `${dim}   pnpm check${reset}`,
+  );
   if (initializedGitRepository) {
-    console.log(i18n.t(localeKeys.message.initialCommit));
-    console.log(`${dim}   git add .${reset}`);
-    console.log(
+    lines.push(
+      i18n.t(localeKeys.message.initialCommit),
+      `${dim}   git add .${reset}`,
       `${dim}   git commit -m "chore: initial UltraModern scaffold"${reset}`,
     );
   }
-  console.log(`${dim}   ${i18n.t(localeKeys.message.step3)}${reset}\n`);
+  lines.push(`${dim}   ${i18n.t(localeKeys.message.step3)}${reset}`, '', '');
+  process.stdout.write(lines.join('\n'));
 }
 
 main().catch(error => {

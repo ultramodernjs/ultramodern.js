@@ -434,9 +434,9 @@ describe('native Solid route actions', () => {
       calls++;
       if (calls === 1) {
         firstSignal = init?.signal ?? (input as Request).signal;
-        return new Promise<Response>(resolve => {
-          resolveFirst = resolve;
-        });
+        const { promise, resolve } = Promise.withResolvers<Response>();
+        resolveFirst = resolve;
+        return promise;
       }
       return success('winner');
     });
@@ -567,10 +567,10 @@ describe('native Solid route actions', () => {
   });
 
   test('pending public state and deferred settlements cannot mutate native action control', async () => {
-    let resolveLater!: (value: { rows: { name: string }[] }) => void;
-    const later = new Promise<{ rows: { name: string }[] }>(resolve => {
-      resolveLater = resolve;
-    });
+    const { promise: later, resolve } = Promise.withResolvers<{
+      rows: { name: string }[];
+    }>();
+    const resolveLater: (value: { rows: { name: string }[] }) => void = resolve;
     const { router, action, loads } = actionFixture(async () =>
       response({
         kind: 'deferred',
@@ -615,10 +615,9 @@ describe('native Solid route actions', () => {
   });
 
   test('a deferred mutable native value fails its owner before success invalidation', async () => {
-    let resolveLater!: (value: Map<string, string>) => void;
-    const later = new Promise<Map<string, string>>(resolve => {
-      resolveLater = resolve;
-    });
+    const { promise: later, resolve } =
+      Promise.withResolvers<Map<string, string>>();
+    const resolveLater: (value: Map<string, string>) => void = resolve;
     let signal: AbortSignal | undefined;
     const { router, action, loads } = actionFixture(async (input, init) => {
       signal = init?.signal ?? (input as Request).signal;
@@ -660,10 +659,8 @@ describe('native Solid route actions', () => {
   });
 
   test('deferred rejection exposes checked immutable diagnostics', async () => {
-    let rejectLater!: (reason: Error) => void;
-    const later = new Promise<string>((_resolve, reject) => {
-      rejectLater = reject;
-    });
+    const { promise: later, reject } = Promise.withResolvers<string>();
+    const rejectLater: (reason: Error) => void = reject;
     const { router, action, loads } = actionFixture(async () =>
       response({
         kind: 'deferred',

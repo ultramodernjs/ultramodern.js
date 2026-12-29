@@ -131,13 +131,16 @@ describe('native worker Fetch dispatch', () => {
       nativeRequestHandler: documentHandler(seen),
       nativeCSRRequestHandler: documentHandler(seen),
     };
-    for (const csrFallbackHeader of [undefined, 'x-modern-js-ssr-fallback']) {
+    for (const entryResources of [
+      resources,
+      { ...resources, csrFallbackHeader: 'x-modern-js-ssr-fallback' },
+    ]) {
       await dispatchNativeWorkerRequest(
         new Request('https://worker.test/?csr=1'),
         {
           identity,
           bundle,
-          resources: { ...resources, csrFallbackHeader },
+          resources: entryResources,
           bindings: {},
         },
       );

@@ -199,7 +199,7 @@ describe('Octane i18n binding', () => {
       const ticks = async () => {
         for (let tick = 0; tick < 50; tick += 1) await Promise.resolve();
       };
-      router.navigate = (async () => undefined) as never;
+      router.navigate = (() => Promise.resolve()) as never;
       await binding!.changeLanguage('en');
       expect(instance.language).toBe('cs');
       router.navigate = (async () => {
@@ -228,10 +228,11 @@ describe('Octane i18n binding', () => {
       let finishSlow!: () => void;
       instance.changeLanguage = async (lng?: string) => {
         loaded.push(lng);
-        if (lng === 'en')
-          await new Promise<void>(resolve => {
-            finishSlow = resolve;
-          });
+        if (lng === 'en') {
+          const load = Promise.withResolvers<void>();
+          finishSlow = load.resolve;
+          await load.promise;
+        }
         return fastChange(lng);
       };
       const slow = binding!.changeLanguage('en');
@@ -249,10 +250,11 @@ describe('Octane i18n binding', () => {
       // switch committed with its URL.
       let finishOlder!: () => void;
       instance.changeLanguage = async (lng?: string) => {
-        if (lng === 'en')
-          await new Promise<void>(resolve => {
-            finishOlder = resolve;
-          });
+        if (lng === 'en') {
+          const load = Promise.withResolvers<void>();
+          finishOlder = load.resolve;
+          await load.promise;
+        }
         if (lng === 'fr') throw new Error('fr unavailable');
         return fastChange(lng);
       };
@@ -273,12 +275,12 @@ describe('Octane i18n binding', () => {
       await fastChange('cs');
       let releaseFirst!: () => void;
       let navigations = 0;
-      router.navigate = (() =>
-        ++navigations === 1
-          ? new Promise<void>(resolve => {
-              releaseFirst = resolve;
-            })
-          : Promise.resolve()) as never;
+      router.navigate = (() => {
+        if (++navigations !== 1) return Promise.resolve();
+        const navigation = Promise.withResolvers<void>();
+        releaseFirst = navigation.resolve;
+        return navigation.promise;
+      }) as never;
       const first = binding!.changeLanguage('en');
       for (let tick = 0; navigations === 0 && tick < 100; tick += 1)
         await Promise.resolve();
@@ -557,8 +559,8 @@ async function mountNative(
       },
     },
     {
-      en: { translation: async () => ({ greeting: 'Hello' }) },
-      cs: { translation: async () => ({ greeting: 'Ahoj' }) },
+      en: { translation: () => Promise.resolve({ greeting: 'Hello' }) },
+      cs: { translation: () => Promise.resolve({ greeting: 'Ahoj' }) },
     },
   );
   const instance = await localization.create('en');

@@ -56,10 +56,7 @@ function recordingAdapter(expectedBootstrap = true) {
   const views: NativeClientView<object, Instance, never>[] = [];
   const disposed = rstest.fn();
   const disposeRouter = rstest.fn<(router: object) => void>();
-  let started!: () => void;
-  const ready = new Promise<void>(resolve => {
-    started = resolve;
-  });
+  const { promise: ready, resolve: started } = Promise.withResolvers<void>();
   const adapter: NativeClientAdapter<Bootstrap, object, Instance, never> = {
     readBootstrap: (_document, expected) => ({
       identity: expected,
@@ -87,7 +84,7 @@ function recordingAdapter(expectedBootstrap = true) {
   return { adapter, routers, prepared, views, disposed, disposeRouter, ready };
 }
 
-const pageLoader = async () => ({ page: true });
+const pageLoader = () => Promise.resolve({ page: true });
 const routed: NativeRoutedApplication = {
   basePath: '/',
   routeIR: [{ id: 'layout', isRoot: true, children: [] }],
@@ -101,7 +98,7 @@ describe('generated native client entry', () => {
     installDocument(false, false);
     expect(() =>
       startNativeClientEntry(
-        { identity, load: async () => ({ default: null }) },
+        { identity, load: () => Promise.resolve({ default: null }) },
         recordingAdapter().adapter,
       ),
     ).toThrow('The native application mount element is missing');
@@ -135,7 +132,7 @@ describe('generated native client entry', () => {
       },
     };
     startNativeClientEntry(
-      { identity, load: async () => routed, i18n },
+      { identity, load: () => Promise.resolve(routed), i18n },
       adapter,
     );
     await ready;
@@ -177,7 +174,7 @@ describe('generated native client entry', () => {
         recordingAdapter(hydrating);
       const instance = { language: 'cs' };
       const resources = { translation: { title: 'Ahoj' } };
-      const create = rstest.fn(async () => instance);
+      const create = rstest.fn(() => Promise.resolve(instance));
       const rewrite = rstest.fn(() => ({}));
       const syncWithRouter = rstest.fn();
       const i18n: NativeEntryI18n<Instance, never> = {
@@ -192,7 +189,7 @@ describe('generated native client entry', () => {
       };
       const component = () => null;
       startNativeClientEntry(
-        { identity, load: async () => ({ default: component }), i18n },
+        { identity, load: () => Promise.resolve({ default: component }), i18n },
         adapter,
       );
       await ready;
@@ -214,14 +211,14 @@ describe('generated native client entry', () => {
     installDocument(false);
     const { adapter, disposed, prepared } = recordingAdapter();
     let dispose!: () => void;
-    let release!: (application: NativeRoutedApplication) => void;
+    let application!: PromiseWithResolvers<NativeRoutedApplication>;
     startNativeClientEntry(
       {
         identity,
-        load: () =>
-          new Promise(resolve => {
-            release = resolve;
-          }),
+        load: () => {
+          application = Promise.withResolvers<NativeRoutedApplication>();
+          return application.promise;
+        },
         hot: { dispose: (callback: () => void) => (dispose = callback) },
       },
       {
@@ -234,7 +231,7 @@ describe('generated native client entry', () => {
           const loading = input.load();
           dispose();
           expect(input.signal.aborted).toBe(true);
-          release(routed);
+          application.resolve(routed);
           await expect(loading).rejects.toMatchObject({ name: 'AbortError' });
           return disposed;
         },
@@ -249,17 +246,15 @@ describe('generated native client entry', () => {
     installDocument(false);
     const { adapter, disposed } = recordingAdapter();
     let dispose!: () => void;
-    let importing!: () => void;
-    const importStarted = new Promise<void>(resolve => {
-      importing = resolve;
-    });
+    const { promise: importStarted, resolve: importing } =
+      Promise.withResolvers<void>();
     let outcome: unknown;
     startNativeClientEntry(
       {
         identity,
         load: () => {
           importing();
-          return new Promise(() => {});
+          return Promise.withResolvers<never>().promise;
         },
         hot: { dispose: (callback: () => void) => (dispose = callback) },
       },
@@ -284,15 +279,13 @@ describe('generated native client entry', () => {
     installDocument(false);
     const { adapter, disposed, disposeRouter } = recordingAdapter();
     let dispose!: () => void;
-    let loading!: () => void;
-    const loadStarted = new Promise<void>(resolve => {
-      loading = resolve;
-    });
+    const { promise: loadStarted, resolve: loading } =
+      Promise.withResolvers<void>();
     let outcome: unknown;
     startNativeClientEntry(
       {
         identity,
-        load: async () => routed,
+        load: () => Promise.resolve(routed),
         hot: { dispose: (callback: () => void) => (dispose = callback) },
       },
       {
@@ -303,7 +296,7 @@ describe('generated native client entry', () => {
         prepareRouter: () => {
           loading();
           // A route loader that never settles and never observes the signal.
-          return new Promise<void>(() => {});
+          return Promise.withResolvers<void>().promise;
         },
         async start(input) {
           outcome = await input.load().catch(error => error);
@@ -329,13 +322,11 @@ describe('generated native client entry', () => {
       .mockImplementation(callback => reported.resolve(callback));
     try {
       startNativeClientEntry(
-        { identity, load: async () => routed },
+        { identity, load: () => Promise.resolve(routed) },
         {
           ...adapter,
           createRouter: () => router,
-          async prepareRouter() {
-            throw failure;
-          },
+          prepareRouter: () => Promise.reject(failure),
         },
       );
       const report = await reported.promise;
@@ -353,20 +344,17 @@ describe('generated native client entry', () => {
     const stopPersist = rstest.fn();
     const persist = rstest.fn(() => stopPersist);
     let dispose!: () => void;
-    let started!: () => void;
-    const ready = new Promise<void>(resolve => {
-      started = resolve;
-    });
+    const { promise: ready, resolve: started } = Promise.withResolvers<void>();
     startNativeClientEntry(
       {
         identity,
-        load: async () => ({ default: () => null }),
+        load: () => Promise.resolve({ default: () => null }),
         hot: { dispose: (callback: () => void) => (dispose = callback) },
         i18n: {
           languages: ['en', 'cs'],
           resolveRequest: () => ({ kind: 'language', language: 'en' }),
           redirect: () => new Response(null),
-          create: async language => ({ language }),
+          create: language => Promise.resolve({ language }),
           rewrite: () => ({}),
           handoff: () => ({ id: 'handoff', payload: '{}' }),
           clientHandoff: () => ({ language: 'en' }),
@@ -398,20 +386,17 @@ describe('generated native client entry', () => {
     const { adapter } = recordingAdapter();
     const stop = rstest.fn();
     let dispose!: () => void;
-    let started!: () => void;
-    const ready = new Promise<void>(resolve => {
-      started = resolve;
-    });
+    const { promise: ready, resolve: started } = Promise.withResolvers<void>();
     startNativeClientEntry(
       {
         identity,
-        load: async () => routed,
+        load: () => Promise.resolve(routed),
         hot: { dispose: (callback: () => void) => (dispose = callback) },
         i18n: {
           languages: ['en', 'cs'],
           resolveRequest: () => ({ kind: 'language', language: 'en' }),
           redirect: () => new Response(null),
-          create: async language => ({ language }),
+          create: language => Promise.resolve({ language }),
           rewrite: () => ({}),
           handoff: () => ({ id: 'handoff', payload: '{}' }),
           clientHandoff: () => ({ language: 'en' }),
@@ -441,14 +426,18 @@ describe('generated native client entry', () => {
     const { adapter, ready } = recordingAdapter(false);
     expect(() =>
       startNativeClientEntry(
-        { identity, load: async () => routed, rootId: 'application' },
+        {
+          identity,
+          load: () => Promise.resolve(routed),
+          rootId: 'application',
+        },
         adapter,
       ),
     ).not.toThrow();
     await ready;
     expect(() =>
       startNativeClientEntry(
-        { identity, load: async () => routed },
+        { identity, load: () => Promise.resolve(routed) },
         recordingAdapter(false).adapter,
       ),
     ).toThrow('The native application mount element is missing');

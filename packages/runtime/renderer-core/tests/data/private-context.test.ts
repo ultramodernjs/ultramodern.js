@@ -23,15 +23,6 @@ const requestInput = <Context>(context: Context) => ({
   params: { id: 'public-param' },
   context,
 });
-const pending = () => {
-  let resolve!: (value: unknown) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<unknown>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-};
 
 describe('request-private data identities', () => {
   it('rejects loader/action binding identities and nested Map/Set/hidden aliases', async () => {
@@ -238,7 +229,7 @@ describe('request-private data identities', () => {
 
   it('rejects private deferred settlements without changing the authored result or emitting secret bytes', async () => {
     const context = { local: { secret: 'deferred-private' } };
-    const work = pending();
+    const work = Promise.withResolvers<unknown>();
     const critical = { public: 'critical' };
     const authored = deferData(critical, { later: work.promise });
     const outcome = await invokeRouteData(
@@ -287,7 +278,7 @@ describe('request-private data identities', () => {
 
   it('refreshes private aliases added after the critical shell for every deferred settlement', async () => {
     const context: { locals: { late?: object } } = { locals: {} };
-    const work = pending();
+    const work = Promise.withResolvers<unknown>();
     const outcome = await invokeRouteData(
       () => deferData({ public: 'critical' }, { later: work.promise }),
       requestInput(context),
@@ -324,7 +315,7 @@ describe('request-private data identities', () => {
         { production: false },
       ),
     ).rejects.toThrow(/Request-private context/);
-    const work = pending();
+    const work = Promise.withResolvers<unknown>();
     const outcome = await invokeRouteData(
       () => deferData({}, { later: work.promise }),
       requestInput(context),
@@ -349,7 +340,7 @@ describe('request-private data identities', () => {
 
   it('rechecks rejected errors that become private before deferred projection', async () => {
     const context: { error?: Error } = {};
-    const work = pending();
+    const work = Promise.withResolvers<unknown>();
     const error = new Error('late-private-error-secret');
     work.reject(error);
     const outcome = await invokeRouteData(

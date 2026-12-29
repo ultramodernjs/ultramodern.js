@@ -32,10 +32,11 @@ describe('Effect batch operation boundary', () => {
     const abortedIds: string[] = [];
     const thrownSecret = 'postgres://admin:secret@example.test/private';
     const querySecret = 'bearer-token-that-must-not-be-logged';
-    let releaseSlow!: () => void;
-    const slowGate = new Promise<void>(resolve => {
-      releaseSlow = resolve;
-    });
+    const {
+      promise: slowGate,
+      resolve: releaseSlow,
+    }: { promise: Promise<void>; resolve: () => void } =
+      Promise.withResolvers<void>();
     const handler = createDataPlatformBatchRequestHandler({
       dataPlatform: {
         batch: { requestTimeoutMs: 15, maxConcurrency: 4 },

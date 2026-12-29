@@ -27,7 +27,7 @@ export type StaticAssetStat = (
 ) => Promise<{ isFile(): boolean } | null>;
 
 const statFile: StaticAssetStat = filename =>
-  fs.stat(filename).catch(() => null);
+  fs.stat(filename).catch((): null => null);
 
 /** A selected file and the native response conventions to use for it. */
 export type StaticAsset = {

@@ -34,14 +34,12 @@ function session(bindings: object = {}) {
   sessions.add(value);
   return value;
 }
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: unknown) => void;
+} {
+  return Promise.withResolvers<T>();
 }
 async function flush() {
   for (let count = 0; count < 12; count++) await Promise.resolve();
@@ -247,10 +245,7 @@ describe('native Octane public router snapshots', () => {
   it('stops waiting for a custom dehydrate hook after the request aborts', async () => {
     const owner = session();
     const late = deferred<HookData>();
-    let started!: () => void;
-    const begun = new Promise<void>(resolve => {
-      started = resolve;
-    });
+    const { promise: begun, resolve: started } = Promise.withResolvers<void>();
     const fixture = await nativeFixture({
       owner,
       dehydrate: () => {

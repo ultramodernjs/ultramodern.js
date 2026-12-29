@@ -52,10 +52,11 @@ afterEach(async () => {
 });
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(settle => {
-    resolve = settle;
-  });
+  const {
+    promise,
+    resolve,
+  }: { promise: Promise<T>; resolve: (value: T) => void } =
+    Promise.withResolvers<T>();
   return { promise, resolve };
 }
 

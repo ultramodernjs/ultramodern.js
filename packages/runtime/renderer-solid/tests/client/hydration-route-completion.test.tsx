@@ -231,16 +231,13 @@ async function assertHydrationCompletion(nativeEntry: boolean) {
   window.addEventListener('unhandledrejection', onRejection);
   let dispose: (() => void) | undefined;
   let router: AnyRouter | undefined;
-  let releaseInvalidation!: (response: Response) => void;
-  const invalidation = new Promise<Response>(resolve => {
-    releaseInvalidation = resolve;
-  });
+  const { promise: invalidation, resolve } = Promise.withResolvers<Response>();
+  const releaseInvalidation: (response: Response) => void = resolve;
   let laterTimer: ReturnType<typeof setTimeout> | undefined;
   let deferredStartedAt = 0;
-  let terminal!: () => void;
-  const terminalGate = new Promise<void>(resolve => {
-    terminal = resolve;
-  });
+  const { promise: terminalGate, resolve: resolveTerminal } =
+    Promise.withResolvers<void>();
+  const terminal: () => void = resolveTerminal;
   const loaderSignals: AbortSignal[] = [];
   let actionRequests = 0;
   let deferredCancellations = 0;
