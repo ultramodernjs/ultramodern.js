@@ -86,15 +86,13 @@ function extractDtsSettings(
 
   const compilerInstanceSource =
     generateTypes?.properties.get('compilerInstance');
-  const compilerInstance =
-    parseLiteralString(compilerInstanceSource) ??
-    (compilerInstanceSource === 'tsgoCompilerInstance'
-      ? 'effect-tsgo'
-      : undefined);
-  const tsConfigPath = parseLiteralString(dts.properties.get('tsConfigPath'));
   return {
-    ...(compilerInstance !== undefined ? { compilerInstance } : {}),
-    ...(tsConfigPath !== undefined ? { tsConfigPath } : {}),
+    compilerInstance:
+      parseLiteralString(compilerInstanceSource) ??
+      (compilerInstanceSource === 'tsgoCompilerInstance'
+        ? 'effect-tsgo'
+        : undefined),
+    tsConfigPath: parseLiteralString(dts.properties.get('tsConfigPath')),
   };
 }
 

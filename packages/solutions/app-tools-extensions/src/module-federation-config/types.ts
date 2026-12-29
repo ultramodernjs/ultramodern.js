@@ -2,8 +2,8 @@ export type ModuleFederationConfigInspection = {
   appDir: string;
   configPath: string;
   dts: {
-    compilerInstance?: string;
-    tsConfigPath?: string;
+    compilerInstance?: string | undefined;
+    tsConfigPath?: string | undefined;
   };
   exposePaths: Record<string, string>;
   exposes: string[];

@@ -185,7 +185,7 @@ interface ReferenceTopology {
 function configuredApps(
   root: string,
   supplied?: readonly MicroVerticalConfiguredApp[],
-): readonly MicroVerticalConfiguredApp[] {
+): ReadonlyMap<string, MicroVerticalConfiguredApp> {
   const topology: ReferenceTopology | undefined =
     supplied != null
       ? undefined
@@ -274,7 +274,7 @@ function configuredApps(
     throw new Error(
       'topology/reference-topology.json: shell and verticals must describe apps',
     );
-  const paths = new Set<string>();
+  const byPath = new Map<string, MicroVerticalConfiguredApp>();
   for (const app of source) {
     if (
       app == null ||
@@ -288,11 +288,11 @@ function configuredApps(
         'topology/reference-topology.json: each app must have a relative workspace path',
       );
     const key = normalize(app.path);
-    if (paths.has(key))
+    if (byPath.has(key))
       throw new Error(
         `topology/reference-topology.json: duplicate app path ${key}`,
       );
-    paths.add(key);
+    byPath.set(key, app);
     for (const name of [
       'id',
       'kind',
@@ -355,7 +355,7 @@ function configuredApps(
       }
     }
   }
-  return source;
+  return byPath;
 }
 
 function check(
@@ -382,14 +382,13 @@ function check(
     }
   };
   try {
-    const apps = configuredApps(root, options.configuredApps);
+    const byPath = configuredApps(root, options.configuredApps);
     const workspace = fs.realpathSync(root);
     /** Workspace-relative path of a real file, so symlinked spellings agree. */
     const realRelative = (file: string) =>
       normalize(path.relative(workspace, fs.realpathSync(absolute(file))));
     const inside = (directory: string, real: string) =>
       real.startsWith(`${directory}${path.sep}`);
-    const byPath = new Map(apps.map(app => [normalize(app.path), app]));
     const directories = (base: string) =>
       exists(base)
         ? fs
@@ -1737,7 +1736,7 @@ function check(
     // Public client entry points by specifier, so a Shell re-export of
     // another owner's `<package>/api/client` is followed into that owner.
     const ownerClients = new Map<string, string>();
-    for (const app of apps)
+    for (const app of byPath.values())
       if (exists(`${app.path}/package.json`)) {
         const manifest = JSON.parse(read(`${app.path}/package.json`));
         for (const key of ['./api/client', './api/rpc-client'] as const) {
@@ -1746,8 +1745,9 @@ function check(
             ownerClients.set(`${manifest.name}${key.slice(1)}`, file);
         }
       }
-    for (const shell of apps.filter(app => app.kind === 'shell'))
-      guarded(shell.path, () => checkShellExports(normalize(shell.path)));
+    for (const [appPath, app] of byPath)
+      if (app.kind === 'shell')
+        guarded(app.path, () => checkShellExports(appPath));
     if (exists('topology/reference-topology.json'))
       guarded('topology/reference-topology.json', () => {
         for (const vertical of JSON.parse(

@@ -162,7 +162,7 @@ export function createStdioBridge(options: StdioBridgeOptions) {
   if (resolveUrl === undefined)
     throw new Error('Either url or resolveUrl is required for stdio bridge');
 
-  let sessionId: string | undefined;
+  let sessionId = '';
   let lastUrl = staticUrl;
   let closed = false;
   const controller = new AbortController();
@@ -312,7 +312,7 @@ export function createStdioBridge(options: StdioBridgeOptions) {
           `=?base64?${Buffer.from(name).toString('base64')}?=`,
         );
     }
-    if (sessionId !== undefined) headers.set('mcp-session-id', sessionId);
+    if (sessionId !== '') headers.set('mcp-session-id', sessionId);
 
     let response: Response;
     try {
@@ -335,8 +335,7 @@ export function createStdioBridge(options: StdioBridgeOptions) {
     const returnedSession = response.headers.get('mcp-session-id');
     if (returnedSession !== null && returnedSession !== '')
       sessionId = returnedSession;
-    else if (response.status === 404 && sessionId !== undefined)
-      sessionId = undefined;
+    else if (response.status === 404) sessionId = '';
 
     if (response.status === 202 || response.status === 204) {
       await response.body?.cancel().catch(() => {});
@@ -380,9 +379,9 @@ export function createStdioBridge(options: StdioBridgeOptions) {
   };
 
   const closeSession = async () => {
-    if (sessionId === undefined || lastUrl === undefined) return;
+    if (sessionId === '' || lastUrl === undefined) return;
     const id = sessionId;
-    sessionId = undefined;
+    sessionId = '';
     const headers = new Headers(options.headers);
     headers.set('mcp-session-id', id);
     await fetchImpl(lastUrl, {
