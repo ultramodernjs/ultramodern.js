@@ -6,6 +6,7 @@ import {
 } from '../ultramodern-workspace/bridge-config';
 import { isApplicationRenderer } from '../ultramodern-workspace/renderer-profile';
 import type { ApplicationRenderer } from '../ultramodern-workspace/types';
+import { invalidInput } from './failure';
 
 export const WORKSPACE_PROTOCOL_FLAG = '--workspace';
 export const DRY_RUN_FLAG = '--dry-run';
@@ -25,8 +26,6 @@ export type ApiProtocolFlag = (typeof SUPPORTED_API_PROTOCOLS)[number];
 const BFF_FLAG = '--bff';
 const BFF_RUNTIME_OPTION = '--bff-runtime';
 const SUPPORTED_BFF_RUNTIMES = ['effect'] as const;
-
-type SupportedBffRuntime = (typeof SUPPORTED_BFF_RUNTIMES)[number];
 
 function isSeparateValue(value: string | undefined): value is string {
   return value !== undefined && value !== '' && !value.startsWith('-');
@@ -68,12 +67,11 @@ export const detectLanguage = (): 'zh' | 'en' => {
 // selects the runtime and rejects anything the workspace generator cannot
 // scaffold (the pre-UltraModern hono single-app scaffold was removed together
 // with the old CLI).
-export function detectBffRuntime(args: string[]): SupportedBffRuntime {
+export function validateBffRuntime(args: string[]): void {
   if (args.some(arg => arg.startsWith(`${BFF_FLAG}=`))) {
-    console.error(
+    throw invalidInput(
       `${BFF_FLAG} does not accept a value. Use: ${BFF_RUNTIME_OPTION} <runtime>`,
     );
-    process.exit(1);
   }
 
   const runtimeRequested = args.some(
@@ -81,25 +79,21 @@ export function detectBffRuntime(args: string[]): SupportedBffRuntime {
       arg === BFF_RUNTIME_OPTION || arg.startsWith(`${BFF_RUNTIME_OPTION}=`),
   );
   if (!runtimeRequested) {
-    return 'effect';
+    return;
   }
 
   const runtime = getOptionValue(args, [BFF_RUNTIME_OPTION]);
   if (runtime === undefined || runtime === '') {
-    console.error(
+    throw invalidInput(
       `${BFF_RUNTIME_OPTION} requires a value (supported: ${SUPPORTED_BFF_RUNTIMES.join(', ')})`,
     );
-    process.exit(1);
   }
 
-  if (!(SUPPORTED_BFF_RUNTIMES as readonly string[]).includes(runtime)) {
-    console.error(
+  if (!SUPPORTED_BFF_RUNTIMES.some(supported => supported === runtime)) {
+    throw invalidInput(
       `Unsupported BFF runtime "${runtime}". UltraModern workspaces scaffold a strict Effect API runtime for every MicroVertical (supported: ${SUPPORTED_BFF_RUNTIMES.join(', ')}).`,
     );
-    process.exit(1);
   }
-
-  return runtime as SupportedBffRuntime;
 }
 
 export function detectTailwindFlag(): boolean {
@@ -207,8 +201,7 @@ export function collectPositionalArgs(args: string[]): string[] {
 
 function readRequiredVerticalNameValue(value: string | undefined): string {
   if (!isSeparateValue(value)) {
-    console.error(i18n.t(localeKeys.error.verticalNameMissing));
-    process.exit(1);
+    throw invalidInput(i18n.t(localeKeys.error.verticalNameMissing));
   }
 
   return value;
@@ -258,8 +251,7 @@ export function resolveVerticalCliInput(args: string[]): VerticalCliInput {
 
   const positionalArgs = collectPositionalArgs(args);
   if (positionalArgs.length > 1) {
-    console.error(`Unexpected positional argument: ${positionalArgs[1]}`);
-    process.exit(1);
+    throw invalidInput(`Unexpected positional argument: ${positionalArgs[1]}`);
   }
 
   if (positionalArgs[0] !== undefined && positionalArgs[0] !== '') {
@@ -274,15 +266,14 @@ export function resolveVerticalCliInput(args: string[]): VerticalCliInput {
     firstCandidate === undefined ||
     candidates.some(candidate => candidate.value === '')
   ) {
-    console.error(i18n.t(localeKeys.error.verticalNameMissing));
-    process.exit(1);
+    throw invalidInput(i18n.t(localeKeys.error.verticalNameMissing));
   }
 
   const disagreement = candidates.find(
     candidate => candidate.value !== firstCandidate.value,
   );
   if (disagreement !== undefined) {
-    console.error(
+    throw invalidInput(
       i18n.t(localeKeys.error.verticalNameAmbiguous, {
         firstName: firstCandidate.value,
         firstSource: firstCandidate.source,
@@ -290,7 +281,6 @@ export function resolveVerticalCliInput(args: string[]): VerticalCliInput {
         secondSource: disagreement.source,
       }),
     );
-    process.exit(1);
   }
 
   return {
@@ -301,8 +291,7 @@ export function resolveVerticalCliInput(args: string[]): VerticalCliInput {
 
 export function detectDryRunFlag(args: string[]): boolean {
   if (args.some(arg => arg.startsWith(`${DRY_RUN_FLAG}=`))) {
-    console.error(`${DRY_RUN_FLAG} does not accept a value.`);
-    process.exit(1);
+    throw invalidInput(`${DRY_RUN_FLAG} does not accept a value.`);
   }
 
   return args.includes(DRY_RUN_FLAG);
@@ -342,8 +331,9 @@ export function detectCodeSmithOverlays(args: string[]) {
     if (arg === CODESMITH_OVERLAY_FLAG) {
       const generator = tokens.next().value;
       if (!isSeparateValue(generator)) {
-        console.error(`${CODESMITH_OVERLAY_FLAG} requires a package or path.`);
-        process.exit(1);
+        throw invalidInput(
+          `${CODESMITH_OVERLAY_FLAG} requires a package or path.`,
+        );
       }
       overlays.push({ generator });
       continue;
@@ -352,8 +342,9 @@ export function detectCodeSmithOverlays(args: string[]) {
     if (arg.startsWith(`${CODESMITH_OVERLAY_FLAG}=`)) {
       const generator = arg.slice(`${CODESMITH_OVERLAY_FLAG}=`.length);
       if (generator === '') {
-        console.error(`${CODESMITH_OVERLAY_FLAG} requires a package or path.`);
-        process.exit(1);
+        throw invalidInput(
+          `${CODESMITH_OVERLAY_FLAG} requires a package or path.`,
+        );
       }
       overlays.push({ generator });
     }
@@ -364,8 +355,7 @@ export function detectCodeSmithOverlays(args: string[]) {
 
 export function detectHorizontalRemoteFlag(args: string[]): boolean {
   if (args.some(arg => arg.startsWith(`${HORIZONTAL_REMOTE_FLAG}=`))) {
-    console.error(`${HORIZONTAL_REMOTE_FLAG} does not accept a value.`);
-    process.exit(1);
+    throw invalidInput(`${HORIZONTAL_REMOTE_FLAG} does not accept a value.`);
   }
   return args.includes(HORIZONTAL_REMOTE_FLAG);
 }
@@ -377,13 +367,13 @@ export function detectPresetFlag(
   if (value === undefined) {
     return undefined;
   }
-  if (!(SUPPORTED_PRESETS as readonly string[]).includes(value)) {
-    console.error(
+  const preset = SUPPORTED_PRESETS.find(supported => supported === value);
+  if (preset === undefined) {
+    throw invalidInput(
       `Unsupported ${PRESET_FLAG} "${value}" (supported: ${SUPPORTED_PRESETS.join(', ')}).`,
     );
-    process.exit(1);
   }
-  return value as VerticalPresetFlag;
+  return preset;
 }
 
 export function detectApiProtocolFlag(
@@ -393,20 +383,21 @@ export function detectApiProtocolFlag(
   if (value === undefined) {
     return undefined;
   }
-  if (!(SUPPORTED_API_PROTOCOLS as readonly string[]).includes(value)) {
-    console.error(
+  const protocol = SUPPORTED_API_PROTOCOLS.find(
+    supported => supported === value,
+  );
+  if (protocol === undefined) {
+    throw invalidInput(
       `Unsupported ${API_PROTOCOL_FLAG} "${value}" (supported: ${SUPPORTED_API_PROTOCOLS.join(', ')}).`,
     );
-    process.exit(1);
   }
-  return value as ApiProtocolFlag;
+  return protocol;
 }
 
 export function readBridgeCliOptions(args: string[]) {
   try {
     return parseUltramodernBridgeCliOptions(args);
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
+    throw invalidInput(error instanceof Error ? error.message : String(error));
   }
 }

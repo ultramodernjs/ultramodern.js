@@ -5,7 +5,7 @@ export const polyfillPlugin = (): CliPlugin<AppTools> => ({
   name: '@modern-js/plugin-polyfill',
 
   setup: api => {
-    api.modifyHtmlPartials(async ({ partials }) => {
+    api.modifyHtmlPartials(({ partials }) => {
       const resolvedConfig = api.getNormalizedConfig();
       if (resolvedConfig.output.polyfill === 'ua') {
         partials.top.append(
@@ -14,7 +14,7 @@ export const polyfillPlugin = (): CliPlugin<AppTools> => ({
       }
     });
 
-    api._internalServerPlugins(async ({ plugins }) => {
+    api._internalServerPlugins(({ plugins }) => {
       plugins.push({ name: '@modern-js/plugin-polyfill/server' });
       return { plugins };
     });

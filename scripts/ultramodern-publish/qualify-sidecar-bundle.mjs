@@ -27,7 +27,7 @@ import {
 import { assertSidecarProfileDependencies } from './sidecar-profiles.mjs';
 
 const { parseCliArgs } = cliKit;
-const { createProcessEnv, killChild } = processKit;
+const { createProcessEnv, killChild, sleep } = processKit;
 const forkAlias = /^npm:(@bleedingdev\/[a-z0-9.-]+)@([^@]+)$/u;
 /**
  * @typedef {{name:string, version:string, integrity:string, shasum:string, bytes:Buffer, packageJson: Partial<Record<'dependencies'|'optionalDependencies'|'peerDependencies', Record<string,string>>>}} Sidecar
@@ -394,7 +394,7 @@ export function runChild(
           Date.now() < deadline,
           `Qualification process group ${child.pid} did not terminate`,
         );
-        await new Promise(complete => setTimeout(complete, 25));
+        await sleep(25);
       }
     };
     child.stdout.on('data', chunk => {

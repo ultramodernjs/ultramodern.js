@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1790,
-  "totalHunks": 6987,
-  "totalChangedLines": 138067,
+  "totalFiles": 1791,
+  "totalHunks": 7000,
+  "totalChangedLines": 138308,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -25,8 +25,8 @@
     },
     {
       "file": "packages/cli/adapter-rstest/src/index.ts",
-      "hunks": 10,
-      "changedLines": 32
+      "hunks": 9,
+      "changedLines": 34
     },
     {
       "file": "packages/cli/adapter-rstest/tests/index.test.ts",
@@ -70,8 +70,8 @@
     },
     {
       "file": "packages/cli/builder/src/plugins/environmentDefaults.ts",
-      "hunks": 9,
-      "changedLines": 30
+      "hunks": 10,
+      "changedLines": 32
     },
     {
       "file": "packages/cli/builder/src/plugins/globalVars.ts",
@@ -100,8 +100,8 @@
     },
     {
       "file": "packages/cli/builder/src/plugins/runtimeChunk.ts",
-      "hunks": 1,
-      "changedLines": 2
+      "hunks": 2,
+      "changedLines": 4
     },
     {
       "file": "packages/cli/builder/src/shared/devServer.ts",
@@ -230,8 +230,8 @@
     },
     {
       "file": "packages/cli/builder/tests/parseConfig.test.ts",
-      "hunks": 25,
-      "changedLines": 188
+      "hunks": 14,
+      "changedLines": 354
     },
     {
       "file": "packages/cli/builder/tests/pluginOptions.test.ts",
@@ -571,7 +571,7 @@
     {
       "file": "packages/cli/plugin-data-loader/tests/staticHandler.test.ts",
       "hunks": 1,
-      "changedLines": 216
+      "changedLines": 215
     },
     {
       "file": "packages/cli/plugin-data-loader/tests/tsconfig.json",
@@ -610,8 +610,8 @@
     },
     {
       "file": "packages/cli/plugin-ssg/src/index.ts",
-      "hunks": 24,
-      "changedLines": 115
+      "hunks": 25,
+      "changedLines": 117
     },
     {
       "file": "packages/cli/plugin-ssg/src/libs/make.ts",
@@ -697,6 +697,11 @@
       "file": "packages/cli/plugin-styled-components/src/extender/stream.ts",
       "hunks": 3,
       "changedLines": 8
+    },
+    {
+      "file": "packages/cli/plugin-styled-components/src/index.ts",
+      "hunks": 1,
+      "changedLines": 2
     },
     {
       "file": "packages/cli/plugin-styled-components/src/runtime.ts",
@@ -4216,7 +4221,7 @@
     {
       "file": "packages/runtime/render/tests/rsc-html-stream/server.test.ts",
       "hunks": 5,
-      "changedLines": 268
+      "changedLines": 269
     },
     {
       "file": "packages/runtime/render/tests/rsc/exports.test.ts",
@@ -4600,8 +4605,8 @@
     },
     {
       "file": "packages/server/core/src/plugins/render/index.ts",
-      "hunks": 8,
-      "changedLines": 42
+      "hunks": 9,
+      "changedLines": 44
     },
     {
       "file": "packages/server/core/src/plugins/render/inject.ts",
@@ -4791,7 +4796,7 @@
     {
       "file": "packages/server/core/tests/adapters/sendResponse.test.ts",
       "hunks": 1,
-      "changedLines": 678
+      "changedLines": 679
     },
     {
       "file": "packages/server/core/tests/adapters/static.test.ts",
@@ -4901,7 +4906,7 @@
     {
       "file": "packages/server/core/tests/plugins/ssrCacheSharing.test.ts",
       "hunks": 1,
-      "changedLines": 177
+      "changedLines": 176
     },
     {
       "file": "packages/server/core/tests/plugins/staticAssetResponder.test.ts",
@@ -5040,8 +5045,8 @@
     },
     {
       "file": "packages/server/plugin-polyfill/src/cli.ts",
-      "hunks": 1,
-      "changedLines": 2
+      "hunks": 2,
+      "changedLines": 4
     },
     {
       "file": "packages/server/plugin-polyfill/src/index.ts",
@@ -5260,8 +5265,8 @@
     },
     {
       "file": "packages/server/server/tests/devRuntimeReload.test.ts",
-      "hunks": 18,
-      "changedLines": 137
+      "hunks": 27,
+      "changedLines": 154
     },
     {
       "file": "packages/server/server/tests/fixtures/federated-ssr/bundles/index.js",
@@ -5315,8 +5320,8 @@
     },
     {
       "file": "packages/server/server/tests/reloadManager.test.ts",
-      "hunks": 13,
-      "changedLines": 279
+      "hunks": 18,
+      "changedLines": 292
     },
     {
       "file": "packages/server/server/tests/repack.test.ts",
@@ -6036,7 +6041,7 @@
     {
       "file": "packages/solutions/app-tools/tests/builder/missingCopyContext.test.ts",
       "hunks": 1,
-      "changedLines": 82
+      "changedLines": 81
     },
     {
       "file": "packages/solutions/app-tools/tests/builder/modifyBuilderEnvironments.test.ts",
@@ -6295,8 +6300,8 @@
     },
     {
       "file": "packages/toolkit/create/src/agents-md.ts",
-      "hunks": 9,
-      "changedLines": 22
+      "hunks": 10,
+      "changedLines": 41
     },
     {
       "file": "packages/toolkit/create/src/docs-location.ts",
@@ -6305,8 +6310,8 @@
     },
     {
       "file": "packages/toolkit/create/src/index.ts",
-      "hunks": 21,
-      "changedLines": 209
+      "hunks": 25,
+      "changedLines": 222
     },
     {
       "file": "packages/toolkit/create/src/locale/en.ts",

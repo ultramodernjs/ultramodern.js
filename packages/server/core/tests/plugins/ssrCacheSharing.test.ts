@@ -1,4 +1,5 @@
 import type { Container } from '@modern-js/types';
+import { wait } from '@modern-js/utils/universal';
 import { getCacheResult } from '../../src/plugins/render/ssrCache';
 import type { RequestHandlerOptions } from '../../src/types/requestHandler';
 
@@ -16,8 +17,6 @@ function createContainer(): Container {
     delete: async key => values.delete(key),
   };
 }
-
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 let page = 0;
 

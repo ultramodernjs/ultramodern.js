@@ -18,7 +18,7 @@ export const renderPlugin = (): ServerPlugin => ({
   name: '@modern-js/plugin-render',
 
   setup(api) {
-    api.onPrepare(async () => {
+    api.onPrepare(() => {
       const { middlewares, routes, render, renderMiddlewares } =
         api.getServerContext();
 

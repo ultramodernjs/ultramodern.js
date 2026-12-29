@@ -1,6 +1,7 @@
 import path from 'node:path';
 import readline from 'node:readline';
 import { i18n, localeKeys } from '../locale';
+import { invalidInput } from './failure';
 import { collectPositionalArgs } from './flags';
 import { isDirectoryEmpty } from './project-setup';
 
@@ -26,8 +27,7 @@ export async function getProjectName(): Promise<{
   const positionalArgs = collectPositionalArgs(args);
 
   if (positionalArgs.length > 1) {
-    console.error(`Unexpected positional argument: ${positionalArgs[1]}`);
-    process.exit(1);
+    throw invalidInput(`Unexpected positional argument: ${positionalArgs[1]}`);
   }
 
   const projectNameArg = positionalArgs[0];
@@ -48,8 +48,7 @@ export async function getProjectName(): Promise<{
   const projectName = await promptInput(i18n.t(localeKeys.prompt.projectName));
 
   if (projectName === '') {
-    console.error(i18n.t(localeKeys.error.projectNameEmpty));
-    process.exit(1);
+    throw invalidInput(i18n.t(localeKeys.error.projectNameEmpty));
   }
 
   return { name: projectName, useCurrentDir: false };

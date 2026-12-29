@@ -31,7 +31,7 @@ export const styledComponentsPlugin = (
       };
     });
 
-    api._internalRuntimePlugins(async ({ entrypoint, plugins }) => {
+    api._internalRuntimePlugins(({ entrypoint, plugins }) => {
       const { metaName } = api.getAppContext();
 
       plugins.push({

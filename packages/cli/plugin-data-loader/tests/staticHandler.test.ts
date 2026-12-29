@@ -1,6 +1,7 @@
 import { storage } from '@modern-js/runtime-utils/node';
 import { createStaticHandler, redirect } from '@modern-js/runtime-utils/router';
 import type { NestedRoute, ServerRoute } from '@modern-js/types';
+import { wait } from '@modern-js/utils/universal';
 import { handleRequest } from '../src/runtime';
 
 rstest.mock('@modern-js/runtime-utils/router', () => {
@@ -18,8 +19,6 @@ const serverRoutes: ServerRoute[] = [
   { urlPath: '/three', entryName: 'three', entryPath: 'html/three/index.html' },
 ];
 
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
 const createRoutes = (): NestedRoute[] => [
   {
     path: '/',
@@ -34,7 +33,7 @@ const createRoutes = (): NestedRoute[] => [
         origin: 'config',
         loader: async ({ request, params, context }: any) => {
           // interleave concurrent requests
-          await delay(Number(params.id) % 5);
+          await wait(Number(params.id) % 5);
           return Response.json({
             id: params.id,
             header: request.headers.get('x-request-id'),
@@ -50,7 +49,7 @@ const createRoutes = (): NestedRoute[] => [
         origin: 'config',
         // plain objects are tracked in the activeDeferreds of the request storage
         loader: async ({ params }: any) => {
-          await delay(Number(params.id) % 5);
+          await wait(Number(params.id) % 5);
           return { id: params.id };
         },
       },

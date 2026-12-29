@@ -1,3 +1,4 @@
+import { wait } from '@modern-js/utils/universal';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import {
   DEFAULT_COMPATIBILITY_DATE,
@@ -144,7 +145,7 @@ describe('Cloudflare Effect BFF request scope', () => {
           disposedWhenDispatched: data.disposedWhenDispatched,
         };
         if (next.disposedWhenDispatched >= 1) break;
-        await new Promise(resolve => setTimeout(resolve, 20));
+        await wait(20);
       }
       expect(next?.disposedWhenDispatched).toBeGreaterThanOrEqual(1);
     } finally {

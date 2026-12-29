@@ -11,6 +11,7 @@ import {
   WORKSPACE_PACKAGE_VERSION,
 } from '../ultramodern-package-source';
 import { isCreatePackageSourceCheckout } from '../ultramodern-release-cohort';
+import { invalidInput } from './failure';
 import { getOptionValue, WORKSPACE_PROTOCOL_FLAG } from './flags';
 import { runSetupCommand } from './project-setup';
 
@@ -79,10 +80,9 @@ export function detectUltramodernPackageSource(
     getOptionValue(args, ['--ultramodern-package-source']) ??
     (bleedingDevDefaults ? 'install' : 'workspace');
   if (strategy !== 'workspace' && strategy !== 'install') {
-    console.error(
+    throw invalidInput(
       '--ultramodern-package-source must be "workspace" or "install"',
     );
-    process.exit(1);
   }
   const explicitRegistry = getOptionValue(args, [
     '--ultramodern-package-registry',
@@ -122,10 +122,9 @@ function readBleedingDevFrameworkVersionFromRegistry(
   const envVersion = process.env[ULTRAMODERN_FRAMEWORK_VERSION_ENV]?.trim();
   if (envVersion !== undefined && envVersion !== '') {
     if (!semverPattern.test(envVersion)) {
-      console.error(
+      throw invalidInput(
         `${ULTRAMODERN_FRAMEWORK_VERSION_ENV} must be a valid semver version`,
       );
-      process.exit(1);
     }
     return envVersion;
   }
@@ -202,20 +201,18 @@ export function resolveWorkspacePackageSource(
     workspaceProtocolRequested &&
     hasExplicitUltramodernPackageSource(args, 'install')
   ) {
-    console.error(
+    throw invalidInput(
       `${WORKSPACE_PROTOCOL_FLAG} conflicts with --ultramodern-package-source=install`,
     );
-    process.exit(1);
   }
 
   if (
     isCreatePackageSourceCheckout() &&
     hasExplicitUltramodernPackageSource(args, 'install')
   ) {
-    console.error(
+    throw invalidInput(
       'A local @modern-js/ultramodern-create source checkout cannot satisfy an explicit install package source. Use workspace mode locally or run the packed published package with its authenticated release cohort projection.',
     );
-    process.exit(1);
   }
 
   if (

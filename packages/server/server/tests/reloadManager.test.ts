@@ -1,3 +1,4 @@
+import { wait } from '@modern-js/utils/universal';
 import {
   createDrainingHandle,
   createReloadManager,
@@ -6,10 +7,6 @@ import {
 } from '../src/dev-tools/reloadManager';
 
 rstest.useRealTimers();
-
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-/** Drain the microtask queue (and one macrotask tick). */
-const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 /** A handle whose identity we can assert; returns a tagged sentinel response. */
 function makeHandle(tag: string): ReloadableHandle {
@@ -107,7 +104,7 @@ describe('ReloadManager', () => {
       tag: 'initial',
     });
     manager.close();
-    await flush();
+    await wait(0);
   });
 
   it('swaps first and drains an in-flight request before retiring its runtime', async () => {
@@ -125,7 +122,7 @@ describe('ReloadManager', () => {
 
     const response = manager.handle(fakeRequest);
     const reload = manager.reloadNow();
-    await flush();
+    await wait(0);
 
     expect(manager.currentHandle).toBe(next);
     expect(dispose).not.toHaveBeenCalled();
@@ -187,7 +184,7 @@ describe('ReloadManager', () => {
 
     // Resolve build #1 -> swap to h1, then the trailing reload starts build #2.
     d1.resolve(h1);
-    await flush();
+    await wait(0);
     expect(build).toHaveBeenCalledTimes(2);
     expect(manager.currentHandle).toBe(h1);
 
@@ -214,7 +211,7 @@ describe('ReloadManager', () => {
     manager.schedule();
     expect(build).toHaveBeenCalledTimes(0);
 
-    await sleep(80);
+    await wait(80);
     expect(build).toHaveBeenCalledTimes(1);
     expect(manager.currentHandle).toBe(next);
   });
@@ -231,7 +228,7 @@ describe('ReloadManager', () => {
     manager.schedule();
     manager.close();
 
-    await sleep(80);
+    await wait(80);
     expect(build).toHaveBeenCalledTimes(0);
     expect(manager.currentHandle).toBe(initial);
   });
@@ -246,7 +243,7 @@ describe('ReloadManager', () => {
 
     manager.close();
     manager.close();
-    await flush();
+    await wait(0);
 
     expect(dispose).toHaveBeenCalledTimes(1);
   });
@@ -263,7 +260,7 @@ describe('ReloadManager', () => {
     manager.schedule();
     await manager.reloadNow();
 
-    await sleep(40);
+    await wait(40);
     expect(build).toHaveBeenCalledTimes(0);
   });
 
@@ -448,7 +445,7 @@ describe('ReloadManager', () => {
     const response = manager.handle(fakeRequest);
     first.resolve();
     await firstHold;
-    await flush();
+    await wait(0);
     expect(secondTask).toHaveBeenCalledTimes(1);
     expect(initial).not.toHaveBeenCalled();
 
@@ -483,7 +480,7 @@ describe('ReloadManager', () => {
     const hold = manager.hold(() => task.promise);
 
     const reload = manager.reloadNow();
-    await flush();
+    await wait(0);
     expect(manager.currentHandle).toBe(initial);
 
     task.resolve();
@@ -503,13 +500,13 @@ describe('ReloadManager', () => {
     const response = manager.handle(fakeRequest);
 
     manager.close();
-    await flush();
+    await wait(0);
     expect(dispose).not.toHaveBeenCalled();
 
     task.resolve();
     await hold;
     await expect(response).resolves.toEqual({ tag: 'initial' });
-    await flush();
+    await wait(0);
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 });

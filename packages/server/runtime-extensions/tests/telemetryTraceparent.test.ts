@@ -3,6 +3,7 @@ import {
   createServerBase,
   type ServerPlugin,
 } from '@modern-js/server-core';
+import { wait } from '@modern-js/utils/universal';
 import { createServer } from 'http';
 import type { AddressInfo } from 'net';
 import { injectTelemetryPlugin } from '../src/telemetry';
@@ -63,7 +64,7 @@ const waitForEnvelope = async (
     if (Date.now() - startedAt > timeoutMs) {
       throw new Error(`Timed out waiting for telemetry envelope "${name}"`);
     }
-    await new Promise(resolve => setTimeout(resolve, 25));
+    await wait(25);
   }
 };
 

@@ -284,11 +284,13 @@ export const runWorkspaceSourceCheck = ({
       pluralCategories,
     );
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    process.stderr.write(
+      `${error instanceof Error ? error.message : String(error)}\n`,
+    );
     return error instanceof SourceViolation ? 1 : 2;
   }
 
-  console.log(WORKSPACE_SOURCE_SUCCESS);
+  process.stdout.write(`${WORKSPACE_SOURCE_SUCCESS}\n`);
   return 0;
 };
 
@@ -415,7 +417,7 @@ export const runWorkspaceSourceCheckCli = (
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === '--help' || argument === '-h') {
-      console.log(USAGE);
+      process.stdout.write(`${USAGE}\n`);
       return 0;
     }
     const value = args[index + 1];
@@ -425,7 +427,9 @@ export const runWorkspaceSourceCheckCli = (
       value === '' ||
       value.startsWith('--')
     ) {
-      console.error(`Invalid argument: ${argument ?? ''}. Use --help.`);
+      process.stderr.write(
+        `Invalid argument: ${argument ?? ''}. Use --help.\n`,
+      );
       return 2;
     }
     workspaceRoot = value;
@@ -439,7 +443,9 @@ export const runWorkspaceSourceCheckCli = (
       readWorkspaceCheckOptions(path.resolve(workspaceRoot)),
     );
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    process.stderr.write(
+      `${error instanceof Error ? error.message : String(error)}\n`,
+    );
     return 2;
   }
 };

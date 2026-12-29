@@ -87,7 +87,7 @@ export const pluginEnvironmentDefaults = (
       );
     });
 
-    api.modifyBundlerChain(async (chain, { environment }) => {
+    api.modifyBundlerChain((chain, { environment }) => {
       const isServiceWorker =
         environment.name === SERVICE_WORKER_ENVIRONMENT_NAME;
 

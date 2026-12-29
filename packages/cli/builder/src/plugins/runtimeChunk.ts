@@ -7,7 +7,7 @@ export const pluginRuntimeChunk = (
   name: 'builder:runtime-chunk',
 
   setup(api) {
-    api.modifyBundlerChain(async (chain, { target, environment }) => {
+    api.modifyBundlerChain((chain, { target, environment }) => {
       if (target !== 'web') {
         return;
       }

@@ -1,4 +1,5 @@
 import { runInNewContext } from 'node:vm';
+import { wait } from '@modern-js/utils/universal';
 import { injectCSS, injectRSCPayload } from '../../src/rsc-html-stream/server';
 
 async function readStreamAsText(stream: ReadableStream<Uint8Array>) {
@@ -25,7 +26,7 @@ function createStreamFromChunks(chunks: string[]) {
     async start(controller) {
       for (const chunk of chunks) {
         controller.enqueue(encoder.encode(chunk));
-        await new Promise(resolve => setTimeout(resolve, 20));
+        await wait(20);
       }
 
       controller.close();

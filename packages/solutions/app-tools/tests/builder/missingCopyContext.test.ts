@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { wait } from '@modern-js/utils/universal';
 import { rspack } from '@rsbuild/core';
-
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function watchCopy() {
   const root = fs.realpathSync(
@@ -61,7 +60,7 @@ describe('native copy context watching', () => {
   it('builds once for an absent copy context and still copies it once created', async () => {
     const run = await watchCopy();
     try {
-      await sleep(1500);
+      await wait(1500);
       expect(run.builds.length).toBe(1);
 
       // Neither config/ nor config/upload existed when watching started.
@@ -71,7 +70,7 @@ describe('native copy context watching', () => {
       fs.writeFileSync(path.join(run.upload, 'a.txt'), 'a');
       const copied = () =>
         run.builds.at(-1)?.assets.includes('upload/a.txt') ?? false;
-      for (let i = 0; i < 100 && !copied(); i++) await sleep(100);
+      for (let i = 0; i < 100 && !copied(); i++) await wait(100);
 
       expect(run.builds.length).toBeGreaterThan(1);
       expect(copied()).toBe(true);

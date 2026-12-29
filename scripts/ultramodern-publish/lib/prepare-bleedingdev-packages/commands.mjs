@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import processKit from '../../../lib/process-kit.js';
 import { repoRoot } from './constants.mjs';
 
-const { runCommand } = processKit;
+const { runCommand, sleep } = processKit;
 
 /**
  * @param {string} command
@@ -65,14 +65,6 @@ function runAsync(command, args, options = {}) {
       },
     );
   });
-}
-
-/**
- * @param {number} ms
- * @returns {Promise<void>}
- */
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 export { run, runAsync, sleep };
