@@ -184,7 +184,13 @@ export const startParallelBuild = (
   config: AppNormalizedConfig,
   appContext: AppToolsContext,
 ) => {
-  if (plan === undefined || runOptions === undefined || running !== undefined) {
+  const buildPlan = plan;
+  const options = runOptions;
+  if (
+    buildPlan === undefined ||
+    options === undefined ||
+    running !== undefined
+  ) {
     return;
   }
   const snapshot: AppContextSnapshot = {};
@@ -192,9 +198,9 @@ export const startParallelBuild = (
     snapshot[key] = (appContext as unknown as Record<string, unknown>)[key];
   }
   const payload: WorkerPayload = {
-    runOptions: { ...runOptions, initialLog: undefined },
+    runOptions: { ...options, initialLog: undefined },
     argv: process.argv.slice(2),
-    environments: plan.workerEnvironments,
+    environments: buildPlan.workerEnvironments,
     // Structured clone keeps Map and Set values and rejects anything that
     // cannot cross the process boundary.
     snapshot: structuredClone(snapshot),
@@ -254,10 +260,10 @@ export const startParallelBuild = (
 
 /** Resolves once the worker compile, if one was started, has finished. */
 export const waitForParallelBuild = async () => {
-  if (running === undefined) {
+  const current = running;
+  if (current === undefined) {
     return;
   }
-  const current = running;
   running = undefined;
   plan = undefined;
   await current;

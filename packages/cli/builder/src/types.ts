@@ -16,15 +16,31 @@ import type {
   ServerConfig,
   SourceConfig,
   ToolsConfig,
-} from '@rsbuild/core';
-import type { PluginAssetsRetryOptions } from '@rsbuild/plugin-assets-retry';
-import type { PluginCheckSyntaxOptions } from '@rsbuild/plugin-check-syntax';
-import type { PluginCssMinimizerOptions } from '@rsbuild/plugin-css-minimizer';
-import type { PluginLessOptions } from '@rsbuild/plugin-less';
-import type { PluginRemOptions } from '@rsbuild/plugin-rem';
-import type { PluginSassOptions } from '@rsbuild/plugin-sass';
-import type { PluginSourceBuildOptions } from '@rsbuild/plugin-source-build';
-import type { PluginTypeCheckerOptions } from '@rsbuild/plugin-type-check';
+} from '@rsbuild/core' with { 'resolution-mode': 'import' };
+import type { PluginAssetsRetryOptions } from '@rsbuild/plugin-assets-retry' with {
+  'resolution-mode': 'import',
+};
+import type { PluginCheckSyntaxOptions } from '@rsbuild/plugin-check-syntax' with {
+  'resolution-mode': 'import',
+};
+import type { PluginCssMinimizerOptions } from '@rsbuild/plugin-css-minimizer' with {
+  'resolution-mode': 'import',
+};
+import type { PluginLessOptions } from '@rsbuild/plugin-less' with {
+  'resolution-mode': 'import',
+};
+import type { PluginRemOptions } from '@rsbuild/plugin-rem' with {
+  'resolution-mode': 'import',
+};
+import type { PluginSassOptions } from '@rsbuild/plugin-sass' with {
+  'resolution-mode': 'import',
+};
+import type { PluginSourceBuildOptions } from '@rsbuild/plugin-source-build' with {
+  'resolution-mode': 'import',
+};
+import type { PluginTypeCheckerOptions } from '@rsbuild/plugin-type-check' with {
+  'resolution-mode': 'import',
+};
 import type { Options as AutoprefixerOptions } from 'autoprefixer';
 /** Renderer-owned SVG compiler options, registered by the selected React owner. */
 // biome-ignore lint/suspicious/noEmptyInterface: Renderer-owned type entries augment this registry.

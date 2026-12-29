@@ -203,7 +203,7 @@ export function getSSRLazyCompilation(
     current,
     aggregateEagerRouteComponentFiles(eagerRouteComponentFilesByEntry),
   );
-  if (!plan.apply) {
+  if (plan.apply === false) {
     // Unresolved route components → we cannot guarantee they are eager, so we
     // skipped the optimization; warn once per app instead of silently leaving a
     // route lazy.

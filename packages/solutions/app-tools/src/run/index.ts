@@ -8,7 +8,7 @@ import { getConfigFile } from '../utils/getConfigFile';
 import { loadInternalPlugins } from '../utils/loadPlugins';
 
 export interface RunOptions {
-  cwd?: string;
+  cwd?: string | undefined;
   configFile?: string;
   metaName?: string;
   statePluginName?: string;

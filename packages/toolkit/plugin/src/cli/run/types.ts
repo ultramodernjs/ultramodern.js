@@ -8,7 +8,7 @@ export interface CLIOptions<
   /**
    * The initial log message when CLI started
    */
-  initialLog?: string;
+  initialLog?: string | undefined;
   /**
    * other config, overrides config file content
    */
