@@ -18,6 +18,7 @@ import {
   type ReleaseFixtureLock,
 } from '../../../utils/fixtureLock';
 import { setSuiteTimeout } from '../../../utils/setSuiteTimeout';
+import { startWorker } from '../../cloudflare-route-data/tests/workerd';
 
 setSuiteTimeout(1000 * 60 * 5);
 
@@ -28,7 +29,7 @@ const {
 } = require('../../../utils/modernTestUtils.js');
 const fixtureRoot = path.resolve(__dirname, '..');
 const appDir = path.join(fixtureRoot, 'mf-remote');
-const outputDirectory = path.join(appDir, '.output');
+const outputDirectory = path.join(appDir, '.output', 'cloudflare');
 const cloudflareEnvironment = {
   MF_HOST_ORIGIN: 'http://localhost:3011',
   MF_REMOTE_ORIGIN: 'http://localhost:3010',
@@ -116,6 +117,7 @@ describe('TanStack Module Federation Cloudflare worker contract', () => {
         'utf8',
       ),
     ) as {
+      moduleFederation: { routeCss: string[] };
       routeSpec?: {
         routes?: Array<{
           entryName?: string;
@@ -155,6 +157,44 @@ describe('TanStack Module Federation Cloudflare worker contract', () => {
         'worker/__modern_worker_runtime.js',
       ].map(worker => access(path.join(outputDirectory, worker))),
     );
+
+    const worker = await startWorker(outputDirectory);
+    try {
+      const get = (pathname: string) =>
+        worker.dispatchFetch(
+          new URL(pathname, cloudflareEnvironment.MF_REMOTE_ORIGIN).href,
+          {
+            headers: { Origin: cloudflareEnvironment.MF_HOST_ORIGIN },
+            signal: AbortSignal.timeout(20_000),
+          },
+        );
+      const federation = await get('/mf-manifest.json');
+      expect(federation.status).toBe(200);
+      expect(federation.headers.get('access-control-allow-origin')).toBe('*');
+      expect(await federation.json()).toMatchObject({
+        metaData: { remoteEntry: { name: 'remoteEntry.js' } },
+      });
+      const projection = await get('/mf-route-css.json');
+      expect(projection.status).toBe(200);
+      expect(projection.headers.get('access-control-allow-origin')).toBe('*');
+      const { routeCss } = manifest.moduleFederation;
+      expect(await projection.json()).toEqual({ css: routeCss });
+      const styles: string[] = [];
+      for (const file of routeCss) {
+        expect(file).toMatch(/\.css$/u);
+        const response = await get(file);
+        expect(response.status, file).toBe(200);
+        expect(response.headers.get('content-type'), file).toMatch(
+          /^text\/css\b/u,
+        );
+        styles.push(await response.text());
+      }
+      expect(styles.join('\n')).toContain('#remote-home');
+      expect((await get('/routes-manifest.json')).status).toBe(404);
+      expect((await get('/renderer-build.json')).status).toBe(404);
+    } finally {
+      await worker.dispose();
+    }
   });
 
   afterAll(async () => {

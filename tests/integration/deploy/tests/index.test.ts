@@ -236,7 +236,7 @@ function withStandaloneNodeOutput(
   visit: (host: string, deployDirectory: string) => Promise<void>,
 ) {
   return withDeploymentServer(
-    path.join(appDir, '.output'),
+    path.join(appDir, '.output', 'node'),
     ['index.js'],
     visit,
   );
@@ -339,6 +339,22 @@ describe.sequential('deploy csr', () => {
         await browser.close();
       }
     });
+  });
+
+  test('publishes each GitHub Pages entry with its scripts under the target root', async () => {
+    await deploy('csr', 'ghPages');
+    const publishDir = path.join(appDir, '.output', 'ghPages');
+    for (const entry of ['one', 'two']) {
+      const scripts = await publishedPageScripts(
+        publishDir,
+        `${entry}/index.html`,
+        `/${entry}/`,
+        entry,
+      );
+      for (const script of scripts) {
+        await expectPublishedScript(publishDir, script);
+      }
+    }
   });
 
   test('publishes Vercel CSR deep links for the correct entries', async () => {
