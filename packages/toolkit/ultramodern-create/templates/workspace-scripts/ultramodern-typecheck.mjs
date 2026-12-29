@@ -11,16 +11,19 @@ import {
 } from '@modern-js/app-tools-extensions/config';
 
 const args = process.argv.slice(2);
-const workspaceRoot = process.env.ULTRAMODERN_WORKSPACE_ROOT
-  ? resolve(process.env.ULTRAMODERN_WORKSPACE_ROOT)
+const root = process.env['ULTRAMODERN_WORKSPACE_ROOT'];
+const workspaceRoot = root !== undefined && root !== ''
+  ? resolve(root)
   : join(dirname(fileURLToPath(import.meta.url)), '..');
 
+/** @param {string} message @returns {never} */
 function fail(message) {
   console.error(message);
   process.exit(1);
 }
 
 function readArgs() {
+  /** @type {string | undefined} */
   let buildTarget;
   let projectTarget;
   let emit = false;
@@ -28,6 +31,7 @@ function readArgs() {
 
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
+    if (arg === undefined) continue;
     const next = args[index + 1];
 
     if (arg === '--') {
@@ -36,7 +40,7 @@ function readArgs() {
     }
 
     if (arg === '--build' || arg === '-b') {
-      buildTarget = next && !next.startsWith('-') ? next : 'tsconfig.json';
+      buildTarget = next !== undefined && next !== '' && !next.startsWith('-') ? next : 'tsconfig.json';
       if (buildTarget === next) {
         index += 1;
       }
@@ -44,7 +48,7 @@ function readArgs() {
     }
 
     if (arg === '--project' || arg === '-p') {
-      if (!next || next.startsWith('-')) {
+      if (next === undefined || next === '' || next.startsWith('-')) {
         fail(`${arg} requires a tsconfig path.`);
       }
       projectTarget = next;
@@ -60,15 +64,15 @@ function readArgs() {
     passthrough.push(arg);
   }
 
-  if (buildTarget && projectTarget) {
+  if (buildTarget !== undefined && projectTarget !== undefined) {
     fail('Choose either --build or --project, not both.');
   }
-  if (buildTarget && emit) {
+  if (buildTarget !== undefined && emit) {
     fail('--emit is only supported with project mode.');
   }
 
   return {
-    mode: buildTarget ? 'build' : 'project',
+    mode: buildTarget !== undefined ? 'build' : 'project',
     target: buildTarget ?? projectTarget ?? 'tsconfig.json',
     emit,
     passthrough,
@@ -81,14 +85,20 @@ function readArgs() {
 // tsrs builds 4 projects at once, so more checkers oversubscribe the cores.
 // Small machines keep tsrs's own 4.
 // The fast preset is on by default; resolveNativeCompilerEnvironment owns it.
+/** @type {{checkers: 'auto', builders: undefined}} */
 const TYPECHECK_DEFAULTS = { checkers: 'auto', builders: undefined };
 const AUTO_BUILD_CHECKERS = { min: 4, max: 8, reservedCores: 2 };
 const TYPECHECK_CONFIG_KEYS = ['fast', 'checkers', 'builders'];
 
+/**
+ * @param {unknown} value
+ * @param {string} source
+ * @param {{allowAuto: boolean}} options
+ */
 function parseCount(value, source, { allowAuto }) {
   if (value === undefined || (allowAuto && value === 'auto')) return value;
   const count = typeof value === 'string' && /^\d+$/u.test(value) ? Number(value) : value;
-  if (Number.isInteger(count) && count > 0) return count;
+  if (typeof count === 'number' && Number.isInteger(count) && count > 0) return count;
   fail(
     `${source} must be a positive integer${allowAuto ? ' or "auto"' : ''}, received ${JSON.stringify(value)}.`,
   );
@@ -98,12 +108,13 @@ function parseCount(value, source, { allowAuto }) {
 // { "ultramodern": { "typecheck": { "fast": true, "checkers": "auto", "builders": 4 } } }
 function readProjectTypecheckConfig() {
   const manifestPath = join(workspaceRoot, 'package.json');
+  /** @type {{ultramodern?: {typecheck?: unknown}} | null} */
   let manifest;
   try {
     manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   } catch (error) {
-    if (error?.code === 'ENOENT') return {};
-    fail(`Cannot read typecheck settings from ${manifestPath}: ${error.message}`);
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return {};
+    fail(`Cannot read typecheck settings from ${manifestPath}: ${error instanceof Error ? error.message : String(error)}`);
   }
   const config = manifest?.ultramodern?.typecheck;
   if (config === undefined) return {};
@@ -116,14 +127,15 @@ function readProjectTypecheckConfig() {
     fail(`${source} has unknown settings: ${unknown.join(', ')}. Use ${TYPECHECK_CONFIG_KEYS.join(', ')}.`);
   }
   return {
-    checkers: parseCount(config.checkers, `${source}.checkers`, { allowAuto: true }),
-    builders: parseCount(config.builders, `${source}.builders`, { allowAuto: false }),
+    checkers: parseCount('checkers' in config ? config.checkers : undefined, `${source}.checkers`, { allowAuto: true }),
+    builders: parseCount('builders' in config ? config.builders : undefined, `${source}.builders`, { allowAuto: false }),
   };
 }
 
+/** @param {string} name */
 function nonEmptyEnvironment(name) {
   const value = process.env[name]?.trim();
-  return value ? value : undefined;
+  return value === '' ? undefined : value;
 }
 
 // Precedence: compiler flags passed to this command, then environment
@@ -151,10 +163,16 @@ function autoBuildCheckers() {
   return Math.min(max, Math.max(min, availableParallelism() - reservedCores));
 }
 
+/** @param {string[]} passthrough @param {string} flag */
 function hasFlag(passthrough, flag) {
   return passthrough.some(arg => arg === flag || arg.startsWith(`${flag}=`));
 }
 
+/**
+ * @param {string} mode
+ * @param {string[]} passthrough
+ * @param {ReturnType<typeof resolveTypecheckSettings>} settings
+ */
 function performanceArgs(mode, passthrough, settings) {
   const performance = [];
   // "auto" leaves project mode to the fast preset, which sizes checkers per
@@ -181,7 +199,7 @@ let compilerEnvironment;
 try {
   compilerEnvironment = resolveNativeCompilerEnvironment(workspaceRoot);
 } catch (error) {
-  fail(error.message);
+  fail(error instanceof Error ? error.message : String(error));
 }
 const tsgoBin = resolveEffectTsgoCompiler({
   from: pathToFileURL(join(workspaceRoot, 'package.json')),
@@ -214,11 +232,11 @@ const result = spawnSync(tsgoBin, tsgoArgs, {
   env: compilerEnvironment,
 });
 
-if (result.error) {
+if (result.error !== undefined) {
   throw result.error;
 }
 
 process.exit(
   result.status ??
-    (result.signal ? 128 + osConstants.signals[result.signal] : 1),
+    (result.signal !== null ? 128 + osConstants.signals[result.signal] : 1),
 );

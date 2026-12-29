@@ -2,8 +2,14 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { env } from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+/**
+ * @typedef {{name: string}} Skill
+ * @typedef {{repository: string, commit?: string, install: 'clone' | 'vendored' | 'clone-if-authorized', baseline?: Skill[]}} SkillSource
+ * @typedef {{installDir?: string, sources?: SkillSource[], baseline?: Skill[]}} SkillsLock
+ */
 const root = process.cwd();
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const templateWorkspaceDir = path.resolve(scriptDir, '..');
@@ -17,16 +23,22 @@ const lockRoot = fs.existsSync(path.join(root, '.agents/skills-lock.json'))
 const lockPath = path.join(root, `${lockRoot}/skills-lock.json`);
 const checkOnly = process.argv.includes('--check');
 const postinstall = process.argv.includes('--postinstall');
+/** @param {string | undefined} value */
 const truthy = value => /^(1|true|yes|on)$/i.test(String(value ?? ''));
+/** @param {string | undefined} value */
 const falsy = value => /^(0|false|no|off)$/i.test(String(value ?? ''));
 const skipRequested =
-  truthy(process.env.ULTRAMODERN_SKIP_CODEX_SKILLS) ||
-  falsy(process.env.ULTRAMODERN_CODEX_SKILLS);
+  truthy(process.env['ULTRAMODERN_SKIP_CODEX_SKILLS']) ||
+  falsy(process.env['ULTRAMODERN_CODEX_SKILLS']);
 const cloneTimeoutMs = Number.parseInt(
-  process.env.ULTRAMODERN_CODEX_SKILLS_CLONE_TIMEOUT_MS ?? '60000',
+  process.env['ULTRAMODERN_CODEX_SKILLS_CLONE_TIMEOUT_MS'] ?? '60000',
   10,
 );
 
+/**
+ * @param {string} filePath
+ * @returns {SkillsLock}
+ */
 const readJson = filePath => JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 
 const commandOverrideEnv = {
@@ -35,14 +47,21 @@ const commandOverrideEnv = {
   lefthook: 'ULTRAMODERN_LEFTHOOK_BIN',
 };
 
+/** @param {keyof typeof commandOverrideEnv} command */
 const resolveCommand = command => {
   const overrideEnv = commandOverrideEnv[command];
-  return overrideEnv ? (process.env[overrideEnv] ?? command) : command;
+  return env[overrideEnv] ?? command;
 };
 
+/** @param {string} command */
 const requiresCommandShell = command =>
   process.platform === 'win32' && /\.(?:bat|cmd)$/iu.test(command);
 
+/**
+ * @param {keyof typeof commandOverrideEnv} command
+ * @param {string[]} args
+ * @param {{cwd?: string, stdio?: 'ignore' | 'inherit', timeout?: number}} options
+ */
 const run = (command, args, options = {}) => {
   const resolvedCommand = resolveCommand(command);
   return execFileSync(resolvedCommand, args, {
@@ -54,6 +73,7 @@ const run = (command, args, options = {}) => {
   });
 };
 
+/** @param {keyof typeof commandOverrideEnv} command */
 const commandExists = command => {
   try {
     run(command, ['--version'], { stdio: 'ignore' });
@@ -113,11 +133,13 @@ const installLefthook = () => {
 
   try {
     run('lefthook', ['install'], { stdio: 'inherit' });
-  } catch (error) {
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause));
     console.warn(`Unable to install lefthook hooks: ${error.message}`);
   }
 };
 
+/** @param {string} dir */
 const removeTree = dir =>
   fs.rmSync(dir, {
     force: true,
@@ -126,8 +148,12 @@ const removeTree = dir =>
     retryDelay: 100,
   });
 
+/**
+ * @param {SkillSource} source
+ * @param {string} targetDir
+ */
 const cloneSource = (source, targetDir) => {
-  if (source.commit) {
+  if (source.commit !== undefined && source.commit !== '') {
     run('git', ['init', targetDir], { timeout: 30000 });
     run('git', ['remote', 'add', 'origin', source.repository], {
       cwd: targetDir,
@@ -168,6 +194,10 @@ const cloneSource = (source, targetDir) => {
   }
 };
 
+/**
+ * @param {string} sourceRoot
+ * @param {string} skillName
+ */
 const resolveSkillDir = (sourceRoot, skillName) => {
   const candidates = [
     path.join(sourceRoot, skillName),
@@ -200,6 +230,7 @@ const explicitSourceSkillNames = new Set(
     source => (source.baseline ?? []).map(skill => skill.name),
   ),
 );
+/** @param {SkillSource} source */
 const skillsForSource = source =>
   source.baseline ??
   (source.install === 'vendored'
@@ -246,6 +277,10 @@ if (checkOnly) {
 
 fs.mkdirSync(installDir, { recursive: true });
 
+/**
+ * @param {string} sourceSkillDir
+ * @param {string} skillName
+ */
 const installSkillFromDir = async (sourceSkillDir, skillName) => {
   const targetSkillDir = path.join(installDir, skillName);
   if (path.resolve(sourceSkillDir) === path.resolve(targetSkillDir)) {
@@ -263,7 +298,7 @@ const installSkillFromDir = async (sourceSkillDir, skillName) => {
 for (const source of vendoredSources) {
   for (const skill of skillsForSource(source)) {
     const sourceSkillDir = resolveSkillDir(vendoredSkillsDir, skill.name);
-    if (!sourceSkillDir) {
+    if (sourceSkillDir === undefined) {
       throw new Error(
         `Vendored Codex skill ${skill.name} not found in ${vendoredSkillsDir}`,
       );
@@ -282,18 +317,19 @@ for (const source of cloneInstallSources) {
     try {
       requireGit();
       cloneSource(source, tempDir);
-    } catch (error) {
+    } catch (cause) {
+      const error = cause instanceof Error ? cause : new Error(String(cause));
       if (source.install === 'clone-if-authorized' || postinstall) {
         console.warn(
           `Advisory: unable to install Codex skills from ${source.repository}; ${error.message}. Offline postinstall may continue. Run pnpm skills:install later when network access is available.`,
         );
         continue;
       }
-      throw error;
+      throw cause;
     }
     for (const skill of skillsForSource(source)) {
       const sourceSkillDir = resolveSkillDir(tempDir, skill.name);
-      if (!sourceSkillDir) {
+      if (sourceSkillDir === undefined) {
         throw new Error(
           `Skill ${skill.name} not found in ${source.repository}`,
         );
