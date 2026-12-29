@@ -22,7 +22,7 @@ import {
 } from '@modern-js/app-tools-extensions/workspace-topology';
 import { createLoadedConfig, mergeConfig } from '@modern-js/plugin/cli';
 import { resolveBrowserManifestAddress } from '@modern-js/surface-resolution';
-import { type PresetUltramodernOptions, presetUltramodern } from './preset';
+import { composePreset, type PresetUltramodernOptions } from './preset';
 import type { AppUserConfig } from './types';
 
 export interface PresetUltramodernWorkspaceOptions
@@ -462,6 +462,20 @@ const resolveWorkspaceConfig = (
     defaultAssetPrefix = new URL('.', address.manifestUrl).href;
   }
   const assetPrefix = assetPrefixOverride || defaultAssetPrefix;
+  const ssgAssetPrefix =
+    config.output?.assetPrefix ??
+    assetPrefixOverride ??
+    (configuredCloudflareUrl || inferredCloudflareUrl
+      ? defaultAssetPrefix
+      : '/');
+  const inferRemoteOrigin =
+    app.kind === 'vertical' &&
+    (declaredRenderer ?? config.renderer ?? 'react') === 'react' &&
+    Boolean(config.output?.ssg || config.output?.ssgByEntries) &&
+    config.output?.assetPrefix === undefined &&
+    assetPrefixOverride === undefined &&
+    !configuredCloudflareUrl &&
+    !inferredCloudflareUrl;
   const buildTarget = cloudflare ? 'cloudflare' : 'web';
   const refs =
     app.verticalRefs ??
@@ -598,12 +612,31 @@ const resolveWorkspaceConfig = (
     tools: {
       ...(mfName !== undefined
         ? {
-            bundlerChain: chain => {
+            bundlerChain: (chain, { isProd, environment, CHAIN_ID }) => {
               chain.output
                 .uniqueName(mfName)
                 .chunkLoadingGlobal(
                   `__ULTRAMODERN_${envSegment(mfName)}_LOADED_CHUNKS__`,
                 );
+              if (
+                inferRemoteOrigin &&
+                isProd &&
+                environment.name === 'client' &&
+                chain.output.get('publicPath') === '/' &&
+                chain.plugins.has('plugin-module-federation')
+              ) {
+                // Documents resolve from the site root even when nested.
+                // A remote running in a shell resolves chunks from its own script.
+                chain.output.publicPath('auto');
+                for (const name of Object.keys(environment.htmlPaths)) {
+                  const key = `${CHAIN_ID.PLUGIN.HTML}-${name}`;
+                  if (chain.plugins.has(key)) {
+                    chain
+                      .plugin(key)
+                      .tap(args => [{ ...args[0], publicPath: '/' }]);
+                  }
+                }
+              }
             },
           }
         : {}),
@@ -639,7 +672,7 @@ const resolveWorkspaceConfig = (
       workspaceRoot,
     },
   };
-  return { workspaceConfig, presetOptions };
+  return { workspaceConfig, presetOptions, ssgAssetPrefix };
 };
 
 /** Inspect the native policy for an app in its declared workspace. */
@@ -655,12 +688,16 @@ export const presetUltramodernWorkspace = (
   config: AppUserConfig,
   options: PresetUltramodernWorkspaceOptions,
 ): AppUserConfig => {
-  const { workspaceConfig, presetOptions } = resolveWorkspaceConfig(
-    config,
-    options,
-  );
-  return presetUltramodern(
+  const { workspaceConfig, presetOptions, ssgAssetPrefix } =
+    resolveWorkspaceConfig(config, options);
+  return composePreset(
     mergeConfig<AppUserConfig, AppUserConfig>([workspaceConfig, config]),
     presetOptions,
+    {
+      workerSSR:
+        workspaceConfig.deploy?.worker?.ssr === true &&
+        config.deploy?.worker?.ssr === undefined,
+      ssgAssetPrefix,
+    },
   );
 };

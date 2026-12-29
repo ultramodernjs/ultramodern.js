@@ -1140,6 +1140,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/toolkit/utils/src/cli/is/config.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Match a factory to its most specific base mount exactly once and keep explicit Worker compilation for per-entry static generation.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/commands/deploy.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Run the complete deploy lifecycle in one publication transaction so failed after-deploy checks cannot replace a valid target.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/plugins/deploy/index.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Use the existing deployment extension point to supply isolated preset outputs and print the Node preview path only after promotion.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/plugins/deploy/platforms/gh-pages.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Write only to the assigned target and reject route moves outside staging instead of removing sibling deployments.","dispositions":["inline-patch"]},
@@ -4588,6 +4589,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/toolkit/utils/src/cli/is/config.ts` | bleedingdev | 2026-12-29 (#217): Match a factory to its most specific base mount exactly once and keep explicit Worker compilation for per-entry static generation. | `inline-patch` |
 | `packages/solutions/app-tools/src/commands/deploy.ts` | bleedingdev | 2026-12-29 (#217): Run the complete deploy lifecycle in one publication transaction so failed after-deploy checks cannot replace a valid target. | `inline-patch` |
 | `packages/solutions/app-tools/src/plugins/deploy/index.ts` | bleedingdev | 2026-12-29 (#217): Use the existing deployment extension point to supply isolated preset outputs and print the Node preview path only after promotion. | `inline-patch` |
 | `packages/solutions/app-tools/src/plugins/deploy/platforms/gh-pages.ts` | bleedingdev | 2026-12-29 (#217): Write only to the assigned target and reject route moves outside staging instead of removing sibling deployments. | `inline-patch` |

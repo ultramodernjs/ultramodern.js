@@ -8,6 +8,7 @@ import { mergeConfig } from '@modern-js/plugin/cli';
 import { type Renderer, resolveRenderer } from '@modern-js/renderer-core';
 import { type RsbuildPlugin, type RspackChain, rspack } from '@rsbuild/core';
 import { ultramodernModuleFederationSharedPlugin } from '../renderers/react/module-federation-shared-plugin';
+import { applyReactSsgPreset } from './preset-ssg';
 import { builderPluginServerMinify } from './server-minify';
 import { rendererTypeCheckerOptions } from './type-checker';
 import type { AppUserConfig } from './types';
@@ -383,15 +384,33 @@ export const createPresetUltramodernConfig = (
 export const presetUltramodern = (
   config: AppUserConfig,
   options: PresetUltramodernOptions = {},
+): AppUserConfig => composePreset(config, options);
+
+export const composePreset = (
+  config: AppUserConfig,
+  options: PresetUltramodernOptions,
+  workspace?: { workerSSR: boolean; ssgAssetPrefix: string },
 ): AppUserConfig => {
+  const renderer = resolveRenderer(config.renderer);
   const merged = mergeConfig<AppUserConfig, AppUserConfig>([
-    createRendererPreset(
-      options,
-      resolveRenderer(config.renderer),
-      config.deploy?.target,
-    ),
+    createRendererPreset(options, renderer, config.deploy?.target),
     config,
   ]);
+  if (renderer === 'react') {
+    const environment = options.environment ?? process.env;
+    applyReactSsgPreset(merged, {
+      requestSSR:
+        options.enableModuleFederationSSR === undefined &&
+        config.server?.ssr === undefined,
+      workerSSR: workspace?.workerSSR ?? false,
+      assetPrefix:
+        workspace?.ssgAssetPrefix ??
+        config.output?.assetPrefix ??
+        (environment['MODERN_ASSET_PREFIX']?.trim() ||
+          environment['ULTRAMODERN_ASSET_PREFIX']?.trim() ||
+          '/'),
+    });
+  }
   merged.builderPlugins = [
     builderPluginAdapterPrecompress(merged.output?.precompress),
     builderPluginServerMinify(merged.output?.minify),

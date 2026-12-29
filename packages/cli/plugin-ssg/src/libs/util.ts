@@ -5,6 +5,7 @@ import type {
 } from '@modern-js/types';
 import {
   fs,
+  getSSGBaseUrl,
   getSSGEntryOptions,
   isEmpty,
   ROUTE_SPEC_FILE,
@@ -158,18 +159,15 @@ export const standardOptions = (
 
     const baseUrl = server?.baseUrl;
     if (Array.isArray(baseUrl)) {
-      const routesForEntry = routes.filter(
-        route => route.entryName === entryName,
-      );
-      for (const prefix of baseUrl) {
-        for (const route of routesForEntry) {
-          if (
-            typeof route.urlPath === 'string' &&
-            route.urlPath.startsWith(prefix)
-          ) {
-            result[route.urlPath] = configured(entryName, { baseUrl: prefix });
-          }
-        }
+      const byMount = new Map<string, SSGSingleEntryOptions>();
+      for (const route of routes) {
+        if (route.entryName !== entryName) continue;
+        const prefix = getSSGBaseUrl(route.urlPath, baseUrl);
+        if (prefix === undefined) continue;
+        const value =
+          byMount.get(prefix) ?? configured(entryName, { baseUrl: prefix });
+        byMount.set(prefix, value);
+        result[route.urlPath] = value;
       }
     } else {
       result[entryName] = configured(
