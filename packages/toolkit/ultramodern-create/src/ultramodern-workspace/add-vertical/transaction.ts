@@ -70,7 +70,7 @@ function isIgnoredRelativePath(relativePath: string): boolean {
     // so dry-run and publication see the same tree.
     if (
       index === 1 &&
-      ['apps', 'verticals', 'packages'].includes(segments[0]) &&
+      ['apps', 'verticals', 'packages'].includes(segments[0] ?? '') &&
       ['dist', 'coverage'].includes(segment)
     )
       return false;
@@ -161,7 +161,13 @@ function buildChangePlan(
       const next = after.get(relativePath);
       return sameFile(previous, next)
         ? []
-        : [{ relativePath, before: previous, after: next }];
+        : [
+            {
+              relativePath,
+              ...(previous !== undefined ? { before: previous } : {}),
+              ...(next !== undefined ? { after: next } : {}),
+            },
+          ];
     });
 }
 
@@ -474,7 +480,7 @@ function temporaryFilePath(root: string, relativePath: string, role: string) {
 }
 
 function writeTemporaryFile(filePath: string, file: WorkspaceFile): void {
-  if (file.symlink) {
+  if (file.symlink === true) {
     fs.symlinkSync(file.content.toString(), filePath);
     return;
   }
@@ -485,7 +491,7 @@ function writeTemporaryFile(filePath: string, file: WorkspaceFile): void {
 }
 
 function removeIfPresent(filePath: string | undefined): void {
-  if (!filePath) {
+  if (filePath === undefined || filePath === '') {
     return;
   }
   try {
@@ -508,7 +514,7 @@ function prepareChanges(
       prepared.relativePath,
       createdDirectories,
     );
-    if (prepared.after && prepared.publishPath) {
+    if (prepared.after !== undefined && prepared.publishPath !== undefined) {
       writeTemporaryFile(prepared.publishPath, prepared.after);
     }
   }
@@ -530,7 +536,7 @@ function rollbackPublishedChanges(
     if (!change.published) {
       continue;
     }
-    if (change.rollbackPath) {
+    if (change.rollbackPath !== undefined) {
       // From this point on the rollback temp is the only durable preimage.
       // Never let generic cleanup discard it unless restoration succeeds.
       change.preserveRollback = true;
@@ -546,7 +552,7 @@ function rollbackPublishedChanges(
         );
       }
     } else if (change.after === undefined) {
-      if (!change.rollbackPath) {
+      if (change.rollbackPath === undefined || change.rollbackPath === '') {
         throw new WorkspaceTransactionConflictError(
           `Workspace deletion could not be rolled back: ${change.relativePath}`,
         );
@@ -560,10 +566,10 @@ function rollbackPublishedChanges(
         );
       }
       removeIfPresent(change.rollbackPath);
-      change.rollbackPath = undefined;
+      delete change.rollbackPath;
       change.preserveRollback = false;
     } else {
-      if (!change.rollbackPath) {
+      if (change.rollbackPath === undefined || change.rollbackPath === '') {
         throw new WorkspaceTransactionConflictError(
           `Workspace replacement could not be rolled back: ${change.relativePath}`,
         );
@@ -580,7 +586,7 @@ function rollbackPublishedChanges(
       }
       removeIfPresent(discardedPath);
       removeIfPresent(change.rollbackPath);
-      change.rollbackPath = undefined;
+      delete change.rollbackPath;
       change.preserveRollback = false;
     }
   }
@@ -627,7 +633,7 @@ function cleanupPreparedChanges(
 ): void {
   for (const change of preparedChanges) {
     removeIfPresent(change.publishPath);
-    if (!change.preserveRollback) {
+    if (change.preserveRollback !== true) {
       removeIfPresent(change.rollbackPath);
     }
   }
@@ -687,13 +693,14 @@ function restoreQuarantinedPreimage(
   targetPath: string,
 ): boolean {
   if (
-    !change.rollbackPath ||
+    change.rollbackPath === undefined ||
+    change.rollbackPath === '' ||
     !restoreQuarantinedPath(change.rollbackPath, targetPath)
   ) {
     change.preserveRollback = true;
     return false;
   }
-  change.rollbackPath = undefined;
+  delete change.rollbackPath;
   return true;
 }
 
@@ -705,15 +712,15 @@ function publishChange(root: string, change: PreparedChange): void {
   });
   const targetPath = path.join(root, change.relativePath);
   if (change.before === undefined) {
-    if (!change.publishPath) {
+    if (change.publishPath === undefined || change.publishPath === '') {
       throw new Error(`Missing staged output for ${change.relativePath}`);
     }
     // Hard-linking is an atomic no-clobber publication for newly-created files.
     publishFileExclusive(change.publishPath, targetPath);
     removeIfPresent(change.publishPath);
-    change.publishPath = undefined;
+    delete change.publishPath;
   } else {
-    if (!change.rollbackPath) {
+    if (change.rollbackPath === undefined || change.rollbackPath === '') {
       throw new Error(`Missing rollback path for ${change.relativePath}`);
     }
     fs.renameSync(targetPath, change.rollbackPath);
@@ -738,8 +745,8 @@ function publishChange(root: string, change: PreparedChange): void {
           : `Workspace target changed during generation; concurrent bytes are preserved at ${quarantinePath}`,
       );
     }
-    if (change.after) {
-      if (!change.publishPath) {
+    if (change.after !== undefined) {
+      if (change.publishPath === undefined || change.publishPath === '') {
         throw new Error(`Missing staged output for ${change.relativePath}`);
       }
       try {
@@ -757,7 +764,7 @@ function publishChange(root: string, change: PreparedChange): void {
         );
       }
       removeIfPresent(change.publishPath);
-      change.publishPath = undefined;
+      delete change.publishPath;
     }
   }
   change.published = true;
@@ -842,13 +849,10 @@ function encodedReceipt(
   changes: PreparedChange[],
   directories?: FreshDirectory[],
 ): TransactionReceipt {
-  const encode = (file: WorkspaceFile | undefined) =>
-    file
-      ? {
-          ...file,
-          content: file.content.toString('base64'),
-        }
-      : undefined;
+  const encode = (file: WorkspaceFile) => ({
+    ...file,
+    content: file.content.toString('base64'),
+  });
   return {
     schema: 'ultramodern-workspace-transaction-v1',
     root,
@@ -856,11 +860,14 @@ function encodedReceipt(
     stagingIdentity: directoryIdentity(stagingRoot),
     pid: process.pid,
     state: 'publishing',
-    ...(directories ? { purpose: 'fresh-empty' as const, directories } : {}),
-    changes: changes.map(change => ({
+    ...(directories !== undefined
+      ? { purpose: 'fresh-empty' as const, directories }
+      : {}),
+    changes: changes.map(({ relativePath, before, after, ...change }) => ({
+      relativePath,
+      ...(before !== undefined ? { before: encode(before) } : {}),
+      ...(after !== undefined ? { after: encode(after) } : {}),
       ...change,
-      before: encode(change.before),
-      after: encode(change.after),
     })),
   };
 }
@@ -909,7 +916,8 @@ function decodeReceipt(
   ): WorkspaceFile | undefined => {
     if (file === undefined) return undefined;
     if (
-      !file ||
+      file === null ||
+      typeof file !== 'object' ||
       typeof file.content !== 'string' ||
       !Number.isInteger(file.mode) ||
       file.mode < 0 ||
@@ -927,7 +935,7 @@ function decodeReceipt(
     const relative = change.relativePath;
     if (
       typeof relative !== 'string' ||
-      !relative ||
+      relative === '' ||
       path.isAbsolute(relative) ||
       normalizePath(path.normalize(relative)) !== relative ||
       !isInside(root, path.resolve(root, relative)) ||
@@ -954,12 +962,18 @@ function decodeReceipt(
         );
       }
     }
+    const before = decode(change.before);
+    const after = decode(change.after);
     return {
       relativePath: relative,
-      before: decode(change.before),
-      after: decode(change.after),
-      publishPath: change.publishPath,
-      rollbackPath: change.rollbackPath,
+      ...(before !== undefined ? { before } : {}),
+      ...(after !== undefined ? { after } : {}),
+      ...(change.publishPath !== undefined
+        ? { publishPath: change.publishPath }
+        : {}),
+      ...(change.rollbackPath !== undefined
+        ? { rollbackPath: change.rollbackPath }
+        : {}),
       published: false,
     };
   });
@@ -978,7 +992,8 @@ function decodeReceipt(
       ) ||
       receipt.directories.some(
         (directory, index) =>
-          !directory ||
+          directory === null ||
+          typeof directory !== 'object' ||
           directory.relativePath !== expected[index] ||
           typeof directory.temporaryPath !== 'string' ||
           path.dirname(directory.temporaryPath) !== stagingRoot ||
@@ -1120,7 +1135,7 @@ function validateFreshDirectories(
   );
   for (const change of changes) {
     allowed.add(path.join(root, change.relativePath));
-    if (change.publishPath) allowed.add(change.publishPath);
+    if (change.publishPath !== undefined) allowed.add(change.publishPath);
   }
   const liveDirectories = [root];
   for (const directory of directories) {
@@ -1227,7 +1242,7 @@ export function recoverWorkspaceTransactions(
         [change.rollbackPath, change.before],
       ] as const) {
         if (
-          temporary &&
+          temporary !== undefined &&
           fs.existsSync(temporary) &&
           !sameFile(readFilePath(temporary, temporary), expected)
         ) {
@@ -1242,15 +1257,15 @@ export function recoverWorkspaceTransactions(
       if (sameFile(current, change.after)) {
         change.published = true;
         if (
-          change.before &&
-          change.rollbackPath &&
+          change.before !== undefined &&
+          change.rollbackPath !== undefined &&
           !fs.existsSync(change.rollbackPath)
         )
           writeTemporaryFile(change.rollbackPath, change.before);
       } else if (
         current === undefined &&
-        change.before &&
-        change.rollbackPath &&
+        change.before !== undefined &&
+        change.rollbackPath !== undefined &&
         fs.existsSync(change.rollbackPath)
       ) {
         // The process stopped after quarantining the exact preimage but before
@@ -1297,17 +1312,17 @@ function publishChangePlan(
     changedPaths: changes.map(change => change.relativePath),
   });
   assertStagedSourceUnchanged?.();
-  if (emptyTarget) assertFreshTarget(root, emptyTarget);
+  if (emptyTarget !== undefined) assertFreshTarget(root, emptyTarget);
   for (const change of changes) assertPreimage(root, change);
   if (changes.length === 0) return;
   const createdDirectories: string[] = [];
   const preparedChanges: PreparedChange[] = changes.map(change => ({
     ...change,
     published: false,
-    ...(change.after
+    ...(change.after !== undefined
       ? { publishPath: temporaryFilePath(root, change.relativePath, 'publish') }
       : {}),
-    ...(change.before
+    ...(change.before !== undefined
       ? {
           rollbackPath: temporaryFilePath(
             root,
@@ -1318,9 +1333,10 @@ function publishChangePlan(
       : {}),
   }));
   const receiptPath = `${stagingRoot}${receiptSuffix}`;
-  const directories = emptyTarget
-    ? stageFreshDirectories(stagingRoot, changes)
-    : undefined;
+  const directories =
+    emptyTarget !== undefined
+      ? stageFreshDirectories(stagingRoot, changes)
+      : undefined;
   const receipt = encodedReceipt(
     root,
     stagingRoot,
@@ -1349,9 +1365,10 @@ function publishChangePlan(
     persistReceipt(receiptPath, { ...receipt, state: 'committed' });
   } catch (error) {
     try {
-      if (directories) validateFreshDirectories(root, receipt, preparedChanges);
+      if (directories !== undefined)
+        validateFreshDirectories(root, receipt, preparedChanges);
       rollbackPublishedChanges(root, preparedChanges);
-      if (directories) {
+      if (directories !== undefined) {
         cleanupPreparedChanges(preparedChanges, []);
         removeFreshDirectories(root, directories);
       }
@@ -1359,12 +1376,13 @@ function publishChangePlan(
       throw new WorkspaceTransactionConflictError(
         `Workspace transaction failed and concurrent target changes prevented a safe rollback; recovery receipt ${receiptPath}.`,
         {
-          cause: directories
-            ? new AggregateError(
-                [error, rollbackError],
-                'Fresh publication and rollback conflicts',
-              )
-            : rollbackError,
+          cause:
+            directories !== undefined
+              ? new AggregateError(
+                  [error, rollbackError],
+                  'Fresh publication and rollback conflicts',
+                )
+              : rollbackError,
         },
       );
     }
@@ -1414,7 +1432,8 @@ export function runWorkspaceTransaction<T>(
     copyWorkspaceToStage(workspaceRoot, stagingRoot);
     const before = captureWorkspace(stagingRoot, workspaceRoot);
     const finish = (result: Awaited<T>) => {
-      if (options.commitWhen && !options.commitWhen(result)) return result;
+      if (options.commitWhen !== undefined && !options.commitWhen(result))
+        return result;
       relocateStagedWorkspaceReferences(stagingRoot, root);
       const changes = buildChangePlan(
         before,

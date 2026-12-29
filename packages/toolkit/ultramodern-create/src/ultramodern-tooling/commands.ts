@@ -16,7 +16,7 @@ import { runValidate } from './commands/validate';
 
 export async function runUltramodernToolingCli(
   args: string[],
-  workspaceRoot = process.env.ULTRAMODERN_WORKSPACE_ROOT ?? process.cwd(),
+  workspaceRoot = process.env['ULTRAMODERN_WORKSPACE_ROOT'] ?? process.cwd(),
 ): Promise<number> {
   try {
     const [command, ...rest] = args;

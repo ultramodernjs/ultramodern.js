@@ -27,7 +27,7 @@ export function readWorkspacePackages(
       ultramodernBridgeCliFlags.workspacePackage,
     );
     const existing = drafts.get(normalizedPattern);
-    if (existing) {
+    if (existing !== undefined) {
       return existing;
     }
 
@@ -103,18 +103,18 @@ export function normalizeWorkspacePackages(
   return workspacePackages.map((entry, index) => {
     const label = `bridge.workspacePackages[${index}]`;
     const packageNames =
-      entry.packageNames && entry.packageNames.length > 0
+      entry.packageNames !== undefined && entry.packageNames.length > 0
         ? uniqueNonEmptyValues(entry.packageNames, `${label}.packageNames`)
         : undefined;
     const testAliases =
-      entry.testAliases && entry.testAliases.length > 0
+      entry.testAliases !== undefined && entry.testAliases.length > 0
         ? normalizeTestAliases(entry.testAliases, label)
         : undefined;
 
     return {
       pattern: requireNonEmptyValue(entry.pattern, `${label}.pattern`),
-      ...(packageNames ? { packageNames } : {}),
-      ...(testAliases ? { testAliases } : {}),
+      ...(packageNames !== undefined ? { packageNames } : {}),
+      ...(testAliases !== undefined ? { testAliases } : {}),
     };
   });
 }

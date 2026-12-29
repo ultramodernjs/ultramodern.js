@@ -155,6 +155,7 @@ export function createNativeShellRuntimeEvidence(
         typescript.isCallExpression(node) &&
         node.expression.kind === typescript.SyntaxKind.ImportKeyword &&
         node.arguments.length === 1 &&
+        node.arguments[0] !== undefined &&
         typescript.isStringLiteralLikeNode(node.arguments[0]) &&
         node.arguments[0].text === FEDERATION_RUNTIME
       ) {

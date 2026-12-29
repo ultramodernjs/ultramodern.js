@@ -32,7 +32,7 @@ export async function getProjectName(): Promise<{
 
   const projectNameArg = positionalArgs[0];
 
-  if (projectNameArg) {
+  if (projectNameArg !== undefined && projectNameArg !== '') {
     if (projectNameArg === '.') {
       return { name: path.basename(process.cwd()), useCurrentDir: true };
     }
@@ -47,7 +47,7 @@ export async function getProjectName(): Promise<{
 
   const projectName = await promptInput(i18n.t(localeKeys.prompt.projectName));
 
-  if (!projectName) {
+  if (projectName === '') {
     console.error(i18n.t(localeKeys.error.projectNameEmpty));
     process.exit(1);
   }

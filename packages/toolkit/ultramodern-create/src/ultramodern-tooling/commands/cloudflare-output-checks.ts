@@ -94,7 +94,7 @@ const checkTargetsSideBySide = (
   };
   const release = () => {
     const next = waiting.shift();
-    if (next) {
+    if (next !== undefined) {
       next();
     } else {
       free++;
@@ -103,7 +103,7 @@ const checkTargetsSideBySide = (
   return targets.map(async target => {
     await slot();
     try {
-      return await checkTargetInThread(verifierPath, target);
+      return { target, check: await checkTargetInThread(verifierPath, target) };
     } finally {
       release();
     }
@@ -122,8 +122,8 @@ export async function reportCloudflareOutputChecks(
 ) {
   const checks = checkTargetsSideBySide(verifierPath, targets);
   let failed = false;
-  for (const [index, target] of targets.entries()) {
-    const check = await checks[index];
+  for (const pending of checks) {
+    const { target, check } = await pending;
     process.stdout.write(check.stdout);
     process.stderr.write(check.stderr);
     if ('error' in check) {
@@ -131,14 +131,14 @@ export async function reportCloudflareOutputChecks(
       throw check.error;
     }
     const { result } = check;
-    if (result.ok) {
+    if (Boolean(result.ok)) {
       console.log(`[ultramodern] Cloudflare output verified: ${target.label}`);
     } else {
       failed = true;
       console.error(`[ultramodern] Cloudflare output failed: ${target.label}`);
       for (const issue of result.issues) {
         console.error(
-          `- ${issue.code}: ${issue.message}${issue.path ? ` (${issue.path})` : ''}`,
+          `- ${issue.code}: ${issue.message}${Boolean(issue.path) ? ` (${issue.path})` : ''}`,
         );
       }
     }

@@ -11,15 +11,16 @@ export function workspaceOperationSettings(
   options: AddUltramodernShellOptions,
   config: UltramodernToolingConfig,
 ) {
-  const packageSource = options.packageSource
-    ? resolvePackageSource({
-        targetDir: options.workspaceRoot,
-        packageName: path.basename(options.workspaceRoot),
-        modernVersion: options.modernVersion,
-        packageSource: options.packageSource,
-      })
-    : config.packageSource;
-  if (!packageSource)
+  const packageSource =
+    options.packageSource !== undefined
+      ? resolvePackageSource({
+          targetDir: options.workspaceRoot,
+          packageName: path.basename(options.workspaceRoot),
+          modernVersion: options.modernVersion,
+          packageSource: options.packageSource,
+        })
+      : config.packageSource;
+  if (packageSource === undefined)
     throw new Error(
       `Missing UltraModern package source in workspace manifests: ${options.workspaceRoot}`,
     );
@@ -32,7 +33,7 @@ export function workspaceOperationSettings(
 
 export function assertValidVerticalName(name: string): string {
   const normalized = toKebabCase(name);
-  if (!normalized || normalized !== name) {
+  if (normalized.length === 0 || normalized !== name) {
     throw new Error(
       `Invalid Vertical name "${name}". Use lowercase kebab-case.`,
     );
@@ -64,7 +65,7 @@ export function assertGlobalPortUniqueness(
       continue;
     }
     const previous = owners.get(value);
-    if (previous) {
+    if (previous !== undefined && previous.length > 0) {
       throw new Error(
         `Duplicate development port "${value}" for ${previous} and ${id}.`,
       );

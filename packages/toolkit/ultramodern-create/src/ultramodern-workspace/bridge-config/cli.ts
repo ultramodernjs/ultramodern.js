@@ -60,6 +60,6 @@ export function parseUltramodernBridgeCliOptions(
     ),
     lockfilePolicy: parseLockfilePolicy(lockfilePolicy),
     gates,
-    reactSingletons: reactSingletons.length > 0 ? reactSingletons : undefined,
+    ...(reactSingletons.length > 0 ? { reactSingletons } : {}),
   });
 }

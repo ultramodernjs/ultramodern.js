@@ -65,7 +65,10 @@ function modernAliasPackageName(
   packageName: string,
   packageSource: ResolvedUltramodernPackageSource,
 ): string {
-  if (!packageSource.aliasScope) {
+  if (
+    packageSource.aliasScope === undefined ||
+    packageSource.aliasScope === ''
+  ) {
     return packageName;
   }
 
@@ -82,7 +85,10 @@ export function modernPackageSpecifier(
     return WORKSPACE_PACKAGE_VERSION;
   }
 
-  if (!packageSource.aliasScope) {
+  if (
+    packageSource.aliasScope === undefined ||
+    packageSource.aliasScope === ''
+  ) {
     return packageSource.modernPackageVersion;
   }
 

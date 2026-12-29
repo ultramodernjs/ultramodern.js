@@ -7,7 +7,12 @@ import { pathToFileURL } from 'node:url';
 async function main(): Promise<void> {
   const [appDirectory, label, mode] = process.argv.slice(2);
   try {
-    if (!appDirectory || !label) {
+    if (
+      appDirectory === undefined ||
+      appDirectory === '' ||
+      label === undefined ||
+      label === ''
+    ) {
       throw new Error('Route generation requires an app directory and label.');
     }
     const appRequire = createRequire(path.join(appDirectory, 'package.json'));
@@ -39,7 +44,7 @@ async function main(): Promise<void> {
     console.error(`[ultramodern] Route generation failed: ${label}`);
     let current: unknown = error;
     let depth = 0;
-    while (current) {
+    while (Boolean(current)) {
       const detail =
         current instanceof Error
           ? (current.stack ?? `${current.name}: ${current.message}`)

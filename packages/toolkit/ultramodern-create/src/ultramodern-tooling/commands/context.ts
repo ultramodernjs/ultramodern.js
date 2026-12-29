@@ -57,13 +57,13 @@ export function spawnNodeScript(
     stdio: 'inherit',
   });
 
-  if (result.error) {
+  if (result.error !== undefined) {
     throw result.error;
   }
 
   return (
     result.status ??
-    (result.signal ? 128 + osConstants.signals[result.signal] : 1)
+    (result.signal !== null ? 128 + osConstants.signals[result.signal] : 1)
   );
 }
 
@@ -75,7 +75,7 @@ export function runTemplateBackedToolingCommand(
   const toolingCommand = generatedToolingCommands.find(
     candidate => candidate.command === command,
   );
-  if (!toolingCommand?.templatePath) {
+  if (toolingCommand?.templatePath === undefined) {
     return undefined;
   }
 

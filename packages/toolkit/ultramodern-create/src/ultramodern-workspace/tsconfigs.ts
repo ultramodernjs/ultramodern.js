@@ -59,10 +59,10 @@ export function createPackageTsConfig(
     'shared',
     'shared/ultramodern-build.json',
   ];
-  if (resolvedOptions.includeServer) {
+  if (resolvedOptions.includeServer === true) {
     include.push('server');
   }
-  if (resolvedOptions.includeApi) {
+  if (resolvedOptions.includeApi === true) {
     include.push('api');
   }
   const references = createReferences(
@@ -78,14 +78,14 @@ export function createPackageTsConfig(
       emitDeclarationOnly: true,
       incremental: true,
       noEmit: false,
-      ...(resolvedOptions.skipLibCheck ? { skipLibCheck: true } : {}),
+      ...(resolvedOptions.skipLibCheck === true ? { skipLibCheck: true } : {}),
       outDir: createTsDeclarationOutDir(packageDir),
       tsBuildInfoFile: createTsBuildInfoFile(packageDir),
     },
     include,
   };
   if (references.length > 0) {
-    tsconfig.references = references;
+    tsconfig['references'] = references;
   }
   return tsconfig;
 }
@@ -112,11 +112,11 @@ export function createAppTsConfig(
   });
   config.include.push('*.config.ts');
   const profile = resolveAppGenerationProfile(app);
-  if (profile) {
+  if (profile !== undefined) {
     const compilerOptions = config.compilerOptions;
-    compilerOptions.jsx = 'preserve';
-    compilerOptions.jsxImportSource = profile.jsxImportSource;
-    if (profile.renderer !== 'react') compilerOptions.types = [];
+    compilerOptions['jsx'] = 'preserve';
+    compilerOptions['jsxImportSource'] = profile.jsxImportSource;
+    if (profile.renderer !== 'react') compilerOptions['types'] = [];
     Object.assign(config, profile.tsconfig);
   }
   return config;

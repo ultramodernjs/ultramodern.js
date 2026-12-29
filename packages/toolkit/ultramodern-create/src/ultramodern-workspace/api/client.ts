@@ -130,7 +130,7 @@ export const ${readinessName} = (
     operationContext:
       options.operationContext ?? ${groupName}OperationContexts.readiness,
   }).pipe(
-    Effect.flatMap(client => client.${options ? 'foundation' : groupName}.readiness({})),
+    Effect.flatMap(client => client.${options !== undefined ? 'foundation' : groupName}.readiness({})),
   );
 
 export const ${getName} = (

@@ -29,7 +29,8 @@ export async function captureWorkspaceRendererEvaluations(
           env: options.env ?? 'development',
           command: options.command ?? 'dev',
           sourceRoot: workspaceRoot,
-          ...(options.originalWorkspaceRoot &&
+          ...(options.originalWorkspaceRoot != null &&
+          options.originalWorkspaceRoot !== '' &&
           path.resolve(options.originalWorkspaceRoot) !==
             path.resolve(workspaceRoot)
             ? {

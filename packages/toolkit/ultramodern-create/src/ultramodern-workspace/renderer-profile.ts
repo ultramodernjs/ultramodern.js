@@ -20,12 +20,12 @@ export function isApplicationRenderer(
 export function resolveWorkspaceRenderer(app: WorkspaceApp): WorkspaceRenderer {
   if (app.surfaceProfile === 'api-only') {
     if (
-      app.rendererIdentity ||
-      app.rendererIdentities ||
-      app.rendererProfile ||
-      app.routerBindings ||
-      app.rendererGenerationProfile ||
-      app.rendererCapabilities
+      app.rendererIdentity != null ||
+      app.rendererIdentities != null ||
+      app.rendererProfile != null ||
+      app.routerBindings != null ||
+      app.rendererGenerationProfile != null ||
+      app.rendererCapabilities != null
     ) {
       throw new Error(
         `Headless unit ${app.id} cannot carry a UI renderer identity.`,
@@ -95,7 +95,7 @@ export function resolveAppGenerationProfile(
   const existing = app.rendererProfile;
   const selected = profile.profile;
   if (
-    existing &&
+    existing != null &&
     (existing.renderer !== selected.renderer ||
       existing.protocolVersion !== selected.protocolVersion ||
       existing.compiler.name !== selected.compiler.name ||

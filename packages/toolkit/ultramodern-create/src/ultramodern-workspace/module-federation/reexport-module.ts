@@ -13,7 +13,7 @@ export function createUltramodernBuildArtifactJson(
     ...app,
     deliveryUnit: record,
   });
-  if (projection.renderer !== 'none' && !projection.routerBindings) {
+  if (projection.renderer !== 'none' && projection.routerBindings == null) {
     throw new Error(
       `Application ${app.id} requires router bindings captured from modern.config before its UI artifact is written.`,
     );
@@ -36,7 +36,7 @@ export function createUltramodernBuildArtifactJson(
       deliveryUnit: { ...record, ...artifact.deliveryUnit },
       surfaces: {
         api: { ...record, ...artifact.surfaces.api },
-        ...(artifact.surfaces.ui
+        ...(artifact.surfaces.ui != null
           ? { ui: { ...record, ...artifact.surfaces.ui } }
           : {}),
       },

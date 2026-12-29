@@ -38,17 +38,18 @@ export function createApiServiceEntry(
   const groupName = verticalApiGroupName(service);
   const notFoundErrorExport = verticalApiNotFoundErrorExport(service);
   const stem = resolveApiStem(service);
-  const assemblyImport = options
-    ? "import { assembleEffectBffRuntime } from '@modern-js/bff-effect/assembly';\n"
-    : '';
+  const assemblyImport =
+    options !== undefined
+      ? "import { assembleEffectBffRuntime } from '@modern-js/bff-effect/assembly';\n"
+      : '';
   return `${assemblyImport}import {
-  ${options ? '' : 'defineEffectBff,'}
+  ${options !== undefined ? '' : 'defineEffectBff,'}
   Effect,
   HttpApiBuilder,
   Layer,
 } from '@modern-js/bff-effect/effect-edge';
 ${
-  options
+  options !== undefined
     ? ''
     : `import type {
   EffectRuntimeLayer,
@@ -84,7 +85,7 @@ const operationAttributes = (operationContext: OperationContext) => ({
   });
 
 ${
-  options
+  options !== undefined
     ? `const ${groupName}ReadinessLayer = HttpApiBuilder.group(
   ${apiExport},
   'foundation',
@@ -131,7 +132,7 @@ const ${groupName}Layer = HttpApiBuilder.group(
         ),
       )
 ${
-  options
+  options !== undefined
     ? ''
     : `      .handle('readiness', () =>
         Effect.succeed({
@@ -193,21 +194,21 @@ ${
 );
 
 ${
-  options
+  options !== undefined
     ? `const apiHandlersLive = Layer.mergeAll(${groupName}Layer, ${groupName}ReadinessLayer);
-export const make${apiExport[0].toUpperCase()}${apiExport.slice(1)}Runtime = () =>
+export const make${apiExport.charAt(0).toUpperCase()}${apiExport.slice(1)}Runtime = () =>
   assembleEffectBffRuntime({
     api: ${apiExport},
     handlers: apiHandlersLive,
   });`
-    : `export const make${apiExport[0].toUpperCase()}${apiExport.slice(1)}Runtime = () => {
+    : `export const make${apiExport.charAt(0).toUpperCase()}${apiExport.slice(1)}Runtime = () => {
   const layer = HttpApiBuilder.layer(${apiExport}).pipe(
     Layer.provide(${groupName}Layer),
   ) satisfies EffectRuntimeLayer;
   return defineEffectBff({ api: ${apiExport}, layer });
 };`
 }
-const apiRuntime = make${apiExport[0].toUpperCase()}${apiExport.slice(1)}Runtime();
+const apiRuntime = make${apiExport.charAt(0).toUpperCase()}${apiExport.slice(1)}Runtime();
 
 export default apiRuntime;
 `;

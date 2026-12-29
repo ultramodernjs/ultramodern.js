@@ -76,7 +76,7 @@ function assertNativeRendererCapabilityDependency(
   generation: RendererGenerationProfile,
 ): void {
   const alias = request === undefined ? undefined : parseNpmAlias(request);
-  for (const target of [name, ...(alias ? [alias.name] : [])]) {
+  for (const target of [name, ...(alias !== undefined ? [alias.name] : [])]) {
     assert(
       (!target.startsWith('@module-federation/') ||
         (generation.capabilities.federation &&
@@ -94,7 +94,7 @@ function assertNativeRendererCapabilityDependency(
   }
   const pinName = Object.hasOwn(NATIVE_FEDERATION_PINS, name)
     ? name
-    : alias && Object.hasOwn(NATIVE_FEDERATION_PINS, alias.name)
+    : alias !== undefined && Object.hasOwn(NATIVE_FEDERATION_PINS, alias.name)
       ? alias.name
       : undefined;
   const expected =
@@ -228,10 +228,13 @@ export function assertRendererProjection(
   expected?: ExpectedApp,
   pendingUiArtifact = false,
 ): RendererGenerationProfile | undefined {
-  const label = String(app.id ?? 'application');
-  const renderer = expected?.renderer ?? app.renderer;
+  const label = String(app['id'] ?? 'application');
+  const renderer = expected?.renderer ?? app['renderer'];
   if (renderer === 'none') {
-    assert(app.renderer === 'none', `${label} headless renderer must be none`);
+    assert(
+      app['renderer'] === 'none',
+      `${label} headless renderer must be none`,
+    );
     for (const field of [
       'rendererIdentity',
       'rendererIdentities',
@@ -244,14 +247,14 @@ export function assertRendererProjection(
         `${label} headless unit must omit ${field}`,
       );
     }
-    assert(!expected?.emitsUi, `${label} headless unit cannot emit UI`);
+    assert(expected?.emitsUi !== true, `${label} headless unit cannot emit UI`);
     assert(
-      !app.moduleFederation &&
-        !app.moduleFederationName &&
-        !app.mfName &&
-        Object.keys(app.exposes ?? {}).length === 0 &&
-        (app.verticalRefs?.length ?? 0) === 0 &&
-        !Object.hasOwn(app.backendFederation?.versionBoundary ?? {}, 'ui'),
+      Boolean(app['moduleFederation']) === false &&
+        Boolean(app['moduleFederationName']) === false &&
+        Boolean(app['mfName']) === false &&
+        Object.keys(app['exposes'] ?? {}).length === 0 &&
+        (app['verticalRefs']?.length ?? 0) === 0 &&
+        !Object.hasOwn(app['backendFederation']?.versionBoundary ?? {}, 'ui'),
       `${label} headless unit must omit UI federation declarations`,
     );
     return undefined;
@@ -267,7 +270,7 @@ export function assertRendererProjection(
     return getRendererGenerationProfile('react');
   assert(isApplicationRenderer(renderer), `${label} has an invalid renderer`);
   assert(
-    app.renderer === renderer,
+    app['renderer'] === renderer,
     `${label} renderer disagrees with modern.config`,
   );
   assert(
@@ -276,32 +279,32 @@ export function assertRendererProjection(
   );
   const generation = getRendererGenerationProfile(renderer);
   assert(
-    validateRendererProfile(app.rendererProfile).ok &&
-      sameJson(app.rendererProfile, generation.profile),
+    validateRendererProfile(app['rendererProfile']).ok &&
+      sameJson(app['rendererProfile'], generation.profile),
     `${label} renderer profile disagrees with the selected compiler/runtime/router tuple`,
   );
-  if (expected?.rendererProfile) {
+  if (expected?.rendererProfile !== undefined) {
     assert(
-      sameJson(app.rendererProfile, expected.rendererProfile),
+      sameJson(app['rendererProfile'], expected.rendererProfile),
       `${label} renderer profile disagrees with modern.config`,
     );
   }
-  const identity = app.rendererIdentity;
+  const identity = app['rendererIdentity'];
   assert(
     validateRendererIdentity(identity).ok &&
       identity.renderer === renderer &&
-      identity.appId === app.id &&
+      identity.appId === app['id'] &&
       identity.protocolVersion === generation.profile.protocolVersion &&
-      identity.buildId === app.deliveryUnit?.buildMarker,
+      identity.buildId === app['deliveryUnit']?.buildMarker,
     `${label} renderer identity disagrees with its delivery build`,
   );
-  if (expected?.rendererIdentity) {
+  if (expected?.rendererIdentity !== undefined) {
     assert(
       sameJson(identity, expected.rendererIdentity),
       `${label} renderer identity disagrees with modern.config`,
     );
   }
-  const identities = app.rendererIdentities;
+  const identities = app['rendererIdentities'];
   assert(
     identities !== null &&
       typeof identities === 'object' &&
@@ -317,27 +320,27 @@ export function assertRendererProjection(
     const entry = value as JsonRecord;
     assert(
       validateRendererIdentity(entry).ok &&
-        entry.entryName === entryName &&
-        entry.renderer === renderer &&
-        entry.appId === app.id &&
-        entry.protocolVersion === generation.profile.protocolVersion,
+        entry['entryName'] === entryName &&
+        entry['renderer'] === renderer &&
+        entry['appId'] === app['id'] &&
+        entry['protocolVersion'] === generation.profile.protocolVersion,
       `${label} renderer identity for entry ${entryName} is invalid`,
     );
   }
-  if (expected?.rendererIdentities) {
+  if (expected?.rendererIdentities !== undefined) {
     assert(
       sameJson(identities, expected.rendererIdentities),
       `${label} renderer entry identities disagree with modern.config`,
     );
   }
   assert(
-    pendingUiArtifact || app.routerBindings !== undefined,
+    pendingUiArtifact || app['routerBindings'] !== undefined,
     `${label} requires router bindings captured from modern.config`,
   );
-  if (app.routerBindings !== undefined) {
+  if (app['routerBindings'] !== undefined) {
     assert(
       validateRendererRouterBindings(
-        app.routerBindings,
+        app['routerBindings'],
         Object.keys(identities),
         'routerBindings',
         generation.routerFrameworks,
@@ -345,28 +348,31 @@ export function assertRendererProjection(
       `${label} router bindings disagree with its configured entries`,
     );
   }
-  if (expected) {
+  if (expected !== undefined) {
     assert(
-      sameJson(app.routerBindings, expected.routerBindings),
+      sameJson(app['routerBindings'], expected.routerBindings),
       `${label} router bindings disagree with modern.config`,
     );
   }
   assert(
-    sameJson(app.rendererCapabilities, generation.capabilities),
+    sameJson(app['rendererCapabilities'], generation.capabilities),
     `${label} renderer capabilities disagree with the admitted profile`,
   );
   if (!generation.capabilities.federation) {
     assert(
-      !app.moduleFederation &&
-        !app.moduleFederationName &&
-        !app.mfName &&
-        (app.verticalRefs?.length ?? 0) === 0 &&
-        Object.keys(app.exposes ?? {}).length === 0,
+      Boolean(app['moduleFederation']) === false &&
+        Boolean(app['moduleFederationName']) === false &&
+        Boolean(app['mfName']) === false &&
+        (app['verticalRefs']?.length ?? 0) === 0 &&
+        Object.keys(app['exposes'] ?? {}).length === 0,
       `${label} renderer does not support Module Federation`,
     );
   }
   if (!generation.capabilities.workers) {
-    assert(!app.cloudflare, `${label} renderer does not support workers`);
+    assert(
+      Boolean(app['cloudflare']) === false,
+      `${label} renderer does not support workers`,
+    );
   }
   return generation;
 }
@@ -402,15 +408,15 @@ function assertRendererDependencyOwnership(
 ): void {
   const support = readSupportArtifacts(manifest);
   const supportDependencies = toolingSupportDependencies(
-    { ...manifest.dependencies, ...manifest.devDependencies },
+    { ...manifest['dependencies'], ...manifest['devDependencies'] },
     support,
   );
   for (const [name, request] of Object.entries(supportDependencies)) {
     const runtimeHost =
-      owner.kind === 'runtime' && manifest.dependencies?.[name] === request;
+      owner.kind === 'runtime' && manifest['dependencies']?.[name] === request;
     assert(
-      runtimeHost || manifest.devDependencies?.[name] === request,
-      `${manifest.name} tooling host ${name} must use the exact support request in devDependencies unless owned by its runtime`,
+      runtimeHost || manifest['devDependencies']?.[name] === request,
+      `${manifest['name']} tooling host ${name} must use the exact support request in devDependencies unless owned by its runtime`,
     );
     for (const group of [
       ...(owner.kind === 'workspace-tooling' ? ['dependencies'] : []),
@@ -419,7 +425,7 @@ function assertRendererDependencyOwnership(
     ])
       assert(
         !Object.hasOwn(manifest[group] ?? {}, name),
-        `${manifest.name} tooling host ${name} cannot be declared in ${group}`,
+        `${manifest['name']} tooling host ${name} cannot be declared in ${group}`,
       );
   }
   for (const group of ['dependencies', 'devDependencies'] as const) {
@@ -428,7 +434,7 @@ function assertRendererDependencyOwnership(
     for (const [name, request] of Object.entries(selected))
       assert(
         requests[name] === request,
-        `${manifest.name} ${group}.${name} must use the exact support request`,
+        `${manifest['name']} ${group}.${name} must use the exact support request`,
       );
   }
   const nativeGeneration =
@@ -437,7 +443,7 @@ function assertRendererDependencyOwnership(
       : undefined;
   // Native renderer profiles select their own Core; every other consumer
   // records the native descriptor exactly where it hosts the admitted Core.
-  if (!nativeGeneration || owner.kind === 'workspace-tooling')
+  if (nativeGeneration === undefined || owner.kind === 'workspace-tooling')
     assertNativeCoreHost(manifest);
   const groups = [
     'dependencies',
@@ -460,12 +466,13 @@ function assertRendererDependencyOwnership(
       assert(
         supportHost ||
           (!isForeignRendererPackage(name, renderer) &&
-            (!alias || !isForeignRendererPackage(alias.name, renderer))),
-        `${manifest.name} ${group} contains foreign renderer package ${name}`,
+            (alias === undefined ||
+              !isForeignRendererPackage(alias.name, renderer))),
+        `${manifest['name']} ${group} contains foreign renderer package ${name}`,
       );
-      if (nativeGeneration) {
+      if (nativeGeneration !== undefined) {
         assertNativeRendererCapabilityDependency(
-          `${manifest.name} ${group}.${name}`,
+          `${manifest['name']} ${group}.${name}`,
           name,
           resolved,
           nativeGeneration,
@@ -473,7 +480,7 @@ function assertRendererDependencyOwnership(
       }
     }
   }
-  if (!generation) return;
+  if (generation === undefined) return;
   assertAuthoredRendererDependencyPins(manifest, generation, options);
   if (renderer === 'react') return;
   for (const [group, pins] of [
@@ -495,14 +502,14 @@ function assertRendererDependencyOwnership(
           (semver.valid(version) !== null &&
             alias?.name === name &&
             alias.range === version),
-        `${manifest.name} ${group}.${name} must use the selected renderer pin ${version}`,
+        `${manifest['name']} ${group}.${name} must use the selected renderer pin ${version}`,
       );
     }
   }
   for (const name of generation.frameworkDependencies) {
     assert(
-      typeof manifest.dependencies?.[name] === 'string',
-      `${manifest.name} requires the selected renderer adapter ${name}`,
+      typeof manifest['dependencies']?.[name] === 'string',
+      `${manifest['name']} requires the selected renderer adapter ${name}`,
     );
   }
 }
@@ -514,22 +521,22 @@ function assertNativeCoreHost(manifest: JsonRecord): void {
     assert(
       selectNativeCoreRequest(requests, native)[NATIVE_ROUTER_CORE] ===
         requests[NATIVE_ROUTER_CORE],
-      `${manifest.name} ${group}.${NATIVE_ROUTER_CORE} must use the exact native Core request`,
+      `${manifest['name']} ${group}.${NATIVE_ROUTER_CORE} must use the exact native Core request`,
     );
   }
   const request = nativeCoreDependencies(
-    { ...manifest.dependencies, ...manifest.devDependencies },
+    { ...manifest['dependencies'], ...manifest['devDependencies'] },
     native,
   )[NATIVE_ROUTER_CORE];
   assert(
     native === undefined || request !== undefined,
-    `${manifest.name} records a native descriptor without an installed ${NATIVE_ROUTER_CORE} owner`,
+    `${manifest['name']} records a native descriptor without an installed ${NATIVE_ROUTER_CORE} owner`,
   );
   assert(
     request === undefined ||
-      manifest.dependencies?.[NATIVE_ROUTER_CORE] === request ||
-      manifest.devDependencies?.[NATIVE_ROUTER_CORE] === request,
-    `${manifest.name} must host the admitted native ${NATIVE_ROUTER_CORE}`,
+      manifest['dependencies']?.[NATIVE_ROUTER_CORE] === request ||
+      manifest['devDependencies']?.[NATIVE_ROUTER_CORE] === request,
+    `${manifest['name']} must host the admitted native ${NATIVE_ROUTER_CORE}`,
   );
 }
 
@@ -542,7 +549,7 @@ export function assertAuthoredRendererDependencyPins(
   const profile = generation.profile;
   const support = readSupportArtifacts(manifest);
   const supportDependencies = toolingSupportDependencies(
-    { ...manifest.dependencies, ...manifest.devDependencies },
+    { ...manifest['dependencies'], ...manifest['devDependencies'] },
     support,
   );
   const pins: Record<string, string> = {
@@ -568,9 +575,10 @@ export function assertAuthoredRendererDependencyPins(
   const native =
     generation.renderer === 'react' ? readNativeArtifacts(manifest) : undefined;
   const supportPins = selectSupportRequests(pins, support);
-  const selectedPins = native
-    ? selectNativeCoreRequest(supportPins, native)
-    : supportPins;
+  const selectedPins =
+    native !== undefined
+      ? selectNativeCoreRequest(supportPins, native)
+      : supportPins;
   for (const group of [
     'dependencies',
     'devDependencies',
@@ -580,7 +588,7 @@ export function assertAuthoredRendererDependencyPins(
     for (const [name, request] of Object.entries(manifest[group] ?? {})) {
       assert(
         typeof request === 'string',
-        `${manifest.name} ${group}.${name} must be a dependency request`,
+        `${manifest['name']} ${group}.${name} must be a dependency request`,
       );
       const resolved = resolveDependencyRequest(name, request, options);
       const alias = parseNpmAlias(resolved);
@@ -591,41 +599,42 @@ export function assertAuthoredRendererDependencyPins(
       assert(
         supportHost ||
           (!isForeignRendererPackage(name, generation.renderer) &&
-            (!alias ||
+            (alias === undefined ||
               !isForeignRendererPackage(alias.name, generation.renderer))),
-        `${manifest.name} ${group}.${name} conflicts with the selected ${generation.renderer} renderer`,
+        `${manifest['name']} ${group}.${name} conflicts with the selected ${generation.renderer} renderer`,
       );
       if (generation.renderer !== 'react') {
         assertNativeRendererCapabilityDependency(
-          `${manifest.name} ${group}.${name}`,
+          `${manifest['name']} ${group}.${name}`,
           name,
           resolved,
           generation,
         );
       }
       const expected =
-        selectedPins[name] ?? (alias ? selectedPins[alias.name] : undefined);
+        selectedPins[name] ??
+        (alias !== undefined ? selectedPins[alias.name] : undefined);
       if (expected === undefined) continue;
-      if (support && Object.hasOwn(support.packages, name)) {
+      if (support !== undefined && Object.hasOwn(support.packages, name)) {
         assert(
           resolved === expected,
-          `${manifest.name} ${group}.${name} must use the exact support request`,
+          `${manifest['name']} ${group}.${name} must use the exact support request`,
         );
         continue;
       }
-      if (native && name === NATIVE_ROUTER_CORE) {
+      if (native !== undefined && name === NATIVE_ROUTER_CORE) {
         assert(
           resolved ===
             (group === 'peerDependencies'
               ? native.packages[name].version
               : expected),
-          `${manifest.name} ${group}.${name} must use the exact native Core request`,
+          `${manifest['name']} ${group}.${name} must use the exact native Core request`,
         );
         continue;
       }
       if (name.startsWith('@modern-js/')) {
         assertRendererFrameworkDependencyRequest(
-          `${manifest.name} ${group}.${name}`,
+          `${manifest['name']} ${group}.${name}`,
           name,
           resolved,
           expected,
@@ -634,10 +643,14 @@ export function assertAuthoredRendererDependencyPins(
       }
       if (generation.renderer === 'react') {
         assertReactFrameworkCompatibleRequest(
-          `${manifest.name} ${group}.${name}`,
+          `${manifest['name']} ${group}.${name}`,
           name,
           request,
-          alias ? (alias.name === name ? alias.range : undefined) : resolved,
+          alias !== undefined
+            ? alias.name === name
+              ? alias.range
+              : undefined
+            : resolved,
         );
         continue;
       }
@@ -646,7 +659,7 @@ export function assertAuthoredRendererDependencyPins(
           (semver.valid(expected) !== null &&
             alias?.range === expected &&
             alias.name === name),
-        `${manifest.name} ${group}.${name} declared renderer ABI ${request} disagrees with the selected pin ${expected}`,
+        `${manifest['name']} ${group}.${name} declared renderer ABI ${request} disagrees with the selected pin ${expected}`,
       );
     }
   }
@@ -675,7 +688,8 @@ export function readReactFrameworkCompatibleRanges(): ReadonlyMap<
   string,
   readonly string[]
 > {
-  if (reactFrameworkCompatibleRanges) return reactFrameworkCompatibleRanges;
+  if (reactFrameworkCompatibleRanges !== undefined)
+    return reactFrameworkCompatibleRanges;
   const require = createRequire(import.meta.url);
   const ranges = new Map<string, string[]>();
   const declare = (name: string, range: string) => {
@@ -686,15 +700,17 @@ export function readReactFrameworkCompatibleRanges(): ReadonlyMap<
       fs.readFileSync(require.resolve(`${owner}/package.json`), 'utf8'),
     ) as JsonRecord;
     for (const [name, request] of Object.entries(
-      manifest.peerDependencies ?? {},
+      manifest['peerDependencies'] ?? {},
     )) {
-      if (typeof request === 'string' && semver.validRange(request))
+      if (typeof request === 'string' && semver.validRange(request) !== null)
         declare(name, request);
     }
-    for (const [name, request] of Object.entries(manifest.dependencies ?? {})) {
+    for (const [name, request] of Object.entries(
+      manifest['dependencies'] ?? {},
+    )) {
       const version =
         typeof request === 'string' ? semver.valid(request) : null;
-      if (version)
+      if (version !== null)
         declare(name, `~${semver.major(version)}.${semver.minor(version)}.0`);
     }
   }
@@ -715,7 +731,7 @@ function assertReactFrameworkCompatibleRequest(
   );
   for (const compatible of declared) {
     assert(
-      semver.valid(range)
+      semver.valid(range) !== null
         ? semver.satisfies(range, compatible)
         : semver.subset(range, compatible),
       `${label} declared renderer ABI ${request} is outside the React framework's compatible range ${compatible}`,
@@ -729,7 +745,7 @@ export function assertNativeRendererSourceSurface(
   generation: RendererGenerationProfile,
   manifest: JsonRecord,
 ): void {
-  const appRoot = path.join(root, app.path);
+  const appRoot = path.join(root, app['path']);
   for (const relative of [
     'src/routes/layout.tsx',
     'src/routes/page.tsx',
@@ -738,7 +754,7 @@ export function assertNativeRendererSourceSurface(
   ]) {
     assert(
       fs.existsSync(path.join(appRoot, relative)),
-      `${app.id} native renderer source is missing: ${relative}`,
+      `${app['id']} native renderer source is missing: ${relative}`,
     );
   }
   for (const relative of [
@@ -767,7 +783,7 @@ export function assertNativeRendererSourceSurface(
   ]) {
     assert(
       !fs.existsSync(path.join(appRoot, relative)),
-      `${app.id} native renderer contains unsupported artifact ${relative}`,
+      `${app['id']} native renderer contains unsupported artifact ${relative}`,
     );
   }
   const tsconfig = JSON.parse(
@@ -776,16 +792,16 @@ export function assertNativeRendererSourceSurface(
   assert(
     tsconfig.compilerOptions?.jsxImportSource === generation.jsxImportSource &&
       tsconfig.compilerOptions?.jsx === 'preserve',
-    `${app.id} JSX compiler configuration disagrees with the selected renderer`,
+    `${app['id']} JSX compiler configuration disagrees with the selected renderer`,
   );
-  for (const script of Object.values(manifest.scripts ?? {})) {
+  for (const script of Object.values(manifest['scripts'] ?? {})) {
     assert(
       typeof script === 'string' &&
         !/i18n/iu.test(script) &&
         (generation.capabilities.workers || !/wrangler/iu.test(script)) &&
         (generation.capabilities.federation ||
           !/module-federation/iu.test(script)),
-      `${app.id} native renderer scripts claim an unsupported capability`,
+      `${app['id']} native renderer scripts claim an unsupported capability`,
     );
   }
 }
@@ -795,14 +811,14 @@ export function validateApiOnlySourceSurface(
   app: JsonRecord,
 ): void {
   assert(
-    !Object.hasOwn(app.backendFederation?.versionBoundary ?? {}, 'ui'),
-    `topology/reference-topology.json verticals.${app.id}.backendFederation must omit the UI boundary for an api-only unit`,
+    !Object.hasOwn(app['backendFederation']?.versionBoundary ?? {}, 'ui'),
+    `topology/reference-topology.json verticals.${app['id']}.backendFederation must omit the UI boundary for an api-only unit`,
   );
   for (const relative of [
     'module-federation.config.ts',
     'module-federation.config.tsx',
     'src/federation-entry.tsx',
-    `src/components/${app.id}-widget.tsx`,
+    `src/components/${app['id']}-widget.tsx`,
     'src/routes/layout.tsx',
     'src/routes/page.tsx',
     'src/routes/about/page.tsx',
@@ -811,25 +827,31 @@ export function validateApiOnlySourceSurface(
     'src/routes/ultramodern-route-metadata.ts',
     'src/routes/ultramodern-route-head.tsx',
     'src/routes/index.css',
-    ...(app.renderer === 'none' ? ['src/routes', 'src/modern.runtime.ts'] : []),
+    ...(app['renderer'] === 'none'
+      ? ['src/routes', 'src/modern.runtime.ts']
+      : []),
   ]) {
     assert(
-      !fs.existsSync(path.join(root, app.path, relative)),
-      `Unexpected ${app.path}/${relative} for a api-only unit`,
+      !fs.existsSync(path.join(root, app['path'], relative)),
+      `Unexpected ${app['path']}/${relative} for a api-only unit`,
     );
   }
-  const mfTypesPath = path.join(root, app.path, 'tsconfig.mf-types.json');
+  const mfTypesPath = path.join(root, app['path'], 'tsconfig.mf-types.json');
   if (fs.existsSync(mfTypesPath)) {
     const mfTypes: unknown = JSON.parse(fs.readFileSync(mfTypesPath, 'utf8'));
     assert(
       mfTypes !== null &&
         typeof mfTypes === 'object' &&
         !Array.isArray(mfTypes),
-      `${app.id} tsconfig.mf-types.json must be an object`,
+      `${app['id']} tsconfig.mf-types.json must be an object`,
     );
     assert(
-      !(mfTypes as JsonRecord).include?.includes('src/federation-entry.tsx'),
-      `${app.id}: restore the generated MicroVertical Module Federation DTS boundary`,
+      Boolean(
+        (mfTypes as JsonRecord)['include']?.includes(
+          'src/federation-entry.tsx',
+        ),
+      ) === false,
+      `${app['id']}: restore the generated MicroVertical Module Federation DTS boundary`,
     );
   }
 }

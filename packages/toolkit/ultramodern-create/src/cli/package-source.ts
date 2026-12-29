@@ -52,6 +52,23 @@ export function getBleedingDevFrameworkVersion(
     : fallbackVersion;
 }
 
+function packageAliases(
+  args: string[],
+  aliasScope: string | undefined,
+  defaultPrefix?: string,
+) {
+  const aliasPackageNamePrefix =
+    getOptionValue(args, ['--ultramodern-package-name-prefix']) ??
+    defaultPrefix ??
+    (aliasScope !== undefined && aliasScope !== ''
+      ? BLEEDINGDEV_PACKAGE_NAME_PREFIX
+      : undefined);
+  return {
+    ...(aliasScope !== undefined ? { aliasScope } : {}),
+    ...(aliasPackageNamePrefix !== undefined ? { aliasPackageNamePrefix } : {}),
+  };
+}
+
 export function detectUltramodernPackageSource(
   args: string[],
   defaultPackageVersion: string,
@@ -67,28 +84,23 @@ export function detectUltramodernPackageSource(
     );
     process.exit(1);
   }
-  const packageSourceStrategy =
-    strategy as UltramodernPackageSource['strategy'];
   const explicitRegistry = getOptionValue(args, [
     '--ultramodern-package-registry',
   ]);
   const aliasScope =
     getOptionValue(args, ['--ultramodern-package-scope']) ??
     (bleedingDevDefaults &&
-    packageSourceStrategy === 'install' &&
-    !explicitRegistry
+    strategy === 'install' &&
+    (explicitRegistry === undefined || explicitRegistry === '')
       ? BLEEDINGDEV_PACKAGE_SCOPE
       : undefined);
   return {
-    strategy: packageSourceStrategy,
+    strategy,
     modernPackageVersion:
       getOptionValue(args, ['--ultramodern-package-version']) ??
       defaultPackageVersion,
-    registry: explicitRegistry,
-    aliasScope,
-    aliasPackageNamePrefix:
-      getOptionValue(args, ['--ultramodern-package-name-prefix']) ??
-      (aliasScope ? BLEEDINGDEV_PACKAGE_NAME_PREFIX : undefined),
+    ...(explicitRegistry !== undefined ? { registry: explicitRegistry } : {}),
+    ...packageAliases(args, aliasScope),
   };
 }
 
@@ -99,14 +111,16 @@ function hasExplicitUltramodernPackageSource(
   const configuredValue = getOptionValue(args, [
     '--ultramodern-package-source',
   ]);
-  return value ? configuredValue === value : configuredValue !== undefined;
+  return value !== undefined
+    ? configuredValue === value
+    : configuredValue !== undefined;
 }
 
 function readBleedingDevFrameworkVersionFromRegistry(
   fallbackVersion: string,
 ): string {
   const envVersion = process.env[ULTRAMODERN_FRAMEWORK_VERSION_ENV]?.trim();
-  if (envVersion) {
+  if (envVersion !== undefined && envVersion !== '') {
     if (!semverPattern.test(envVersion)) {
       console.error(
         `${ULTRAMODERN_FRAMEWORK_VERSION_ENV} must be a valid semver version`,
@@ -160,7 +174,9 @@ function resolveInstallBackedPackageSource(
   const aliasScope =
     getOptionValue(args, ['--ultramodern-package-scope']) ??
     packageSource.aliasScope ??
-    (explicitRegistry ? undefined : BLEEDINGDEV_PACKAGE_SCOPE);
+    (explicitRegistry === undefined || explicitRegistry === ''
+      ? BLEEDINGDEV_PACKAGE_SCOPE
+      : undefined);
 
   return {
     ...packageSource,
@@ -172,11 +188,7 @@ function resolveInstallBackedPackageSource(
         : readBleedingDevFrameworkVersionFromRegistry(
             packageSource.modernPackageVersion,
           )),
-    aliasScope,
-    aliasPackageNamePrefix:
-      getOptionValue(args, ['--ultramodern-package-name-prefix']) ??
-      packageSource.aliasPackageNamePrefix ??
-      (aliasScope ? BLEEDINGDEV_PACKAGE_NAME_PREFIX : undefined),
+    ...packageAliases(args, aliasScope, packageSource.aliasPackageNamePrefix),
   };
 }
 

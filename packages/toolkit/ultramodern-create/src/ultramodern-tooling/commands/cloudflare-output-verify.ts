@@ -23,7 +23,7 @@ const missingPublicUrl = ({
   label,
   publicUrlEnv,
 }: CloudflareOutputVerifyTarget) => {
-  if (!publicUrlEnv) {
+  if (publicUrlEnv === undefined || publicUrlEnv === '') {
     return `${REQUIRE_PUBLIC_URLS_FLAG} needs --app, not --output (${label}).`;
   }
   const names = [
@@ -43,31 +43,35 @@ const resolveCloudflareOutputVerifyTargets = (
   const outputDirectory = readOption(args, '--output');
   const appId = readOption(args, '--app');
 
-  if (outputDirectory && appId) {
+  if (outputDirectory !== undefined && appId !== undefined) {
     throw new Error('Use either --app or --output, not both.');
   }
 
-  const targets = outputDirectory
-    ? [
-        {
-          label: outputDirectory,
-          outputDirectory: path.resolve(context.invocationCwd, outputDirectory),
-        },
-      ]
-    : workspaceAppsFromToolingConfig(
-        readUltramodernConfig(context.workspaceRoot),
-        context.workspaceRoot,
-      )
-        .filter(app => !appId || app.id === appId)
-        .map(app => ({
-          label: app.id,
-          outputDirectory: path.join(
-            context.workspaceRoot,
-            app.directory,
-            '.output',
-          ),
-          publicUrlEnv: createCloudflarePublicUrlEnv(app),
-        }));
+  const targets =
+    outputDirectory !== undefined
+      ? [
+          {
+            label: outputDirectory,
+            outputDirectory: path.resolve(
+              context.invocationCwd,
+              outputDirectory,
+            ),
+          },
+        ]
+      : workspaceAppsFromToolingConfig(
+          readUltramodernConfig(context.workspaceRoot),
+          context.workspaceRoot,
+        )
+          .filter(app => appId === undefined || app.id === appId)
+          .map(app => ({
+            label: app.id,
+            outputDirectory: path.join(
+              context.workspaceRoot,
+              app.directory,
+              '.output',
+            ),
+            publicUrlEnv: createCloudflarePublicUrlEnv(app),
+          }));
 
   if (targets.length === 0) {
     throw new Error(`No generated UltraModern app matched ${appId}.`);
@@ -114,12 +118,12 @@ Without --app or --output, every generated workspace app is verified.
     scanRoots: [context.workspaceRoot],
     excludePaths: [],
   });
-  if (!policyResult.ok) {
+  if (!Boolean(policyResult.ok)) {
     failed = true;
     console.error('[ultramodern] generated-output mutation policy failed');
     for (const issue of policyResult.issues) {
       console.error(
-        `- ${issue.code}: ${issue.message}${issue.path ? ` (${issue.path})` : ''}`,
+        `- ${issue.code}: ${issue.message}${Boolean(issue.path) ? ` (${issue.path})` : ''}`,
       );
     }
   }

@@ -62,7 +62,7 @@ export function runCodeSmithOverlays(options: {
   result: UltramodernGenerationResult;
   deferredUiArtifactPaths?: ReadonlySet<string>;
 }) {
-  if (!options.overlays?.length) {
+  if (options.overlays === undefined || options.overlays.length === 0) {
     return;
   }
 
@@ -129,22 +129,30 @@ function createOverlayRuntimeConfig(
   result: UltramodernGenerationResult,
 ): UltramodernCodeSmithOverlayRuntimeConfig {
   const generatedApp = result.createdApps[0];
+  const assignedPort =
+    generatedApp === undefined
+      ? undefined
+      : result.assignedPorts[generatedApp.id];
+  const moduleFederationName =
+    generatedApp === undefined
+      ? undefined
+      : result.moduleFederationNames[generatedApp.id];
+  const apiPrefix =
+    generatedApp === undefined
+      ? undefined
+      : result.apiPrefixes[generatedApp.id];
   return {
     workspaceRoot: result.workspaceRoot,
     outputWorkspaceRoot,
     packageScope: result.packageScope,
     operation: result.operation,
-    generatedApp,
+    ...(generatedApp === undefined ? {} : { generatedApp }),
     generatedApps: result.createdApps,
-    assignedPort: generatedApp
-      ? result.assignedPorts[generatedApp.id]
-      : undefined,
+    ...(assignedPort === undefined ? {} : { assignedPort }),
     assignedPorts: result.assignedPorts,
-    moduleFederationName: generatedApp
-      ? result.moduleFederationNames[generatedApp.id]
-      : undefined,
+    ...(moduleFederationName === undefined ? {} : { moduleFederationName }),
     moduleFederationNames: result.moduleFederationNames,
-    apiPrefix: generatedApp ? result.apiPrefixes[generatedApp.id] : undefined,
+    ...(apiPrefix === undefined ? {} : { apiPrefix }),
     apiPrefixes: result.apiPrefixes,
     packageSource: result.packageSource,
     generationResult: result,

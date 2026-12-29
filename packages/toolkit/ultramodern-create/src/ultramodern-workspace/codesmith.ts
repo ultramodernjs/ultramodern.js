@@ -99,7 +99,7 @@ export default async function ultramodernCodeSmithAdapter(
   const packageSource = resolvePackageSource(config);
   const enableTailwind = config.enableTailwind ?? config.tailwind;
 
-  if (config.dryRun && mode !== 'vertical') {
+  if (config.dryRun === true && mode !== 'vertical') {
     throw new Error(
       'UltraModern CodeSmith dry-run is supported only in vertical mode.',
     );
@@ -116,31 +116,37 @@ export default async function ultramodernCodeSmithAdapter(
         targetDir: resolveTargetDir(basePath, config.targetDir, name),
         packageName: name,
         modernVersion,
-        enableTailwind,
-        bridge: config.bridge,
-        overlays: config.overlays,
-        packageSource,
-        renderer: config.renderer,
+        ...(enableTailwind === undefined ? {} : { enableTailwind }),
+        ...(config.bridge === undefined ? {} : { bridge: config.bridge }),
+        ...(config.overlays === undefined ? {} : { overlays: config.overlays }),
+        ...(packageSource === undefined ? {} : { packageSource }),
+        ...(config.renderer === undefined ? {} : { renderer: config.renderer }),
       })
     : runVerticalMode(
         {
           workspaceRoot: resolveWorkspaceRoot(basePath, config.workspaceRoot),
           name,
           modernVersion,
-          enableTailwind,
-          overlays: config.overlays,
-          packageSource,
-          ...(config.preset ? { preset: config.preset } : {}),
-          ...(config.apiProtocol ? { apiProtocol: config.apiProtocol } : {}),
-          ...(config.horizontalRemote ? { horizontalRemote: true } : {}),
+          ...(enableTailwind === undefined ? {} : { enableTailwind }),
+          ...(config.overlays === undefined
+            ? {}
+            : { overlays: config.overlays }),
+          ...(packageSource === undefined ? {} : { packageSource }),
+          ...(config.preset !== undefined ? { preset: config.preset } : {}),
+          ...(config.apiProtocol !== undefined
+            ? { apiProtocol: config.apiProtocol }
+            : {}),
+          ...(config.horizontalRemote === true
+            ? { horizontalRemote: true }
+            : {}),
         },
         Boolean(config.dryRun),
       ));
 
   context.data ??= {};
-  context.data.ultramodernResult = result;
+  context.data['ultramodernResult'] = result;
 
-  if (config.logResult) {
+  if (config.logResult === true) {
     const logger = context.logger ?? runtime?.logger;
     logger?.info?.(JSON.stringify(result, null, 2));
   }
@@ -170,12 +176,12 @@ async function resolveName(
   label: UltramodernCodeSmithMode,
 ): Promise<string> {
   const configuredName = config.name ?? config.targetName ?? config.packageName;
-  if (configuredName) {
+  if (configuredName !== undefined && configuredName !== '') {
     return configuredName;
   }
 
   const prompt = context.prompt ?? context.inquirer?.prompt;
-  if (!prompt) {
+  if (prompt === undefined) {
     throw new Error(
       `Missing UltraModern ${label} name. Pass config.name for non-interactive CodeSmith usage.`,
     );
@@ -188,7 +194,7 @@ async function resolveName(
       message: `UltraModern ${label} name`,
     },
   ]);
-  const promptedName = answer.name;
+  const promptedName = answer['name'];
 
   if (typeof promptedName !== 'string' || promptedName.length === 0) {
     throw new Error(`Missing UltraModern ${label} name.`);
@@ -214,15 +220,21 @@ function resolvePackageSource(
 ): UltramodernWorkspaceOptions['packageSource'] | undefined {
   const packageSource = {
     ...(config.packageSource ?? {}),
-    ...(config.packageSourceStrategy
+    ...(config.packageSourceStrategy !== undefined
       ? { strategy: config.packageSourceStrategy }
       : {}),
-    ...(config.modernPackageVersion
+    ...(config.modernPackageVersion !== undefined &&
+    config.modernPackageVersion !== ''
       ? { modernPackageVersion: config.modernPackageVersion }
       : {}),
-    ...(config.registry ? { registry: config.registry } : {}),
-    ...(config.aliasScope ? { aliasScope: config.aliasScope } : {}),
-    ...(config.aliasPackageNamePrefix
+    ...(config.registry !== undefined && config.registry !== ''
+      ? { registry: config.registry }
+      : {}),
+    ...(config.aliasScope !== undefined && config.aliasScope !== ''
+      ? { aliasScope: config.aliasScope }
+      : {}),
+    ...(config.aliasPackageNamePrefix !== undefined &&
+    config.aliasPackageNamePrefix !== ''
       ? { aliasPackageNamePrefix: config.aliasPackageNamePrefix }
       : {}),
   };

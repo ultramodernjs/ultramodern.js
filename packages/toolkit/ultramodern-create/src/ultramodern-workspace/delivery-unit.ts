@@ -36,7 +36,7 @@ export function createBuildMarker(
   version = '0.1.0',
 ) {
   const renderer = app.surfaceProfile === 'api-only' ? 'none' : app.renderer;
-  if (!renderer) {
+  if (typeof renderer !== 'string' || renderer.length === 0) {
     throw new Error(
       `Application ${app.id} requires a resolved renderer profile before its build identity is created.`,
     );

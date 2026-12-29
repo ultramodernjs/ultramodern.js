@@ -292,11 +292,12 @@ export function createSharedApi(
   },
   options?: { readonly scope: string },
 ): string {
-  const imports = options
-    ? `import { MicroVerticalBuildMarkerSchema, MicroVerticalReadinessSchema, createMicroVerticalOperationContext } from '@modern-js/bff-effect/microvertical-api';
+  const imports =
+    options !== undefined
+      ? `import { MicroVerticalBuildMarkerSchema, MicroVerticalReadinessSchema, createMicroVerticalOperationContext } from '@modern-js/bff-effect/microvertical-api';
 import type { MicroVerticalBuildMarker, MicroVerticalReadiness, MicroVerticalOperationContext } from '@modern-js/bff-effect/microvertical-api';
 `
-    : '';
+      : '';
   return `${createSharedApiImports()}
 ${imports}
 ${createSharedApiContract(service, options !== undefined)}`;

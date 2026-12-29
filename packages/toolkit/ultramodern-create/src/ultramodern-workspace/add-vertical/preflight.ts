@@ -107,9 +107,13 @@ export function resolveAddedVerticalComposition(
     ...resolveRemoteRefs(
       {
         ...targetShell,
-        verticalRefs: targetShell.verticalRefs?.filter(
-          id => id !== vertical.id,
-        ),
+        ...(targetShell.verticalRefs === undefined
+          ? {}
+          : {
+              verticalRefs: targetShell.verticalRefs.filter(
+                id => id !== vertical.id,
+              ),
+            }),
       },
       existingVerticals,
     ),
@@ -135,16 +139,24 @@ export async function prepareAddUltramodernVertical(
   const ownership = readRequiredJsonObject(ownershipPath);
   const overlay = readRequiredJsonObject(overlayPath);
 
-  assertOptionalJsonObject(topology.shell, 'topology.shell', topologyPath);
+  assertOptionalJsonObject(topology['shell'], 'topology.shell', topologyPath);
   assertOptionalJsonArray(
-    topology.verticals,
+    topology['verticals'],
     'topology.verticals',
     topologyPath,
   );
-  assertOptionalJsonArray(ownership.owners, 'ownership.owners', ownershipPath);
-  assertOptionalJsonObject(overlay.ports, 'overlay.ports', overlayPath);
-  assertOptionalJsonObject(overlay.manifests, 'overlay.manifests', overlayPath);
-  assertOptionalJsonObject(overlay.apis, 'overlay.apis', overlayPath);
+  assertOptionalJsonArray(
+    ownership['owners'],
+    'ownership.owners',
+    ownershipPath,
+  );
+  assertOptionalJsonObject(overlay['ports'], 'overlay.ports', overlayPath);
+  assertOptionalJsonObject(
+    overlay['manifests'],
+    'overlay.manifests',
+    overlayPath,
+  );
+  assertOptionalJsonObject(overlay['apis'], 'overlay.apis', overlayPath);
 
   const workspace = normalizeWorkspaceInputs(options.workspaceRoot, {
     topology,
@@ -153,7 +165,7 @@ export async function prepareAddUltramodernVertical(
   assertValidWorkspaceMembership(workspace.apps);
   assertGlobalPortUniqueness(
     {
-      ...overlay.ports,
+      ...overlay['ports'],
       [workspace.primaryShell!.id]: workspace.primaryShell!.port,
     },
     workspace.additionalShells,
@@ -163,9 +175,9 @@ export async function prepareAddUltramodernVertical(
     workspace.config,
   );
 
-  overlay.ports ??= {};
+  overlay['ports'] ??= {};
   const scope = toPackageScope(
-    String(rootPackage.name ?? path.basename(options.workspaceRoot)),
+    String(rootPackage['name'] ?? path.basename(options.workspaceRoot)),
   );
   const targetShellId = resolveTargetShell(
     options.shell,
@@ -194,16 +206,20 @@ export async function prepareAddUltramodernVertical(
   )!;
   const targetShell = resolvedApps.find(app => app.id === targetShellId)!;
   const portsWithPrimary = {
-    ...overlay.ports,
+    ...overlay['ports'],
     [resolvedPrimaryShell.id]: resolvedPrimaryShell.port,
   };
   assertGlobalPortUniqueness(portsWithPrimary, additionalShells);
   const port = nextAvailablePort(portsWithPrimary, additionalShells);
   const renderer = resolveWorkspaceRenderer(targetShell);
   const vertical = createVerticalDescriptor(name, port, {
-    preset: options.preset,
-    apiProtocol: options.apiProtocol,
-    horizontalRemote: options.horizontalRemote,
+    ...(options.preset === undefined ? {} : { preset: options.preset }),
+    ...(options.apiProtocol === undefined
+      ? {}
+      : { apiProtocol: options.apiProtocol }),
+    ...(options.horizontalRemote === undefined
+      ? {}
+      : { horizontalRemote: options.horizontalRemote }),
     ...(renderer !== 'none' ? { renderer } : {}),
   });
   if (appEmitsBrowserUi(vertical)) {
@@ -254,7 +270,7 @@ export async function prepareAddUltramodernVertical(
     overlay,
     packageSource,
     enableTailwind,
-    bridge,
+    ...(bridge === undefined ? {} : { bridge }),
     primaryShell: resolvedPrimaryShell,
     additionalShells,
     targetShell,
@@ -296,7 +312,7 @@ export function assertSupportedRendererComposition(
   for (const vertical of verticals) {
     if (
       !appEmitsBrowserUi(vertical) &&
-      shell.verticalRefs?.includes(vertical.id)
+      shell.verticalRefs?.includes(vertical.id) === true
     ) {
       throw new Error(
         `Headless unit ${vertical.id} exposes API/backend capabilities, not UI, and cannot join shell ${shell.id} composition.`,
@@ -351,7 +367,7 @@ function resolveTargetShell(
   const targetShell = additionalShells.find(
     shell => shell.id === requestedShellId,
   );
-  if (!targetShell) {
+  if (targetShell === undefined) {
     const available = [primaryShell, ...additionalShells].map(
       shell => shell.id,
     );
@@ -387,7 +403,7 @@ function assertOptionalJsonArray(
 function validateWorkspaceAppDescriptors(apps: WorkspaceApp[]) {
   for (const app of apps) {
     const appLabel =
-      typeof app.id === 'string' && app.id ? app.id : '<unknown>';
+      typeof app.id === 'string' && app.id.length > 0 ? app.id : '<unknown>';
     assertNonEmptyString(app.id, `app id for ${appLabel}`);
     assertNonEmptyString(app.directory, `directory for ${appLabel}`);
     assertSafeOutputPath(app.directory, appLabel);
@@ -405,7 +421,7 @@ function validateWorkspaceAppDescriptors(apps: WorkspaceApp[]) {
       throw new Error(`Invalid development port for ${appLabel}`);
     }
     assertNonEmptyString(app.mfName, `Module Federation name for ${appLabel}`);
-    if (app.api) {
+    if (Boolean(app.api) && app.api !== undefined) {
       assertNonEmptyString(app.api.prefix, `API prefix for ${appLabel}`);
       if (!app.api.prefix.startsWith('/')) {
         throw new Error(`API prefix for ${appLabel} must start with "/"`);
@@ -437,12 +453,12 @@ function assertUniqueAppField(
 
   for (const app of apps) {
     const value = readValue(app);
-    if (!value) {
+    if (value === undefined || value.length === 0) {
       continue;
     }
 
     const previousId = seen.get(value);
-    if (previousId) {
+    if (previousId !== undefined && previousId.length > 0) {
       throw new Error(
         `Duplicate ${label} "${value}" for ${previousId} and ${app.id}`,
       );

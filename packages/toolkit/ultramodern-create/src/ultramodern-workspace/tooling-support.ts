@@ -60,26 +60,26 @@ export function readBundledFrameworkManifests(
     const value: unknown = JSON.parse(fs.readFileSync(filename, 'utf8'));
     assert(isRecord(value), `Invalid framework manifest ${filename}`);
     const expected = cohortPackages.get(name);
-    if (cohort) {
+    if (cohort !== undefined) {
       assert(expected, `Create cohort omits framework owner ${name}`);
       assert(
-        value.name === expected.targetName &&
-          value.version === expected.version &&
-          isRecord(value.ultramodern) &&
-          value.ultramodern.sourceName === name,
+        value['name'] === expected.targetName &&
+          value['version'] === expected.version &&
+          isRecord(value['ultramodern']) &&
+          value['ultramodern']['sourceName'] === name,
         `Framework owner ${name} does not match the create release cohort`,
       );
     } else {
       assert(
-        value.name === name,
+        value['name'] === name,
         `Framework owner ${name} has the wrong workspace package identity`,
       );
     }
     if (manifests.has(name)) continue;
     const manifest = {
-      dependencies: requests(value.dependencies),
-      optionalDependencies: requests(value.optionalDependencies),
-      peerDependencies: requests(value.peerDependencies),
+      dependencies: requests(value['dependencies']),
+      optionalDependencies: requests(value['optionalDependencies']),
+      peerDependencies: requests(value['peerDependencies']),
     };
     manifests.set(name, manifest);
     const require = createRequire(filename);
@@ -92,7 +92,7 @@ export function readBundledFrameworkManifests(
         (!request.startsWith('workspace:') && !cohortPackages.has(dependency))
       )
         continue;
-      if (cohort) {
+      if (cohort !== undefined) {
         const expectedDependency = cohortPackages.get(dependency);
         assert(
           expectedDependency &&
@@ -105,7 +105,7 @@ export function readBundledFrameworkManifests(
         .paths(dependency)
         ?.map(directory => path.join(directory, dependency, 'package.json'))
         .find(file => fs.existsSync(file));
-      if (!candidate) {
+      if (candidate === undefined) {
         assert(
           Object.hasOwn(manifest.optionalDependencies, dependency),
           `Create bundle is missing required framework owner ${dependency}`,
@@ -134,7 +134,7 @@ export function toolingSupportDependencies(
   support: SupportArtifacts | undefined,
   manifests?: ReadonlyMap<string, FrameworkManifest>,
 ): Record<string, string> {
-  if (!support) return {};
+  if (support === undefined) return {};
   const bundle = manifests ?? bundledFrameworkManifests();
   const hosts: Record<string, string> = {};
   const seen = new Set<string>();
@@ -143,7 +143,7 @@ export function toolingSupportDependencies(
     if (seen.has(name)) continue;
     seen.add(name);
     const manifest = bundle.get(name);
-    if (!manifest) continue;
+    if (manifest === undefined) continue;
     for (const [peer, request] of Object.entries(manifest.peerDependencies))
       if (Object.hasOwn(support.packages, peer))
         Object.assign(
@@ -171,7 +171,7 @@ export function nativeCoreDependencies(
   native: NativeArtifacts | undefined,
   manifests?: ReadonlyMap<string, FrameworkManifest>,
 ): Record<string, string> {
-  if (!native) return {};
+  if (native === undefined) return {};
   const bundle = manifests ?? bundledFrameworkManifests();
   const hosts: Record<string, string> = {};
   const seen = new Set<string>();
@@ -180,7 +180,7 @@ export function nativeCoreDependencies(
     if (seen.has(name)) continue;
     seen.add(name);
     const manifest = bundle.get(name);
-    if (!manifest) continue;
+    if (manifest === undefined) continue;
     const peer = manifest.peerDependencies[NATIVE_ROUTER_CORE];
     if (peer !== undefined)
       Object.assign(

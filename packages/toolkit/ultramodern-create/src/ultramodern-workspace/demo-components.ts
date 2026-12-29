@@ -477,7 +477,7 @@ export function createRemoteExposeFragmentPage(
   expose: string,
 ): string {
   const componentPath = app.exposes?.[expose];
-  if (!componentPath?.startsWith('./src/')) {
+  if (componentPath?.startsWith('./src/') !== true) {
     throw new Error(
       `Cannot generate an SSR fragment route for ${app.id} ${expose}: invalid expose path`,
     );
@@ -525,7 +525,7 @@ export function createRemoteExposeComponent(
 export function remoteComponentOutputPath(app: WorkspaceApp, expose: string) {
   const exposePath = app.exposes?.[expose];
 
-  if (!exposePath?.startsWith('./src/components/')) {
+  if (exposePath?.startsWith('./src/components/') !== true) {
     return undefined;
   }
 

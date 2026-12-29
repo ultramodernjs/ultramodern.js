@@ -19,7 +19,7 @@ export function workspaceArtifactCandidates(
       relativePath: 'tsconfig.json',
       content: `${JSON.stringify(createRootTsConfig(apps), null, 2)}\n`,
     },
-    ...[apps, ...(alternateApps.length ? [alternateApps] : [])].map(
+    ...[apps, ...(Boolean(alternateApps.length) ? [alternateApps] : [])].map(
       projection => ({
         relativePath: 'zerops.yaml',
         content: `${createZeropsYaml(scope, projection)}\n`,
@@ -38,7 +38,7 @@ function isLiteralData(
   node: any,
   literalIdentifiers?: ReadonlySet<string>,
 ): boolean {
-  if (!node) return false;
+  if (node === null || node === undefined) return false;
   if (node.type === 'Identifier')
     return literalIdentifiers?.has(node.name) ?? false;
   if (
@@ -61,8 +61,8 @@ function isLiteralData(
     node.properties.every(
       (property: any) =>
         property.type === 'ObjectProperty' &&
-        !property.computed &&
-        !property.shorthand &&
+        property.computed === false &&
+        property.shorthand === false &&
         ['Identifier', 'StringLiteral', 'NumericLiteral'].includes(
           property.key.type,
         ) &&
@@ -72,7 +72,7 @@ function isLiteralData(
 }
 
 function withoutGeneratedData(source: string, binding?: string) {
-  if (!binding) return source;
+  if (binding === undefined || binding.length === 0) return source;
   const parsed = parse(source, {
     sourceType: 'module',
     plugins: ['typescript'],
@@ -84,7 +84,8 @@ function withoutGeneratedData(source: string, binding?: string) {
       if (
         declaration.id.type !== 'Identifier' ||
         declaration.id.name !== binding ||
-        !declaration.init ||
+        declaration.init === null ||
+        declaration.init === undefined ||
         !isLiteralData(declaration.init)
       )
         continue;
@@ -106,7 +107,7 @@ function createArtifactSourceFormatter(protectInvalidSources = false) {
     formatted: string,
   ) => {
     let sources = cache.get(relativePath);
-    if (!sources) {
+    if (sources === undefined) {
       sources = new Map();
       cache.set(relativePath, sources);
     }
@@ -120,9 +121,9 @@ function createArtifactSourceFormatter(protectInvalidSources = false) {
     // canonical paths. Evidence from those contexts must not share a cache.
     const missing = new Map<string, Set<string>>();
     for (const [relativePath, source] of sources) {
-      if (cache.get(relativePath)?.has(source)) continue;
+      if (cache.get(relativePath)?.has(source) === true) continue;
       let pending = missing.get(relativePath);
-      if (!pending) {
+      if (pending === undefined) {
         pending = new Set();
         missing.set(relativePath, pending);
       }
@@ -220,7 +221,7 @@ export function preserveConsumerWorkspaceArtifacts(
     relativePath: string;
     recognized: boolean;
     normalized?: string;
-    canonical?: string;
+    canonical: string;
   }[] = [];
   for (const [index, candidate] of candidates.entries()) {
     const relativePath = candidate.relativePath;
@@ -240,10 +241,13 @@ export function preserveConsumerWorkspaceArtifacts(
       );
     }
     const source = fs.readFileSync(filePath, 'utf8');
+    const canonical = canonicalSources[index];
+    if (canonical === undefined)
+      throw new Error(`Missing canonical source for ${relativePath}`);
     const inspection: (typeof inspected)[number] = {
       relativePath,
       recognized: source === candidate.content,
-      canonical: canonicalSources[index],
+      canonical,
     };
     if (!inspection.recognized) {
       try {
@@ -317,7 +321,10 @@ export function preserveConsumerWorkspaceArtifacts(
           .relative(workspaceRoot, filePath)
           .split(path.sep)
           .join('/');
-        if (recognizedPaths.get(relativePath) && fs.existsSync(filePath)) {
+        if (
+          recognizedPaths.get(relativePath) === true &&
+          fs.existsSync(filePath)
+        ) {
           const current = fs.readFileSync(filePath, 'utf8');
           if (current === content) return false;
           const [canonicalCurrent, canonicalNext] = formatCanonicalSources([

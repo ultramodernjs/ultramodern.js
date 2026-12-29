@@ -29,7 +29,7 @@ import {
 export function workspaceSupportPackageExtensions(
   support: SupportArtifacts | undefined,
 ): Record<string, { peerDependencies: Record<string, string> }> {
-  if (!support) return {};
+  if (support === undefined) return {};
   // Required dependency/peer pairs use pnpm's native host shadowing. A URL
   // override is still an exotic subdependency, even when it references a
   // root dependency or catalog. Do not apply this to optional dependencies.
@@ -54,8 +54,10 @@ function createCloudflareProofRoute(app: WorkspaceApp): JsonValue {
   const languageRoutes = createLocalisedUrlsMap(app);
   const firstCanonicalPath = Object.keys(languageRoutes)[0];
   const localizedPath =
-    firstCanonicalPath && isRecord(languageRoutes[firstCanonicalPath])
-      ? (languageRoutes[firstCanonicalPath].en as string | undefined)
+    firstCanonicalPath !== undefined &&
+    firstCanonicalPath !== '' &&
+    isRecord(languageRoutes[firstCanonicalPath])
+      ? (languageRoutes[firstCanonicalPath]['en'] as string | undefined)
       : undefined;
 
   return {
@@ -227,7 +229,7 @@ export function createCloudflareDeployContract(
     qualityGates: createPublicWebsiteQualityGateContract(),
     // Exercise the actual public protocol rather than treating generated files
     // as proof that the worker route is callable.
-    ...(app.api
+    ...(app.api !== undefined
       ? {
           jsonSmokeChecks: [createApiSmokeCheck(app)],
         }

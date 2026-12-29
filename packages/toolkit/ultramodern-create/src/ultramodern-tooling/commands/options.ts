@@ -1,9 +1,9 @@
 export function readOption(args: string[], name: string) {
   const prefix = `${name}=`;
   const inline = args.find(arg => arg.startsWith(prefix));
-  if (inline) {
+  if (inline !== undefined) {
     const value = inline.slice(prefix.length);
-    if (!value) {
+    if (value === '') {
       throw new Error(`${name} needs a value.`);
     }
     return value;
@@ -15,7 +15,7 @@ export function readOption(args: string[], name: string) {
   }
 
   const value = args[index + 1];
-  if (!value || value.startsWith('--')) {
+  if (value === undefined || value === '' || value.startsWith('--')) {
     throw new Error(`${name} needs a value.`);
   }
   return value;

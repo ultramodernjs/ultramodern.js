@@ -31,7 +31,7 @@ const toolingCommand = (key: GeneratedToolingCommandKey) =>
 
 const rootToolingScriptName = (key: GeneratedToolingCommandKey) => {
   const rootScript = GENERATED_TOOLING_COMMANDS[key].rootScript;
-  if (!rootScript) {
+  if (rootScript === undefined || rootScript.length === 0) {
     throw new Error(
       `Generated tooling command ${key} does not define a root package script.`,
     );
@@ -202,7 +202,7 @@ export function createWorkspaceAppPackageScripts(
       dev: 'ultramodern dev',
       build: 'ultramodern build',
       serve: 'ultramodern serve',
-      ...(resolveAppGenerationProfile(app)?.capabilities.workers
+      ...(resolveAppGenerationProfile(app)?.capabilities.workers === true
         ? {
             'cloudflare:build':
               'ultramodern build --deploy-target cloudflare && ultramodern deploy --skip-build --deploy-target cloudflare',
@@ -280,7 +280,9 @@ export function createWorkspaceRootScriptPlan(
   // ./apps/shell-super-app. The default is the primary shell alone, so a
   // single-shell workspace produces byte-identical default scripts.
   const shells =
-    options.shells && options.shells.length > 0 ? options.shells : [shellApp];
+    options.shells !== undefined && options.shells.length > 0
+      ? options.shells
+      : [shellApp];
   const shellBuild = shells
     .map(shell => `pnpm --filter "./${shell.directory}" run build`)
     .join(' && ');

@@ -24,7 +24,7 @@ export function readRepeatedOptionValues(
 
     if (arg === flag) {
       const value = args[index + 1];
-      if (!value || value.startsWith('-')) {
+      if (value === undefined || value === '' || value.startsWith('-')) {
         throw new Error(`${flag} requires a value.`);
       }
       values.push(value);
@@ -32,7 +32,7 @@ export function readRepeatedOptionValues(
       continue;
     }
 
-    if (arg.startsWith(`${flag}=`)) {
+    if (arg !== undefined && arg.startsWith(`${flag}=`)) {
       values.push(arg.slice(flag.length + 1));
     }
   }

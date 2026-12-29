@@ -115,7 +115,7 @@ export function assertCompilerArchitecture(
     const parseCompilerInput = (absolutePath: string) =>
       compilerInput(absolutePath).sourceFile;
     const nodeName = (node: ts.Node | undefined) => {
-      if (!node) return undefined;
+      if (node === undefined) return undefined;
       if (
         typescript.isIdentifier(node) ||
         typescript.isPrivateIdentifier(node) ||
@@ -215,7 +215,7 @@ export function assertCompilerArchitecture(
           );
         } else if (
           typescript.isCallExpression(node) &&
-          node.arguments.length > 0 &&
+          node.arguments[0] !== undefined &&
           typescript.isStringLiteralLikeNode(node.arguments[0])
         ) {
           if (node.expression.kind === typescript.SyntaxKind.ImportKeyword) {
@@ -250,7 +250,7 @@ export function assertCompilerArchitecture(
       const segments = specifier.split('/');
       return (
         segments.length > 3 &&
-        segments[0].startsWith('@') &&
+        specifier.startsWith('@') &&
         segments[2] === 'src'
       );
     };
@@ -342,6 +342,7 @@ export function assertCompilerArchitecture(
           typescript.isIdentifier(node.expression) &&
           node.expression.text === 'createModuleFederationConfig' &&
           node.arguments.length === 1 &&
+          node.arguments[0] !== undefined &&
           typescript.isObjectLiteralExpression(node.arguments[0])
         ) {
           argument = node.arguments[0];
@@ -438,7 +439,7 @@ export function assertCompilerArchitecture(
       );
       const compilerInputs = new Set([
         ...(structuralPolicy.shells ?? []).flatMap((shell: JsonRecord) =>
-          collectCompilerInputs(shell.srcDir),
+          collectCompilerInputs(shell['srcDir']),
         ),
         ...(compositionPolicy.hosts ?? []).flatMap(host =>
           collectCompilerInputs(host.srcDir),
@@ -453,7 +454,7 @@ export function assertCompilerArchitecture(
           const selectedApp = workspaceValidationContract.apps.find(app =>
             absolutePath.startsWith(path.join(root, app.path) + path.sep),
           );
-          if (!selectedApp?.renderer) continue;
+          if (selectedApp?.renderer === undefined) continue;
           const sourceFile = parseCompilerInput(absolutePath);
           for (const reference of runtimeModuleReferences(sourceFile)) {
             if (
@@ -532,11 +533,11 @@ export function assertCompilerArchitecture(
       if (compilerSnapshot === undefined) {
         const packageJson = readJson('package.json');
         assert(
-          typeof packageJson.devDependencies?.typescript === 'string',
+          typeof packageJson['devDependencies']?.typescript === 'string',
           'Generated workspaces must declare the native TypeScript compiler used by architecture evidence',
         );
         assert(
-          packageJson.scripts?.check
+          packageJson['scripts']?.check
             ?.split('&&')
             .some((stage: string) => stage.trim() === 'pnpm typecheck'),
           'Generated workspace check must execute compiler evidence before contract validation',
@@ -595,9 +596,9 @@ export function assertCompilerArchitecture(
               isBooleanLiteral(node.initializer.arguments[0], false)
             ) {
               const stateName = nodeName(
-                node.name.elements[0].name,
+                node.name.elements[0]?.name,
               )?.toLowerCase();
-              const setterName = nodeName(node.name.elements[1].name);
+              const setterName = nodeName(node.name.elements[1]?.name);
               if (
                 (stateName === 'hydrated' || stateName === 'ishydrated') &&
                 setterName !== undefined
@@ -679,7 +680,7 @@ export function assertCompilerArchitecture(
       }
 
       const shellRouteDirectories = (structuralPolicy.shells ?? []).map(
-        (shell: JsonRecord) => `${shell.packageDir}/src/routes`,
+        (shell: JsonRecord) => `${shell['packageDir']}/src/routes`,
       );
       const appPaths: string[] = workspaceValidationContract.apps.map(
         app => app.path,
@@ -959,7 +960,7 @@ export function assertCompilerArchitecture(
               typescript.isCallExpression(node) &&
               manualLoadingCallees.has(calleeName(node) ?? '') &&
               !nativeLoaderCalls.has(node) &&
-              !shellRuntime?.isBrowserFederationMemberLoad(node)
+              shellRuntime?.isBrowserFederationMemberLoad(node) !== true
             ) {
               compilerFailure(
                 sourceFile,
@@ -992,7 +993,7 @@ export function assertCompilerArchitecture(
         };
         visit(sourceFile);
         if (moduleFederationAppPath !== undefined) {
-          if (nativeFederation) {
+          if (nativeFederation !== undefined) {
             if (!nativeFederation.capabilities.federation) {
               compilerFailure(
                 sourceFile,

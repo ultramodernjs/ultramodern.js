@@ -230,15 +230,15 @@ function collectPolicyEntries(
 function policyRoots(
   parsed: Record<string, JsonValue>,
 ): Array<[string, JsonValue | undefined]> {
-  const pnpm = isRecord(parsed.pnpm) ? parsed.pnpm : undefined;
+  const pnpm = isRecord(parsed['pnpm']) ? parsed['pnpm'] : undefined;
   return [
-    ['overrides', parsed.overrides],
-    ['resolutions', parsed.resolutions],
-    ['pnpm.overrides', pnpm?.overrides],
-    ['catalog', parsed.catalog],
-    ['catalogs', parsed.catalogs],
-    ['pnpm.catalog', pnpm?.catalog],
-    ['pnpm.catalogs', pnpm?.catalogs],
+    ['overrides', parsed['overrides']],
+    ['resolutions', parsed['resolutions']],
+    ['pnpm.overrides', pnpm?.['overrides']],
+    ['catalog', parsed['catalog']],
+    ['catalogs', parsed['catalogs']],
+    ['pnpm.catalog', pnpm?.['catalog']],
+    ['pnpm.catalogs', pnpm?.['catalogs']],
   ];
 }
 
@@ -384,33 +384,33 @@ function rendererProjections(
   if (!isRecord(topology))
     throw new Error('Workspace topology must be an object.');
   const apps = [
-    topology.shell,
-    ...(Array.isArray(topology.shells) ? topology.shells : []),
-    ...(Array.isArray(topology.verticals) ? topology.verticals : []),
+    topology['shell'],
+    ...(Array.isArray(topology['shells']) ? topology['shells'] : []),
+    ...(Array.isArray(topology['verticals']) ? topology['verticals'] : []),
   ];
   const projections: Record<string, RendererProjection> = {};
   for (const app of apps) {
-    if (!isRecord(app) || app.renderer === undefined) continue;
+    if (!isRecord(app) || app['renderer'] === undefined) continue;
     assertRendererProjection(
       app,
       undefined,
-      typeof app.path === 'string' &&
+      typeof app['path'] === 'string' &&
         deferredUiArtifactPaths.has(
-          `${app.path}/shared/ultramodern-build.json`,
+          `${app['path']}/shared/ultramodern-build.json`,
         ),
     );
     if (
-      typeof app.path !== 'string' ||
-      path.isAbsolute(app.path) ||
-      app.path.split(/[\\/]/u).includes('..')
+      typeof app['path'] !== 'string' ||
+      path.isAbsolute(app['path']) ||
+      app['path'].split(/[\\/]/u).includes('..')
     ) {
       throw new Error(
-        `Application ${String(app.id)} renderer path must stay within the workspace.`,
+        `Application ${String(app['id'])} renderer path must stay within the workspace.`,
       );
     }
     const projection: RendererProjection = {
-      appId: String(app.id),
-      renderer: app.renderer as WorkspaceRenderer,
+      appId: String(app['id']),
+      renderer: app['renderer'] as WorkspaceRenderer,
     };
     for (const field of [
       'rendererIdentity',
@@ -419,10 +419,10 @@ function rendererProjections(
       'routerBindings',
       'rendererCapabilities',
     ] as const) {
-      if (Object.hasOwn(app, field))
+      if (Object.hasOwn(app, field) && app[field] !== undefined)
         projection[field] = structuredClone(app[field]);
     }
-    projections[`${app.path}/package.json`] = projection;
+    projections[`${app['path']}/package.json`] = projection;
   }
   return projections;
 }
@@ -449,13 +449,13 @@ export function captureOverlayBaselineSnapshot(
   const rootManifest = fs.existsSync(path.join(workspaceRoot, 'package.json'))
     ? readPackageJson(workspaceRoot, 'package.json')
     : undefined;
-  const supportArtifacts = rootManifest
-    ? readSupportArtifacts(rootManifest)
-    : undefined;
+  const supportArtifacts =
+    rootManifest !== undefined ? readSupportArtifacts(rootManifest) : undefined;
   // An admitted native Core is the baseline; a registry Core relaxes it.
-  const nativeCore = rootManifest
-    ? readNativeArtifacts(rootManifest)?.packages[NATIVE_ROUTER_CORE].request
-    : undefined;
+  const nativeCore =
+    rootManifest !== undefined
+      ? readNativeArtifacts(rootManifest)?.packages[NATIVE_ROUTER_CORE].request
+      : undefined;
   const supportPins = (pins: Readonly<Record<string, string>>) =>
     Object.fromEntries(
       Object.entries(pins).map(([name, request]) => [
@@ -478,7 +478,7 @@ export function captureOverlayBaselineSnapshot(
     const projection = rendererProjectionsByManifest[manifestPath];
     if (
       manifestPath === artifactPath ||
-      !projection ||
+      projection === undefined ||
       projection.renderer === 'none' ||
       projection.routerBindings !== undefined ||
       fs.existsSync(path.join(workspaceRoot, artifactPath))
@@ -491,7 +491,10 @@ export function captureOverlayBaselineSnapshot(
       .map(projection => projection.renderer)
       .filter(renderer => renderer !== 'none'),
   );
-  const workspaceRenderer = renderers.size === 1 ? [...renderers][0] : 'react';
+  const workspaceRenderer =
+    renderers.size === 1
+      ? (renderers.values().next().value ?? 'react')
+      : 'react';
   const baselineDependencyPins = supportPins({
     ...rendererBaselinePins(workspaceRenderer),
     typescript: TYPESCRIPT_VERSION,
@@ -552,7 +555,7 @@ export function captureOverlayBaselineSnapshot(
     baselineDependencyPins,
     baselineDependencyPinsByManifest,
     rendererProjectionsByManifest,
-    supportArtifacts,
+    ...(supportArtifacts === undefined ? {} : { supportArtifacts }),
   };
 }
 
@@ -716,7 +719,7 @@ function collectForbiddenShellArtifactViolations(
       const forbidden = FORBIDDEN_SHELL_ARTIFACT_SEGMENTS.find(
         segment => segments.includes(segment) || file === segment,
       );
-      if (forbidden) {
+      if (forbidden !== undefined) {
         violations.push({
           kind: 'forbidden-shell-artifact',
           path: relative,
@@ -737,11 +740,15 @@ function collectRendererViolations(
   if (Object.keys(before).length === 0) return [];
   const violations: OverlayBaselineViolation[] = [];
   const workspacePolicy = readPnpmWorkspaceYaml(workspaceRoot);
+  const catalog = workspacePolicy['catalog'] as
+    | Record<string, string>
+    | undefined;
+  const catalogs = workspacePolicy['catalogs'] as
+    | Record<string, Record<string, string>>
+    | undefined;
   const dependencyCatalogs = {
-    catalog: workspacePolicy.catalog as Record<string, string> | undefined,
-    catalogs: workspacePolicy.catalogs as
-      | Record<string, Record<string, string>>
-      | undefined,
+    ...(catalog === undefined ? {} : { catalog }),
+    ...(catalogs === undefined ? {} : { catalogs }),
   };
   const reject = (displayPath: string, detail: string) => {
     violations.push({
@@ -798,13 +805,13 @@ function collectRendererViolations(
       // Exact support policy is validated against the captured descriptor below.
       // Root tooling hosts may intentionally belong to another renderer.
       if (
-        snapshot.supportArtifacts &&
+        snapshot.supportArtifacts !== undefined &&
         Object.hasOwn(snapshot.supportArtifacts.packages, dependency)
       )
         continue;
       if (
         isForeignRendererPackage(dependency, renderer) ||
-        (alias && isForeignRendererPackage(alias.name, renderer))
+        (alias !== undefined && isForeignRendererPackage(alias.name, renderer))
       ) {
         reject(
           `${displayPath}#${policyPath}`,
@@ -820,12 +827,15 @@ function collectRendererViolations(
     ...walkFiles(workspaceRoot, isPackageManifest),
   ])) {
     const selected = before[manifestPath];
-    if (selected && !fs.existsSync(path.join(workspaceRoot, manifestPath))) {
+    if (
+      selected !== undefined &&
+      !fs.existsSync(path.join(workspaceRoot, manifestPath))
+    ) {
       reject(manifestPath, 'Overlay removed a selected application manifest.');
       continue;
     }
     const renderer = selected?.renderer ?? workspaceRenderer;
-    if (!renderer) continue;
+    if (renderer === undefined) continue;
     const parsed = readPackageJson(workspaceRoot, manifestPath);
     try {
       if (manifestPath === 'package.json')
@@ -851,7 +861,7 @@ function collectRendererViolations(
       if (value !== undefined)
         inspectPolicy(value, prefix, renderer, manifestPath);
     }
-    if (!selected) continue;
+    if (selected === undefined) continue;
     try {
       const generation =
         renderer === 'none'
@@ -864,7 +874,7 @@ function collectRendererViolations(
         dependencyCatalogs,
       );
       const appPath = path.dirname(manifestPath);
-      if (generation && renderer !== 'react') {
+      if (generation !== undefined && renderer !== 'react') {
         assertNativeRendererSourceSurface(
           workspaceRoot,
           {
@@ -876,7 +886,7 @@ function collectRendererViolations(
         );
       }
       const artifactPath = `${appPath}/shared/ultramodern-build.json`;
-      if (snapshot.deferredUiArtifactPaths?.has(artifactPath)) {
+      if (snapshot.deferredUiArtifactPaths?.has(artifactPath) === true) {
         try {
           fs.lstatSync(path.join(workspaceRoot, artifactPath));
         } catch (error) {
@@ -920,7 +930,7 @@ function collectRendererViolations(
       );
     }
   }
-  if (workspaceRenderer) {
+  if (workspaceRenderer !== undefined) {
     for (const [prefix, value] of policyRoots(
       readPnpmWorkspaceYaml(workspaceRoot),
     )) {
@@ -945,7 +955,7 @@ export function assertOverlayPreservedBaseline(options: {
   snapshot: OverlayBaselineSnapshot;
 }) {
   const supportViolations: OverlayBaselineViolation[] = [];
-  if (options.snapshot.supportArtifacts) {
+  if (options.snapshot.supportArtifacts !== undefined) {
     try {
       const rootManifest = readPackageJson(
         options.workspaceRoot,

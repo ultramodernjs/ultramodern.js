@@ -23,7 +23,7 @@ export function readBridgeGates(args: string[]): UltramodernBridgeGate[] {
       `${ultramodernBridgeCliFlags.gate} name`,
     );
     const existing = gates.get(normalizedName);
-    if (existing) {
+    if (existing !== undefined) {
       return existing;
     }
 
@@ -62,19 +62,15 @@ export function readBridgeGates(args: string[]): UltramodernBridgeGate[] {
     );
   }
 
-  const missingCommand = [...gates.values()].find(gate => !gate.command);
-  if (missingCommand) {
-    throw new Error(
-      `${ultramodernBridgeCliFlags.gateCwd} references "${missingCommand.name}" without a matching ${ultramodernBridgeCliFlags.gate}.`,
-    );
-  }
-
   return normalizeBridgeGates(
-    [...gates.values()].map(gate => ({
-      name: gate.name,
-      command: gate.command as string,
-      cwd: gate.cwd,
-    })),
+    [...gates.values()].map(({ name, command, cwd }) => {
+      if (command === undefined) {
+        throw new Error(
+          `${ultramodernBridgeCliFlags.gateCwd} references "${name}" without a matching ${ultramodernBridgeCliFlags.gate}.`,
+        );
+      }
+      return { name, command, ...(cwd === undefined ? {} : { cwd }) };
+    }),
   );
 }
 
@@ -89,7 +85,7 @@ export function normalizeBridgeGates(
     normalized.set(name, {
       name,
       command: requireNonEmptyValue(gate.command, `${label}.command`),
-      ...(gate.cwd
+      ...(gate.cwd !== undefined && gate.cwd !== ''
         ? { cwd: requireNonEmptyValue(gate.cwd, `${label}.cwd`) }
         : {}),
     });

@@ -111,7 +111,10 @@ export function lintSemanticWorkspace(
       const projects = new Set<string>();
       for (const file of files) {
         const project = snapshot.getDefaultProjectForFile(file);
-        if (!project?.configFileName) {
+        if (
+          project?.configFileName === undefined ||
+          project.configFileName.length === 0
+        ) {
           throw new Error(
             `Semantic lint has no configured project for ${path.relative(root, file)}. Include it in its owning tsconfig; inferred compiler options are not lint policy.`,
           );
@@ -129,7 +132,7 @@ export function lintSemanticWorkspace(
           projects.add(project.configFileName);
         }
         const sourceFile = project.program.getSourceFile(file);
-        if (!sourceFile) {
+        if (sourceFile === undefined) {
           throw new Error(`Compiler did not load semantic lint input ${file}`);
         }
         const syntaxErrors = project.program.getSyntacticDiagnostics(file);

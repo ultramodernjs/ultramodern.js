@@ -6,6 +6,7 @@ import { rpcPath } from './api/rpc';
 import { createServerExecutionOverlay } from './backend-federation';
 import { createDevelopmentOverlay } from './contracts';
 import { createDeliveryUnitRecord } from './delivery-unit';
+import { isPlainObject } from './delivery-unit-stamp';
 import {
   appEmitsBrowserUi,
   appHasApi,
@@ -17,37 +18,45 @@ import type { WorkspaceApp } from './types';
 /** Preserve authored overlay data while projecting one newly added unit. */
 export function projectAddedVerticalDevelopmentOverlay(
   scope: string,
-  existing: Record<string, any>,
+  existing: Record<string, unknown>,
   existingVerticals: WorkspaceApp[],
   vertical: WorkspaceApp,
-): Record<string, any> {
+): Record<string, unknown> {
   const overlay = structuredClone(existing);
-  const projected = createDevelopmentOverlay(
-    scope,
-    existingVerticals,
-  ) as Record<string, any>;
+  const projected = createDevelopmentOverlay(scope, existingVerticals);
+  if (!isPlainObject(projected))
+    throw new Error('Expected development overlay object.');
   Object.assign(
     overlay,
     reconcileGeneratedOverlayUrls(overlay, projected, projected),
   );
-  overlay.serverExecution = preserveUnknownProjectionFields(
-    overlay.serverExecution,
-    projected.serverExecution,
+  overlay['serverExecution'] = preserveUnknownProjectionFields(
+    overlay['serverExecution'],
+    projected['serverExecution'],
   );
-  overlay.ports[vertical.id] = vertical.port;
-  overlay.manifests ??= {};
+  const ports = overlay['ports'];
+  if (!isPlainObject(ports))
+    throw new Error('Expected development overlay ports object.');
+  ports[vertical.id] = vertical.port;
+  const manifests = (overlay['manifests'] ??= {});
+  if (!isPlainObject(manifests))
+    throw new Error('Expected development overlay manifests object.');
   if (appEmitsBrowserUi(vertical))
-    overlay.manifests[vertical.id] =
+    manifests[vertical.id] =
       `http://localhost:${vertical.port}/mf-manifest.json`;
-  else delete overlay.manifests[vertical.id];
+  else delete manifests[vertical.id];
   if (appHasApi(vertical)) {
-    overlay.serverExecution ??= {};
-    overlay.serverExecution[vertical.id] = createServerExecutionOverlay(
+    const serverExecution = (overlay['serverExecution'] ??= {});
+    if (!isPlainObject(serverExecution))
+      throw new Error('Expected development overlay serverExecution object.');
+    serverExecution[vertical.id] = createServerExecutionOverlay(
       scope,
       vertical,
     );
-    overlay.apis ??= {};
-    overlay.apis[vertical.id] = `http://localhost:${vertical.port}${
+    const apis = (overlay['apis'] ??= {});
+    if (!isPlainObject(apis))
+      throw new Error('Expected development overlay apis object.');
+    apis[vertical.id] = `http://localhost:${vertical.port}${
       resolveApiProtocol(vertical) === 'rpc'
         ? rpcPath(vertical)
         : resolveApiPrefix(vertical)
@@ -57,35 +66,36 @@ export function projectAddedVerticalDevelopmentOverlay(
 }
 
 export function projectAddedShellDevelopmentOverlay(
-  existing: Record<string, any>,
+  existing: Record<string, unknown>,
   shell: WorkspaceApp,
-): Record<string, any> {
+): Record<string, unknown> {
   const overlay = structuredClone(existing);
-  overlay.ports[shell.id] = shell.port;
+  const ports = overlay['ports'];
+  if (!isPlainObject(ports))
+    throw new Error('Expected development overlay ports object.');
+  ports[shell.id] = shell.port;
   return overlay;
 }
 
 /** Final discovery changes identity fields, never authored endpoint policy. */
 export function projectResolvedDevelopmentOverlay(
   scope: string,
-  existing: Record<string, any>,
+  existing: Record<string, unknown>,
   apps: readonly WorkspaceApp[],
-): Record<string, any> {
+): Record<string, unknown> {
   const overlay = structuredClone(existing);
   for (const app of apps) {
     if (!appHasApi(app)) continue;
-    const execution = overlay.serverExecution?.[app.id];
-    if (
-      !execution ||
-      typeof execution !== 'object' ||
-      Array.isArray(execution) ||
-      !execution.deliveryUnit ||
-      typeof execution.deliveryUnit !== 'object' ||
-      Array.isArray(execution.deliveryUnit) ||
-      !execution.node?.expected ||
-      typeof execution.node.expected !== 'object' ||
-      Array.isArray(execution.node.expected)
-    )
+    const executions = overlay['serverExecution'];
+    const execution = isPlainObject(executions)
+      ? executions[app.id]
+      : undefined;
+    const deliveryUnit = isPlainObject(execution)
+      ? execution['deliveryUnit']
+      : undefined;
+    const node = isPlainObject(execution) ? execution['node'] : undefined;
+    const expectedNode = isPlainObject(node) ? node['expected'] : undefined;
+    if (!isPlainObject(deliveryUnit) || !isPlainObject(expectedNode))
       throw new Error(
         `Resolved development overlay requires the authored execution identity for ${app.id}.`,
       );
@@ -94,8 +104,8 @@ export function projectResolvedDevelopmentOverlay(
       unitId: record.unitId,
       buildMarker: record.buildMarker,
     };
-    Object.assign(execution.deliveryUnit, expected);
-    Object.assign(execution.node.expected, expected);
+    Object.assign(deliveryUnit, expected);
+    Object.assign(expectedNode, expected);
   }
   return overlay;
 }

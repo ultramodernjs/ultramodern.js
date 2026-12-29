@@ -45,7 +45,7 @@ const templateDir = [
   path.resolve(__dirname, '../../template-workspace'),
 ].find(candidate => fs.existsSync(candidate));
 
-if (!templateDir) {
+if (templateDir === undefined) {
   throw new Error('Unable to locate the UltraModern workspace templates');
 }
 const availableTemplateDir = templateDir;
@@ -76,7 +76,7 @@ async function main() {
     const valueFlags = ['--lang', '-l'];
     const hasProjectName = args.some(
       (arg, index) =>
-        !arg.startsWith('-') && !valueFlags.includes(args[index - 1]),
+        !arg.startsWith('-') && !valueFlags.includes(args[index - 1] ?? ''),
     );
     if (hasProjectName || args.includes('--no-agents-md')) {
       console.error(i18n.t(localeKeys.error.agentsMdOnlyConflict));
@@ -90,7 +90,7 @@ async function main() {
   const dryRun = detectDryRunFlag(args);
   const verticalInput = resolveVerticalCliInput(args);
   const renderer = detectRendererFlag(args);
-  if (verticalInput.addVertical && renderer) {
+  if (verticalInput.addVertical && renderer !== undefined) {
     throw new Error(
       'Add commands resolve the renderer from modern.config. --renderer is only supported for initial generation.',
     );
@@ -137,15 +137,18 @@ async function main() {
     const preset = detectPresetFlag(args);
     const apiProtocol = detectApiProtocolFlag(args);
     const horizontalRemote = detectHorizontalRemoteFlag(args);
+    const enableTailwind = detectExplicitTailwindFlag();
     const verticalOptions = {
       workspaceRoot: process.cwd(),
       name: verticalInput.name,
       modernVersion: version,
-      enableTailwind: detectExplicitTailwindFlag(),
-      overlays,
-      packageSource: overridePackageSource,
-      ...(preset ? { preset } : {}),
-      ...(apiProtocol ? { apiProtocol } : {}),
+      ...(enableTailwind !== undefined ? { enableTailwind } : {}),
+      ...(overlays !== undefined ? { overlays } : {}),
+      ...(overridePackageSource !== undefined
+        ? { packageSource: overridePackageSource }
+        : {}),
+      ...(preset !== undefined ? { preset } : {}),
+      ...(apiProtocol !== undefined ? { apiProtocol } : {}),
       ...(horizontalRemote ? { horizontalRemote: true } : {}),
     };
 
@@ -203,11 +206,11 @@ async function main() {
     packageName: generatedPackageName,
     modernVersion: version,
     enableTailwind: detectTailwindFlag(),
-    bridge,
-    overlays,
+    ...(bridge !== undefined ? { bridge } : {}),
+    ...(overlays !== undefined ? { overlays } : {}),
     packageSource,
     generateAgentFiles,
-    ...(renderer ? { renderer } : {}),
+    ...(renderer !== undefined ? { renderer } : {}),
   });
   const initializedGitRepository = initializeGeneratedGitRepository(targetDir);
 
