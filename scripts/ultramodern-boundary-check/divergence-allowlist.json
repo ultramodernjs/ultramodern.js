@@ -6,7 +6,7 @@
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1800,
   "totalHunks": 7056,
-  "totalChangedLines": 138525,
+  "totalChangedLines": 138539,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -411,7 +411,7 @@
     {
       "file": "packages/cli/plugin-bff/tests/clientGenerator.test.ts",
       "hunks": 6,
-      "changedLines": 275
+      "changedLines": 287
     },
     {
       "file": "packages/cli/plugin-bff/tests/createHonoRoutes.test.ts",
@@ -2896,7 +2896,7 @@
     {
       "file": "packages/runtime/plugin-i18n/tests/defaultUrlStrategy.test.ts",
       "hunks": 1,
-      "changedLines": 111
+      "changedLines": 113
     },
     {
       "file": "packages/runtime/plugin-i18n/tests/detection.test.ts",

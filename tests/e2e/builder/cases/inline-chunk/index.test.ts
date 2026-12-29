@@ -61,6 +61,7 @@ test.describe('disableInlineRuntimeChunk', () => {
     await page.goto(getHrefByEntryName('index', builder.port));
 
     expect(await page.evaluate(`window.test`)).toBe('aaaa');
+    await expect.poll(() => page.evaluate(`window.answer`)).toBe('foo');
 
     // builder-runtime file in output
     expect(
@@ -86,6 +87,7 @@ test('runtime chunk is inlined by default', async ({ page }) => {
   await page.goto(getHrefByEntryName('index', builder.port));
 
   expect(await page.evaluate(`window.test`)).toBe('aaaa');
+  await expect.poll(() => page.evaluate(`window.answer`)).toBe('foo');
   await expectRuntimeWasInlined(page);
 
   const files = await builder.unwrapOutputJSON(false);
@@ -121,6 +123,7 @@ test('inline runtime chunk and remove source map when devtool is "hidden-source-
 
   await page.goto(getHrefByEntryName('index', builder.port));
   expect(await page.evaluate(`window.test`)).toBe('aaaa');
+  await expect.poll(() => page.evaluate(`window.answer`)).toBe('foo');
   await expectRuntimeWasInlined(page);
 
   // builder runtime source map is not emitted when the runtime is inlined and
@@ -161,6 +164,7 @@ test('runtime chunk is inlined by default with multiple entries', async ({
 
   await page.goto(getHrefByEntryName('index', builder.port));
   expect(await page.evaluate(`window.test`)).toBe('aaaa');
+  await expect.poll(() => page.evaluate(`window.answer`)).toBe('foo');
   await expectRuntimeWasInlined(page);
 
   await page.goto(getHrefByEntryName('another', builder.port));

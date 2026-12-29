@@ -1140,6 +1140,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/plugin-bff/tests/clientGenerator.test.ts","owner":"bleedingdev","reason":"2026-12-29: Assert invalid paths, artifact collisions, extension failures and changed generation identity never reach publication, even if a publisher error would be caught.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-i18n/tests/defaultUrlStrategy.test.ts","owner":"bleedingdev","reason":"2026-12-29: Verify that a localized redirect returns the mapped Location without dispatching downstream middleware.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the original stage readiness assertion to Rstest so each synchronous setup waits for the scheduler without a second async callback.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/tests/adapters/connectMiddleware.test.ts","owner":"bleedingdev","reason":"2026-12-29: Verify that a delayed middleware error rejects with the original error and never dispatches the downstream handler in either Connect adapter.","dispositions":["inline-patch"]},
     {"path":"packages/server/server/tests/reloadManager.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the existing pending release directly from the disposal mock while verifying that retiring the handle shares one disposal operation.","dispositions":["inline-patch"]},
@@ -4589,6 +4591,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/plugin-bff/tests/clientGenerator.test.ts` | bleedingdev | 2026-12-29: Assert invalid paths, artifact collisions, extension failures and changed generation identity never reach publication, even if a publisher error would be caught. | `inline-patch` |
+| `packages/runtime/plugin-i18n/tests/defaultUrlStrategy.test.ts` | bleedingdev | 2026-12-29: Verify that a localized redirect returns the mapped Location without dispatching downstream middleware. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts` | bleedingdev | 2026-12-29: Return the original stage readiness assertion to Rstest so each synchronous setup waits for the scheduler without a second async callback. | `inline-patch` |
 | `packages/server/core/tests/adapters/connectMiddleware.test.ts` | bleedingdev | 2026-12-29: Verify that a delayed middleware error rejects with the original error and never dispatches the downstream handler in either Connect adapter. | `inline-patch` |
 | `packages/server/server/tests/reloadManager.test.ts` | bleedingdev | 2026-12-29: Return the existing pending release directly from the disposal mock while verifying that retiring the handle shares one disposal operation. | `inline-patch` |

@@ -1,4 +1,4 @@
-import { describe, expect, test } from '@rstest/core';
+import { describe, expect, rstest, test } from '@rstest/core';
 import { i18nServerPlugin } from '../src/server';
 import { resolveDefaultUrlStrategy } from '../src/server/defaultUrlStrategy';
 
@@ -85,8 +85,10 @@ describe('default URL strategy', () => {
     );
     const context = createRequestContext('/about');
     context.get = () => 'cs';
-    const response = await redirect.handler(context, async () => undefined);
+    const next = rstest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const response = await redirect.handler(context, next);
 
+    expect(next).toHaveBeenCalledTimes(0);
     expect(response?.headers?.get('location')).toBe('/cs/o-nas');
   });
 

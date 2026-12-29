@@ -13,13 +13,14 @@ export const getPublishedPosts = (): Post[] => {
 
 export const generatePostParams = async () => {
   appendFileSync(process.env['SSG_PARAMS_CALLS']!, 'SSG_PARAMS_SERVER_ONLY\n');
-  if (process.env['SSG_PARAMS_SCENARIO'] === 'invalid') {
+  const scenario = process.env['SSG_PARAMS_SCENARIO'];
+  if (scenario === 'invalid') {
     return { slug: 'invalid' };
   }
-  if (process.env['SSG_PARAMS_SCENARIO'] === 'encoded-path') {
+  if (scenario === 'encoded-path') {
     return [{ language: 'en', slug: 'hello world' }];
   }
-  if (process.env['SSG_PARAMS_SCENARIO'] === 'throws') {
+  if (scenario === 'throws') {
     throw new Error('CMS unavailable during ssgParams');
   }
   return getPublishedPosts().map(({ language, slug }) => ({ language, slug }));
