@@ -510,6 +510,11 @@ describe('cloudflare deploy preset', () => {
   });
 
   it('merges Wrangler config, stages artifacts, and enforces Worker invariants', async () => {
+    await expect(
+      createFixture({ wrangler: { assets: { run_worker_first: false } } }),
+    ).rejects.toThrow(
+      /deploy\.worker\.wrangler\.assets\.run_worker_first.*deploy\.worker\.mode: 'assets-only'/u,
+    );
     const { outputDirectory } = await createFixture({
       artifacts: [
         {
@@ -525,13 +530,7 @@ describe('cloudflare deploy preset', () => {
       wrangler: {
         compatibility_date: '2026-07-01',
         compatibility_flags: ['streams_enable_constructors', 'nodejs_compat'],
-        main: 'custom-entry.mjs',
-        assets: {
-          binding: 'CUSTOM_ASSETS',
-          directory: './static-assets',
-          html_handling: 'auto-trailing-slash',
-          run_worker_first: false,
-        },
+        assets: { html_handling: 'none' },
         vars: {
           FEATURE_FLAG: 'enabled',
         },
@@ -554,7 +553,7 @@ describe('cloudflare deploy preset', () => {
     expect(wranglerConfig.assets).toEqual({
       binding: 'ASSETS',
       directory: './public',
-      html_handling: 'auto-trailing-slash',
+      html_handling: 'none',
       run_worker_first: true,
     });
     expect(wranglerConfig.vars).toEqual({ FEATURE_FLAG: 'enabled' });
