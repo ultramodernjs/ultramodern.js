@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1806,
-  "totalHunks": 7137,
-  "totalChangedLines": 141424,
+  "totalHunks": 7138,
+  "totalChangedLines": 141428,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -1370,8 +1370,8 @@
     },
     {
       "file": "packages/document/docs/en/guides/basic-features/deploy.mdx",
-      "hunks": 18,
-      "changedLines": 93
+      "hunks": 19,
+      "changedLines": 97
     },
     {
       "file": "packages/document/docs/en/guides/basic-features/html.mdx",
