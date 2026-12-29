@@ -430,6 +430,18 @@ declare const ULTRAMODERN_SITE_URL: string;
       assert.match(config, /server:\s*\{\s*port:\s*\d+,\s*ssr:\s*true\s*\}/u);
       assert.doesNotMatch(config, /output:\s*\{\s*ssr:/u);
       assert.equal(
+        manifest.scripts.build,
+        'ultramodern build --deploy-target node --workspace-local',
+      );
+      assert.equal(
+        manifest.scripts['node:build'],
+        'ultramodern build --deploy-target node && ultramodern deploy --skip-build --deploy-target node',
+      );
+      assert.equal(
+        rootManifest.scripts['node:build'],
+        'pnpm -r --filter "./apps/*" --filter "./verticals/*" run node:build',
+      );
+      assert.equal(
         app.moduleFederationName,
         topology.shell.moduleFederation.name,
       );
@@ -556,8 +568,14 @@ declare const ULTRAMODERN_SITE_URL: string;
               `${relativePath}: ${name}`,
             );
           }
+          const scripts = { ...packageManifest.scripts };
+          if (relativePath === 'package.json') {
+            // The workspace gate checks source boundaries, not renderer i18n.
+            assert.equal(scripts['i18n:boundaries'], 'modern-i18n-check');
+            delete scripts['i18n:boundaries'];
+          }
           assert.doesNotMatch(
-            JSON.stringify(packageManifest.scripts ?? {}),
+            JSON.stringify(scripts),
             renderer === 'octane'
               ? /(?:mf-types|i18n|locales)/iu
               : unsupportedNativeArtifact,
@@ -665,6 +683,10 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
       fs.readFileSync(path.join(targetDir, 'package.json'), 'utf8'),
     );
     assert.ok(rootManifest.devDependencies.wrangler);
+    assert.equal(
+      rootManifest.devDependencies['@modern-js/app-tools-extensions'],
+      'workspace:*',
+    );
     assert.ok(rootManifest.scripts['cloudflare:build']);
     assert.ok(rootManifest.scripts['cloudflare:deploy']);
     assert.ok(rootManifest.scripts['cloudflare:preview']);
@@ -726,18 +748,18 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
         fs.readFileSync(path.join(directory, 'package.json'), 'utf8'),
       );
       assert.ok(manifest.devDependencies.wrangler);
-      assert.equal(manifest.scripts.build, 'ultramodern build');
+      const verify = `ultramodern-create ultramodern cloudflare-output-verify --app ${app.id}`;
       assert.equal(
         manifest.scripts['cloudflare:build'],
-        'ultramodern build --deploy-target cloudflare && ultramodern deploy --skip-build --deploy-target cloudflare',
+        `ultramodern build --deploy-target cloudflare && ultramodern deploy --skip-build --deploy-target cloudflare && ${verify}`,
       );
       assert.equal(
         manifest.scripts['cloudflare:deploy'],
-        'pnpm run cloudflare:build && wrangler deploy --config .output/wrangler.json',
+        `ultramodern build --deploy-target cloudflare --require-public-origin && ultramodern deploy --skip-build --deploy-target cloudflare && ${verify} --require-public-urls && wrangler deploy --config .output/cloudflare/wrangler.json`,
       );
       assert.equal(
         manifest.scripts['cloudflare:preview'],
-        `pnpm run cloudflare:build && wrangler dev --port ${generatedApp.port} --config .output/wrangler.json`,
+        `pnpm run cloudflare:build && wrangler dev --port ${generatedApp.port} --config .output/cloudflare/wrangler.json`,
       );
       const environmentNames = [
         'MODERNJS_DEPLOY',

@@ -117,7 +117,7 @@ test('workspace package source uses workspace versions for generated framework d
   );
   assert.match(
     scripts['cloudflare:deploy'] as string,
-    /--require-public-origin && ultramodern deploy --skip-build --deploy-target cloudflare && .* cloudflare-output-verify --app catalog --require-public-urls && wrangler deploy --config \.output\/wrangler\.json$/u,
+    /--require-public-origin && ultramodern deploy --skip-build --deploy-target cloudflare && .* cloudflare-output-verify --app catalog --require-public-urls && wrangler deploy --config \.output\/cloudflare\/wrangler\.json$/u,
   );
   // Env assignments need a wrapper such as cross-env, which reports a build
   // that died from a signal as a plain exit 1.
@@ -142,6 +142,46 @@ test('workspace package source isolates linked framework dependencies without ch
     resolveWorkspacePackageLinkingPolicy({ strategy: 'install' }),
     {},
   );
+});
+
+test('native roots select headless Workers independently of UI renderer support', () => {
+  const api = createVerticalDescriptor('stock', 4101, { preset: 'api-only' });
+  const manifest = packageRecord(
+    createAppPackage(scope, api, workspacePackageSource, false),
+  );
+  assert.ok(packageRecord(manifest['devDependencies'])['wrangler']);
+  for (const renderer of ['solid', 'octane'] as const) {
+    const shell = { ...shellApp, renderer };
+    const root = packageRecord(
+      createRootPackageJson(
+        scope,
+        workspacePackageSource,
+        [api],
+        undefined,
+        [],
+        shell,
+      ),
+    );
+    const dependencies = packageRecord(root['devDependencies']);
+    assert.equal(
+      dependencies['@modern-js/app-tools-extensions'],
+      'workspace:*',
+    );
+    assert.equal(Boolean(dependencies['wrangler']), renderer === 'octane');
+    const scripts = packageRecord(root['scripts']);
+    for (const command of [
+      'cloudflare:build',
+      'cloudflare:deploy',
+      'cloudflare:preview',
+    ]) {
+      const script = String(scripts[command]);
+      assert.ok(script.includes(`--filter @${scope}/stock`));
+      assert.equal(
+        script.includes(`--filter @${scope}/${shell.packageSuffix}`),
+        renderer === 'octane',
+      );
+    }
+  }
 });
 
 test('root package json pins workspace package versions and bridge workspace globs', () => {

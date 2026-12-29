@@ -1,3 +1,5 @@
+import { CLOUDFLARE_WRANGLER_CONFIG_FILE } from '@modern-js/app-tools-extensions/cloudflare-output-contract';
+import { resolveDeployOutputDirectory } from '@modern-js/app-tools-extensions/deploy-output/target';
 import { WORKSPACE_LOCAL_BUILD_FLAG } from '@modern-js/app-tools-extensions/release-identity';
 import {
   appEmitsBrowserUi,
@@ -5,7 +7,7 @@ import {
   sharedPackages,
   shellApp,
 } from './descriptors';
-import { relativeRootFor } from './naming';
+import { normalizePath, relativeRootFor } from './naming';
 import { hasNativeAppGeneration } from './renderer-generations';
 import {
   resolveAppGenerationProfile,
@@ -132,7 +134,7 @@ export const createStrictTsgoTypecheckCommand = (packageDir: string) =>
 // The app config imports the route metadata manifest, so it is regenerated
 // before Modern.js loads that config. Manifest-only generation never loads the
 // config, so it cannot run the app in another command or NODE_ENV first.
-// Headless apps have no route metadata.
+// Only React apps use this route metadata.
 const createRoutesGenerateCommand = (app: WorkspaceApp) =>
   appEmitsBrowserUi(app)
     ? `pnpm --dir ${relativeRootFor(app.directory)} exec ${toolingCommand(
@@ -142,8 +144,9 @@ const createRoutesGenerateCommand = (app: WorkspaceApp) =>
 
 function createWorkspaceAppScriptPlan(
   app: WorkspaceApp,
+  native: boolean,
 ): WorkspaceAppScriptPlan {
-  const routesGenerate = createRoutesGenerateCommand(app);
+  const routesGenerate = native ? undefined : createRoutesGenerateCommand(app);
   // Deploy targets are CLI flags, not env wrappers: cross-env reports a build
   // that died from a signal (a native stack overflow) as a plain exit 1.
   const nodeBuild = (mode: 'local' | 'release') =>
@@ -160,6 +163,7 @@ function createWorkspaceAppScriptPlan(
     app.directory,
     'cloudflareOutputVerify',
   )} --app ${app.id}`;
+  const wranglerConfig = `${normalizePath(resolveDeployOutputDirectory('.', 'cloudflare'))}/${CLOUDFLARE_WRANGLER_CONFIG_FILE}`;
   const cloudflareBuildSteps = (requirePublicUrls: boolean) =>
     [
       routesGenerate,
@@ -179,10 +183,9 @@ function createWorkspaceAppScriptPlan(
     cloudflareBuild: cloudflareBuildSteps(false).join(' && '),
     cloudflareDeploy: [
       ...cloudflareBuildSteps(true),
-      'wrangler deploy --config .output/wrangler.json',
+      `wrangler deploy --config ${wranglerConfig}`,
     ].join(' && '),
-    cloudflarePreview:
-      'pnpm run cloudflare:build && wrangler dev --config .output/wrangler.json',
+    cloudflarePreview: `pnpm run cloudflare:build && wrangler dev${native || !appEmitsBrowserUi(app) ? ` --port ${app.port}` : ''} --config ${wranglerConfig}`,
     cloudflareProof: `${packageToolingWrapperCommand(
       app.directory,
       'cloudflareProof',
@@ -195,27 +198,25 @@ function createWorkspaceAppScriptPlan(
 export function createWorkspaceAppPackageScripts(
   app: WorkspaceApp,
 ): Partial<WorkspaceAppPackageScripts> {
-  const renderer = resolveWorkspaceRenderer(app);
-  if (hasNativeAppGeneration(renderer)) {
+  const native = hasNativeAppGeneration(resolveWorkspaceRenderer(app));
+  const plan = createWorkspaceAppScriptPlan(app, native);
+  if (native) {
+    const profile = resolveAppGenerationProfile(app);
     return {
-      dev: 'ultramodern dev',
-      build: 'ultramodern build',
-      serve: 'ultramodern serve',
-      ...(resolveAppGenerationProfile(app)?.capabilities.workers === true
+      dev: plan.dev,
+      build: plan.build,
+      'node:build': plan.nodeBuild,
+      serve: plan.serve,
+      ...(profile?.capabilities.workers === true
         ? {
-            'cloudflare:build':
-              'ultramodern build --deploy-target cloudflare && ultramodern deploy --skip-build --deploy-target cloudflare',
-            'cloudflare:deploy':
-              'pnpm run cloudflare:build && wrangler deploy --config .output/wrangler.json',
-            'cloudflare:preview': `pnpm run cloudflare:build && wrangler dev --port ${app.port} --config .output/wrangler.json`,
+            'cloudflare:build': plan.cloudflareBuild,
+            'cloudflare:deploy': plan.cloudflareDeploy,
+            'cloudflare:preview': plan.cloudflarePreview,
           }
         : {}),
-      typecheck:
-        resolveAppGenerationProfile(app)?.typecheckCommand ??
-        createStrictTsgoTypecheckCommand(app.directory),
+      typecheck: profile?.typecheckCommand ?? plan.typecheck,
     };
   }
-  const plan = createWorkspaceAppScriptPlan(app);
 
   return Object.fromEntries(
     Object.entries(workspaceAppPackageScriptNames).map(

@@ -200,6 +200,7 @@ function appDevDependencies(
               name !== '@types/react-dom' &&
               name !== 'zephyr-rspack-plugin' &&
               (name !== 'wrangler' ||
+                renderer === 'none' ||
                 generationProfile?.capabilities.workers === true),
           ),
         );
@@ -282,7 +283,9 @@ export function createRootPackageJson(
   if (hasNativeAppGeneration(renderer)) {
     const apps = [primaryShell, ...additionalShells, ...remotes];
     const workerApps = apps.filter(
-      app => resolveAppGenerationProfile(app)?.capabilities.workers,
+      app =>
+        app.renderer === 'none' ||
+        resolveAppGenerationProfile(app)?.capabilities.workers,
     );
     const workerFilters = workerApps
       .map(app => `--filter ${packageName(scope, app.packageSuffix)}`)
@@ -294,7 +297,7 @@ export function createRootPackageJson(
     const rootDevDependencies = Object.fromEntries(
       Object.entries(ULTRAMODERN_PACKAGE_PINS.rootDevDependencies).filter(
         ([name]) =>
-          (name !== 'wrangler' || workerApps.length > 0) &&
+          (name !== 'wrangler' || workerApps.includes(primaryShell)) &&
           name !== 'zephyr-agent' &&
           name !== 'miniflare',
       ),
@@ -304,6 +307,9 @@ export function createRootPackageJson(
       typescript: ULTRAMODERN_PACKAGE_PINS.appDevDependencies.typescript,
       [ULTRAMODERN_CREATE_PACKAGE]: frameworkRequest(packageSource),
       '@modern-js/ultramodern-app-tools': frameworkRequest(packageSource),
+      // The verifier resolves from the root, including for a headless Worker
+      // added later to a workspace whose UI renderer is Node-only.
+      '@modern-js/app-tools-extensions': frameworkRequest(packageSource),
       '@modern-js/code-tools': frameworkRequest(packageSource),
       ...rootSupportDependencies(packageSource),
     };
@@ -325,6 +331,8 @@ export function createRootPackageJson(
         dev: `pnpm --parallel ${apps.map(app => `--filter ${packageName(scope, app.packageSuffix)}`).join(' ')} dev`,
         'dev:shell': `pnpm --filter ${packageName(scope, primaryShell.packageSuffix)} dev`,
         build: 'pnpm -r --filter "./apps/*" --filter "./verticals/*" run build',
+        'node:build':
+          'pnpm -r --filter "./apps/*" --filter "./verticals/*" run node:build',
         ...(workerApps.length > 0
           ? {
               'cloudflare:build': `pnpm -r ${workerFilters} run cloudflare:build`,

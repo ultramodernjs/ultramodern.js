@@ -65,6 +65,19 @@ test('resolved renderer identity binds topology and development backend executio
     );
     assert.deepEqual(overlay.serverExecution.catalog.deliveryUnit, expected);
     assert.deepEqual(overlay.serverExecution.catalog.node.expected, expected);
+    for (const execution of [
+      catalog.backendFederation.executionSurfaces,
+      overlay.serverExecution.catalog,
+    ]) {
+      assert.deepEqual(execution.cloudflare.ssr, {
+        workerEntry: '.output/cloudflare/server/index.mjs',
+        workerManifest: '.output/cloudflare/server/modern-worker-manifest.json',
+        effectBffBundle: '.output/cloudflare/worker/__modern_bff_effect.js',
+        routeManifest: '.output/cloudflare/server/route.json',
+        ssrBundle: '.output/cloudflare/worker/index.js',
+        assetsBinding: 'ASSETS',
+      });
+    }
     const context = {
       workspaceRoot: workspaceDir,
       invocationCwd: workspaceDir,

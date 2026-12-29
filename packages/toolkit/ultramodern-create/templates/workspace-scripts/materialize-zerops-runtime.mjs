@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { parse } from '@babel/parser';
+import { resolveDeployOutputDirectory } from '@modern-js/app-tools-extensions/deploy-output/target';
 import { yaml } from '@modern-js/utils';
 import { execaSync } from '@modern-js/utils/execa';
 import { transformSync } from 'esbuild';
@@ -131,6 +132,7 @@ const sourceSnapshotSkipSegments = new Set([
   '.output',
   '.zerops',
   'dist',
+  'dist-cloudflare',
   'node_modules',
   'repos',
 ]);
@@ -223,7 +225,7 @@ if (requestedRuntimeDir !== undefined) {
 }
 
 const appRoot = path.resolve(workspaceRoot, packageDir);
-const appOutputDir = path.join(appRoot, '.output');
+const appOutputDir = resolveDeployOutputDirectory(appRoot, 'node');
 const runtimeDir = requestedRuntimeDir !== undefined
   ? path.resolve(workspaceRoot, requestedRuntimeDir)
   : path.join(workspaceRoot, '.zerops/runtime', appId);
@@ -259,7 +261,7 @@ if (readJson(path.join(appRoot, 'package.json')).name !== packageName) {
 if (!finalizeOnly) {
   const sourceSnapshot = snapshotWorkspaceSourceFiles();
   try {
-    run('pnpm', ['--filter', packageName, 'run', 'deploy', '--skip-build']);
+    run('pnpm', ['--filter', packageName, 'run', 'node:build']);
   } finally {
     restoreWorkspaceSourceFiles(sourceSnapshot);
   }
@@ -641,7 +643,8 @@ function copyWorkspacePackage(packageName, workspacePackages) {
   fs.rmSync(targetDirectory, { force: true, recursive: true });
   fs.mkdirSync(path.dirname(targetDirectory), { recursive: true });
   fs.cpSync(sourceDirectory, targetDirectory, {
-    filter: (sourcePath) => !sourcePath.includes(`${path.sep}node_modules`),
+    filter: (sourcePath) =>
+      !['node_modules', '.output', 'dist-cloudflare'].includes(path.basename(sourcePath)),
     recursive: true,
   });
   makeWorkspacePackageRuntimeSafe(targetDirectory);

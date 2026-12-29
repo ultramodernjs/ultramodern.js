@@ -90,6 +90,11 @@ test('discovers Module Federation configs from generated metadata and app-root f
   const workspaceRoot = createWorkspace({
     'apps/contract-remote/module-federation.config.ts': mfConfig(),
     'apps/scanned-remote/module-federation.config.ts': mfConfig(),
+    'apps/scanned-remote/dist-cloudflare/module-federation.config.ts':
+      mfConfig(),
+    'apps/scanned-remote/.output/node/module-federation.config.ts': mfConfig(),
+    'apps/scanned-remote/.output/cloudflare/module-federation.config.ts':
+      mfConfig(),
   });
   writeJson(workspaceRoot, 'topology/reference-topology.json', {
     shell: {

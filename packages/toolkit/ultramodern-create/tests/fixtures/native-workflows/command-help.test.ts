@@ -32,10 +32,14 @@ test('documented acceptance does not duplicate API and contract checks', () => {
     false,
   );
   const app = createWorkspaceAppPackageScripts(shellApp);
+  assert.deepEqual(commands.localBuild, ['pnpm', 'build']);
+  assert.deepEqual(commands.nodeBuild, ['pnpm', 'node:build']);
+  assert.match(scripts.build!, /run build && pnpm mf:types/u);
+  assert.match(scripts['node:build']!, /run node:build && pnpm mf:types/u);
   assert.equal(app.serve, 'ultramodern serve');
   assert.equal(
     app['cloudflare:preview'],
-    'pnpm run cloudflare:build && wrangler dev --config .output/wrangler.json',
+    'pnpm run cloudflare:build && wrangler dev --config .output/cloudflare/wrangler.json',
   );
 });
 

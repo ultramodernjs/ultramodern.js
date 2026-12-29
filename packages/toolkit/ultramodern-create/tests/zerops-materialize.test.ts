@@ -51,7 +51,7 @@ function writeExecutable(filePath: string, source: string) {
   );
 }
 
-test('Zerops runtime materializer executes deploy, assembles runtime output, and vendors workspace deps', async () => {
+test('Zerops stages a strict Node build and vendors only its runtime and workspace deps', async () => {
   const tempRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'um-zerops-materialize-'),
   );
@@ -60,7 +60,10 @@ test('Zerops runtime materializer executes deploy, assembles runtime output, and
     const workspaceRoot = path.join(tempRoot, 'workspace');
     const fakeBinDir = path.join(tempRoot, 'bin');
     const recordDir = path.join(tempRoot, 'records');
-    const appOutputDir = path.join(workspaceRoot, 'verticals/catalog/.output');
+    const appOutputDir = path.join(
+      workspaceRoot,
+      'verticals/catalog/.output/node',
+    );
     const modernVersion = '3.2.0-ultramodern.108';
 
     fs.mkdirSync(fakeBinDir, { recursive: true });
@@ -88,7 +91,8 @@ test('Zerops runtime materializer executes deploy, assembles runtime output, and
       name: '@acme/catalog',
       private: true,
       scripts: {
-        deploy: 'modern deploy',
+        'node:build':
+          'ultramodern build --deploy-target node && ultramodern deploy --skip-build --deploy-target node',
       },
     });
     writeText(
@@ -96,6 +100,8 @@ test('Zerops runtime materializer executes deploy, assembles runtime output, and
       "console.log('catalog runtime');\n",
     );
     writeText(path.join(appOutputDir, 'public/asset.txt'), 'static asset\n');
+    writeText(path.join(appOutputDir, '../cloudflare/wrangler.json'), '{}');
+    writeText(path.join(appOutputDir, '../ghPages/index.html'), 'pages');
     writeJson(path.join(appOutputDir, 'package.json'), {
       dependencies: {
         '@acme/shared': 'workspace:*',
@@ -146,6 +152,13 @@ test('Zerops runtime materializer executes deploy, assembles runtime output, and
     writeText(
       path.join(workspaceRoot, 'apps/optional/src/optional.ts'),
       "export const optionalValue: string = 'optional';\n",
+    );
+    writeText(
+      path.join(
+        workspaceRoot,
+        'apps/optional/.output/cloudflare/wrangler.json',
+      ),
+      '{}',
     );
 
     writeExecutable(
@@ -251,13 +264,19 @@ fs.writeFileSync(
       '--filter',
       '@acme/catalog',
       'run',
-      'deploy',
-      '--skip-build',
+      'node:build',
     ]);
     assert.equal(pnpmRecord.cwd, workspaceRealPath);
     assert.equal(pnpmRecord.env.MODERNJS_DEPLOY, 'node');
 
     const runtimeRoot = path.join(workspaceRoot, '.zerops/runtime/catalog');
+    for (const relative of [
+      'cloudflare',
+      'ghPages',
+      'node_modules/@acme/optional/.output',
+    ]) {
+      assert.equal(fs.existsSync(path.join(runtimeRoot, relative)), false);
+    }
     assert.equal(
       execFileSync('npm', ['run', 'serve', '--silent'], {
         cwd: runtimeRoot,
