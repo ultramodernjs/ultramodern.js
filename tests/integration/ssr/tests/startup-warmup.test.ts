@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { connect } from 'node:net';
 import path from 'node:path';
 import {
@@ -51,9 +52,7 @@ beforeAll(async () => {
   ).toBe(true);
 });
 
-afterAll(async () => {
-  await cleanupBuild?.();
-});
+afterAll(() => cleanupBuild?.());
 
 async function isolatedBuild() {
   const isolated = await createIsolatedTestApp(builtApp, {
@@ -84,9 +83,15 @@ function startServe(appDir: string, port: number) {
   app.stderr.on('data', chunk => {
     output += chunk.toString();
   });
-  const closed = new Promise<number | null>((resolve, reject) => {
-    app.once('error', reject);
-    app.once('close', resolve);
+  const closed = once(app, 'close').then(([code]: unknown[]): number | null => {
+    if (code !== null && typeof code !== 'number') {
+      throw new TypeError('Invalid child process exit code');
+    }
+    return code;
+  });
+  // Observe early failures during polling without replacing the rejected promise.
+  closed.catch(error => {
+    output += String(error);
   });
   return { app, closed, output: () => output };
 }
@@ -98,17 +103,15 @@ async function stopServe(app?: ChildProcess) {
 }
 
 async function isListening(port: number) {
-  return new Promise<boolean>(resolve => {
-    const socket = connect({ host: '127.0.0.1', port });
-    socket.once('connect', () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.once('error', () => {
-      socket.destroy();
-      resolve(false);
-    });
-  });
+  const socket = connect({ host: '127.0.0.1', port });
+  try {
+    await once(socket, 'connect');
+    return true;
+  } catch {
+    return false;
+  } finally {
+    socket.destroy();
+  }
 }
 
 describe('Node production SSR startup warmup', () => {
