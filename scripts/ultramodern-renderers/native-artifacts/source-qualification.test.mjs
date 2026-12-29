@@ -467,7 +467,7 @@ test('runtime pair adapter checks pnpm 12 before calling the owning runtime qual
       },
       {
         execute: () => '11.21.0\n',
-        qualifier: async () => {
+        qualifier: () => {
           calls++;
           assert.fail('must not build');
         },

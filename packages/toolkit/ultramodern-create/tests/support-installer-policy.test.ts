@@ -258,11 +258,11 @@ const nativeRequestModes = [
 // https://github.com/pnpm/pnpm/blob/v12.31.0/pnpm/crates/resolving-deps-resolver/src/resolve_dependency_tree/walk/edge_resolution.rs#L539-L560
 test.each(nativeRequestModes)(
   'pnpm URL override using %s cannot reuse approved root authority',
-  async requestMode => {
+  requestMode => {
     const pin = support.packages['rsbuild-plugin-dts'];
     const selector = `rsbuild-plugin-dts@${pin.version}`;
     assert.equal(Object.hasOwn(policy.overrides, selector), false);
-    await assert.rejects(
+    return assert.rejects(
       () => proveSupportInstallerMechanism(selector, 'url', requestMode),
       error => {
         assert(

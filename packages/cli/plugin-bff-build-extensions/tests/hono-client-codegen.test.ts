@@ -182,23 +182,14 @@ describe('fork Hono client code generation', () => {
       domain: 'https://bff.example.com',
     });
 
-    const previousPort = process.env['PORT'];
-    try {
-      process.env['PORT'] = '4567';
-      const { get } = await executeGeneratedClient(source);
-      expect(get.args[0].port).toBe('4567');
-      expect(get.args[0].domain).toBe('https://bff.example.com');
+    using _env = rstest.stubEnv('PORT', '4567');
+    const { get } = await executeGeneratedClient(source);
+    expect(get.args[0].port).toBe('4567');
+    expect(get.args[0].domain).toBe('https://bff.example.com');
 
-      delete process.env['PORT'];
-      const { get: fallbackGet } = await executeGeneratedClient(source);
-      expect(fallbackGet.args[0].port).toBe(3000);
-    } finally {
-      if (previousPort === undefined) {
-        delete process.env['PORT'];
-      } else {
-        process.env['PORT'] = previousPort;
-      }
-    }
+    using _fallbackEnv = rstest.stubEnv('PORT', undefined);
+    const { get: fallbackGet } = await executeGeneratedClient(source);
+    expect(fallbackGet.args[0].port).toBe(3000);
   });
 
   test('executes generated default, method-named, and custom handlers', async () => {

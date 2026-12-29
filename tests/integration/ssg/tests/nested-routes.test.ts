@@ -66,9 +66,7 @@ describe('test ssg request', () => {
     });
   });
 
-  afterAll(async () => {
-    await killApp(app);
-  });
+  afterAll(() => killApp(app));
 
   test('should visit page correctly', async () => {
     const host = `http://localhost`;
@@ -122,9 +120,7 @@ describe('route-level ssgParams', () => {
     callsFile = join(temporaryDir, 'calls.txt');
   });
 
-  afterAll(async () => {
-    await fs.remove(temporaryDir);
-  });
+  afterAll(() => fs.remove(temporaryDir));
 
   const buildParams = async (scenario: string) => {
     await fs.remove(callsFile);

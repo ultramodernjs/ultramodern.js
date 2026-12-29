@@ -334,9 +334,7 @@ describe('native prerender output', () => {
       path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'um-prerender-'),
     );
   });
-  afterEach(async () => {
-    await fs.rm(distDirectory, { recursive: true, force: true });
-  });
+  afterEach(() => fs.rm(distDirectory, { recursive: true, force: true }));
 
   const [route] = resolvePrerenderRoutes({
     pageRoutes: [pageRoute('index', '/')],

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
@@ -683,10 +684,9 @@ test('acceptance smoke ports stay reserved through build and release for runtime
   const bind = async () => {
     const server = net.createServer();
     try {
-      await new Promise((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(port, '127.0.0.1', () => resolve(undefined));
-      });
+      const listening = once(server, 'listening');
+      server.listen(port, '127.0.0.1');
+      await listening;
     } finally {
       if (server.listening) await new Promise(resolve => server.close(resolve));
     }

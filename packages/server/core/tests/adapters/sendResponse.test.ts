@@ -38,11 +38,7 @@ async function listen(
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: () => {
       if ('closeAllConnections' in server) server.closeAllConnections();
-      return new Promise<void>((resolve, reject) =>
-        server.close(error =>
-          error !== undefined ? reject(error) : resolve(),
-        ),
-      );
+      return server[Symbol.asyncDispose]();
     },
   };
 }

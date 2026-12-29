@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import initializePlugin from '../../src/plugins/initialize';
@@ -106,19 +108,17 @@ describe('initialize plugin: default lazyCompilation', () => {
 
 describe('initialize plugin: programmatic dev port', () => {
   it('does not select another port from appContext.command alone', async () => {
-    const previousModernArgv = process.env['MODERN_ARGV'];
-    const previousNodeEnv = process.env['NODE_ENV'];
-    process.env['MODERN_ARGV'] = 'node rstest test';
-    process.env['NODE_ENV'] = 'development';
     const occupiedServer = createServer();
-    await new Promise<void>(resolve => {
-      occupiedServer.listen(0, '0.0.0.0', resolve);
-    });
-    const address = occupiedServer.address();
-    const occupiedPort =
-      typeof address === 'object' && address !== null ? address.port : 0;
-
+    const listening = once(occupiedServer, 'listening');
+    occupiedServer.listen(0, '0.0.0.0');
+    await listening;
     try {
+      const address = occupiedServer.address();
+      assert(address !== null && typeof address !== 'string');
+      const occupiedPort = address.port;
+      using _env = rstest
+        .stubEnv('MODERN_ARGV', 'node rstest test')
+        .stubEnv('NODE_ENV', 'development');
       const captured = setupPlugin(
         {},
         { appDirectory: '/tmp/app', command: 'dev' },
@@ -132,25 +132,7 @@ describe('initialize plugin: programmatic dev port', () => {
 
       expect(captured.updatedContext?.['port']).toBe(occupiedPort);
     } finally {
-      await new Promise<void>((resolve, reject) => {
-        occupiedServer.close(error => {
-          if (error !== undefined) {
-            reject(error);
-          } else {
-            resolve();
-          }
-        });
-      });
-      if (previousModernArgv === undefined) {
-        delete process.env['MODERN_ARGV'];
-      } else {
-        process.env['MODERN_ARGV'] = previousModernArgv;
-      }
-      if (previousNodeEnv === undefined) {
-        delete process.env['NODE_ENV'];
-      } else {
-        process.env['NODE_ENV'] = previousNodeEnv;
-      }
+      await occupiedServer[Symbol.asyncDispose]();
     }
   });
 });

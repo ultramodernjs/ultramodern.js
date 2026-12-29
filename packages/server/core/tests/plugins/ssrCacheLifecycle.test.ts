@@ -95,9 +95,7 @@ function requestStream(url: string, protocol: 'http' | 'http2') {
 
 async function close(server: Server | Http2Server) {
   if ('closeAllConnections' in server) server.closeAllConnections();
-  await new Promise<void>((resolve, reject) =>
-    server.close(error => (error !== undefined ? reject(error) : resolve())),
-  );
+  await server[Symbol.asyncDispose]();
 }
 
 it('finishes stale cache revalidation after the HTTP response closes', async () => {

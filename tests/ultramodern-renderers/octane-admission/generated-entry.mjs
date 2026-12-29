@@ -823,13 +823,8 @@ if (workerProbe === undefined || workerProbe === '') {
       ),
       Promise.resolve().then(() => {
         if (server === undefined) return;
-        const closingServer = server;
-        closingServer.closeAllConnections();
-        return new Promise((resolve, reject) =>
-          closingServer.close(error =>
-            error != null ? reject(error) : resolve(undefined),
-          ),
-        );
+        server.closeAllConnections();
+        return server[Symbol.asyncDispose]();
       }),
       ...buildResults.map(result =>
         Promise.resolve().then(() => result.close()),

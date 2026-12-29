@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -387,10 +388,7 @@ try {
   const controller = spawn(process.execPath, [controllerScript], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const completion = new Promise((resolve, reject) => {
-    controller.once('error', reject);
-    controller.once('close', resolve);
-  });
+  const completion = once(controller, 'close');
   t.after(() => {
     if (controller.exitCode === null) controller.kill('SIGKILL');
   });

@@ -31,9 +31,7 @@ describe('FileReader#cache', () => {
     // touch
     await writeTmpFile('');
   });
-  afterEach(async () => {
-    await FSModule.rm(tmpFile);
-  });
+  afterEach(() => FSModule.rm(tmpFile));
 
   it('should read cached content first', async () => {
     await expect(writeReadTmpFile('foo')).resolves.toBe('foo');

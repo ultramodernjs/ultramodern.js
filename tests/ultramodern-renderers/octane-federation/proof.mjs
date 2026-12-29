@@ -289,7 +289,7 @@ async function freePort() {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
-  await new Promise(resolve => server.close(resolve));
+  await server[Symbol.asyncDispose]();
   assert.ok(address !== null && typeof address !== 'string');
   return address.port;
 }

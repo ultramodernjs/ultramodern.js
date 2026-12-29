@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { wait } from '@modern-js/utils/universal';
 import baseConfig from './modern.config';
 
 const base = baseConfig as {
@@ -26,7 +27,7 @@ const generateModulePlugin = () => ({
   name: 'test-generate-module',
   setup(api: { onBeforeBuild: (fn: () => Promise<void>) => void }) {
     api.onBeforeBuild(async () => {
-      await new Promise(resolve => setTimeout(resolve, 3000));
+      await wait(3000);
       fs.mkdirSync(path.dirname(generatedModule), { recursive: true });
       fs.writeFileSync(
         generatedModule,

@@ -98,9 +98,7 @@ beforeAll(async () => {
   await server.init();
 });
 
-afterAll(async () => {
-  await server.dispose();
-});
+afterAll(() => server.dispose());
 
 async function load(path: string, routeId: string, method = 'GET') {
   const url = new URL(path, 'https://example.test');

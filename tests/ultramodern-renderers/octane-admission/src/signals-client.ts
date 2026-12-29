@@ -2,11 +2,11 @@ import { hydrateRoot } from 'octane';
 import { bootstrapStreamedSignalHydration } from 'octane/hydration/streamed-signals';
 
 const container = document.querySelector<HTMLElement>('#app');
-const identityElement = document.getElementById('signal-identity');
-if (!container || !identityElement?.textContent)
+const identityText = document.getElementById('signal-identity')?.textContent;
+if (container === null || identityText === undefined || identityText === '')
   throw new Error('Missing native signal identity');
 const identity: { buildId: string; documentId: string; url: string } =
-  JSON.parse(identityElement.textContent);
+  JSON.parse(identityText);
 const bridge = bootstrapStreamedSignalHydration(identity);
 
 async function hydrate() {

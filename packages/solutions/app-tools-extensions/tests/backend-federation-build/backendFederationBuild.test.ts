@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -514,13 +515,9 @@ export const backendFederationContract = {};
         );
         response.end(await fs.readFile(path.join(distDirectory, fileName)));
       });
-      await new Promise<void>((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(0, '127.0.0.1', () => {
-          server.off('error', reject);
-          resolve();
-        });
-      });
+      const listening = once(server, 'listening');
+      server.listen(0, '127.0.0.1');
+      await listening;
 
       try {
         const address = server.address();
@@ -692,11 +689,7 @@ export default runtime;
         }
       } finally {
         server.closeAllConnections();
-        await new Promise<void>((resolve, reject) => {
-          server.close(error =>
-            error !== undefined ? reject(error) : resolve(),
-          );
-        });
+        await server[Symbol.asyncDispose]();
       }
     },
   );
@@ -863,13 +856,9 @@ export default runtime;
       );
       response.end(await fs.readFile(path.join(distDirectory, fileName)));
     });
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => {
-        server.off('error', reject);
-        resolve();
-      });
-    });
+    const listening = once(server, 'listening');
+    server.listen(0, '127.0.0.1');
+    await listening;
 
     try {
       const address = server.address();
@@ -947,11 +936,7 @@ export { api as nativeApi, runtime as nativeRuntime };
       ]);
     } finally {
       server.closeAllConnections();
-      await new Promise<void>((resolve, reject) => {
-        server.close(error =>
-          error !== undefined ? reject(error) : resolve(),
-        );
-      });
+      await server[Symbol.asyncDispose]();
     }
   });
 

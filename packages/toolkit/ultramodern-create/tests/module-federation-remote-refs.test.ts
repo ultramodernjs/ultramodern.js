@@ -10,6 +10,7 @@ import {
   inspectModuleFederationConfigSource,
   resolveBrowserFederationDemand,
 } from '@modern-js/app-tools-extensions/module-federation-config';
+import { rs } from '@rstest/core';
 import { transformSync } from 'esbuild';
 import {
   addUltramodernVertical,
@@ -65,26 +66,18 @@ function evaluateGeneratedRemoteManifestUrl(
     'VERTICAL_CATALOG_PORT',
     'ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN',
   ]);
-  const previous = new Map([...names].map(name => [name, process.env[name]]));
-  try {
-    for (const name of names) {
-      if (env[name] === undefined) delete process.env[name];
-      else process.env[name] = env[name];
-    }
-    vm.runInNewContext(executableHelpers, {
-      module,
-      exports: module.exports,
-      require(specifier: string) {
-        assert.equal(specifier, '@modern-js/app-tools-extensions/config');
-        return { createRemoteManifestUrl };
-      },
-    });
-  } finally {
-    for (const [name, value] of previous) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
+  using environment = new DisposableStack();
+  for (const name of names) {
+    environment.use(rs.stubEnv(name, env[name]));
   }
+  vm.runInNewContext(executableHelpers, {
+    module,
+    exports: module.exports,
+    require(specifier: string) {
+      assert.equal(specifier, '@modern-js/app-tools-extensions/config');
+      return { createRemoteManifestUrl };
+    },
+  });
 
   return module.exports;
 }

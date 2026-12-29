@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import type {
   DataOutcome,
   FileSystemRouteIR,
@@ -23,7 +24,7 @@ export const identity: RendererIdentity = {
 
 function deferredErrorMessage(error: unknown): string {
   if (
-    error &&
+    error !== null &&
     typeof error === 'object' &&
     'message' in error &&
     typeof error.message === 'string'
@@ -42,10 +43,10 @@ export function createDeferredRouter(
     const data = useLoaderData({ strict: false });
     const value = createMemo(async () => {
       const record: unknown = data();
-      if (!record || typeof record !== 'object' || !('later' in record))
+      if (record === null || typeof record !== 'object' || !('later' in record))
         throw new Error('Expected a managed deferred loader record');
       const result: unknown = await record.later;
-      if (!result || typeof result !== 'object' || !('text' in result))
+      if (result === null || typeof result !== 'object' || !('text' in result))
         throw new Error('Expected a public deferred result');
       if (typeof result.text !== 'string')
         throw new Error('Expected public deferred text');
@@ -94,9 +95,13 @@ export function createDeferredRouter(
       },
     },
     {
-      request: session?.request,
-      session,
-      context: session?.platform.bindings,
+      ...(session === undefined
+        ? {}
+        : {
+            request: session.request,
+            session,
+            context: session.platform.bindings,
+          }),
       loadRoute: async (): Promise<DataOutcome> => {
         counters.loader++;
         return {

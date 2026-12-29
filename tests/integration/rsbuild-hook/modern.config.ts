@@ -11,21 +11,21 @@ const MyPlugin = (): CliPlugin<AppTools> => ({
     api.config(() => ({
       tools: {
         rspack: () => {
-          console.log('tools.rspack');
+          process.stdout.write('tools.rspack\n');
         },
         bundlerChain: () => {
-          console.log('tools.bundlerChain');
+          process.stdout.write('tools.bundlerChain\n');
         },
       },
     }));
-    api.modifyBundlerChain(async (_chain, _utils) => {
-      console.log('modifyBundlerChain');
+    api.modifyBundlerChain((_chain, _utils) => {
+      process.stdout.write('modifyBundlerChain\n');
     });
-    api.modifyRsbuildConfig(async (_config, _utils) => {
-      console.log('modifyRsbuildConfig');
+    api.modifyRsbuildConfig((_config, _utils) => {
+      process.stdout.write('modifyRsbuildConfig\n');
     });
-    api.modifyRspackConfig(async (_config, _utils) => {
-      console.log('modifyRspackConfig');
+    api.modifyRspackConfig((_config, _utils) => {
+      process.stdout.write('modifyRspackConfig\n');
     });
   },
 });

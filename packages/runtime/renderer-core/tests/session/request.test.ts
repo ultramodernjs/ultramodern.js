@@ -245,24 +245,31 @@ describe('request response and body ownership', () => {
   test('completes without waiting on a response stream that never finishes cancelling', async () => {
     const session = createSession();
     session.resolveResponse(policy());
+    const cancellation = Promise.withResolvers<void>();
     let cancelled = false;
-    const response = session.respond(
-      new ReadableStream<Uint8Array>(
-        {
-          cancel() {
-            cancelled = true;
-            return new Promise<void>(() => {});
-          },
+    const source = new ReadableStream<Uint8Array>(
+      {
+        cancel() {
+          cancelled = true;
+          return cancellation.promise;
         },
-        { highWaterMark: 0 },
-      ),
+      },
+      { highWaterMark: 0 },
     );
+    const response = session.respond(source);
     const reading = response.text();
     session.abort(new Error('client went away'));
     const completion = await session.completion;
     expect(completion.state).toBe('aborted');
     expect(cancelled).toBe(true);
     await expect(reading).rejects.toThrow('client went away');
+    expect(source.locked).toBe(true);
+    expect(Object.isFrozen(completion.cleanupErrors)).toBe(true);
+    expect(completion.cleanupErrors).toEqual([]);
+
+    cancellation.reject(new Error('late cancellation failure'));
+    await expect.poll(() => source.locked).toBe(false);
+    expect(completion.cleanupErrors).toEqual([]);
   });
 
   test('attempts every disposer in reverse order after a pre-shell failure', async () => {

@@ -1,4 +1,8 @@
 const compiler = require('@solidjs/compiler');
+/**
+ * @this {Pick<import('@rsbuild/core').Rspack.LoaderContext<{ server: boolean, refresh: boolean }>, 'getOptions' | 'resourcePath'>}
+ * @param {string} source
+ */
 module.exports = function (source) {
   const { server, refresh } = this.getOptions();
   const filename = this.resourcePath;

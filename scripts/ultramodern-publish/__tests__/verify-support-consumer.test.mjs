@@ -405,17 +405,6 @@ test('the complete cohort or dev-only tools do not force public Redis/rstest pee
     ],
   );
 });
-test('correct bytes in a private duplicate still reject physical peer mismatch', async () => {
-  const f = fixture();
-  const owner = f.framework('@synthetic/renderer', {
-    [R]: routerVersion,
-  });
-  unpack(
-    fileBytes(f.payloads, p.assetFilename(R, routerVersion)),
-    path.join(owner, 'node_modules', R),
-  );
-  await assert.rejects(verifySupportConsumer(f), /wrong physical peer/);
-});
 /** @type {Array<[string, (subject: ReturnType<typeof fixture> & {selectedPackages?: string[]}) => void, RegExp]>} */
 const rejectionCases = [
   [
@@ -547,46 +536,118 @@ const rejectionCases = [
     },
     /canonical request/,
   ],
+  [
+    'a private peer duplicate even with correct bytes',
+    f => {
+      const owner = f.framework('@synthetic/renderer', {
+        [R]: routerVersion,
+      });
+      unpack(
+        fileBytes(f.payloads, p.assetFilename(R, routerVersion)),
+        path.join(owner, 'node_modules', R),
+      );
+    },
+    /wrong physical peer/,
+  ],
+  [
+    'matching installed and re-sealed release bytes that differ from canonical tar',
+    g => {
+      const filename = p.assetFilename(R, routerVersion);
+      const archive = inspectSupportTarball(fileBytes(g.payloads, filename));
+      const files = new Map(
+        archive.files.map(file => [
+          file.path,
+          {
+            bytes: fileBytes(archive.fileContents, file.path),
+            mode: file.mode,
+          },
+        ]),
+      );
+      files.set('extra.js', { bytes: Buffer.from('evil'), mode: 0o644 });
+      const bytes = packFiles(files);
+      g.payloads.set(filename, bytes);
+      assert(R in g.manifest.packages);
+      const runtimePackage = g.manifest.packages[R];
+      assert(
+        runtimePackage !== null &&
+          typeof runtimePackage === 'object' &&
+          'integrity' in runtimePackage,
+      );
+      runtimePackage.integrity = p.integrity(bytes);
+      g.seal();
+      g.rootManifest.ultramodern.supportArtifacts = g.descriptor;
+      g.save();
+      unpack(bytes, path.join(g.root, 'node_modules', R));
+    },
+    /tar bytes mismatch/,
+  ],
+  [
+    'catalog resolution instead of an exact direct support request',
+    f => {
+      f.rootManifest.devDependencies[R] = 'catalog:';
+      f.save();
+      fs.writeFileSync(
+        path.join(f.root, 'pnpm-workspace.yaml'),
+        `catalog:\n  '${R}': ${required(f.descriptor.packages[R]).request}\n`,
+      );
+    },
+    /differs from support request/,
+  ],
+  [
+    'a private support alias',
+    f => {
+      f.rootManifest.dependencies = {
+        'private-router': `npm:${R}@${routerVersion}`,
+      };
+      fs.symlinkSync(
+        path.join(f.root, 'node_modules', R),
+        path.join(f.root, 'node_modules/private-router'),
+      );
+      f.save();
+    },
+    /private support correction alias/,
+  ],
+  [
+    'orphan peer metadata',
+    g => {
+      g.framework(
+        '@synthetic/bff',
+        {},
+        {
+          peerDependenciesMeta: { '@effect/opentelemetry': { optional: true } },
+        },
+      );
+    },
+    /wrong framework peer/,
+  ],
+  [
+    'public entries outside the resolved physical package',
+    f => {
+      const owner = upstreamOwner(f, {
+        name: 'escaping-package',
+        version: '1.0.0',
+        main: '../foreign-entry.cjs',
+      });
+      fs.writeFileSync(
+        path.join(owner, '../foreign-entry.cjs'),
+        'throw new Error("FOREIGN RUNTIME EXECUTED");',
+      );
+    },
+    /Resolved entry escapes owning package/u,
+  ],
 ];
 for (const [label, mutate, pattern] of rejectionCases)
-  test(`rejects ${label}`, async () => {
+  test(`rejects ${label}`, () => {
     const f = fixture();
     mutate(f);
-    await assert.rejects(verifySupportConsumer(f), pattern);
+    return assert.rejects(verifySupportConsumer(f), pattern);
   });
-test('explicit selected names cannot skip another actual direct support input', async () => {
+test('explicit selected names cannot skip another actual direct support input', () => {
   const f = fixture([R, '@rstest/core']);
-  await assert.rejects(
+  return assert.rejects(
     verifySupportConsumer({ ...f, selectedPackages: [R] }),
     /omit actual direct/,
   );
-});
-test('matching installed and re-sealed release bytes cannot bypass canonical tar verification', async () => {
-  const g = fixture();
-  const filename = p.assetFilename(R, routerVersion);
-  const archive = inspectSupportTarball(fileBytes(g.payloads, filename));
-  const files = new Map(
-    archive.files.map(file => [
-      file.path,
-      { bytes: fileBytes(archive.fileContents, file.path), mode: file.mode },
-    ]),
-  );
-  files.set('extra.js', { bytes: Buffer.from('evil'), mode: 0o644 });
-  const bytes = packFiles(files);
-  g.payloads.set(filename, bytes);
-  assert(R in g.manifest.packages);
-  const runtimePackage = g.manifest.packages[R];
-  assert(
-    runtimePackage !== null &&
-      typeof runtimePackage === 'object' &&
-      'integrity' in runtimePackage,
-  );
-  runtimePackage.integrity = p.integrity(bytes);
-  g.seal();
-  g.rootManifest.ultramodern.supportArtifacts = g.descriptor;
-  g.save();
-  unpack(bytes, path.join(g.root, 'node_modules', R));
-  await assert.rejects(verifySupportConsumer(g), /tar bytes mismatch/);
 });
 test('CLI requires root/descriptor and exposes no policy override/skip', () => {
   assert.deepEqual(
@@ -686,20 +747,7 @@ for (const [request, catalog] of [
     );
   });
 }
-test('catalog resolution cannot replace exact direct support authority', async () => {
-  const f = fixture();
-  f.rootManifest.devDependencies[R] = 'catalog:';
-  f.save();
-  fs.writeFileSync(
-    path.join(f.root, 'pnpm-workspace.yaml'),
-    `catalog:\n  '${R}': ${required(f.descriptor.packages[R]).request}\n`,
-  );
-  await assert.rejects(
-    verifySupportConsumer(f),
-    /differs from support request/,
-  );
-});
-test('workspace catalog changes during transport invalidate the receipt', async () => {
+test('workspace catalog changes during transport invalidate the receipt', () => {
   const f = fixture();
   const target = '@synthetic/renderer';
   f.framework(target, { [R]: routerVersion });
@@ -713,7 +761,7 @@ test('workspace catalog changes during transport invalidate the receipt', async 
     fs.appendFileSync(workspaceFile, '# changed after resolution\n');
     return transport(...args);
   };
-  await assert.rejects(verifySupportConsumer(f), /workspace catalog changed/);
+  return assert.rejects(verifySupportConsumer(f), /workspace catalog changed/);
 });
 test('pnpm-like symlinks resolve to one physical support tree from real owner locations', async () => {
   const f = fixture();
@@ -811,29 +859,7 @@ test('workspace root must host the generator dependency on the required TanStack
     ),
   );
 });
-test('private support aliases and orphan peer metadata reject', async () => {
-  const f = fixture();
-  f.rootManifest.dependencies = {
-    'private-router': `npm:${R}@${routerVersion}`,
-  };
-  fs.symlinkSync(
-    path.join(f.root, 'node_modules', R),
-    path.join(f.root, 'node_modules/private-router'),
-  );
-  f.save();
-  await assert.rejects(
-    verifySupportConsumer(f),
-    /private support correction alias/,
-  );
-  const g = fixture();
-  g.framework(
-    '@synthetic/bff',
-    {},
-    { peerDependenciesMeta: { '@effect/opentelemetry': { optional: true } } },
-  );
-  await assert.rejects(verifySupportConsumer(g), /wrong framework peer/);
-});
-test('actual owner manifest changes during transport invalidate the receipt', async () => {
+test('actual owner manifest changes during transport invalidate the receipt', () => {
   const f = fixture();
   const owner = f.framework('@synthetic/renderer', {
     [R]: routerVersion,
@@ -845,7 +871,7 @@ test('actual owner manifest changes during transport invalidate the receipt', as
       fs.appendFileSync(path.join(owner, 'package.json'), ' ');
     return response;
   };
-  await assert.rejects(verifySupportConsumer(f), /owner manifest changed/);
+  return assert.rejects(verifySupportConsumer(f), /owner manifest changed/);
 });
 test('the default GitHub reader rejects a successful run from a different source', async () => {
   const f = fixture();
@@ -1269,22 +1295,6 @@ test('nested named private package scopes do not replace the installed package o
   const receipt = await verifySupportConsumer(f);
   assert(
     receipt.resolutions.some(item => item.owner === owner && item.name === R),
-  );
-});
-test('public entries outside the resolved physical package remain rejected', async () => {
-  const f = fixture();
-  const owner = upstreamOwner(f, {
-    name: 'escaping-package',
-    version: '1.0.0',
-    main: '../foreign-entry.cjs',
-  });
-  fs.writeFileSync(
-    path.join(owner, '../foreign-entry.cjs'),
-    'throw new Error("FOREIGN RUNTIME EXECUTED");',
-  );
-  await assert.rejects(
-    verifySupportConsumer(f),
-    /Resolved entry escapes owning package/u,
   );
 });
 test('actual upstream @tanstack/react-router-ssr-query manifest: admitting router range and foreign dev edge require no fork descriptor', async () => {

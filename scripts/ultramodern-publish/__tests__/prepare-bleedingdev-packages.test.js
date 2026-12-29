@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { sleep } = require('../../lib/process-kit.js');
 const { packFixture } = require('./support/pack-fixture');
 
 const repoRoot = path.resolve(__dirname, '../../..');
@@ -1102,10 +1103,7 @@ const recordUploads = (behaviour = {}) => {
     inFlight.add(artifact.targetName);
     maxInFlight = Math.max(maxInFlight, inFlight.size);
     try {
-      await (
-        behaviour[artifact.targetName] ??
-        (() => new Promise(resolve => setTimeout(resolve, 5)))
-      )();
+      await (behaviour[artifact.targetName] ?? (() => sleep(5)))();
     } catch (error) {
       events.push(['fail', artifact.targetName]);
       throw error;
@@ -1170,7 +1168,7 @@ test('the cohort uploads each member once npm accepted its dependencies, at most
       // Every plugin that does not depend on utils finishes while it is held.
       const independent = members.filter(name => !chain.includes(name));
       while (!independent.every(name => uploads.indexOf('end', name) !== -1)) {
-        await new Promise(resolve => setTimeout(resolve, 1));
+        await sleep(1);
       }
       // runtime and plugin-a wait for utils; nothing waits for a level.
       assert.equal(uploads.indexOf('start', runtimeTarget), -1);
@@ -1237,13 +1235,13 @@ test('a failed upload leaves no consumer of it on npm: nothing starts after it, 
       { ...absentRegistry, publishPackage: uploads.publishPackage },
     );
     while (uploads.started().length < 8) {
-      await new Promise(resolve => setTimeout(resolve, 1));
+      await sleep(1);
     }
     const inFlight = uploads.started();
     assert.ok(inFlight.includes(utilsTarget));
     assert.ok(!inFlight.includes(runtimeTarget));
     failingUtils.fail(new Error('fixture: npm publish failed for utils'));
-    await new Promise(resolve => setTimeout(resolve, 5));
+    await sleep(5);
     held.open();
     await assert.rejects(published, /fixture: npm publish failed for utils/u);
 
@@ -1310,7 +1308,7 @@ test('a rerun after a failed upload reuses what npm accepted and uploads only th
         ...registry,
         publishPackage: async artifact => {
           first.push(artifact.targetName);
-          await new Promise(resolve => setTimeout(resolve, 5));
+          await sleep(5);
           if (artifact.targetName === failing) {
             throw new Error('fixture: npm publish failed for plugin-c');
           }

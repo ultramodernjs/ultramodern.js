@@ -1,6 +1,10 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
-import { isStringLiteralLikeNode } from 'tsrs/ast';
+import {
+  getLeadingCommentRanges,
+  isStringLiteralLikeNode,
+  SyntaxKind,
+} from 'tsrs/ast';
 import { API, type CompilerOptions, JsxEmit } from 'tsrs/sync';
 import template from '../../packages/toolkit/ultramodern-create/templates/tsconfig.base.json' with {
   type: 'json',
@@ -208,6 +212,24 @@ function* ancestors(file: string, base: string) {
     yield folder;
 }
 
+// A loose fixture can select a renderer without a project of its own. Its
+// router declarations augment the same module as the default renderer's.
+// Only an actual leading JSX directive selects a different program; normal
+// imports (including imports across renderers) still follow the full graph.
+function jsxDirective(file: string, defaultRuntime = 'react') {
+  if (!/\.[jt]sx$/iu.test(file)) return;
+  const text = readFileSync(file, 'utf8');
+  let runtime: string | undefined;
+  for (const { kind, pos, end } of getLeadingCommentRanges(text, 0) ?? []) {
+    if (kind !== SyntaxKind.MultiLineCommentTrivia) continue;
+    const directive = /(?:^|\n)\s*\**\s*@jsxImportSource\s+([^\s*]+)/iu.exec(
+      text.slice(pos + 2, end - 2),
+    );
+    if (directive !== null) runtime = directive[1];
+  }
+  return runtime === defaultRuntime ? undefined : runtime;
+}
+
 // An umbrella test config supplies the checking policy, not one application's
 // import map, JSX runtime or global registrations to every sibling application.
 function fixturePrograms(
@@ -243,7 +265,15 @@ function fixturePrograms(
       if (source !== undefined && source !== parsed.options.jsxImportSource)
         separate.add(owner);
       if (separate.has(owner)) continue;
-    } else if (!/\.d\.[cm]?ts$/iu.test(file)) continue;
+    } else if (!/\.d\.[cm]?ts$/iu.test(file)) {
+      const runtime = jsxDirective(file, parsed.options.jsxImportSource);
+      if (runtime !== undefined) {
+        const key = `jsx:${runtime}`;
+        owners.set(file, key);
+        separate.add(key);
+      }
+      continue;
+    }
     const lease = api.createSourceFile(file, readFileSync(file, 'utf8'));
     try {
       const source = lease.sourceFile;
@@ -306,6 +336,12 @@ function fixturePrograms(
   });
   return [...groups].map(([owner, files]) => {
     const app = owner === base ? undefined : fixtures.get(owner);
+    // An automatic runtime selects its own JSX types even without a custom
+    // import source. Bare `preserve` does not select a runtime for the checker.
+    const usesRuntime =
+      app?.jsxImportSource !== undefined ||
+      app?.jsx === JsxEmit.ReactJSX ||
+      app?.jsx === JsxEmit.ReactJSXDev;
     return {
       ...config,
       files,
@@ -313,12 +349,12 @@ function fixturePrograms(
       compilerOptions: {
         ...config.compilerOptions,
         ...(app?.paths === undefined ? {} : { paths: app.paths }),
+        ...(usesRuntime && app?.jsx !== undefined
+          ? { jsx: jsxModes[app.jsx] }
+          : {}),
         ...(app?.jsxImportSource === undefined
           ? {}
-          : {
-              jsxImportSource: app.jsxImportSource,
-              ...(app.jsx === undefined ? {} : { jsx: jsxModes[app.jsx] }),
-            }),
+          : { jsxImportSource: app.jsxImportSource }),
       },
     };
   });
@@ -370,12 +406,18 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
     }
     for (const project of [...projects, ...strict]) {
       if (
-        basename(project.directory) !== 'tests' ||
+        !project.directory.split(/[/\\]/u).includes('tests') ||
         project.config.extends !== './tsconfig.json'
       )
         continue;
       const prefix = `${resolve(project.directory)}${sep}`;
-      if (![...fixtures.keys()].some(path => path.startsWith(prefix))) continue;
+      if (
+        ![...fixtures.keys()].some(path => path.startsWith(prefix)) &&
+        files.groups
+          .get(project.directory)
+          ?.some(file => jsxDirective(file) !== undefined) !== true
+      )
+        continue;
       const programs = fixturePrograms(api, project, fixtures);
       if (programs !== undefined) project.programs = programs;
     }
@@ -412,12 +454,29 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
     const test = roots.some(file =>
       /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\./u.test(file),
     );
+    const ambient = [node, ...(test ? [rstest] : [])];
     const config = {
       compilerOptions,
-      files: [node, ...(test ? [rstest] : []), ...roots],
+      files: [...ambient, ...roots],
       include: [],
     };
-    sweeps.push({ name: `sweep/${owner}`, directory: '.', config, roots });
+    const sweep: Project = {
+      name: `sweep/${owner}`,
+      directory: '.',
+      config,
+      roots,
+    };
+    if (basename(owner) === 'tests') {
+      const groups = Map.groupBy(roots, file =>
+        jsxDirective(file, jsx.jsxImportSource),
+      );
+      if (groups.size > 1)
+        sweep.programs = [...groups.values()].map(files => ({
+          ...config,
+          files: [...ambient, ...files],
+        }));
+    }
+    sweeps.push(sweep);
   }
   return { projects, strict, sweeps };
 }

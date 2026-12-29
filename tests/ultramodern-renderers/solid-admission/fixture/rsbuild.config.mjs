@@ -2,11 +2,13 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@rsbuild/core';
 
 const loader = fileURLToPath(new URL('./solid-loader.cjs', import.meta.url));
+/** @type {import('@rsbuild/core').RsbuildPlugin} */
 const solidPlugin = {
   name: 'ultramodern-solid-admission-compiler',
   setup(api) {
     api.modifyRspackConfig((config, { environment, isProd }) => {
       const server = environment.config.output.target === 'node';
+      config.module.rules ??= [];
       config.resolve.conditionNames = [
         'solid',
         ...(server ? ['node'] : ['browser']),
@@ -24,7 +26,6 @@ const solidPlugin = {
             ),
           ],
         });
-        config.experiments = { ...config.experiments, outputModule: true };
         config.output = {
           ...config.output,
           module: true,
@@ -34,6 +35,7 @@ const solidPlugin = {
           scriptType: 'module',
           library: { type: 'module' },
         };
+        config.optimization ??= {};
         config.optimization.runtimeChunk = { name: 'runtime' };
       }
       config.module.rules.unshift({

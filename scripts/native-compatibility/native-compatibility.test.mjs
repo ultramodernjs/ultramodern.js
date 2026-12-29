@@ -471,10 +471,7 @@ async function runFixturePnpm(args, cwd, env) {
   child.stderr.on('data', chunk => {
     output += chunk;
   });
-  const code = await new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('close', resolve);
-  });
+  const [code] = await once(child, 'close');
   assert.equal(code, 0, `pnpm ${args.join(' ')}\n${output}`);
 }
 

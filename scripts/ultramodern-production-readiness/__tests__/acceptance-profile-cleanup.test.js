@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { pathToFileURL } = require('node:url');
+const { sleep } = require('../../lib/process-kit.js');
 
 const acceptanceProfilePath = path.resolve(
   __dirname,
@@ -76,7 +77,7 @@ async function waitForEmptyDirectory(directory) {
     if (fs.readdirSync(directory).length === 0) {
       return;
     }
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await sleep(50);
   }
   assert.deepEqual(fs.readdirSync(directory), []);
 }

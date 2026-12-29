@@ -450,12 +450,12 @@ test('a failed child command and failed retirement preserve the original failure
   assert.equal(retired, 1);
 });
 
-test('successful retirement retains the exact original command error', async t => {
+test('successful retirement retains the exact original command error', t => {
   const directory = controlDirectory(t);
   const witness = path.join(directory, 'process.json');
   fs.writeFileSync(witness, '{}');
   const original = new Error('original navigation assertion failed');
-  await assert.rejects(
+  return assert.rejects(
     runLocalizedNavigationCommand(
       'control',
       [],

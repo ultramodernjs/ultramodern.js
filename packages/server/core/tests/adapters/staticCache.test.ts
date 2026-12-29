@@ -34,9 +34,7 @@ describe('static file cache headers', () => {
     await fs.outputFile(path.join(pwd, 'root.3f2a1b9c.js'), 'root');
   });
 
-  afterAll(async () => {
-    await fs.remove(pwd);
-  });
+  afterAll(() => fs.remove(pwd));
 
   beforeEach(() => {
     rstest.stubEnv('NODE_ENV', 'production');

@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import nativeDevRefreshRuntimePlugin from '../../src/module-federation/native-dev-refresh-runtime-plugin';
 
@@ -367,23 +368,23 @@ describe('native Node federation development refresh', () => {
     await fixture.host.loadRemote('store/Widget');
     const late = Promise.withResolvers<Response>();
     const nativeFetch = fixture.host.loaderHook.lifecycle.fetch.emit;
-    fixture.host.loaderHook.lifecycle.fetch.emit = async () => late.promise;
+    fixture.host.loaderHook.lifecycle.fetch.emit = () => late.promise;
     await expect(fixture.host.loadRemote('store/Widget')).rejects.toMatchObject(
       { name: 'TimeoutError' },
     );
-    let canceled = false;
-    late.resolve(
-      new Response(
-        new ReadableStream({
-          cancel() {
-            canceled = true;
-          },
-        }),
-        { headers: { [header]: v1 } },
-      ),
+    const cancellation = Promise.withResolvers<void>();
+    const response = new Response(
+      new ReadableStream({
+        cancel() {
+          cancellation.resolve();
+          throw new Error('late body cancellation rejected');
+        },
+      }),
+      { headers: { [header]: v1 } },
     );
-    await new Promise<void>(resolve => setImmediate(resolve));
-    expect(canceled).toBe(true);
+    late.resolve(response);
+    await cancellation.promise;
+    expect(response.bodyUsed).toBe(true);
     fixture.host.loaderHook.lifecycle.fetch.emit = nativeFetch;
     expect(await fixture.host.loadRemote('store/Widget')).toMatchObject({
       revision: v1,
@@ -425,7 +426,9 @@ describe('native Node federation development refresh', () => {
 
   test('bounds an unavailable revision response through the native fetch lifecycle', async () => {
     const server = createServer(() => {});
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const listening = once(server, 'listening');
+    server.listen(0, '127.0.0.1');
+    await listening;
     const address = server.address();
     if (address === null || typeof address === 'string')
       throw new Error('missing test address');
@@ -466,11 +469,7 @@ describe('native Node federation development refresh', () => {
       });
     } finally {
       server.closeAllConnections();
-      await new Promise<void>((resolve, reject) =>
-        server.close(error =>
-          error !== undefined ? reject(error) : resolve(),
-        ),
-      );
+      await server[Symbol.asyncDispose]();
     }
   });
 });

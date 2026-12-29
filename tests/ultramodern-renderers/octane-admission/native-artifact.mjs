@@ -160,28 +160,62 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-/** @param {NodeJS.Require} require @param {string} name */
-function packageAt(require, name) {
-  const entry = fs.realpathSync(require.resolve(name));
-  let directory = path.dirname(entry);
+/** @param {string} directory */
+function packageOwner(directory) {
   while (true) {
     const file = path.join(directory, 'package.json');
     if (fs.existsSync(file)) {
       const manifest = readJson(file);
-      if (manifest.name !== undefined) {
-        assert(
-          manifest.name === name ||
-            (name.startsWith('@modern-js/') &&
-              manifest.ultramodern?.sourceName === name),
-          `Package alias is forbidden without owning framework metadata: ${name}`,
-        );
-        return { directory, entry, manifest };
-      }
+      if (manifest.name !== undefined) return { directory, manifest };
     }
     const parent = path.dirname(directory);
-    assert.notEqual(parent, directory, `Missing package identity for ${name}`);
+    if (parent === directory) return;
     directory = parent;
   }
+}
+
+/** @param {NodeJS.Require} require @param {string} name */
+function packageAt(require, name) {
+  const specifier =
+    name === '@types/node' || name === '@types/react'
+      ? `${name}/package.json`
+      : name;
+  const entry = fs.realpathSync(require.resolve(specifier));
+  const owner = packageOwner(path.dirname(entry));
+  assert.ok(owner, `Missing package identity for ${name}`);
+  assert(
+    owner.manifest.name === name ||
+      (name.startsWith('@modern-js/') &&
+        owner.manifest.ultramodern?.sourceName === name),
+    `Package alias is forbidden without owning framework metadata: ${name}`,
+  );
+  return { ...owner, entry };
+}
+
+/** @param {NodeJS.Require} consumer @param {readonly string[]} files */
+export function checkedNodeDeclarationRoot(consumer, files) {
+  const installed = packageAt(consumer, '@types/node');
+  assert.equal(
+    installed.manifest.version,
+    admissionTuple['@types/node'],
+    'Node declaration version',
+  );
+  const directories = new Set(
+    files
+      .filter(file => /\.d\.[cm]?ts$/u.test(file))
+      .map(file => path.dirname(fs.realpathSync(file))),
+  );
+  const roots = new Set();
+  for (const directory of directories) {
+    const owner = packageOwner(directory);
+    if (owner?.manifest.name === '@types/node') roots.add(owner.directory);
+  }
+  assert.deepEqual(
+    [...roots],
+    [installed.directory],
+    'Node declaration roots must match the installed consumer',
+  );
+  return installed.directory;
 }
 
 /** @param {unknown} value @param {string[]} result */

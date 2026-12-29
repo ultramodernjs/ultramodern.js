@@ -1589,33 +1589,37 @@ describe('client data proxies', () => {
 
   it('cancels a pending action body when the request aborts', async () => {
     const controller = new AbortController();
+    const secondRead = Promise.withResolvers<void>();
     let cancelled: unknown;
     const request = new Request('https://example.test/products', {
       method: 'POST',
-      body: new ReadableStream<Uint8Array>({
-        start(source) {
-          source.enqueue(new TextEncoder().encode('partial'));
+      body: new ReadableStream<Uint8Array>(
+        {
+          start(source) {
+            source.enqueue(new TextEncoder().encode('partial'));
+          },
+          pull() {
+            secondRead.resolve();
+          },
+          cancel(reason) {
+            cancelled = reason;
+          },
         },
-        cancel(reason) {
-          cancelled = reason;
-        },
-      }),
+        { highWaterMark: 0 },
+      ),
       duplex: 'half',
       signal: controller.signal,
     } as RequestInit);
-    let fetched = false;
-    const proxy = createDataClient('products', identity, {
-      fetch: (async () => {
-        fetched = true;
-        return new Response(null);
-      }) as typeof fetch,
-    });
+    const fetchData = rstest
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(null));
+    const proxy = createDataClient('products', identity, { fetch: fetchData });
     const action = proxy.action({ request });
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await Promise.race([secondRead.promise, action]);
     controller.abort(new Error('superseded'));
     await expect(action).rejects.toThrow('superseded');
     expect(cancelled).toBeInstanceOf(Error);
-    expect(fetched).toBe(false);
+    expect(fetchData).not.toHaveBeenCalled();
   });
 
   it('sends a multipart action body from its source, not a JavaScript copy', async () => {
@@ -1657,19 +1661,20 @@ describe('client data proxies', () => {
       body: form,
       signal: controller.signal,
     });
-    rstest.spyOn(request, 'blob').mockReturnValue(new Promise(() => {}));
-    let fetched = false;
-    const proxy = createDataClient('products', identity, {
-      fetch: (async () => {
-        fetched = true;
-        return new Response(null);
-      }) as typeof fetch,
-    });
+    const body = Promise.withResolvers<Blob>();
+    const blob = rstest.spyOn(request, 'blob').mockReturnValue(body.promise);
+    const fetchData = rstest
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(null));
+    const proxy = createDataClient('products', identity, { fetch: fetchData });
     const action = proxy.action({ request });
-    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(blob).toHaveBeenCalledTimes(1);
     controller.abort(new Error('superseded'));
     await expect(action).rejects.toThrow('superseded');
-    expect(fetched).toBe(false);
+    expect(fetchData).not.toHaveBeenCalled();
+    body.resolve(new Blob(['late upload']));
+    await body.promise;
+    expect(fetchData).not.toHaveBeenCalled();
   });
 
   it('releases the body of a response it rejects by content type', async () => {
@@ -1685,30 +1690,33 @@ describe('client data proxies', () => {
     await expect(readDataResponse(response, expected)).rejects.toThrow(
       /HTTP 502/,
     );
-    await new Promise(resolve => setTimeout(resolve, 0));
     expect(cancelled).toBeInstanceOf(Error);
   });
 
   it('does not accept a non-protocol server response or follow a native redirect itself', async () => {
-    const proxy = createDataClient('products', identity, {
-      fetch: (async () =>
-        new Response('Forbidden', { status: 403 })) as typeof fetch,
-    });
+    const forbidden = rstest
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Forbidden', { status: 403 }));
+    const proxy = createDataClient('products', identity, { fetch: forbidden });
     await expect(proxy.loader({ request: input().request })).rejects.toThrow(
       /HTTP 403/,
     );
+    expect(forbidden).toHaveBeenCalledTimes(1);
     const redirect = await normalizeDataResult(
       Response.redirect('https://other.test/target', 307),
     );
+    const redirectFetch = rstest
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(createDataResponse(redirect, identity, expected));
     const native = createDataClient('products', identity, {
-      fetch: (async () =>
-        createDataResponse(redirect, identity, expected)) as typeof fetch,
+      fetch: redirectFetch,
     });
     expect(await native.loader({ request: input().request })).toEqual({
       kind: 'redirect',
       location: 'https://other.test/target',
       status: 307,
     });
+    expect(redirectFetch).toHaveBeenCalledTimes(1);
   });
 
   it('preserves multipart file data and a caller abort after Fetch starts', async () => {
@@ -1721,7 +1729,7 @@ describe('client data proxies', () => {
         type: 'application/octet-stream',
       }),
     );
-    let entered = false;
+    const listening = Promise.withResolvers<void>();
     const proxy = createDataClient('products', identity, {
       fetch: (async (input, init) => {
         const request = input as Request;
@@ -1734,14 +1742,14 @@ describe('client data proxies', () => {
           1, 2, 3,
         ]);
         expect(request.headers.get('x-csrf-token')).toBe('csrf');
-        entered = true;
-        return new Promise<Response>((_resolve, reject) =>
-          init!.signal!.addEventListener(
-            'abort',
-            () => reject(init!.signal!.reason),
-            { once: true },
-          ),
+        const response = Promise.withResolvers<Response>();
+        init!.signal!.addEventListener(
+          'abort',
+          () => response.reject(init!.signal!.reason),
+          { once: true },
         );
+        listening.resolve();
+        return response.promise;
       }) as typeof fetch,
     });
     const pending = proxy.action({
@@ -1752,7 +1760,7 @@ describe('client data proxies', () => {
         signal: controller.signal,
       }),
     });
-    while (!entered) await new Promise(resolve => setTimeout(resolve, 0));
+    await Promise.race([listening.promise, pending]);
     controller.abort(new DOMException('cancelled form', 'AbortError'));
     await expect(pending).rejects.toThrow('cancelled form');
   });

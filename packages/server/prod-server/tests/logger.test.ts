@@ -13,9 +13,7 @@ beforeAll(async () => {
   await writeFile(path.join(pwd, 'static/app.js'), 'console.log("app")');
 });
 
-afterAll(async () => {
-  await rm(pwd, { recursive: true, force: true });
-});
+afterAll(() => rm(pwd, { recursive: true, force: true }));
 
 beforeEach(() => {
   rstest.stubEnv('NODE_ENV', 'production');

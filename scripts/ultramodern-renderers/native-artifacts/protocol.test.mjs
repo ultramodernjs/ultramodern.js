@@ -142,10 +142,10 @@ const evidenceChanges = {
   },
 };
 for (const [label, alter] of Object.entries(evidenceChanges))
-  test(`metadata authentication rejects substituted ${label}`, async () => {
+  test(`metadata authentication rejects substituted ${label}`, () => {
     const f = fixture();
     alter(f);
-    await assert.rejects(authenticateDescriptor(f.descriptor, f));
+    return assert.rejects(authenticateDescriptor(f.descriptor, f));
   });
 test('streaming transport rejects oversize and HTTP failures', async () => {
   await assert.rejects(

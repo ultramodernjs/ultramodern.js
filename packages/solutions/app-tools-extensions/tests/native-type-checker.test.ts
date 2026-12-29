@@ -11,6 +11,7 @@ import {
   type Rspack,
   rspack,
 } from '@rsbuild/core';
+import { Data, Effect } from 'effect';
 import { resolveNativeCompilerEnvironment } from '../src/build-config/native-compiler-profile';
 import {
   configureUltramodernTypeChecker,
@@ -802,333 +803,320 @@ test.each(['selected', 'effect-go'])(
   },
 );
 
-test('the rspack plugin regenerates a generated checker config from the project tsconfig before each check', async () => {
-  // The builder writes the checker config to `<app>/.modern-js/tsgo/` once.
-  // `references` cannot be inherited through `extends`, so a reference added
-  // to the project tsconfig while `modern dev` runs must be restated on the
-  // next compilation, and the project tsconfig must be a watched input.
-  const root = fs.realpathSync.native(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'native-plugin-refresh-')),
-  );
-  const compilerOptions = {
-    composite: true,
-    declaration: true,
-    emitDeclarationOnly: true,
-    noEmit: false,
-    types: [],
-  };
-  const write = (relative: string, value: string) => {
-    const file = path.join(root, relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, value);
-  };
-  write('lib/index.ts', 'export interface Value { name: string }');
-  write(
-    'lib/tsconfig.json',
-    JSON.stringify({ compilerOptions, files: ['index.ts'] }),
-  );
-  write(
-    'app/index.ts',
-    "import type { Value } from '../lib'; export const item: Value = { name: 'ok' };",
-  );
-  // The project tsconfig as it is when the builder configures the checker: no reference yet.
-  write(
-    'app/tsconfig.json',
-    JSON.stringify({ compilerOptions, files: ['index.ts'] }),
-  );
-  // The generated checker config, exactly as `withTsgoDefaults` writes it.
-  write(
-    'app/.modern-js/tsgo/tsconfig.abc.json',
-    JSON.stringify({
-      extends: '../../tsconfig.json',
-      compilerOptions: { baseUrl: null, rootDir: path.join(root, 'app') },
-    }),
-  );
-  // The developer then adds the reference while the dev server is running.
-  write(
-    'app/tsconfig.json',
-    JSON.stringify({
-      compilerOptions,
-      files: ['index.ts'],
-      references: [{ path: '../lib' }],
-    }),
-  );
-  const generated = path.join(root, 'app/.modern-js/tsgo/tsconfig.abc.json');
-  // The referenced project is built, as a workspace typecheck step does before
-  // `modern build`; with the reference restated, `app` resolves `lib` through
-  // its declarations instead of compiling `lib`'s source inside its own program.
-  await new UltramodernNativeTypeChecker({
-    build: true,
-    compiler: () => compilerCommand,
-    configFile: path.join(root, 'lib/tsconfig.json'),
-  }).check();
-  const build = rspack({
-    context: root,
-    mode: 'development',
-    devtool: false,
-    entry: './app/index.ts',
-    output: { path: path.join(root, 'dist') },
-    module: {
-      rules: [
-        {
-          test: /\.ts$/,
-          loader: 'builtin:swc-loader',
-          options: { jsc: { parser: { syntax: 'typescript' } } },
-        },
-      ],
-    },
-    plugins: [
-      new UltramodernNativeTypeChecker({
-        build: false,
-        configFile: generated,
-        compiler: () => compilerCommand,
-      }),
-    ],
-  });
-  try {
-    const stats = await new Promise<any>((resolve, reject) =>
-      build.run((error, result) =>
-        error != null ? reject(error) : resolve(result),
+function withPluginProject(
+  name: string,
+  use: (
+    root: string,
+    write: (relative: string, value: string) => void,
+  ) => Effect.Effect<void, Error>,
+) {
+  return Effect.runPromise(
+    Effect.acquireUseRelease(
+      Effect.sync(() =>
+        fs.mkdtempSync(path.join(os.tmpdir(), `native-plugin-${name}-`)),
       ),
-    );
-    expect(stats.toString({ all: false, errors: true })).not.toContain('error');
-    const refreshed = JSON.parse(fs.readFileSync(generated, 'utf8')) as {
-      references?: Array<{ path: string }>;
-    };
-    expect(refreshed.references).toEqual([
-      { path: path.join(root, 'lib').replaceAll(path.sep, '/') },
-    ]);
-    expect(
-      stats.compilation.fileDependencies.has(
-        path.join(root, 'app/tsconfig.json'),
-      ),
-    ).toBe(true);
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      build.close(error => (error != null ? reject(error) : resolve())),
-    );
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-}, 30000);
+      directory =>
+        Effect.suspend(() => {
+          const root = fs.realpathSync.native(directory);
+          const write = (relative: string, value: string) => {
+            const file = path.join(root, relative);
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, value);
+          };
+          return use(root, write);
+        }),
+      directory =>
+        Effect.sync(() =>
+          fs.rmSync(directory, { recursive: true, force: true }),
+        ),
+    ),
+  );
+}
 
-test('the rspack plugin keeps a missing project tsconfig registered so its return rebuilds', async () => {
-  // Mid-edit the project tsconfig can be absent for a compilation. The
-  // generated config still names it through `extends`; it must be registered
-  // as a file and as a missing dependency (not realpathed, which would throw on
-  // Windows), so restoring the file triggers the next compilation on its own.
-  const root = fs.realpathSync.native(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'native-plugin-missing-')),
-  );
-  const write = (relative: string, value: string) => {
-    const file = path.join(root, relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, value);
-  };
-  write('app/index.ts', 'export const item = 1;');
-  write(
-    'app/.modern-js/tsgo/tsconfig.abc.json',
-    JSON.stringify({
-      extends: '../../tsconfig.json',
-      compilerOptions: { baseUrl: null },
-    }),
-  );
-  const projectConfigFile = path.join(root, 'app/tsconfig.json');
-  const build = rspack({
-    context: root,
-    mode: 'development',
-    devtool: false,
-    entry: './app/index.ts',
-    output: { path: path.join(root, 'dist') },
-    module: {
-      rules: [
-        {
-          test: /\.ts$/,
-          loader: 'builtin:swc-loader',
-          options: { jsc: { parser: { syntax: 'typescript' } } },
-        },
-      ],
-    },
-    plugins: [
-      new UltramodernNativeTypeChecker({
-        build: false,
-        configFile: path.join(root, 'app/.modern-js/tsgo/tsconfig.abc.json'),
-        compiler: () => compilerCommand,
-      }),
-    ],
-  });
-  try {
-    const stats = await new Promise<any>((resolve, reject) =>
-      build.run((error, result) =>
-        error != null ? reject(error) : resolve(result),
-      ),
-    );
-    // The compiler reports the broken project config; the build is not silent.
-    expect(stats.hasErrors()).toBe(true);
-    expect(stats.compilation.fileDependencies.has(projectConfigFile)).toBe(
-      true,
-    );
-    expect(stats.compilation.missingDependencies.has(projectConfigFile)).toBe(
-      true,
-    );
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      build.close(error => (error != null ? reject(error) : resolve())),
-    );
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-}, 30000);
+class MissingStats extends Data.TaggedError('MissingStats') {
+  override readonly message = 'Rspack returned no stats';
+}
 
-test('the rspack plugin keeps a newly referenced project whose tsconfig is absent registered', async () => {
-  // A reference added to the project tsconfig may point at a project whose
-  // tsconfig does not exist yet. `--showConfig` fails for it; the accumulated
-  // watch set must survive and the referenced config must be registered as a
-  // file and a missing dependency, so creating it re-triggers the compilation.
-  const root = fs.realpathSync.native(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'native-plugin-missing-ref-')),
-  );
-  const write = (relative: string, value: string) => {
-    const file = path.join(root, relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, value);
-  };
-  write('app/index.ts', 'export const item = 1;');
-  write(
-    'app/tsconfig.json',
-    JSON.stringify({
-      compilerOptions: { composite: true, types: [] },
-      files: ['index.ts'],
-      references: [{ path: '../lib' }],
-    }),
-  );
-  write(
-    'app/.modern-js/tsgo/tsconfig.abc.json',
-    JSON.stringify({
-      extends: '../../tsconfig.json',
-      compilerOptions: { baseUrl: null, rootDir: path.join(root, 'app') },
-    }),
-  );
-  const build = rspack({
-    context: root,
-    mode: 'development',
-    devtool: false,
-    entry: './app/index.ts',
-    output: { path: path.join(root, 'dist') },
-    module: {
-      rules: [
-        {
-          test: /\.ts$/,
-          loader: 'builtin:swc-loader',
-          options: { jsc: { parser: { syntax: 'typescript' } } },
+function checkPlugin(
+  root: string,
+  checker: UltramodernNativeTypeChecker,
+  verify: (stats: Rspack.Stats) => void,
+) {
+  return Effect.acquireUseRelease(
+    Effect.sync(() =>
+      rspack({
+        context: root,
+        mode: 'development',
+        devtool: false,
+        entry: './app/index.ts',
+        output: { path: path.join(root, 'dist') },
+        module: {
+          rules: [
+            {
+              test: /\.ts$/,
+              loader: 'builtin:swc-loader',
+              options: { jsc: { parser: { syntax: 'typescript' } } },
+            },
+          ],
         },
-      ],
-    },
-    plugins: [
-      new UltramodernNativeTypeChecker({
-        build: false,
-        configFile: path.join(root, 'app/.modern-js/tsgo/tsconfig.abc.json'),
-        compiler: () => compilerCommand,
+        plugins: [checker],
       }),
-    ],
-  });
-  try {
-    const stats = await new Promise<any>((resolve, reject) =>
-      build.run((error, result) =>
-        error != null ? reject(error) : resolve(result),
+    ),
+    build =>
+      Effect.map(
+        Effect.callback<Rspack.Stats, Error>(resume => {
+          build.run((error, stats) => {
+            if (error != null) return resume(Effect.fail(error));
+            if (stats == null) return resume(Effect.fail(new MissingStats()));
+            resume(Effect.succeed(stats));
+          });
+        }),
+        verify,
       ),
-    );
-    expect(stats.hasErrors()).toBe(true);
-    const missingReference = path.join(root, 'lib/tsconfig.json');
-    expect(stats.compilation.fileDependencies.has(missingReference)).toBe(true);
-    expect(stats.compilation.missingDependencies.has(missingReference)).toBe(
-      true,
-    );
-    // The inputs collected before the failing reference are not lost.
-    expect(
-      stats.compilation.fileDependencies.has(path.join(root, 'app/index.ts')),
-    ).toBe(true);
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      build.close(error => (error != null ? reject(error) : resolve())),
-    );
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-}, 30000);
+    build =>
+      Effect.callback<void, Error>(resume => {
+        build.close(error =>
+          resume(error != null ? Effect.fail(error) : Effect.void),
+        );
+      }),
+  );
+}
 
-test('the rspack plugin reports type errors as build errors and registers referenced type-only inputs', async () => {
-  const root = fs.realpathSync.native(
-    fs.mkdtempSync(path.join(os.tmpdir(), 'native-plugin-check-')),
-  );
-  const compilerOptions = {
-    composite: true,
-    declaration: true,
-    emitDeclarationOnly: true,
-    noEmit: false,
-    types: [],
-  };
-  for (const [relative, value] of Object.entries({
-    'lib/index.ts': 'export interface Value { name: number }',
-    'lib/tsconfig.json': JSON.stringify({
-      compilerOptions,
-      files: ['index.ts'],
+test(
+  'the rspack plugin regenerates a generated checker config from the project tsconfig before each check',
+  () =>
+    withPluginProject('refresh', (root, write) => {
+      // The builder writes the checker config to `<app>/.modern-js/tsgo/` once.
+      // `references` cannot be inherited through `extends`, so a reference added
+      // to the project tsconfig while `modern dev` runs must be restated on the
+      // next compilation, and the project tsconfig must be a watched input.
+      const compilerOptions = {
+        composite: true,
+        declaration: true,
+        emitDeclarationOnly: true,
+        noEmit: false,
+        types: [],
+      };
+      write('lib/index.ts', 'export interface Value { name: string }');
+      write(
+        'lib/tsconfig.json',
+        JSON.stringify({ compilerOptions, files: ['index.ts'] }),
+      );
+      write(
+        'app/index.ts',
+        "import type { Value } from '../lib'; export const item: Value = { name: 'ok' };",
+      );
+      // The project tsconfig as it is when the builder configures the checker: no reference yet.
+      write(
+        'app/tsconfig.json',
+        JSON.stringify({ compilerOptions, files: ['index.ts'] }),
+      );
+      // The generated checker config, exactly as `withTsgoDefaults` writes it.
+      write(
+        'app/.modern-js/tsgo/tsconfig.abc.json',
+        JSON.stringify({
+          extends: '../../tsconfig.json',
+          compilerOptions: { baseUrl: null, rootDir: path.join(root, 'app') },
+        }),
+      );
+      // The developer then adds the reference while the dev server is running.
+      write(
+        'app/tsconfig.json',
+        JSON.stringify({
+          compilerOptions,
+          files: ['index.ts'],
+          references: [{ path: '../lib' }],
+        }),
+      );
+      const generated = path.join(
+        root,
+        'app/.modern-js/tsgo/tsconfig.abc.json',
+      );
+      // The referenced project is built, as a workspace typecheck step does before
+      // `modern build`; with the reference restated, `app` resolves `lib` through
+      // its declarations instead of compiling `lib`'s source inside its own program.
+      return Effect.andThen(
+        Effect.promise(() =>
+          new UltramodernNativeTypeChecker({
+            build: true,
+            compiler: () => compilerCommand,
+            configFile: path.join(root, 'lib/tsconfig.json'),
+          }).check(),
+        ),
+        () =>
+          checkPlugin(
+            root,
+            new UltramodernNativeTypeChecker({
+              build: false,
+              configFile: generated,
+              compiler: () => compilerCommand,
+            }),
+            stats => {
+              expect(
+                stats.toString({ all: false, errors: true }),
+              ).not.toContain('error');
+              const refreshed: { references?: Array<{ path: string }> } =
+                JSON.parse(fs.readFileSync(generated, 'utf8'));
+              expect(refreshed.references).toEqual([
+                { path: path.join(root, 'lib').replaceAll(path.sep, '/') },
+              ]);
+              expect(
+                stats.compilation.fileDependencies.has(
+                  path.join(root, 'app/tsconfig.json'),
+                ),
+              ).toBe(true);
+            },
+          ),
+      );
     }),
-    'app/index.ts':
-      "import type { Value } from '../lib'; export const item: Value = { name: 'ok' };",
-    'app/tsconfig.json': JSON.stringify({
-      compilerOptions,
-      files: ['index.ts'],
-      references: [{ path: '../lib' }],
-    }),
-  })) {
-    const file = path.join(root, relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, value);
-  }
-  const build = rspack({
-    context: root,
-    mode: 'development',
-    devtool: false,
-    entry: './app/index.ts',
-    output: { path: path.join(root, 'dist') },
-    module: {
-      rules: [
-        {
-          test: /\.ts$/,
-          loader: 'builtin:swc-loader',
-          options: { jsc: { parser: { syntax: 'typescript' } } },
+  30000,
+);
+
+test(
+  'the rspack plugin keeps a missing project tsconfig registered so its return rebuilds',
+  () =>
+    withPluginProject('missing', (root, write) => {
+      // Mid-edit the project tsconfig can be absent for a compilation. The
+      // generated config still names it through `extends`; it must be registered
+      // as a file and as a missing dependency (not realpathed, which would throw on
+      // Windows), so restoring the file triggers the next compilation on its own.
+      write('app/index.ts', 'export const item = 1;');
+      write(
+        'app/.modern-js/tsgo/tsconfig.abc.json',
+        JSON.stringify({
+          extends: '../../tsconfig.json',
+          compilerOptions: { baseUrl: null },
+        }),
+      );
+      const projectConfigFile = path.join(root, 'app/tsconfig.json');
+      return checkPlugin(
+        root,
+        new UltramodernNativeTypeChecker({
+          build: false,
+          configFile: path.join(root, 'app/.modern-js/tsgo/tsconfig.abc.json'),
+          compiler: () => compilerCommand,
+        }),
+        stats => {
+          // The compiler reports the broken project config; the build is not silent.
+          expect(stats.hasErrors()).toBe(true);
+          expect(
+            stats.compilation.fileDependencies.has(projectConfigFile),
+          ).toBe(true);
+          expect(
+            stats.compilation.missingDependencies.has(projectConfigFile),
+          ).toBe(true);
         },
-      ],
-    },
-    plugins: [
-      new UltramodernNativeTypeChecker({
-        build: true,
-        configFile: path.join(root, 'app/tsconfig.json'),
-        compiler: () => compilerCommand,
-      }),
-    ],
-  });
-  try {
-    const stats = await new Promise<any>((resolve, reject) =>
-      build.run((error, result) =>
-        error != null ? reject(error) : resolve(result),
-      ),
-    );
-    expect(stats.toString({ all: false, errors: true })).toContain('TS2322');
-    // Type-only inputs are outside the module graph; watch rebuilds only if they are registered.
-    expect(
-      stats.compilation.fileDependencies.has(path.join(root, 'lib/index.ts')),
-    ).toBe(true);
-    expect(
-      stats.compilation.fileDependencies.has(
-        path.join(root, 'app/tsconfig.json'),
-      ),
-    ).toBe(true);
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      build.close(error => (error != null ? reject(error) : resolve())),
-    );
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-}, 30000);
+      );
+    }),
+  30000,
+);
+
+test(
+  'the rspack plugin keeps a newly referenced project whose tsconfig is absent registered',
+  () =>
+    withPluginProject('missing-ref', (root, write) => {
+      // A reference added to the project tsconfig may point at a project whose
+      // tsconfig does not exist yet. `--showConfig` fails for it; the accumulated
+      // watch set must survive and the referenced config must be registered as a
+      // file and a missing dependency, so creating it re-triggers the compilation.
+      write('app/index.ts', 'export const item = 1;');
+      write(
+        'app/tsconfig.json',
+        JSON.stringify({
+          compilerOptions: { composite: true, types: [] },
+          files: ['index.ts'],
+          references: [{ path: '../lib' }],
+        }),
+      );
+      write(
+        'app/.modern-js/tsgo/tsconfig.abc.json',
+        JSON.stringify({
+          extends: '../../tsconfig.json',
+          compilerOptions: { baseUrl: null, rootDir: path.join(root, 'app') },
+        }),
+      );
+      return checkPlugin(
+        root,
+        new UltramodernNativeTypeChecker({
+          build: false,
+          configFile: path.join(root, 'app/.modern-js/tsgo/tsconfig.abc.json'),
+          compiler: () => compilerCommand,
+        }),
+        stats => {
+          expect(stats.hasErrors()).toBe(true);
+          const missingReference = path.join(root, 'lib/tsconfig.json');
+          expect(stats.compilation.fileDependencies.has(missingReference)).toBe(
+            true,
+          );
+          expect(
+            stats.compilation.missingDependencies.has(missingReference),
+          ).toBe(true);
+          // The inputs collected before the failing reference are not lost.
+          expect(
+            stats.compilation.fileDependencies.has(
+              path.join(root, 'app/index.ts'),
+            ),
+          ).toBe(true);
+        },
+      );
+    }),
+  30000,
+);
+
+test(
+  'the rspack plugin reports type errors as build errors and registers referenced type-only inputs',
+  () =>
+    withPluginProject('check', (root, write) => {
+      const compilerOptions = {
+        composite: true,
+        declaration: true,
+        emitDeclarationOnly: true,
+        noEmit: false,
+        types: [],
+      };
+      for (const [relative, value] of Object.entries({
+        'lib/index.ts': 'export interface Value { name: number }',
+        'lib/tsconfig.json': JSON.stringify({
+          compilerOptions,
+          files: ['index.ts'],
+        }),
+        'app/index.ts':
+          "import type { Value } from '../lib'; export const item: Value = { name: 'ok' };",
+        'app/tsconfig.json': JSON.stringify({
+          compilerOptions,
+          files: ['index.ts'],
+          references: [{ path: '../lib' }],
+        }),
+      })) {
+        write(relative, value);
+      }
+      return checkPlugin(
+        root,
+        new UltramodernNativeTypeChecker({
+          build: true,
+          configFile: path.join(root, 'app/tsconfig.json'),
+          compiler: () => compilerCommand,
+        }),
+        stats => {
+          expect(stats.toString({ all: false, errors: true })).toContain(
+            'TS2322',
+          );
+          // Type-only inputs are outside the module graph; watch rebuilds only if they are registered.
+          expect(
+            stats.compilation.fileDependencies.has(
+              path.join(root, 'lib/index.ts'),
+            ),
+          ).toBe(true);
+          expect(
+            stats.compilation.fileDependencies.has(
+              path.join(root, 'app/tsconfig.json'),
+            ),
+          ).toBe(true);
+        },
+      );
+    }),
+  30000,
+);
 
 test('a missing renderer JSX runtime failure names the selected jsxImportSource', async () => {
   const root = fs.realpathSync.native(

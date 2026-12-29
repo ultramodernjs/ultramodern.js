@@ -6,7 +6,7 @@ export type HomeData = {
 };
 
 export const loader = ({ params }: { params: Record<string, string> }) => {
-  const language = params.lang || 'en';
+  const language = params['lang'] || 'en';
 
   return {
     language,

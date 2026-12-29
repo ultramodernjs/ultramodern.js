@@ -140,11 +140,11 @@ test('Sigstore verifies the signed immutable repository ID as DER UTF8String for
   }
 });
 
-test('a rejected repository ID on the old path fails verification', async () => {
+test('a rejected repository ID on the old path fails verification', () => {
   const mismatch = new Error(
     'invalid certificate extension 1.3.6.1.4.1.57264.1.15',
   );
-  await assert.rejects(
+  return assert.rejects(
     verifySigstoreBundle({}, expectationFor(repositories[1]), () => ({
       verify: async () => {
         throw mismatch;
@@ -154,10 +154,10 @@ test('a rejected repository ID on the old path fails verification', async () => 
   );
 });
 
-test('live verification rejects a signer from the other trusted path', async () => {
+test('live verification rejects a signer from the other trusted path', () => {
   const current = expectationFor(repositories[0]);
   const previous = expectationFor(repositories[1]);
-  await assert.rejects(
+  return assert.rejects(
     verifySigstoreBundle({}, current, () => ({
       verify: async () => ({
         identity: {

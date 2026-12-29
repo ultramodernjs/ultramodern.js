@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -211,7 +212,9 @@ test('refreshing a native remote preserves Octane server hook providers retained
     }
     response.writeHead(404).end();
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  await listening;
   const address = server.address();
   if (address === null || typeof address === 'string')
     throw new Error('missing Octane server address');
@@ -277,9 +280,7 @@ test('refreshing a native remote preserves Octane server hook providers retained
   } finally {
     host.registerRemotes([remote], { force: true });
     server.closeAllConnections();
-    await new Promise<void>((resolve, reject) =>
-      server.close(error => (error != null ? reject(error) : resolve())),
-    );
+    await server[Symbol.asyncDispose]();
   }
 });
 
@@ -373,7 +374,9 @@ test('the same native CJS host reloads a lazy-only revision, reruns admission, a
         .end(JSON.stringify({ value }));
     response.writeHead(404).end();
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  await listening;
   const address = server.address();
   if (address === null || typeof address === 'string')
     throw new Error('missing native server address');
@@ -683,9 +686,7 @@ test('the same native CJS host reloads a lazy-only revision, reruns admission, a
     expect((await host.loadRemote('store/Widget')).value).toBe('v3');
   } finally {
     server.closeAllConnections();
-    await new Promise<void>((resolve, reject) =>
-      server.close(error => (error != null ? reject(error) : resolve())),
-    );
+    await server[Symbol.asyncDispose]();
     host.remoteHandler.removeRemote(remote);
     hostB?.remoteHandler.removeRemote(remote);
   }

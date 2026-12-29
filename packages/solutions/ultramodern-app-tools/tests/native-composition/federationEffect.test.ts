@@ -123,9 +123,7 @@ describe('Module Federation Effect sharing', () => {
     await writeFile(path.join(root, 'contact.js'), REMOTE_CONTACT);
     packages = resolveFrameworkSharedPackages(root);
   });
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
-  });
+  afterEach(() => rm(root, { recursive: true, force: true }));
 
   it('shares effect and its subpaths wherever it shares bff-effect', () => {
     expect(packages.map(({ prefix }) => prefix)).toEqual([

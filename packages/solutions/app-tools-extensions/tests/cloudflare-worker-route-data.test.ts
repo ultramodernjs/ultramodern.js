@@ -416,16 +416,6 @@ const expectParity = async (
   return worker;
 };
 
-const withNodeEnv = async <T>(value: string, fn: () => Promise<T>) => {
-  const previous = process.env['NODE_ENV'];
-  process.env['NODE_ENV'] = value;
-  try {
-    return await fn();
-  } finally {
-    process.env['NODE_ENV'] = previous;
-  }
-};
-
 describe('Cloudflare worker route data handler', () => {
   it('answers loader data like the Node data handler', async () => {
     expect(await expectParity('/?__loader=layout')).toMatchObject({
@@ -548,13 +538,12 @@ describe('Cloudflare worker route data handler', () => {
     ]) {
       await expectParity(url);
     }
-    await withNodeEnv('production', async () => {
-      expect(await expectParity('/error?__loader=error/page')).toMatchObject({
-        body: '{"message":"Unexpected Server Error"}',
-      });
-      await expectParity('/user/42?__loader=page');
-      await expectParity('/deferred?__loader=deferred/page');
+    using _env = rstest.stubEnv('NODE_ENV', 'production');
+    expect(await expectParity('/error?__loader=error/page')).toMatchObject({
+      body: '{"message":"Unexpected Server Error"}',
     });
+    await expectParity('/user/42?__loader=page');
+    await expectParity('/deferred?__loader=deferred/page');
   });
 
   it('runs route actions like the Node data handler', async () => {

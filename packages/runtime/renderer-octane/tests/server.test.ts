@@ -208,13 +208,15 @@ describe('native Octane server application', () => {
       const App = rstest.fn(() => ssrHtml('<main>must not render</main>'));
       const { promise: started, resolve: resolving } =
         Promise.withResolvers<void>();
+      const blocking = deferred<ResponsePolicy>();
+      const resolveResponse = rstest.spyOn(session, 'resolveResponse');
       const rendering = render({
         session,
         App,
         document,
         resolveResponse: () => {
           resolving();
-          return new Promise<ResponsePolicy>(() => {});
+          return blocking.promise;
         },
       });
       await started;
@@ -223,6 +225,12 @@ describe('native Octane server application', () => {
       await expect(rendering).rejects.toBe(reason);
       expect(App).not.toHaveBeenCalled();
       expect((await session.completion).state).not.toBe('completed');
+      expect(cleanup).toHaveBeenCalledTimes(1);
+
+      blocking.resolve(policy());
+      await blocking.promise;
+      expect(resolveResponse).not.toHaveBeenCalled();
+      expect(App).not.toHaveBeenCalled();
       expect(cleanup).toHaveBeenCalledTimes(1);
     },
   );

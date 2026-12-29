@@ -11,8 +11,8 @@ const reactVersion = (require('react/package.json') as { version: string })
 const reactDomVersion = (
   require('react-dom/package.json') as { version: string }
 ).version;
-const remotePort = Number(process.env.MF_REMOTE_PORT ?? 3010);
-const remoteTwoPort = Number(process.env.MF_REMOTE_TWO_PORT ?? 3012);
+const remotePort = Number(process.env['MF_REMOTE_PORT'] ?? 3010);
+const remoteTwoPort = Number(process.env['MF_REMOTE_TWO_PORT'] ?? 3012);
 
 export default createModuleFederationConfig({
   name: 'tanstackHost',

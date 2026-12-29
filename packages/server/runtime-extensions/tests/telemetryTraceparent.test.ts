@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import {
   createDefaultPlugins,
   createServerBase,
@@ -37,7 +38,9 @@ const createCaptureServer = async () => {
     });
   });
 
-  await new Promise<void>(resolve => server.listen(0, resolve));
+  const listening = once(server, 'listening');
+  server.listen(0);
+  await listening;
   const { port } = server.address() as AddressInfo;
 
   return {

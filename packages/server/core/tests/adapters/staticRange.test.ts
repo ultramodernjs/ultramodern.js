@@ -17,9 +17,7 @@ describe('static file ranges', () => {
     await fs.outputFile(path.join(pwd, 'upload/video.mp4'), content);
   });
 
-  afterAll(async () => {
-    await fs.remove(pwd);
-  });
+  afterAll(() => fs.remove(pwd));
 
   const request = async (headers: Record<string, string>, method = 'GET') => {
     const app = new Hono();

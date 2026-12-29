@@ -35,10 +35,12 @@ test('registry preflight cannot treat a rejected lookup as an absent tag or pack
         { tag: 'latest', dryRun: true, version },
         provenanceExpectation,
         {
-          lookupRegistryDistTag: async () =>
-            phase === 'tag' ? Promise.reject(undefined) : '1.0.0',
-          lookupRegistryPackageDist: async () =>
-            phase === 'package' ? Promise.reject('') : null,
+          lookupRegistryDistTag: () =>
+            phase === 'tag'
+              ? Promise.reject(undefined)
+              : Promise.resolve('1.0.0'),
+          lookupRegistryPackageDist: () =>
+            phase === 'package' ? Promise.reject('') : Promise.resolve(null),
         },
       ),
       /Registry publish preflight failed for 1\.0\.1/u,
@@ -46,15 +48,19 @@ test('registry preflight cannot treat a rejected lookup as an absent tag or pack
   }
 });
 
-test('a rejected verifier with a falsey reason still fails the published cohort', async () => {
+test('a rejected verifier with a falsey reason still fails the published cohort', t => {
   const version = '1.0.1';
-  await assert.rejects(
+  const verifyRegistryDistTag = t.mock.fn(() =>
+    assert.fail('unverified member'),
+  );
+  t.after(() => assert.strictEqual(verifyRegistryDistTag.mock.callCount(), 0));
+  return assert.rejects(
     validateRegistryCohort(
       { packages: [{ targetName: pkg, version }], release: { version } },
       { tag: 'latest', provenanceExpectation },
       {
-        verifyRegistryPackage: async () => Promise.reject(null),
-        verifyRegistryDistTag: async () => assert.fail('unverified member'),
+        verifyRegistryPackage: () => Promise.reject(null),
+        verifyRegistryDistTag,
       },
     ),
     /Registry cohort validation failed for 1\.0\.1/u,
@@ -84,7 +90,7 @@ test('a version published after 14 minutes is detected within 20 seconds', async
 test('a settled probe ends propagation immediately', async () => {
   const outcome = await pollRegistryPropagation(
     async () => ({ settled: true, value: 'ready' }),
-    { wait: async () => assert.fail('unexpected delay after settlement') },
+    { wait: () => assert.fail('unexpected delay after settlement') },
   );
   assert.equal(outcome.attempts, 1);
   assert.equal(outcome.value, 'ready');
@@ -98,7 +104,7 @@ test('a terminal propagation failure never waits or retries', async () => {
         probes += 1;
         throw new Error('integrity drift');
       },
-      { wait: async () => assert.fail('unexpected retry delay') },
+      { wait: () => assert.fail('unexpected retry delay') },
     ),
     /integrity drift/u,
   );

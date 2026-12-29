@@ -23,9 +23,7 @@ describe('custom server under native esm', () => {
     expect(result.code, `${result.stdout}\n${result.stderr}`).toBe(0);
   });
 
-  afterAll(async () => {
-    await fse.remove(path.join(appDir, 'dist'));
-  });
+  afterAll(() => fse.remove(path.join(appDir, 'dist')));
 
   it('should be loadable by node', async () => {
     // The strongest check: Node itself resolves the emitted specifiers.

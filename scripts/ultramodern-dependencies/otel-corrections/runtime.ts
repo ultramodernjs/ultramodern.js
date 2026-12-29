@@ -69,9 +69,9 @@ assert.equal(
   false,
   'current BFF OpenTelemetry.NodeSdk consumer needs migration to explicit subpath',
 );
-assert(process.env.BFF_TELEMETRY_SOURCE);
+assert(process.env['BFF_TELEMETRY_SOURCE']);
 const batchTelemetry = await import(
-  pathToFileURL(process.env.BFF_TELEMETRY_SOURCE).href
+  pathToFileURL(process.env['BFF_TELEMETRY_SOURCE']).href
 );
 assert.equal(
   context.setGlobalContextManager(
@@ -283,7 +283,5 @@ try {
     'PASS real latest OTLP HTTP traces/logs/metrics serialization and export',
   );
 } finally {
-  await new Promise<void>((resolve, reject) =>
-    collector.close(error => (error ? reject(error) : resolve())),
-  );
+  await collector[Symbol.asyncDispose]();
 }

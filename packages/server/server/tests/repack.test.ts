@@ -27,9 +27,7 @@ const requireBundleGeneration = () => {
   return nodeRequire(bundlePath);
 };
 
-afterEach(async () => {
-  await onRepack(distDir, federationHooks, fileReader);
-});
+afterEach(() => onRepack(distDir, federationHooks, fileReader));
 
 describe('onRepack', () => {
   it('lets a re-required federated SSR bundle consume its own shared singletons', async () => {
@@ -60,22 +58,23 @@ describe('onRepack', () => {
   });
 
   it('purges the previous generation only after a slow async onReset handler settles', async () => {
-    let releaseReset!: () => void;
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
     const slowHooks = {
       onReset: {
-        call: () =>
-          new Promise<void>(resolve => {
-            releaseReset = resolve;
-          }),
+        call: () => {
+          entered.resolve();
+          return release.promise;
+        },
       },
     } as any;
     const reset = rstest.spyOn(fileReader, 'reset');
     try {
       const repack = onRepack(distDir, slowHooks, fileReader);
-      await new Promise(resolve => setTimeout(resolve, 10));
+      await entered.promise;
       expect(reset).not.toHaveBeenCalled();
 
-      releaseReset();
+      release.resolve();
       await repack;
       expect(reset).toHaveBeenCalledTimes(1);
     } finally {
@@ -86,7 +85,7 @@ describe('onRepack', () => {
   it('purges the previous generation and rejects when an onReset handler throws', async () => {
     const error = new Error('reset failed');
     const failingHooks = {
-      onReset: { call: async () => Promise.reject(error) },
+      onReset: { call: () => Promise.reject(error) },
     };
     const reset = rstest.spyOn(fileReader, 'reset');
     try {

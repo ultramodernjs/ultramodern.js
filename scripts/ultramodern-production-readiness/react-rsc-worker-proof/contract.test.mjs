@@ -46,10 +46,10 @@ function write(root, relative, contents = 'export default {};\n') {
   return file;
 }
 
-test('a failed command preserves its bounded diagnostic tail before its workspace retires', async t => {
+test('a failed command preserves its bounded diagnostic tail before its workspace retires', t => {
   const root = ownedDirectory(t);
   const log = path.join(root, 'failure.log');
-  await assert.rejects(
+  return assert.rejects(
     runCommand(
       process.execPath,
       [

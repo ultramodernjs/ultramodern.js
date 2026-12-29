@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -365,15 +366,11 @@ async function serveAssets(root, origin) {
     }
   });
   const url = new URL(origin);
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(Number(url.port), url.hostname, () => resolve(undefined));
-  });
+  const listening = once(server, 'listening');
+  server.listen(Number(url.port), url.hostname);
+  await listening;
   return async () => {
-    /** @type {Promise<void>} */
-    const closed = new Promise((resolve, reject) =>
-      server.close(error => (error !== undefined ? reject(error) : resolve())),
-    );
+    const closed = server[Symbol.asyncDispose]();
     server.closeAllConnections();
     await closed;
   };

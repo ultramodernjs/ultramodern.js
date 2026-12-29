@@ -49,7 +49,7 @@ test('source-map', async () => {
   )!;
 
   const appContentIndex = jsContent.indexOf('Hello Builder!');
-  const indexContentIndex = jsContent.indexOf('window.aa');
+  const indexContentIndex = jsContent.indexOf('window.document.title');
   expect(appContentIndex).toBeGreaterThanOrEqual(0);
   expect(indexContentIndex).toBeGreaterThanOrEqual(0);
 

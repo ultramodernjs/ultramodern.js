@@ -59,12 +59,15 @@ function publicDocument(
 }
 
 function store() {
+  const { promise: written, resolve } = Promise.withResolvers<void>();
   const documents = new Map<string, CachedNativeDocument>();
   return {
     documents,
+    written,
     get: rstest.fn((key: string) => Promise.resolve(documents.get(key))),
     set: rstest.fn(async (key: string, value: CachedNativeDocument) => {
       documents.set(key, value);
+      resolve();
     }),
   };
 }
@@ -323,9 +326,10 @@ describe('production native Node Fetch dispatch', () => {
     await expect(dispatched).rejects.toThrow('client disconnected');
     expect(fallback).not.toHaveBeenCalled();
     // The late response is discarded, not left with an unread body.
-    const cancelled = rstest.fn();
+    const { promise: cancellation, resolve } = Promise.withResolvers<void>();
+    const cancelled = rstest.fn(() => resolve());
     finish(new Response(new ReadableStream({ cancel: cancelled })));
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await cancellation;
     expect(cancelled).toHaveBeenCalledTimes(1);
   });
 
@@ -943,7 +947,7 @@ describe('production native Node Fetch dispatch', () => {
     expect(cache.set).not.toHaveBeenCalled();
     confirm(new Headers({ 'content-type': 'text/html', 'x-wire': 'final' }));
     await delivery;
-    await Promise.resolve();
+    await cache.written;
     expect(cache.set).toHaveBeenCalledTimes(1);
     const [stored] = cache.documents.values();
     if (stored === undefined) throw new Error('Missing cached document');
@@ -977,7 +981,7 @@ describe('production native Node Fetch dispatch', () => {
       ),
     );
     await first.text();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await cache.written;
     const hit = host(
       await dispatchNativeNodeRequest(
         new Request('https://example.test/'),
@@ -1248,6 +1252,9 @@ describe('production native Node Fetch dispatch', () => {
 
   it('checks a native header wrapper even when transport returns different final headers', async () => {
     const cache = store();
+    const confirmDelivery = rstest.fn(() =>
+      Promise.resolve(new Headers({ 'content-type': 'text/html' })),
+    );
     const response = await dispatchNativeNodeRequest(
       new Request('https://example.test/'),
       options(
@@ -1259,13 +1266,12 @@ describe('production native Node Fetch dispatch', () => {
         },
         {
           cache,
-          confirmDelivery: () =>
-            Promise.resolve(new Headers({ 'content-type': 'text/html' })),
+          confirmDelivery,
         },
       ),
     );
     await response.text();
-    await Promise.resolve();
+    expect(confirmDelivery).not.toHaveBeenCalled();
     expect(cache.set).not.toHaveBeenCalled();
   });
 

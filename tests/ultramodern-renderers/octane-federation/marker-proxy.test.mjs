@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import processKit from '../../../scripts/lib/process-kit.js';
@@ -11,10 +12,9 @@ import { createSSRMarkerProxy } from './marker-proxy.mjs';
 
 /** @param {import('node:http').Server} server */
 async function listen(server) {
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve(undefined));
-  });
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  await listening;
   const address = server.address();
   assert.ok(address !== null && typeof address !== 'string');
   return `http://127.0.0.1:${address.port}`;

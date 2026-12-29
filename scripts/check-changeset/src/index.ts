@@ -1,6 +1,5 @@
 import readChangesets from '@changesets/read';
 import { getPackages, type Package } from '@manypkg/get-packages';
-import path from 'path';
 
 type VersionType = 'major' | 'minor' | 'patch' | 'none';
 type Release = {
@@ -69,14 +68,12 @@ function validatePackagePeerDependencies(packages: Package[]) {
   });
 }
 async function run() {
-  const cwd = process.cwd();
   const title = process.env['PULL_REQUEST_TITLE'];
   if (title?.includes('[SKIP CHANGESET]') === true) {
     return;
   }
-  const repoDir = path.join(cwd, '../../');
-  const { packages } = await getPackages(repoDir);
-  const changesets = await readChangesets(repoDir, process.env['BASE_BRANCH']);
+  const { packages, rootDir } = await getPackages(process.cwd());
+  const changesets = await readChangesets(rootDir, process.env['BASE_BRANCH']);
   checkChangeset(packages, changesets);
   validatePackagePeerDependencies(packages);
 }

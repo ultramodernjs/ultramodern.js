@@ -207,23 +207,14 @@ describe('client', () => {
       domain: 'https://bff.example.com',
     });
 
-    const previousPort = process.env['PORT'];
-    try {
-      process.env['PORT'] = '4567';
-      const client = await executeGeneratedClient(source);
-      expect(client['get'].args[0].port).toBe('4567');
-      expect(client['get'].args[0].domain).toBe('https://bff.example.com');
+    using _env = rstest.stubEnv('PORT', '4567');
+    const client = await executeGeneratedClient(source);
+    expect(client['get'].args[0].port).toBe('4567');
+    expect(client['get'].args[0].domain).toBe('https://bff.example.com');
 
-      delete process.env['PORT'];
-      const fallbackClient = await executeGeneratedClient(source);
-      expect(fallbackClient['get'].args[0].port).toBe(3000);
-    } finally {
-      if (previousPort === undefined) {
-        delete process.env['PORT'];
-      } else {
-        process.env['PORT'] = previousPort;
-      }
-    }
+    using _fallbackEnv = rstest.stubEnv('PORT', undefined);
+    const fallbackClient = await executeGeneratedClient(source);
+    expect(fallbackClient['get'].args[0].port).toBe(3000);
   });
 
   test('executes generated default, method-named, and custom handlers', async () => {

@@ -9,6 +9,7 @@ import {
 } from '@modern-js/backend-federation-contracts';
 import { loadUltramodernConfigFile } from '@modern-js/ultramodern-app-tools';
 import { yaml } from '@modern-js/utils';
+import { rs } from '@rstest/core';
 import { localizedNavigationSharedCheckCommand } from '../../../../scripts/ultramodern-renderers/native-localized-navigation.mjs';
 import { readResolvedUltramodernWorkspaceInputs } from '../src/ultramodern-tooling/config';
 import {
@@ -771,100 +772,92 @@ test('ordinary Octane generation admits Worker contracts for the shell and added
           candidate => candidate.cloudflare.publicUrlEnv,
         ),
       ];
-      const priorEnvironment = new Map(
-        environmentNames.map(name => [name, process.env[name]]),
-      );
-      try {
-        for (const name of environmentNames) delete process.env[name];
-        process.env[app.cloudflare.publicUrlEnv] =
-          `https://${app.cloudflare.workerName}.example.com`;
-        for (const target of ['node', 'cloudflare']) {
-          process.env['MODERNJS_DEPLOY'] = target;
-          process.env['NODE_ENV'] =
-            target === 'node' ? 'development' : 'production';
-          const loaded = await loadUltramodernConfigFile({
-            appDirectory: directory,
-            env: 'production',
-            command: 'build',
-          });
-          assert.equal(loaded.config.renderer, 'octane');
-          assert.equal(loaded.config.server?.['port'], generatedApp.port);
-          assert.equal(
-            loaded.config.output?.distPath?.root,
-            target === 'cloudflare' ? 'dist-cloudflare' : 'dist',
-          );
-          if (target === 'cloudflare') {
-            assert.equal(loaded.config.deploy?.target, 'cloudflare');
-            assert.equal(
-              loaded.config.deploy?.worker?.name,
-              app.cloudflare.workerName,
-            );
-            assert.equal(loaded.config.deploy?.worker?.ssr, true);
-            assert.deepEqual(
-              loaded.config.deploy?.worker?.security,
-              app.cloudflare.security,
-            );
-            const services = loaded.config.deploy?.worker?.services ?? [];
-            assert.equal(services.length, app.kind === 'shell' ? 1 : 0);
-            if (app.kind === 'shell')
-              assert.equal(
-                services[0]?.service,
-                topology.verticals[0].cloudflare.workerName,
-              );
-          } else assert.equal(loaded.config.deploy?.worker, undefined);
-        }
-        delete process.env[app.cloudflare.publicUrlEnv];
-        process.env['ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN'] =
-          'worker-account';
-        for (const target of ['cloudflare', 'node']) {
-          process.env['MODERNJS_DEPLOY'] = target;
-          process.env['NODE_ENV'] =
-            target === 'node' ? 'development' : 'production';
-          const loaded = await loadUltramodernConfigFile({
-            appDirectory: directory,
-            env: 'production',
-            command: 'build',
-          });
-          assert.equal(
-            loaded.config.output?.assetPrefix,
-            app.kind === 'shell'
-              ? '/'
-              : target === 'cloudflare'
-                ? `https://${app.cloudflare.workerName}.worker-account.workers.dev/`
-                : `http://localhost:${generatedApp.port}/`,
-          );
-        }
-        process.env['MODERNJS_DEPLOY'] = 'cloudflare';
-        process.env['NODE_ENV'] = 'production';
-        process.env['ULTRAMODERN_ASSET_PREFIX'] =
-          'https://ultramodern-assets.example.com/';
-        process.env['MODERN_ASSET_PREFIX'] =
-          'https://modern-assets.example.com/';
-        const modernOverride = await loadUltramodernConfigFile({
-          appDirectory: directory,
-          env: 'production',
-          command: 'build',
-        });
-        assert.equal(
-          modernOverride.config.output?.assetPrefix,
-          process.env['MODERN_ASSET_PREFIX'],
-        );
-        delete process.env['MODERN_ASSET_PREFIX'];
-        const ultramodernOverride = await loadUltramodernConfigFile({
-          appDirectory: directory,
-          env: 'production',
-          command: 'build',
-        });
-        assert.equal(
-          ultramodernOverride.config.output?.assetPrefix,
-          process.env['ULTRAMODERN_ASSET_PREFIX'],
-        );
-      } finally {
-        for (const [name, value] of priorEnvironment) {
-          if (value === undefined) delete process.env[name];
-          else process.env[name] = value;
-        }
+      using environment = new DisposableStack();
+      for (const name of environmentNames) {
+        environment.use(rs.stubEnv(name, undefined));
       }
+      process.env[app.cloudflare.publicUrlEnv] =
+        `https://${app.cloudflare.workerName}.example.com`;
+      for (const target of ['node', 'cloudflare']) {
+        process.env['MODERNJS_DEPLOY'] = target;
+        process.env['NODE_ENV'] =
+          target === 'node' ? 'development' : 'production';
+        const loaded = await loadUltramodernConfigFile({
+          appDirectory: directory,
+          env: 'production',
+          command: 'build',
+        });
+        assert.equal(loaded.config.renderer, 'octane');
+        assert.equal(loaded.config.server?.['port'], generatedApp.port);
+        assert.equal(
+          loaded.config.output?.distPath?.root,
+          target === 'cloudflare' ? 'dist-cloudflare' : 'dist',
+        );
+        if (target === 'cloudflare') {
+          assert.equal(loaded.config.deploy?.target, 'cloudflare');
+          assert.equal(
+            loaded.config.deploy?.worker?.name,
+            app.cloudflare.workerName,
+          );
+          assert.equal(loaded.config.deploy?.worker?.ssr, true);
+          assert.deepEqual(
+            loaded.config.deploy?.worker?.security,
+            app.cloudflare.security,
+          );
+          const services = loaded.config.deploy?.worker?.services ?? [];
+          assert.equal(services.length, app.kind === 'shell' ? 1 : 0);
+          if (app.kind === 'shell')
+            assert.equal(
+              services[0]?.service,
+              topology.verticals[0].cloudflare.workerName,
+            );
+        } else assert.equal(loaded.config.deploy?.worker, undefined);
+      }
+      delete process.env[app.cloudflare.publicUrlEnv];
+      process.env['ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN'] =
+        'worker-account';
+      for (const target of ['cloudflare', 'node']) {
+        process.env['MODERNJS_DEPLOY'] = target;
+        process.env['NODE_ENV'] =
+          target === 'node' ? 'development' : 'production';
+        const loaded = await loadUltramodernConfigFile({
+          appDirectory: directory,
+          env: 'production',
+          command: 'build',
+        });
+        assert.equal(
+          loaded.config.output?.assetPrefix,
+          app.kind === 'shell'
+            ? '/'
+            : target === 'cloudflare'
+              ? `https://${app.cloudflare.workerName}.worker-account.workers.dev/`
+              : `http://localhost:${generatedApp.port}/`,
+        );
+      }
+      process.env['MODERNJS_DEPLOY'] = 'cloudflare';
+      process.env['NODE_ENV'] = 'production';
+      process.env['ULTRAMODERN_ASSET_PREFIX'] =
+        'https://ultramodern-assets.example.com/';
+      process.env['MODERN_ASSET_PREFIX'] = 'https://modern-assets.example.com/';
+      const modernOverride = await loadUltramodernConfigFile({
+        appDirectory: directory,
+        env: 'production',
+        command: 'build',
+      });
+      assert.equal(
+        modernOverride.config.output?.assetPrefix,
+        process.env['MODERN_ASSET_PREFIX'],
+      );
+      delete process.env['MODERN_ASSET_PREFIX'];
+      const ultramodernOverride = await loadUltramodernConfigFile({
+        appDirectory: directory,
+        env: 'production',
+        command: 'build',
+      });
+      assert.equal(
+        ultramodernOverride.config.output?.assetPrefix,
+        process.env['ULTRAMODERN_ASSET_PREFIX'],
+      );
     }
     assert.equal(previewPorts.size, 2);
     assert.notEqual(

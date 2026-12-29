@@ -166,9 +166,8 @@ async function createCliApi(appDirectory: string) {
     'export default function App() { return <main>server composition</main>; }',
   );
   const cli = createCli<AppTools>();
-  const previousModernArgv = process.env['MODERN_ARGV'];
   // Stable app-tools prepares build entries from the actual CLI command.
-  process.env['MODERN_ARGV'] = 'node modern build';
+  using _env = rstest.stubEnv('MODERN_ARGV', 'node modern build');
   try {
     const { appContext } = await cli.init({
       configFile: false,
@@ -184,8 +183,6 @@ async function createCliApi(appDirectory: string) {
     return api;
   } finally {
     cli.dispose();
-    if (previousModernArgv === undefined) delete process.env['MODERN_ARGV'];
-    else process.env['MODERN_ARGV'] = previousModernArgv;
   }
 }
 

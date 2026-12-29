@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import {
   mkdir,
   mkdtemp,
@@ -43,9 +44,14 @@ beforeAll(async () => {
     '<html><head></head><body>Hello</body></html>',
   );
 });
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
+afterAll(() => rm(directory, { recursive: true, force: true }));
+
+let manifestId = 0;
+function writeManifest(json: string) {
+  const filename = path.join(directory, `manifest-${++manifestId}.json`);
+  return writeFile(filename, json, { flag: 'wx' }).then(() => filename);
+}
+
 const manifest = (): UiManifest => ({
   version: 1,
   assetBase: 'request',
@@ -69,13 +75,13 @@ async function connect(
   options: Parameters<typeof registerUiResources>[1],
 ) {
   const server = new McpServer({ name: 'test', version: '1' });
-  const filename = path.join(directory, `manifest-${crypto.randomUUID()}.json`);
-  if (typeof value === 'object' && !(value instanceof URL))
-    await writeFile(filename, JSON.stringify(value));
+  const source =
+    typeof value === 'string' || value instanceof URL
+      ? value
+      : await writeManifest(JSON.stringify(value));
   const uris = await registerUiResources(server, {
     ...options,
-    manifest:
-      typeof value === 'string' || value instanceof URL ? value : filename,
+    manifest: source,
   });
   const client = new Client({ name: 'test-client', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -203,7 +209,9 @@ it('loads a hosted manifest and resolves relative HTML from its URL', async () =
       response.end('<html><head></head><body>Hosted</body></html>');
     else response.writeHead(404).end();
   });
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve));
+  const listening = once(http, 'listening');
+  http.listen(0, '127.0.0.1');
+  await listening;
   const address = http.address();
   assert(address !== null && typeof address !== 'string');
   try {
@@ -226,9 +234,7 @@ it('loads a hosted manifest and resolves relative HTML from its URL', async () =
     }
   } finally {
     http.closeAllConnections();
-    await new Promise<void>((resolve, reject) =>
-      http.close(error => (error !== undefined ? reject(error) : resolve())),
-    );
+    await http[Symbol.asyncDispose]();
   }
 });
 
@@ -294,32 +300,25 @@ it.each([
   'limits automatic HMR WebSocket permissions to development',
   async (mode, url, headers, expected) => {
     assert(mode === 'production' || mode === 'development');
-    const previous = process.env['NODE_ENV'];
-    process.env['NODE_ENV'] = mode;
+    const session = await connect(manifest(), {
+      request: new Request(url, { headers }),
+      mode,
+    });
     try {
-      const session = await connect(manifest(), {
-        request: new Request(url, { headers }),
-        mode,
-      });
-      try {
-        const uri = session.uris['local'];
-        assert(uri !== undefined);
-        const resource = await session.client.readResource({ uri });
-        const [content] = resource.contents;
-        assert(content !== undefined && 'text' in content);
-        const domains = (
-          content._meta as {
-            ui: { csp: { connectDomains: string[] } };
-          }
-        ).ui.csp.connectDomains;
-        if (expected !== undefined) expect(domains).toContain(expected);
-        else expect(domains.some(domain => /^wss?:/.test(domain))).toBe(false);
-      } finally {
-        await session.close();
-      }
+      const uri = session.uris['local'];
+      assert(uri !== undefined);
+      const resource = await session.client.readResource({ uri });
+      const [content] = resource.contents;
+      assert(content !== undefined && 'text' in content);
+      const domains = (
+        content._meta as {
+          ui: { csp: { connectDomains: string[] } };
+        }
+      ).ui.csp.connectDomains;
+      if (expected !== undefined) expect(domains).toContain(expected);
+      else expect(domains.some(domain => /^wss?:/.test(domain))).toBe(false);
     } finally {
-      if (previous === undefined) delete process.env['NODE_ENV'];
-      else process.env['NODE_ENV'] = previous;
+      await session.close();
     }
   },
 );
@@ -336,8 +335,7 @@ describe('view page URLs', () => {
     value: UiManifest,
     options: Parameters<typeof resolveUiViews>[0] = {},
   ) {
-    const filename = path.join(directory, `url-${crypto.randomUUID()}.json`);
-    await writeFile(filename, JSON.stringify(value));
+    const filename = await writeManifest(JSON.stringify(value));
     return resolveUiViews({ ...options, manifest: filename });
   }
 
@@ -451,9 +449,9 @@ async function build(
   prepare?: (appDirectory: string) => Promise<void>,
   pluginOptions?: PluginPackageOptions,
 ) {
-  const appDirectory = path.join(directory, crypto.randomUUID());
+  const appDirectory = await mkdtemp(path.join(directory, 'build-'));
   const distDirectory = path.join(appDirectory, 'dist');
-  await mkdir(path.join(appDirectory, 'plugin'), { recursive: true });
+  await mkdir(path.join(appDirectory, 'plugin'));
   await writeFile(
     path.join(appDirectory, 'plugin/plugin.json'),
     JSON.stringify({ name: 'tasks', version: '1.0.0' }),
@@ -557,8 +555,7 @@ describe('optional card HTTP pages', () => {
     value.views['enabled'] = { html: './ui/card.html', http: true, ui: {} };
     value.views['disabled'] = { html: './ui/card.html', http: false, ui: {} };
     value.views['home'] = { entry: 'main', url: '/', ui: {} };
-    const filename = path.join(directory, `http-${crypto.randomUUID()}.json`);
-    await writeFile(filename, JSON.stringify(value));
+    const filename = await writeManifest(JSON.stringify(value));
     const handler = createUiViewHandler({ manifest: filename });
     const request = (name: string, method = 'GET') =>
       new Request(`https://app.example/mcp-views/${name}`, { method });
@@ -714,12 +711,7 @@ describe('optional card HTTP pages', () => {
     { html: './ui/card.html', http: 'true', ui: {} },
     { entry: 'main', http: true, ui: {} },
   ])('rejects invalid card HTTP declarations $http', async view => {
-    const filename = path.join(
-      directory,
-      `invalid-http-${crypto.randomUUID()}.json`,
-    );
-    await writeFile(
-      filename,
+    const filename = await writeManifest(
       JSON.stringify({ ...manifest(), views: { card: view } }),
     );
     await expect(resolveUiViews({ manifest: filename })).rejects.toThrow();

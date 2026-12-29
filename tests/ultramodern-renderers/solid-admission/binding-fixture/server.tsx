@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import { createRequestSession } from '@modern-js/renderer-core/session';
 import {
   prepareRouterMatchTransfer,

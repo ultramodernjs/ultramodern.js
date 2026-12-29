@@ -6,7 +6,7 @@ import { writerApi } from './main.mjs';
 const route = `/repos/${protocol.repository}/releases`;
 const token = 'unit-secret-token';
 
-test('release errors retain permission and rate-limit evidence without credentials', async () => {
+test('release errors retain permission and rate-limit evidence without credentials', () => {
   const api = writerApi({
     protocol,
     token,
@@ -28,7 +28,7 @@ test('release errors retain permission and rate-limit evidence without credentia
         },
       ),
   });
-  await assert.rejects(api('POST', route, { draft: true }), error => {
+  return assert.rejects(api('POST', route, { draft: true }), error => {
     assert(error instanceof Error);
     assert.match(error.message, /HTTP 403/u);
     assert.match(error.message, /Resource not accessible by integration/u);
@@ -41,7 +41,7 @@ test('release errors retain permission and rate-limit evidence without credentia
   });
 });
 
-test('non-JSON errors still retain status and request identity', async () => {
+test('non-JSON errors still retain status and request identity', () => {
   const api = writerApi({
     protocol,
     token,
@@ -51,7 +51,7 @@ test('non-JSON errors still retain status and request identity', async () => {
         headers: { 'x-github-request-id': 'unit-gateway' },
       }),
   });
-  await assert.rejects(api('POST', route), /HTTP 502.*unit-gateway/u);
+  return assert.rejects(api('POST', route), /HTTP 502.*unit-gateway/u);
 });
 
 test('optional absence stays distinct from a refused write', async () => {

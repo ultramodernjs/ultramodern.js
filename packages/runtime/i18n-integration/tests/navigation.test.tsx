@@ -507,9 +507,8 @@ test('canonicalizes successive prefixed routes in one mounted provider', async (
   const runtimeContext = createTanstackRuntimeContext(router);
   runtimeContext.i18nInstance = instance;
   let rendered: { container: HTMLElement; root: Root } | undefined;
-  const previousTarget = process.env['MODERN_TARGET'];
+  using _env = rstest.stubEnv('MODERN_TARGET', 'browser');
   try {
-    process.env['MODERN_TARGET'] = 'browser';
     const { wrapRoot } = await collectI18nRuntime(instance, false, {
       localisedUrls: {
         '/about': { en: '/about', cs: '/o-nas' },
@@ -534,7 +533,5 @@ test('canonicalizes successive prefixed routes in one mounted provider', async (
   } finally {
     cleanup(rendered);
     window.history.replaceState(null, '', '/');
-    if (previousTarget === undefined) delete process.env['MODERN_TARGET'];
-    else process.env['MODERN_TARGET'] = previousTarget;
   }
 });

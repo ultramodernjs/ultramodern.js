@@ -160,9 +160,9 @@ test('current Octane qualification rejects a historical manifest before running 
 
 for (const candidate of ['octane-0.18.0', 'octane-latest'])
   for (const command of ['produce', 'qualify'])
-    test(`${command} rejects ${candidate} before reading inputs or running owning suites`, async t => {
+    test(`${command} rejects ${candidate} before reading inputs or running owning suites`, t => {
       const f = control(t);
-      await assert.rejects(
+      return assert.rejects(
         main([command, path.join(f.root, 'missing')], {
           env: { ...f.env, NATIVE_OCTANE_CANDIDATE: candidate },
           recipeFactory: () => assert.fail('must reject before qualification'),

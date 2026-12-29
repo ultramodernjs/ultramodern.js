@@ -841,7 +841,7 @@ test('the trusted-publishing lane refuses to bootstrap a package npm cannot crea
       release: accepted,
       sidecars: accepted.sidecars.packages,
     }),
-    wait: async () => {},
+    wait: t.mock.fn((/** @type {number} */ _ms) => Promise.resolve()),
   };
 
   const options = {
@@ -858,11 +858,22 @@ test('the trusted-publishing lane refuses to bootstrap a package npm cannot crea
     /does not exist on the registry after the bounded propagation wait[\s\S]*Bootstrap @bleedingdev\/[a-z-]+ interactively once, with explicit authorization, as a deprecated 0\.0\.0-bootstrap placeholder/u,
   );
 
+  const backoffs = accepted.sidecars.packages.flatMap(() => [2000, 3000, 5000]);
+  assert.deepEqual(
+    unavailable.wait.mock.calls.map(call => call.arguments[0]),
+    backoffs,
+  );
+  unavailable.wait.mock.resetCalls();
+
   // Dry-run models the same trusted-publishing capability and must not claim a
   // package can be created when OIDC cannot bootstrap its name.
   await assert.rejects(
     publishSidecars({ ...options, dryRun: true }, unavailable),
     /fails closed in both dry-run and publication modes/u,
+  );
+  assert.deepEqual(
+    unavailable.wait.mock.calls.map(call => call.arguments[0]),
+    backoffs,
   );
 });
 
@@ -1400,7 +1411,7 @@ test('reuse provenance re-reads a fresh version until it verifies, never an old 
         verifyReuse: async () => {
           throw new Error('missing SLSA v1 provenance');
         },
-        wait: async () => assert.fail('an old unattested version never waits'),
+        wait: () => assert.fail('an old unattested version never waits'),
       },
     ),
     /missing SLSA v1 provenance/u,
@@ -1424,23 +1435,35 @@ test('a stale registry read without the reused version never vouches for it', as
   );
 });
 
-test('a reuse provenance read that briefly returns no packument keeps polling', async () => {
+test('a reuse provenance read that briefly returns no packument keeps polling', async t => {
   const { awaitSidecarReuseProvenance } = await importCli();
   const sidecar = stagedMfCli();
   const settled = packumentFor(sidecar);
-  /** @type {Packument[]} */
-  const verified = [];
+  /** @type {NonNullable<Dependencies['verifyReuse']>} */
+  const verify = () => Promise.resolve();
+  const verifyReuse = t.mock.fn(verify);
+  const wait = t.mock.fn((/** @type {number} */ _ms) => Promise.resolve());
   await awaitSidecarReuseProvenance(
     sidecar,
     undefined,
     { source: releaseSource },
     {
       readPackument: stubReads([null, settled]),
-      verifyReuse: async (_candidate, packument) => verified.push(packument),
-      wait: async () => {},
+      verifyReuse,
+      wait,
     },
   );
-  assert.deepEqual(verified, [settled]);
+  assert.deepEqual(
+    wait.mock.calls.map(call => call.arguments),
+    [[2000]],
+  );
+  assert.equal(verifyReuse.mock.callCount(), 1);
+  const [call] = verifyReuse.mock.calls;
+  assert.ok(call);
+  const [candidate, packument, options] = call.arguments;
+  assert.equal(candidate, sidecar);
+  assert.equal(packument, settled);
+  assert.equal(options.source, releaseSource);
 });
 
 test('all new-version authorizations pass before the first irreversible publication', async t => {
@@ -1474,12 +1497,15 @@ test('a later missing package or unclassified manifest stops the entire lane bef
   const first = namedSidecar('@bleedingdev/ipx-first');
   const second = namedSidecar('@bleedingdev/ipx-second');
   const noPublish = () => assert.fail('must fail before publishing');
+  const requestToken = t.mock.fn(() =>
+    assert.fail('must fail before OIDC exchange'),
+  );
   const dependencies = sidecarLaneDependencies({
     sidecars: [first, second],
     readPackument: async name =>
       name === first.name ? priorReleaseOnly(first) : null,
     onPublish: noPublish,
-    requestToken: async () => assert.fail('must fail before OIDC exchange'),
+    requestToken,
   });
   await assert.rejects(
     publishSidecars(publishOptions, dependencies),
@@ -1490,6 +1516,7 @@ test('a later missing package or unclassified manifest stops the entire lane bef
     publishSidecars(publishOptions, dependencies),
     /does not classify/,
   );
+  assert.strictEqual(requestToken.mock.callCount(), 0);
 });
 
 test('typings participates in immutable resolution comparison while explicit development metadata does not', async () => {
@@ -1564,6 +1591,19 @@ test('settled fresh bytes wait only for absent provenance, never mismatched sign
         },
       },
     });
+  const { createRegistryPropagationDeadline } = await import(
+    '../lib/prepare-bleedingdev-packages/registry-propagation.mjs'
+  );
+  const propagationDeadline = createRegistryPropagationDeadline();
+  let current = packumentFor(sidecar);
+  /** @type {NonNullable<Dependencies['verifyFreshTarball']>} */
+  const checkTarball = (item, dist, { deadline }) => {
+    assert.deepEqual(item, { ...sidecar, targetName: sidecar.name });
+    assert.equal(dist, current.versions[sidecar.version]?.dist);
+    assert.equal(deadline, propagationDeadline);
+    return Promise.resolve();
+  };
+  const verifyFreshTarball = t.mock.fn(checkTarball);
   let reads = 0;
   let provenanceReads = 0;
   let waits = 0;
@@ -1572,9 +1612,12 @@ test('settled fresh bytes wait only for absent provenance, never mismatched sign
     sidecar,
     { source: releaseSource },
     {
-      readPackument: async () =>
-        ++reads === 1 ? packumentFor(sidecar) : visible(),
-      verifyFreshTarball: async () => {},
+      readPackument: async () => {
+        if (++reads > 1) current = visible();
+        return current;
+      },
+      verifyFreshTarball,
+      propagationDeadline,
       verifyFreshProvenance: async () => {
         if (++provenanceReads === 1)
           throw new RegistryProvenancePendingError(
@@ -1590,9 +1633,12 @@ test('settled fresh bytes wait only for absent provenance, never mismatched sign
     },
   );
   assert.equal(reads, 3);
+  assert.equal(verifyFreshTarball.mock.callCount(), 3);
+  verifyFreshTarball.mock.resetCalls();
   assert.equal(provenanceReads, 2);
   assert.equal(waits, 2);
   assert.equal(chronology, 1);
+  current = visible();
   waits = 0;
   await assert.rejects(
     verifyFreshSidecar(
@@ -1600,14 +1646,15 @@ test('settled fresh bytes wait only for absent provenance, never mismatched sign
       { source: releaseSource },
       {
         readPackument: async () => ({
-          ...visible(),
+          ...current,
           time: { [sidecar.version]: new Date().toISOString() },
         }),
-        verifyFreshTarball: async () => {},
+        verifyFreshTarball,
+        propagationDeadline,
         verifyFreshProvenance: async () => {
           throw new Error('mismatched signed source and producer attempt');
         },
-        verifyReuse: async () =>
+        verifyReuse: () =>
           assert.fail(
             'untrusted signed provenance cannot authorize chronology',
           ),
@@ -1618,6 +1665,7 @@ test('settled fresh bytes wait only for absent provenance, never mismatched sign
     ),
     /mismatched signed source/,
   );
+  assert.equal(verifyFreshTarball.mock.callCount(), 1);
   assert.equal(
     waits,
     0,

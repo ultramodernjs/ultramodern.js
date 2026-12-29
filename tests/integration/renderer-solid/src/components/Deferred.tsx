@@ -16,7 +16,7 @@ export default function Deferred(): JSX.Element {
   };
   return (
     <>
-      {late() ? (
+      {late() !== undefined ? (
         <Await
           promise={late()!}
           fallback={

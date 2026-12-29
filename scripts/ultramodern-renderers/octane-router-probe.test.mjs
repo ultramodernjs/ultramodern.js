@@ -51,10 +51,10 @@ test('a passing diagnostic probe cannot turn failed acceptance green', async () 
   assert.equal(probes, 1);
 });
 
-test('probe failure retains both errors instead of replacing the acceptance failure', async () => {
+test('probe failure retains both errors instead of replacing the acceptance failure', () => {
   const original = new Error('TS2536');
   const diagnostic = new Error('Cannot load native project');
-  await assert.rejects(
+  return assert.rejects(
     diagnoseOctaneTypecheck(
       async () => {
         throw original;
