@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createMicroVerticalReleaseEnvelope } from '@modern-js/app-tools-extensions/release-envelope';
-import { reactReleaseUi } from '../../../solutions/app-tools-extensions/tests/renderer-release-fixture';
+import {
+  createMicroVerticalReleaseEnvelope,
+  type ReleaseEnvelope,
+} from '@modern-js/app-tools-extensions/release-envelope';
+import {
+  deliveryUnit,
+  type StaticMode,
+  stageProofApp,
+} from './workerd-proof-fixture';
 
 const packageRoot = path.resolve(__dirname, '..');
 const templatePath = path.join(
@@ -276,7 +284,7 @@ const contactsWorker = `export default {
       );
     }
     if (url.pathname === '/contacts-api/readiness') {
-      return Response.json({ status: 'ready', active, secretConfigured: env.PROOF_SECRET === 'local', hyperdriveConnectionString: env.HYPERDRIVE?.connectionString === undefined ? null : typeof env.HYPERDRIVE.connectionString, marker: { appId: 'contacts', build: 'b1', version: '1.0.0' } });
+      return Response.json({ status: 'ready', active, secretConfigured: env.PROOF_SECRET === 'local', hyperdriveConnectionString: env.HYPERDRIVE?.connectionString === undefined ? null : typeof env.HYPERDRIVE.connectionString, marker: { appId: 'contacts', build: '${deliveryUnit('contacts').buildMarker}', version: '1.0.0' } });
     }
     if (url.pathname === '/en/_mf/fragment/widget') {
       return new Response('<div>widget</div>', { headers: { 'content-type': 'text/html' } });
@@ -295,174 +303,128 @@ async function createFixtureWorkspace(options: {
   shellWrangler?: Record<string, unknown>;
   contactsWrangler?: Record<string, unknown>;
   contactsDevVars?: string;
-  /** Write built `.output` directories below this subdirectory of the root. */
+  staticModes?: StaticMode[];
+  staticWorker?: string;
+  headless?: boolean;
+  /** Write built `.output/cloudflare` directories below this subdirectory of the root. */
   artifactDirectory?: string;
 }) {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), 'um-workerd-ssr-proof-')),
   );
   const artifactRoot = path.join(root, options.artifactDirectory ?? '');
-  const shellOutput = path.join(artifactRoot, 'apps/shell/.output');
-  const contactsOutput = path.join(artifactRoot, 'verticals/contacts/.output');
-  writeFile(
-    path.join(root, 'topology/reference-topology.json'),
-    JSON.stringify({
-      schemaVersion: 1,
-      shell: {
-        id: 'shell',
-        kind: 'shell',
-        path: 'apps/shell',
-        portEnv: 'SHELL_PORT',
-        deliveryUnit: { unitId: 'app/shell' },
-        verticalRefs: ['contacts'],
-        cloudflare: {
-          routes: { ssr: '/en' },
-          ...options.shellCloudflare,
-        },
-      },
-      verticals: [
-        {
-          id: 'contacts',
-          kind: 'vertical',
-          path: 'verticals/contacts',
-          deliveryUnit: { unitId: 'app/contacts' },
-          moduleFederation: { exposes: ['./Route', './Widget'] },
-          api: { bff: { prefix: '/contacts-api' } },
-          cloudflare: {
-            routes: { ssr: '/en/contacts' },
-            jsonSmokeChecks: [
-              { id: 'ready', route: '/contacts-api/readiness' },
-            ],
-          },
-        },
-      ],
-    }),
-  );
-  writeFile(
-    path.join(root, 'topology/local-overlays/development.json'),
-    JSON.stringify({ ports: { shell: 3020, contacts: 4102 } }),
-  );
-  const wrangler = (name: string, extra: Record<string, unknown> = {}) =>
-    JSON.stringify({
-      name,
-      main: 'server/index.mjs',
-      compatibility_date: '2026-06-02',
-      compatibility_flags: ['nodejs_compat'],
-      assets: { binding: 'ASSETS', directory: './public' },
-      ...extra,
-    });
-  writeFile(
-    path.join(shellOutput, 'wrangler.json'),
-    wrangler('app-shell', {
-      services: [{ binding: 'CONTACTS', service: 'app-contacts' }],
-      ...options.shellWrangler,
-      vars: {
-        GREETING: 'hello',
-        RENDER_BOUNDARY: options.renderBoundary ? '1' : '0',
-        ...(options.shellWrangler?.['vars'] as
-          | Record<string, string>
-          | undefined),
-      },
-    }),
-  );
-  writeFile(path.join(shellOutput, 'server/index.mjs'), shellWorker);
-  writeFile(path.join(shellOutput, 'public/.keep'), '');
-  writeFile(
-    path.join(contactsOutput, 'wrangler.json'),
-    wrangler('app-contacts', options.contactsWrangler),
-  );
-  writeFile(path.join(contactsOutput, 'server/index.mjs'), contactsWorker);
-  writeFile(path.join(contactsOutput, 'public/.keep'), '');
-  writeFile(
-    path.join(contactsOutput, '.dev.vars'),
-    `PROOF_SECRET=local\n${options.contactsDevVars ?? ''}`,
-  );
-  // Each executed Worker is bound to an owner-verified release envelope
-  // resolved through the app's own @modern-js/ultramodern-app-tools.
-  const sdkRoot = path.resolve(
-    packageRoot,
-    '../../solutions/ultramodern-app-tools',
-  );
-  for (const app of [
-    { id: 'shell', path: 'apps/shell', unitId: 'app/shell', hasApi: false },
-    {
-      id: 'contacts',
-      path: 'verticals/contacts',
-      unitId: 'app/contacts',
-      hasApi: true,
+  const host = {
+    id: 'shell',
+    kind: 'shell',
+    path: 'apps/shell',
+    portEnv: 'SHELL_PORT',
+    surfaceProfile: 'ui-only',
+    deliveryUnit: deliveryUnit('shell'),
+    verticalRefs: ['contacts'],
+    cloudflare: { routes: { ssr: '/en' }, ...options.shellCloudflare },
+  };
+  const live = {
+    ...contacts,
+    surfaceProfile: 'full-stack',
+    deliveryUnit: deliveryUnit('contacts'),
+    api: { bff: { prefix: '/contacts-api' } },
+    cloudflare: {
+      routes: { ssr: '/en/contacts' },
+      jsonSmokeChecks: [{ id: 'ready', route: '/contacts-api/readiness' }],
     },
-  ]) {
-    const appRoot = path.join(root, app.path);
-    const outputRoot = path.join(artifactRoot, app.path, '.output');
-    writeFile(
-      path.join(appRoot, 'package.json'),
-      JSON.stringify({ name: `@test/${app.id}` }),
-    );
-    fs.mkdirSync(path.join(appRoot, 'node_modules/@modern-js'), {
-      recursive: true,
-    });
-    fs.symlinkSync(
-      sdkRoot,
-      path.join(appRoot, 'node_modules/@modern-js/ultramodern-app-tools'),
-      process.platform === 'win32' ? 'junction' : 'dir',
-    );
-    const files: Record<string, string> = {
-      'public/client.js': 'globalThis.ui = true;',
-      ...(app.hasApi
-        ? {
-            'worker/__modern_bff_effect.js': 'export const api = true;',
-            'public/backend-mf-manifest.json': '{"name":"contacts"}',
-            'public/backendRemoteEntry.cjs': 'module.exports = {};',
-          }
-        : {}),
+  };
+  const sites = (options.staticModes ?? []).map((mode, index) => {
+    const id = `site-${index}`;
+    return {
+      id,
+      kind: 'vertical',
+      path: `verticals/${id}`,
+      surfaceProfile: 'ui-only',
+      deliveryUnit: deliveryUnit(id),
+      ...(mode === 'assets-only'
+        ? {}
+        : {
+            moduleFederation: { exposes: ['./Route'] },
+            cloudflare: { routes: { ssr: '/en/story' } },
+          }),
     };
-    for (const [logicalPath, content] of Object.entries(files))
-      writeFile(path.join(outputRoot, logicalPath), content);
-    const envelope = await createMicroVerticalReleaseEnvelope({
-      artifactRoot: outputRoot,
-      target: 'cloudflare',
-      identity: {
-        unitId: app.unitId,
-        buildMarker: 'b1',
-        sourceRevision: 'a'.repeat(40),
-        releaseVersion: '1.0.0',
-      },
-      ui: reactReleaseUi('b1', app.id),
-      artifacts: ['server/index.mjs', ...Object.keys(files)].map(
-        logicalPath => ({
-          logicalPath,
-          runtime:
-            logicalPath === 'worker/__modern_bff_effect.js'
-              ? 'workerd-effect'
-              : logicalPath.endsWith('backend-mf-manifest.json')
-                ? 'module-federation-manifest'
-                : logicalPath.endsWith('.cjs')
-                  ? 'commonjs-module'
-                  : logicalPath.startsWith('public/')
-                    ? 'browser'
-                    : 'workerd',
-        }),
-      ),
-      surfaces: {
-        uiClient: ['public/client.js'],
-        ssr: ['server/index.mjs'],
-        apiBackend: app.hasApi ? ['worker/__modern_bff_effect.js'] : [],
-        ...(app.hasApi
-          ? {
-              backendFederation: {
-                manifest: 'public/backend-mf-manifest.json',
-                container: 'public/backendRemoteEntry.cjs',
-              },
-            }
-          : {}),
+  });
+  const headless = {
+    ...pricing,
+    deliveryUnit: deliveryUnit('pricing'),
+    api: { bff: { prefix: '/pricing-api' } },
+    cloudflare: {
+      jsonSmokeChecks: [{ id: 'ready', route: '/pricing-api/readiness' }],
+    },
+  };
+  // Place assets before a live Worker: indexes in the Worker subset and
+  // the topology are deliberately different.
+  const declared = {
+    schemaVersion: 1,
+    shell: host,
+    verticals: [...sites, live, ...(options.headless ? [headless] : [])],
+  };
+  const ports: Record<string, number> = {
+    shell: 3020,
+    contacts: 4102,
+    pricing: 4103,
+  };
+  for (const [index, site] of sites.entries()) ports[site.id] = 4110 + index;
+  try {
+    writeFile(
+      path.join(root, 'topology/reference-topology.json'),
+      JSON.stringify(declared),
+    );
+    writeFile(
+      path.join(root, 'topology/local-overlays/development.json'),
+      JSON.stringify({ ports }),
+    );
+    writeFile(
+      path.join(root, live.path, '.dev.vars'),
+      `PROOF_SECRET=local\n${options.contactsDevVars ?? ''}`,
+    );
+    await stageProofApp(root, host, {
+      artifactRoot,
+      worker: shellWorker,
+      wrangler: {
+        services: [{ binding: 'CONTACTS', service: 'app-contacts' }],
+        ...options.shellWrangler,
+        vars: {
+          GREETING: 'hello',
+          RENDER_BOUNDARY: options.renderBoundary ? '1' : '0',
+          ...(options.shellWrangler?.['vars'] as
+            | Record<string, string>
+            | undefined),
+        },
       },
     });
-    writeFile(
-      path.join(outputRoot, 'release/microvertical-release-envelope.json'),
-      JSON.stringify(envelope),
-    );
+    await stageProofApp(root, live, {
+      artifactRoot,
+      worker: contactsWorker,
+      ...(options.contactsWrangler
+        ? { wrangler: options.contactsWrangler }
+        : {}),
+    });
+    if (options.headless) {
+      await stageProofApp(root, headless, {
+        artifactRoot,
+        worker: `export default { fetch() { return Response.json({ marker: { appId: 'pricing', build: '${headless.deliveryUnit.buildMarker}', version: '1.0.0' } }); } };`,
+      });
+    }
+    for (const [index, site] of sites.entries()) {
+      const staticMode = options.staticModes?.[index];
+      assert.ok(staticMode);
+      await stageProofApp(root, site, {
+        artifactRoot,
+        staticMode,
+        ...(options.staticWorker ? { worker: options.staticWorker } : {}),
+      });
+    }
+    return root;
+  } catch (error) {
+    fs.rmSync(root, { recursive: true, force: true });
+    throw error;
   }
-  return root;
 }
 
 function runProof(root: string, env: Record<string, string> = {}) {
@@ -637,6 +599,225 @@ describe('workerd SSR proof fixture execution', () => {
   }, 60_000);
 });
 
+describe('workerd mixed static and live delivery', () => {
+  test('proves every staged document in both modes alongside live SSR, composition and API Workers', async () => {
+    const root = await createFixtureWorkspace({
+      renderBoundary: true,
+      headless: true,
+      staticModes: ['assets-only', 'worker'],
+      artifactDirectory: 'artifacts',
+    });
+    try {
+      const artifactRoot = path.join(root, 'artifacts');
+      const { status, output } = runProof(root, {
+        ULTRAMODERN_WORKERD_ARTIFACT_ROOT: artifactRoot,
+      });
+      assert.equal(status, 0, output);
+      const report = readReport(root);
+      assert.deepEqual(
+        report.executions.map(({ appId }: { appId: string }) => appId),
+        ['shell', 'site-1', 'contacts', 'pricing'],
+      );
+      assert.deepEqual(
+        report.executions[1].modules.map(
+          ({ logicalPath }: { logicalPath: string }) => logicalPath,
+        ),
+        ['server/index.mjs'],
+      );
+      assert.equal(
+        report.proofs[0].fragmentBindingRequests[0].service,
+        'app-contacts',
+      );
+      assert.deepEqual(
+        report.verticalProofs.map(({ appId }: { appId: string }) => appId),
+        ['contacts'],
+      );
+      assert.equal(report.apiProofs[0].binding, 'CONTACTS');
+      assert.equal(report.apiProofs[1].directTarget.appId, 'pricing');
+      assert.equal(
+        report.apiProofs[1].direct.releaseMarker.build,
+        deliveryUnit('pricing').buildMarker,
+      );
+      assert.equal(report.staticProofs.length, 2);
+      for (const [index, mode] of ['assets-only', 'worker'].entries()) {
+        const proof = report.staticProofs[index];
+        const id = `site-${index}`;
+        const directory = `verticals/${id}/.output/cloudflare`;
+        const envelopePath = `${directory}/release/microvertical-release-envelope.json`;
+        const envelope = JSON.parse(
+          fs.readFileSync(path.join(artifactRoot, envelopePath), 'utf8'),
+        );
+        assert.equal(proof.appId, id);
+        assert.equal(proof.mode, mode);
+        assert.equal(proof.envelopePath, envelopePath);
+        assert.equal(proof.envelopeDigest, envelope.envelopeDigest);
+        assert.deepEqual(proof.identity, envelope.identity);
+        assert.equal(envelope.schemaVersion, 6);
+        assert.deepEqual(envelope.surfaces.ssr, []);
+        assert.equal(
+          envelope.surfaces.staticDocuments.producer,
+          mode === 'worker',
+        );
+        assert.equal(
+          fs.existsSync(path.join(artifactRoot, directory, 'server/index.mjs')),
+          mode === 'worker',
+        );
+        assert.deepEqual(
+          proof.documents,
+          [
+            ['/', 'html/main/index.html', 'public/index.html'],
+            ['/en/story', 'edition/post.html', 'public/en/story/index.html'],
+          ].map(([urlPath, entryPath, assetPath]) => {
+            const bytes = Buffer.from(
+              `<html><body>${id} — ${urlPath}</body></html>`,
+            );
+            return {
+              urlPath,
+              entryPath,
+              entryName: 'main',
+              hydrate: false,
+              logicalPath:
+                mode === 'worker' ? `public/${entryPath}` : assetPath,
+              byteLength: bytes.byteLength,
+              sha256: createHash('sha256').update(bytes).digest('hex'),
+              status: 200,
+            };
+          }),
+        );
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test('valid digests do not let an assets site gain a main or either type of Worker lose it', async () => {
+    const root = await createFixtureWorkspace({
+      renderBoundary: true,
+      staticModes: ['assets-only', 'worker'],
+    });
+    try {
+      for (const id of ['site-0', 'site-1', 'contacts']) {
+        const artifactRoot = path.join(
+          root,
+          'verticals',
+          id,
+          '.output/cloudflare',
+        );
+        const configPath = path.join(artifactRoot, 'wrangler.json');
+        const envelopePath = path.join(
+          artifactRoot,
+          'release/microvertical-release-envelope.json',
+        );
+        const configBytes = fs.readFileSync(configPath, 'utf8');
+        const envelopeBytes = fs.readFileSync(envelopePath, 'utf8');
+        const config = JSON.parse(configBytes);
+        const envelope: ReleaseEnvelope = JSON.parse(envelopeBytes);
+        if (id === 'site-0') config.main = 'server/index.mjs';
+        else delete config.main;
+        writeFile(configPath, JSON.stringify(config));
+        // Seal the malformed config with the generic v6 API: only staged
+        // classification can catch its conflict with the deployment mode.
+        const altered = await createMicroVerticalReleaseEnvelope({
+          ...envelope,
+          artifactRoot,
+          artifacts: envelope.artifacts.map(({ logicalPath, runtime }) => ({
+            logicalPath,
+            runtime,
+          })),
+        });
+        writeFile(envelopePath, JSON.stringify(altered));
+        const { status, output } = runProof(root);
+        assert.equal(status, 1, output);
+        assert.match(
+          output,
+          id === 'site-0'
+            ? /main is not supported.*assets-only/u
+            : /main must be server\/index.mjs/u,
+        );
+        writeFile(configPath, configBytes);
+        writeFile(envelopePath, envelopeBytes);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('rejects missing private evidence, deleted and substituted HTML, and missing live SSR code in a mixed workspace', async () => {
+    const root = await createFixtureWorkspace({
+      renderBoundary: true,
+      staticModes: ['assets-only', 'worker'],
+    });
+    try {
+      for (const [id, file] of [
+        ['site-0', 'server/route.json'],
+        ['site-1', 'server/routes-manifest.json'],
+        ['site-0', 'public/en/story/index.html'],
+        ['site-1', 'public/edition/post.html'],
+        ['contacts', 'worker/main.mjs'],
+      ] as const) {
+        const target = path.join(
+          root,
+          'verticals',
+          id,
+          '.output/cloudflare',
+          file,
+        );
+        const original = fs.readFileSync(target, 'utf8');
+        if (file === 'public/edition/post.html')
+          writeFile(target, '<html>wrong page</html>');
+        else fs.unlinkSync(target);
+        const { status, output } = runProof(root);
+        assert.equal(status, 1, output);
+        assert.ok(output.includes(`Artifact "${file}"`), output);
+        assert.match(output, /does not exist|digest does not match/u);
+        writeFile(target, original);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('rejects a sealed static-dispatch Worker that serves the wrong HTML with HTTP 200', async () => {
+    const root = await createFixtureWorkspace({
+      renderBoundary: true,
+      staticModes: ['worker'],
+      staticWorker: `export default { fetch() { return new Response('<html>fallback</html>', { headers: { 'content-type': 'text/html' } }); } };`,
+    });
+    try {
+      const { status, output } = runProof(root);
+      assert.equal(status, 1, output);
+      assert.match(
+        output,
+        /site-0 worker response for \/ does not match public\/html\/main\/index.html \(HTTP 200\)/u,
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test('rejects a static producer named as a server-rendered remote', async () => {
+    const root = await createFixtureWorkspace({
+      renderBoundary: true,
+      staticModes: ['worker'],
+    });
+    try {
+      const file = path.join(root, 'topology/reference-topology.json');
+      const declared = JSON.parse(fs.readFileSync(file, 'utf8'));
+      declared.shell.verticalRefs.push('site-0');
+      declared.verticals[0].moduleFederation.exposes.push('./Widget');
+      writeFile(file, JSON.stringify(declared));
+      const { status, output } = runProof(root);
+      assert.equal(status, 1, output);
+      assert.match(
+        output,
+        /shell cannot compose static MicroVertical site-0 through distributed SSR/u,
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('workerd SSR proof artifact root', () => {
   test('keeps topology paths inside the selected artifact root', () => {
     const { resolveAppOutputRoot } = planner;
@@ -644,7 +825,7 @@ describe('workerd SSR proof artifact root', () => {
 
     assert.equal(
       resolveAppOutputRoot(root, 'shell', 'apps/shell'),
-      path.join(root, 'apps/shell/.output'),
+      path.join(root, 'apps/shell/.output/cloudflare'),
     );
     for (const appPath of [
       '../shell',
@@ -688,7 +869,10 @@ describe('workerd SSR proof artifact root', () => {
         report.executions.map(
           (execution: { modulesRoot: string }) => execution.modulesRoot,
         ),
-        ['apps/shell/.output', 'verticals/contacts/.output'],
+        [
+          'apps/shell/.output/cloudflare',
+          'verticals/contacts/.output/cloudflare',
+        ],
       );
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -700,6 +884,7 @@ const proofApps = [
   {
     id: 'shell',
     kind: 'shell',
+    mode: 'worker',
     hasApiSurface: false,
     wrangler: {
       kv_namespaces: [{ binding: 'COMPOSITION', id: 'composition' }],
@@ -708,6 +893,7 @@ const proofApps = [
   {
     id: 'contacts',
     kind: 'vertical',
+    mode: 'worker',
     hasApiSurface: true,
     wrangler: {
       kv_namespaces: [{ binding: 'COMPOSITION', id: 'composition' }],

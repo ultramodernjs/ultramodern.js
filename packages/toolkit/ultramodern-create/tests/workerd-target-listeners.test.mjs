@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 
@@ -52,6 +55,7 @@ const appsFor = ports =>
   ports.map((port, index) => ({
     id: `app${index}`,
     kind: index !== 0 ? 'vertical' : 'shell',
+    mode: 'worker',
     port,
     wrangler: { name: `app${index}` },
   }));
@@ -169,6 +173,71 @@ test('real Miniflare loopback cannot take a later frontend; same listeners dispa
   } finally {
     net.Server.prototype.listen = originalListen;
     await allocation.runtime?.dispose();
+  }
+  await assertReleased(ports);
+});
+
+test('an assets-only target serves its own files and 404 without a user Worker or binding', async () => {
+  const ports = await unusedPorts();
+  const apps = appsFor(ports);
+  const site = apps[1];
+  assert.ok(site);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'workerd-listeners-'));
+  const outputRoot = path.join(root, '.output/cloudflare');
+  const directory = path.join(outputRoot, 'public/en/story');
+  Object.assign(site, {
+    mode: 'assets-only',
+    outputRoot,
+    wrangler: {
+      name: site.id,
+      compatibility_date: '2026-06-02',
+      assets: {
+        directory: './public',
+        html_handling: 'auto-trailing-slash',
+        not_found_handling: 'none',
+      },
+    },
+  });
+  try {
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(
+      path.join(directory, 'index.html'),
+      '<h1>Isolated site</h1>',
+    );
+    await withTargets(apps, async targets => {
+      const shell = workers.slice(0, 1);
+      const runtime = new Miniflare(
+        convertV4MiniflareOptions({ host: '127.0.0.1', workers: shell }),
+      );
+      try {
+        const failures = new Set();
+        await targets.start(runtime, failures, shell, fixture);
+        const url = targets.targetUrls[site.id];
+        const response = await fetch(`${url}/en/story/`);
+        assert.equal(response.status, 200);
+        assert.equal(await response.text(), '<h1>Isolated site</h1>');
+        const missing = await fetch(`${url}/missing`);
+        assert.equal(missing.status, 404);
+        await missing.body?.cancel();
+        const fault = await fetch(
+          `${url}/_ultramodern-proof/service-binding-fault`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ appId: site.id, failed: true }),
+          },
+        );
+        assert.equal(fault.status, 500);
+        assert.match(
+          await fault.text(),
+          /Unknown service-binding fault target app1/u,
+        );
+        assert.equal(failures.size, 0);
+      } finally {
+        await runtime.dispose();
+      }
+    });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
   }
   await assertReleased(ports);
 });
