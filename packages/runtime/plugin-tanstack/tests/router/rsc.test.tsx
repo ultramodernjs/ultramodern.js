@@ -1,4 +1,5 @@
 import { UNSAFE_ErrorResponseImpl as ErrorResponseImpl } from '@modern-js/runtime-utils/router';
+import { onTestFinished } from '@rstest/core';
 import {
   __setTanstackRscPayloadDecoderForTests,
   createTanstackRscServerPayload,
@@ -30,6 +31,24 @@ function withNodeEnv<T>(value: string, callback: () => T): T {
   } finally {
     process.env['NODE_ENV'] = original;
   }
+}
+
+function serverRoute(
+  routeId: string,
+  fallback: string | boolean,
+  init?: RequestInit,
+) {
+  const loadClientData = rstest
+    .fn<() => Promise<{ fallback: string | boolean }>>()
+    .mockResolvedValue({ fallback });
+  onTestFinished(() => {
+    expect(loadClientData).not.toHaveBeenCalled();
+  });
+  return {
+    loadClientData,
+    request: new Request(`http://localhost${routeId}`, init),
+    routeId,
+  };
 }
 
 describe('tanstack rsc runtime helpers', () => {
@@ -253,11 +272,9 @@ describe('tanstack rsc runtime helpers', () => {
       ),
     );
 
-    const thrown = (await loadTanstackRscRouteData({
-      loadClientData: async () => ({ fallback: true }),
-      request: new Request('http://localhost/products'),
-      routeId: '/products',
-    }).then(
+    const thrown = (await loadTanstackRscRouteData(
+      serverRoute('/products', true),
+    ).then(
       () => {
         throw new Error('expected redirect');
       },
@@ -302,16 +319,12 @@ describe('tanstack rsc runtime helpers', () => {
     );
 
     const [getData, postData] = await Promise.all([
-      loadTanstackRscRouteData({
-        loadClientData: async () => ({ fallback: 'get' }),
-        request: new Request('http://localhost/method', { method: 'GET' }),
-        routeId: '/method',
-      }),
-      loadTanstackRscRouteData({
-        loadClientData: async () => ({ fallback: 'post' }),
-        request: new Request('http://localhost/method', { method: 'POST' }),
-        routeId: '/method',
-      }),
+      loadTanstackRscRouteData(
+        serverRoute('/method', 'get', { method: 'GET' }),
+      ),
+      loadTanstackRscRouteData(
+        serverRoute('/method', 'post', { method: 'POST' }),
+      ),
     ]);
 
     expect(getData).toEqual({ method: 'GET' });
@@ -357,20 +370,16 @@ describe('tanstack rsc runtime helpers', () => {
     );
 
     const [aliceData, bobData] = await Promise.all([
-      loadTanstackRscRouteData({
-        loadClientData: async () => ({ fallback: 'alice' }),
-        request: new Request('http://localhost/profile', {
+      loadTanstackRscRouteData(
+        serverRoute('/profile', 'alice', {
           headers: { 'x-user': 'alice' },
         }),
-        routeId: '/profile',
-      }),
-      loadTanstackRscRouteData({
-        loadClientData: async () => ({ fallback: 'bob' }),
-        request: new Request('http://localhost/profile', {
+      ),
+      loadTanstackRscRouteData(
+        serverRoute('/profile', 'bob', {
           headers: { 'x-user': 'bob' },
         }),
-        routeId: '/profile',
-      }),
+      ),
     ]);
 
     expect(aliceData).toEqual({ user: 'alice' });
@@ -395,11 +404,7 @@ describe('tanstack rsc runtime helpers', () => {
     __setTanstackRscPayloadDecoderForTests(async () => payload);
 
     return expect(
-      loadTanstackRscRouteData({
-        loadClientData: async () => ({ fallback: true }),
-        request: new Request('http://localhost/broken'),
-        routeId: '/broken',
-      }),
+      loadTanstackRscRouteData(serverRoute('/broken', true)),
     ).rejects.toBe(routeError);
   });
 
@@ -467,11 +472,7 @@ describe('tanstack rsc runtime helpers', () => {
     __setTanstackRscPayloadDecoderForTests(async () => payload);
 
     return expect(
-      loadTanstackRscRouteData({
-        loadClientData: async () => ({ fallback: true }),
-        request: new Request('http://localhost/missing'),
-        routeId: '/missing',
-      }),
+      loadTanstackRscRouteData(serverRoute('/missing', true)),
     ).rejects.toMatchObject({
       isNotFound: true,
       routeId: '/missing',

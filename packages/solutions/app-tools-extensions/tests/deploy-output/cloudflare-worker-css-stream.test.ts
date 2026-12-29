@@ -209,6 +209,16 @@ function verifiedFragmentResponse(
   });
 }
 
+function verifiedFragmentService(
+  ...args: Parameters<typeof verifiedFragmentResponse>
+): FetchBinding {
+  return {
+    async fetch() {
+      return verifiedFragmentResponse(...args);
+    },
+  };
+}
+
 it('does not pull or lock the producer before consumption and forwards cancellation before the first read', async () => {
   const source = textChunks(['<html><head></head><body>held shell']);
   const response = await decorate(htmlResponse(source.body));
@@ -943,29 +953,17 @@ describe('fragments whose components render the remote alias as their boundary i
       },
     );
     const env: Bindings = {
-      LEGACY: {
-        async fetch() {
-          return verifiedFragmentResponse(namesake, ['static/legacy.css']);
-        },
-      },
-      EXPLORE: {
-        async fetch() {
-          return verifiedFragmentResponse(
-            header,
-            ['static/explore.css'],
-            headerHtml,
-          );
-        },
-      },
-      DECIDE: {
-        async fetch() {
-          return verifiedFragmentResponse(
-            productPage,
-            ['static/decide.css', exploreCss],
-            productPageHtml,
-          );
-        },
-      },
+      LEGACY: verifiedFragmentService(namesake, ['static/legacy.css']),
+      EXPLORE: verifiedFragmentService(
+        header,
+        ['static/explore.css'],
+        headerHtml,
+      ),
+      DECIDE: verifiedFragmentService(
+        productPage,
+        ['static/decide.css', exploreCss],
+        productPageHtml,
+      ),
     };
     const context = runtime.createDistributedSsrFragmentContext(
       new Request('https://worker.example/'),
@@ -1049,15 +1047,11 @@ describe('fragments whose components render the remote alias as their boundary i
     });
     const request = localFragmentRequest('verticalDecide', './ProductPage');
     const env: Bindings = {
-      EXPLORE: {
-        async fetch() {
-          return verifiedFragmentResponse(
-            header,
-            ['static/explore.css'],
-            headerHtml,
-          );
-        },
-      },
+      EXPLORE: verifiedFragmentService(
+        header,
+        ['static/explore.css'],
+        headerHtml,
+      ),
     };
     const context = runtime.createDistributedSsrFragmentContext(request, env);
     if (context === undefined)

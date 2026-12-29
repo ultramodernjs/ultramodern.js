@@ -19,6 +19,15 @@ class MockRequest {
   }
 }
 
+function createSequentialHandler<T>(cachedFn: (param: string) => T) {
+  const handler = withRequestCache(async (_req: Request) => {
+    const result1 = await cachedFn('param1');
+    const result2 = await cachedFn('param1');
+    return { result1, result2 };
+  });
+  return handler;
+}
+
 describe('cache function', () => {
   beforeEach(() => {
     rs.useFakeTimers();
@@ -776,11 +785,7 @@ describe('cache function', () => {
 
       const cachedFn = cache(mockFn);
 
-      const handler = withRequestCache(async (_req: Request) => {
-        const result1 = await cachedFn('param1');
-        const result2 = await cachedFn('param1');
-        return { result1, result2 };
-      });
+      const handler = createSequentialHandler(cachedFn);
 
       await handler(new MockRequest() as unknown as Request);
       expect(onCacheMock).not.toHaveBeenCalled();
@@ -802,11 +807,7 @@ describe('cache function', () => {
         unstable_shouldDisable: () => true,
       });
 
-      const handler = withRequestCache(async (_req: Request) => {
-        const result1 = await cachedFn('param1');
-        const result2 = await cachedFn('param1');
-        return { result1, result2 };
-      });
+      const handler = createSequentialHandler(cachedFn);
 
       await handler(new MockRequest() as unknown as Request);
 
@@ -822,11 +823,7 @@ describe('cache function', () => {
         unstable_shouldDisable: () => false,
       });
 
-      const handler = withRequestCache(async (_req: Request) => {
-        const result1 = await cachedFn('param1');
-        const result2 = await cachedFn('param1');
-        return { result1, result2 };
-      });
+      const handler = createSequentialHandler(cachedFn);
 
       await handler(new MockRequest() as unknown as Request);
 
@@ -843,17 +840,9 @@ describe('cache function', () => {
           request.url.includes('no-cache'),
       });
 
-      const handlerWithCache = withRequestCache(async (_req: Request) => {
-        const result1 = await cachedFn('param1');
-        const result2 = await cachedFn('param1');
-        return { result1, result2 };
-      });
+      const handlerWithCache = createSequentialHandler(cachedFn);
 
-      const handlerWithoutCache = withRequestCache(async (_req: Request) => {
-        const result1 = await cachedFn('param1');
-        const result2 = await cachedFn('param1');
-        return { result1, result2 };
-      });
+      const handlerWithoutCache = createSequentialHandler(cachedFn);
 
       await handlerWithCache(
         new MockRequest('http://example.com') as unknown as Request,
@@ -874,11 +863,7 @@ describe('cache function', () => {
         unstable_shouldDisable: () => true,
       });
 
-      const handler = withRequestCache(async (_req: Request) => {
-        const result1 = await cachedFn('param1');
-        const result2 = await cachedFn('param1');
-        return { result1, result2 };
-      });
+      const handler = createSequentialHandler(cachedFn);
 
       await handler(new MockRequest() as unknown as Request);
 
@@ -894,11 +879,7 @@ describe('cache function', () => {
         unstable_shouldDisable: () => Promise.resolve(true),
       });
 
-      const handler = withRequestCache(async (_req: Request) => {
-        const result1 = await cachedFn('param1');
-        const result2 = await cachedFn('param1');
-        return { result1, result2 };
-      });
+      const handler = createSequentialHandler(cachedFn);
 
       await handler(new MockRequest() as unknown as Request);
 
@@ -919,11 +900,7 @@ describe('cache function', () => {
         unstable_shouldDisable: () => true,
       });
 
-      const handler = withRequestCache(async (_req: Request) => {
-        const result1 = await cachedFn('param1');
-        const result2 = await cachedFn('param1');
-        return { result1, result2 };
-      });
+      const handler = createSequentialHandler(cachedFn);
 
       await handler(new MockRequest() as unknown as Request);
 

@@ -117,6 +117,14 @@ function actionFixture(fetch: typeof globalThis.fetch) {
   return { ...native, action };
 }
 
+function outcomeFixture(outcome: DataOutcome, actualIdentity = identity) {
+  const sendResponse = rstest.fn(response);
+  const { router, action, loads } = actionFixture(async () =>
+    sendResponse(outcome, actualIdentity),
+  );
+  return { router, action, loads, sendResponse };
+}
+
 async function waitFor(predicate: () => boolean) {
   for (let i = 0; i < 100; i++) {
     flush();
@@ -248,7 +256,7 @@ describe('native Solid route actions', () => {
         response: { ...metadata, status: 404 },
       },
     ] satisfies DataOutcome[]) {
-      const { router, action } = actionFixture(async () => response(outcome));
+      const { router, action } = outcomeFixture(outcome);
       await router.load();
       const returned = await action.submit(request());
       flush();
@@ -325,9 +333,7 @@ describe('native Solid route actions', () => {
         response: { ...metadata, status: 404 },
       },
     ] satisfies DataOutcome[]) {
-      const { router, action, loads } = actionFixture(async () =>
-        response(outcome),
-      );
+      const { router, action, loads } = outcomeFixture(outcome);
       await router.load();
       await action.submit(request());
       flush();
@@ -343,11 +349,9 @@ describe('native Solid route actions', () => {
   });
 
   test('protocol identity failure cannot invalidate native routes', async () => {
-    const { router, action, loads } = actionFixture(async () =>
-      response(
-        { kind: 'success', value: 'stale', response: metadata },
-        { ...identity, buildId: 'stale-build' },
-      ),
+    const { router, action, loads } = outcomeFixture(
+      { kind: 'success', value: 'stale', response: metadata },
+      { ...identity, buildId: 'stale-build' },
     );
     await router.load();
     expect(await action.submit(request())).toBeUndefined();
@@ -588,14 +592,12 @@ describe('native Solid route actions', () => {
       rows: { name: string }[];
     }>();
     const resolveLater: (value: { rows: { name: string }[] }) => void = resolve;
-    const { router, action, loads } = actionFixture(async () =>
-      response({
-        kind: 'deferred',
-        critical: { nested: { name: 'tractor' } },
-        deferred: { later },
-        response: metadata,
-      }),
-    );
+    const { router, action, loads } = outcomeFixture({
+      kind: 'deferred',
+      critical: { nested: { name: 'tractor' } },
+      deferred: { later },
+      response: metadata,
+    });
     await router.load();
     const submission = action.submit(request());
     await waitFor(() => action.outcome() !== undefined);
@@ -678,14 +680,12 @@ describe('native Solid route actions', () => {
   test('deferred rejection exposes checked immutable diagnostics', async () => {
     const { promise: later, reject } = Promise.withResolvers<string>();
     const rejectLater: (reason: Error) => void = reject;
-    const { router, action, loads } = actionFixture(async () =>
-      response({
-        kind: 'deferred',
-        critical: { name: 'initial' },
-        deferred: { later },
-        response: metadata,
-      }),
-    );
+    const { router, action, loads } = outcomeFixture({
+      kind: 'deferred',
+      critical: { name: 'initial' },
+      deferred: { later },
+      response: metadata,
+    });
     await router.load();
     const submission = action.submit(request());
     await waitFor(() => action.outcome() !== undefined);
@@ -714,13 +714,11 @@ describe('native Solid route actions', () => {
   });
 
   test('native redirects navigate to the destination route', async () => {
-    const { router, action } = actionFixture(async () =>
-      response({
-        kind: 'redirect',
-        location: '/done',
-        response: { ...metadata, status: 303 },
-      }),
-    );
+    const { router, action, sendResponse } = outcomeFixture({
+      kind: 'redirect',
+      location: '/done',
+      response: { ...metadata, status: 303 },
+    });
     await router.load();
     const element = document.createElement('div');
     disposers.push(
@@ -728,6 +726,7 @@ describe('native Solid route actions', () => {
     );
     await action.submit(request());
     flush();
+    expect(sendResponse).toHaveBeenCalledTimes(1);
     expect(router.state.location.pathname).toBe('/done');
     expect(element.textContent).toBe('complete');
     expect(action.error()).toBeUndefined();
@@ -741,30 +740,27 @@ describe('native Solid route actions', () => {
   ])(
     'a method-preserving %s action redirect after %s fails instead of navigating',
     async (status, method) => {
-      const { router, action } = actionFixture(async () =>
-        response({
-          kind: 'redirect',
-          location: '/done',
-          response: { ...metadata, status },
-        }),
-      );
+      const { router, action, sendResponse } = outcomeFixture({
+        kind: 'redirect',
+        location: '/done',
+        response: { ...metadata, status },
+      });
       await router.load();
       const before = router.state.location.pathname;
       await action.submit(request(method));
       flush();
+      expect(sendResponse).toHaveBeenCalledTimes(1);
       expect(router.state.location.pathname).toBe(before);
       expect(action.error()).toBeDefined();
     },
   );
 
   test('query-only mutation redirects refresh long-lived native loader data', async () => {
-    const { router, action, loads } = actionFixture(async () =>
-      response({
-        kind: 'redirect',
-        location: '?saved=true',
-        response: { ...metadata, status: 303 },
-      }),
-    );
+    const { router, action, loads, sendResponse } = outcomeFixture({
+      kind: 'redirect',
+      location: '?saved=true',
+      response: { ...metadata, status: 303 },
+    });
     await router.load();
     const element = document.createElement('div');
     disposers.push(
@@ -772,6 +768,7 @@ describe('native Solid route actions', () => {
     );
     await action.submit(request());
     flush();
+    expect(sendResponse).toHaveBeenCalledTimes(1);
     expect(action.error()).toBeUndefined();
     expect(router.state.location.pathname).toBe('/items/42');
     expect(router.state.location.search).toEqual({ saved: true });

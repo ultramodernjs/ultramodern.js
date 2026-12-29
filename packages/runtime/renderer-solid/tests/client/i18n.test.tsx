@@ -158,20 +158,34 @@ describe('Solid i18n binding', () => {
       const ticks = async () => {
         for (let tick = 0; tick < 50; tick += 1) await Promise.resolve();
       };
-      router.navigate = (async () => undefined) as never;
+      const expectedNavigation = {
+        to: '.',
+        href: '/en/products?sort=price#reviews',
+        replace: true,
+      };
+      const navigate = rstest
+        .spyOn(router, 'navigate')
+        .mockResolvedValue(undefined);
       await binding!.changeLanguage('en');
-      expect(instance.language).toBe('cs');
-      router.navigate = (async () => {
-        throw new Error('navigation failed');
-      }) as never;
-      await expect(binding!.changeLanguage('en')).rejects.toThrow(
-        'navigation failed',
-      );
+      expect(navigate.mock.calls).toStrictEqual([[expectedNavigation]]);
       expect(instance.language).toBe('cs');
       expect(router.state.location.href).toBe(
         '/cs/products?sort=price#reviews',
       );
-      router.navigate = realNavigate as never;
+      const failure = new Error('navigation failed');
+      navigate.mockRejectedValue(failure);
+      const change = binding!.changeLanguage('en');
+      await expect(change).rejects.toThrow('navigation failed');
+      await expect(change).rejects.toBe(failure);
+      expect(navigate.mock.calls).toStrictEqual([
+        [expectedNavigation],
+        [expectedNavigation],
+      ]);
+      navigate.mockRestore();
+      expect(instance.language).toBe('cs');
+      expect(router.state.location.href).toBe(
+        '/cs/products?sort=price#reviews',
+      );
       // A failed language load keeps the committed language.
       instance.changeLanguage = async (lng?: string) => {
         if (lng === 'en') throw new Error('load failed');

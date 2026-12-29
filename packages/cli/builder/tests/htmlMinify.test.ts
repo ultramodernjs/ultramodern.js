@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, rstest } from '@rstest/core';
-import { join } from 'path';
 import type { BuilderConfig } from '../src';
 import { createBuilder } from '../src';
-import { matchPlugins, unwrapConfig } from './helper';
+import { builderRoot, matchPlugins, unwrapConfig } from './helper';
 
 const htmlMinifier = rstest.hoisted(() => ({ loadCount: 0 }));
 
@@ -17,7 +16,7 @@ const getHtmlMinify = async (config: BuilderConfig = {}) => {
   const rsbuild = await createBuilder({
     bundlerType: 'rspack',
     config,
-    cwd: join(__dirname, '..'),
+    cwd: builderRoot,
   });
   const htmlPlugins = matchPlugins(
     await unwrapConfig(rsbuild),
