@@ -72,11 +72,7 @@ describe.each(['http', 'http2'])('%s request cancellation', protocol => {
     } finally {
       session?.destroy();
       if ('closeAllConnections' in server) server.closeAllConnections();
-      await new Promise<void>((resolve, reject) =>
-        server.close(error =>
-          error !== undefined ? reject(error) : resolve(),
-        ),
-      );
+      await server[Symbol.asyncDispose]();
     }
   });
 });

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -816,7 +817,9 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
       }
       response.end('native response');
     });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const listening = once(server, 'listening');
+    server.listen(0, '127.0.0.1');
+    await listening;
     const address = server.address();
     if (address === null || typeof address === 'string')
       throw new Error('missing test server address');
@@ -841,11 +844,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
       ).rejects.toBe(reason);
     } finally {
       server.closeAllConnections();
-      await new Promise<void>((resolve, reject) =>
-        server.close(error =>
-          error !== undefined ? reject(error) : resolve(),
-        ),
-      );
+      await server[Symbol.asyncDispose]();
     }
   });
 

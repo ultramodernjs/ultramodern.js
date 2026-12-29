@@ -637,14 +637,14 @@ const rejectionCases = [
   ],
 ];
 for (const [label, mutate, pattern] of rejectionCases)
-  test(`rejects ${label}`, async () => {
+  test(`rejects ${label}`, () => {
     const f = fixture();
     mutate(f);
-    await assert.rejects(verifySupportConsumer(f), pattern);
+    return assert.rejects(verifySupportConsumer(f), pattern);
   });
-test('explicit selected names cannot skip another actual direct support input', async () => {
+test('explicit selected names cannot skip another actual direct support input', () => {
   const f = fixture([R, '@rstest/core']);
-  await assert.rejects(
+  return assert.rejects(
     verifySupportConsumer({ ...f, selectedPackages: [R] }),
     /omit actual direct/,
   );
@@ -747,7 +747,7 @@ for (const [request, catalog] of [
     );
   });
 }
-test('workspace catalog changes during transport invalidate the receipt', async () => {
+test('workspace catalog changes during transport invalidate the receipt', () => {
   const f = fixture();
   const target = '@synthetic/renderer';
   f.framework(target, { [R]: routerVersion });
@@ -761,7 +761,7 @@ test('workspace catalog changes during transport invalidate the receipt', async 
     fs.appendFileSync(workspaceFile, '# changed after resolution\n');
     return transport(...args);
   };
-  await assert.rejects(verifySupportConsumer(f), /workspace catalog changed/);
+  return assert.rejects(verifySupportConsumer(f), /workspace catalog changed/);
 });
 test('pnpm-like symlinks resolve to one physical support tree from real owner locations', async () => {
   const f = fixture();
@@ -859,7 +859,7 @@ test('workspace root must host the generator dependency on the required TanStack
     ),
   );
 });
-test('actual owner manifest changes during transport invalidate the receipt', async () => {
+test('actual owner manifest changes during transport invalidate the receipt', () => {
   const f = fixture();
   const owner = f.framework('@synthetic/renderer', {
     [R]: routerVersion,
@@ -871,7 +871,7 @@ test('actual owner manifest changes during transport invalidate the receipt', as
       fs.appendFileSync(path.join(owner, 'package.json'), ' ');
     return response;
   };
-  await assert.rejects(verifySupportConsumer(f), /owner manifest changed/);
+  return assert.rejects(verifySupportConsumer(f), /owner manifest changed/);
 });
 test('the default GitHub reader rejects a successful run from a different source', async () => {
   const f = fixture();

@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
@@ -724,7 +725,9 @@ test.each(['http503', 'header-hang', 'body-hang', 'manifest-body-hang'])(
       );
     });
     servers.push(server);
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const listening = once(server, 'listening');
+    server.listen(0, '127.0.0.1');
+    await listening;
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const transport = createWorkerFederationTransport({
       services: [

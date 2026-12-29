@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
 const { createRequire } = require('node:module');
@@ -440,7 +441,7 @@ for (const [label, change, expected] of shellChanges) {
   });
 }
 
-test('browser smoke compares executed shell SSR with its coherent finalized compiler marker', async t => {
+test('browser smoke compares executed shell SSR with its coherent finalized compiler marker', t => {
   const { readSmokeContract } = contractModule;
   const { bindContractToExpectedReleaseIdentities } = runtimeEvidenceModule;
   const { validateHttpTarget } = httpValidateModule;
@@ -472,7 +473,7 @@ test('browser smoke compares executed shell SSR with its coherent finalized comp
   assert.equal(contract.apps[0].marker.build, manifest.buildId);
   const [target] = createSmokeTargets(contract).targets;
   assert.ok(target);
-  await assert.rejects(
+  return assert.rejects(
     () =>
       validateHttpTarget(target, {
         fetchImpl: async () =>
@@ -1526,7 +1527,7 @@ function html({ appId = 'shell-super-app', marker = 'build-shell' } = {}) {
   return `<html><body><div data-app-id="${appId}"><p data-testid="ultramodern-ui-marker" data-build-marker="${marker}">marker</p></div></body></html>`;
 }
 
-test('parses browser smoke CLI options with stable validation behavior', async () => {
+test('parses browser smoke CLI options with stable validation behavior', () => {
   const { parseArgs, runUltramodernBrowserSmoke } = runBrowserSmokeModule;
   const parsed = parseArgs([
     '--project-dir',
@@ -1570,7 +1571,7 @@ test('parses browser smoke CLI options with stable validation behavior', async (
     () => parseArgs(['--project-dir', '.', '--platform', 'node']),
     /--artifact-mode and --platform must be provided together/,
   );
-  await assert.rejects(
+  return assert.rejects(
     () =>
       runUltramodernBrowserSmoke({
         artifactDir: parsed.artifactDir,
@@ -1996,9 +1997,9 @@ test('shell federation proof matches each remote against its deployed target URL
 
 /** @param {import('node:net').Server} server */
 async function listenLocal(server) {
-  await new Promise(resolve =>
-    server.listen({ host: '127.0.0.1', port: 0 }, () => resolve(undefined)),
-  );
+  const listening = once(server, 'listening');
+  server.listen({ host: '127.0.0.1', port: 0 });
+  await listening;
   const address = server.address();
   assert.ok(address !== null && typeof address !== 'string');
   return address.port;
@@ -2067,7 +2068,7 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
     );
   });
   const port = await listenLocal(server);
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(() => server[Symbol.asyncDispose]());
   const baseUrl = `http://127.0.0.1:${port}`;
   const target = {
     app: { id: 'inventory', marker: { build: 'expected-build' } },
@@ -2098,7 +2099,12 @@ test('SSR readiness reports bounded real HTTP failure evidence without weakening
             fetchImpl: fetch,
             retryDelayMs: 1,
             ...(route === '/fallback'
-              ? { serverExit: new Promise(() => {}) }
+              ? {
+                  serverExit: once(server, 'close').then(() => ({
+                    exitCode: 0,
+                    signal: null,
+                  })),
+                }
               : {}),
             timeoutMs: 100,
           },
@@ -2160,11 +2166,13 @@ test('fails readiness immediately when the owned serve process exits', async () 
     `${'discard-me\n'.repeat(2_000)}NPM_TOKEN=do-not-copy-me\nError: Cannot find module '@modern-js/prod-server'\n`,
   );
 
+  /** @type {PromiseWithResolvers<Response>} */
+  const pendingFetch = Promise.withResolvers();
   try {
     await assert.rejects(
       () =>
         waitForTarget(target, {
-          fetchImpl: async () => new Promise(() => {}),
+          fetchImpl: () => pendingFetch.promise,
           retryDelayMs: 1,
           serverExit: Promise.resolve({ exitCode: 1, signal: null }),
           serverLogPath: logPath,
@@ -2192,6 +2200,7 @@ test('fails readiness immediately when the owned serve process exits', async () 
       },
     );
   } finally {
+    pendingFetch.resolve(new Response(html()));
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
@@ -2214,7 +2223,7 @@ test('rejects occupied local smoke ports before startup', async () => {
       /local smoke port .* is already in use/,
     );
   } finally {
-    await new Promise(resolve => server.close(resolve));
+    await server[Symbol.asyncDispose]();
   }
 });
 
@@ -2264,7 +2273,7 @@ test('HTTP smoke validates the shell, federation manifest, locale and backend co
     reply.end(routes[route]);
   });
   const port = await listenLocal(server);
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(() => server[Symbol.asyncDispose]());
   target.baseUrl = `http://127.0.0.1:${port}`;
   const assertions = await validateHttpTarget(target);
   const passed = assertions

@@ -125,36 +125,36 @@ test('resolves the declared plugin graph instead of stale virtual-store entries'
   );
 });
 
-test('requires the owner to declare its installed federation plugin', async t => {
+test('requires the owner to declare its installed federation plugin', t => {
   const supplied = declaredGraph(t);
   changeManifest(supplied, 'owner', manifest => {
     assert(manifest.devDependencies);
     delete manifest.devDependencies['@module-federation/modern-js-v3'];
   });
-  await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
+  return assert.rejects(resolveSourceFederationDependencies(supplied.root), {
     code: 'ERR_ASSERTION',
     message: /must declare @module-federation\/modern-js-v3/u,
   });
 });
 
-test('requires the declared graph to belong to app-tools-extensions', async t => {
+test('requires the declared graph to belong to app-tools-extensions', t => {
   const supplied = declaredGraph(t);
   changeManifest(supplied, 'owner', manifest => {
     manifest.name = '@unowned/source-owner';
   });
-  await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
+  return assert.rejects(resolveSourceFederationDependencies(supplied.root), {
     code: 'ERR_ASSERTION',
   });
 });
 
 for (const name of ['@module-federation/enhanced', '@module-federation/node']) {
-  test(`requires the installed plugin to declare ${name}`, async t => {
+  test(`requires the installed plugin to declare ${name}`, t => {
     const supplied = declaredGraph(t);
     changeManifest(supplied, 'plugin', manifest => {
       assert(manifest.dependencies);
       delete manifest.dependencies[name];
     });
-    await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
+    return assert.rejects(resolveSourceFederationDependencies(supplied.root), {
       code: 'ERR_ASSERTION',
       message: new RegExp(`must declare ${name}`, 'u'),
     });
@@ -162,12 +162,12 @@ for (const name of ['@module-federation/enhanced', '@module-federation/node']) {
 }
 
 for (const key of ['plugin', 'enhanced', 'node']) {
-  test(`rejects a resolved ${key} package with a foreign identity`, async t => {
+  test(`rejects a resolved ${key} package with a foreign identity`, t => {
     const supplied = declaredGraph(t);
     changeManifest(supplied, key, manifest => {
       manifest.name = '@unowned/federation-package';
     });
-    await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
+    return assert.rejects(resolveSourceFederationDependencies(supplied.root), {
       code: 'ERR_ASSERTION',
       message: /resolved to another package/u,
     });
@@ -181,47 +181,47 @@ const pins = [
   ['plugin', '@module-federation/node', '2.7.50'],
 ];
 for (const [key, declaration, version] of pins) {
-  test(`rejects ${declaration} metadata that differs from its exact declared pin`, async t => {
+  test(`rejects ${declaration} metadata that differs from its exact declared pin`, t => {
     const supplied = declaredGraph(t);
     changeManifest(supplied, key, manifest => {
       const dependencies = manifest.dependencies ?? manifest.devDependencies;
       assert(dependencies);
       dependencies[declaration] = version;
     });
-    await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
+    return assert.rejects(resolveSourceFederationDependencies(supplied.root), {
       code: 'ERR_ASSERTION',
       message: /differs from its owner's exact dependency pin/u,
     });
   });
 }
 
-test('rejects a named foreign manifest above the resolved dependency entry', async t => {
+test('rejects a named foreign manifest above the resolved dependency entry', t => {
   const supplied = declaredGraph(t);
   fs.writeFileSync(
     path.join(supplied.enhancedRoot, 'dist/package.json'),
     JSON.stringify({ name: '@unowned/entry', version: '2.9.2' }),
   );
-  await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
+  return assert.rejects(resolveSourceFederationDependencies(supplied.root), {
     code: 'ERR_ASSERTION',
     message: /resolved to another package/u,
   });
 });
 
-test('rejects resolved dependency metadata without a version', async t => {
+test('rejects resolved dependency metadata without a version', t => {
   const supplied = declaredGraph(t);
   changeManifest(supplied, 'node', manifest => {
     delete manifest.version;
   });
-  await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
+  return assert.rejects(resolveSourceFederationDependencies(supplied.root), {
     code: 'ERR_ASSERTION',
     message: /omitted its installed version/u,
   });
 });
 
-test('requires a resolvable declared dependency even when its stale copy exists', async t => {
+test('requires a resolvable declared dependency even when its stale copy exists', t => {
   const supplied = declaredGraph(t);
   fs.unlinkSync(supplied.enhancedLink);
-  await assert.rejects(resolveSourceFederationDependencies(supplied.root), {
+  return assert.rejects(resolveSourceFederationDependencies(supplied.root), {
     code: 'MODULE_NOT_FOUND',
     message: /Cannot find module '@module-federation\/enhanced'/u,
   });

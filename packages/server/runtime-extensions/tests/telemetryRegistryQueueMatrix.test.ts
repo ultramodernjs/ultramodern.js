@@ -84,7 +84,7 @@ describe('telemetry registry queue matrix', () => {
     await registry.shutdown();
   });
 
-  test('clamps NaN queue utilization SLO threshold before alerting', async () => {
+  test('clamps NaN queue utilization SLO threshold before alerting', () => {
     const alerts: TelemetrySloAlert[] = [];
     const registry = createRegistry({
       maxQueueSize: 2,
@@ -125,6 +125,6 @@ describe('telemetry registry queue matrix', () => {
       }),
     ]);
 
-    await registry.shutdown();
+    return registry.shutdown();
   });
 });

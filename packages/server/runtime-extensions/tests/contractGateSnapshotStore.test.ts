@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import fs from 'fs';
 import { createServer } from 'http';
 import os from 'os';
@@ -119,9 +120,9 @@ describe('contract gate snapshot store', () => {
       res.end();
     });
 
-    await new Promise<void>(resolve => {
-      server.listen(0, '127.0.0.1', () => resolve());
-    });
+    const listening = once(server, 'listening');
+    server.listen(0, '127.0.0.1');
+    await listening;
 
     try {
       const address = server.address();
@@ -157,15 +158,7 @@ describe('contract gate snapshot store', () => {
         passed: false,
       });
     } finally {
-      await new Promise<void>((resolve, reject) => {
-        server.close(error => {
-          if (error !== undefined) {
-            reject(error);
-            return;
-          }
-          resolve();
-        });
-      });
+      await server[Symbol.asyncDispose]();
     }
   });
 

@@ -144,13 +144,13 @@ const mutations = {
 };
 
 for (const [label, mutate] of Object.entries(mutations)) {
-  test(`admitted consumer rejects ${label} before external authentication`, async () => {
+  test(`admitted consumer rejects ${label} before external authentication`, () => {
     const descriptor = structuredClone(admittedDescriptor);
     mutate(descriptor);
     const externalRead = () => {
       throw new Error('Unexpected external read');
     };
-    await assert.rejects(
+    return assert.rejects(
       authSupportDescriptor({
         descriptor,
         readGithub: externalRead,

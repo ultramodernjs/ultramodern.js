@@ -291,11 +291,11 @@ test('resolved capture hashes the strict provider selection using the CLI typech
   assert.notEqual(changed.compiler.sha256, capture.compiler.sha256);
 });
 
-test('resolved capture propagates provider refusal without fallback', async t => {
+test('resolved capture propagates provider refusal without fallback', t => {
   const f = fixture(t);
   f.write(path.join(f.rendererRoot, 'dist/esm-node/typecheck.mjs'), '');
   const refusal = new Error('Wrong Effect backend');
-  await assert.rejects(
+  return assert.rejects(
     inventory.captureResolvedOctaneCompilerInputs(f.app, () => {
       throw refusal;
     }),

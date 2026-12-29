@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import http from 'node:http';
@@ -206,13 +207,9 @@ export default applyBaseConfig({
             );
           }
         });
-        await new Promise<void>((resolve, reject) => {
-          proxy.once('error', reject);
-          proxy.listen(0, '127.0.0.1', () => {
-            proxy.off('error', reject);
-            resolve();
-          });
-        });
+        const listening = once(proxy, 'listening');
+        proxy.listen(0, '127.0.0.1');
+        await listening;
         const proxyAddress = proxy.address();
         if (proxyAddress === null || typeof proxyAddress === 'string') {
           throw new Error('Expected the proxy to listen on a TCP port');
@@ -339,12 +336,9 @@ export default applyBaseConfig({
             try {
               await browser?.close();
             } finally {
-              await new Promise<void>((resolve, reject) => {
-                proxy.close(error =>
-                  error !== undefined ? reject(error) : resolve(),
-                );
-                proxy.closeAllConnections();
-              });
+              const disposal = proxy[Symbol.asyncDispose]();
+              proxy.closeAllConnections();
+              await disposal;
             }
           }
         }
