@@ -121,6 +121,11 @@ export function configureStaticSite({ projectDir, release, ...variant }) {
     path.join(appDir, 'src/static-site.css'),
     '.static-site { --website-accent: #186545; color: var(--website-accent); }\n',
   );
+  fs.writeFileSync(
+    path.join(appDir, 'site-not-found.html'),
+    '<!doctype html><title>404</title><h1>Page not found in the Prague notebook</h1>',
+    { flag: 'wx' },
+  );
   // Change only configuration between builds, never the React tree.
   for (const page of pages) {
     const directory = path.join(routes, page.path);
@@ -139,13 +144,23 @@ export function configureStaticSite({ projectDir, release, ...variant }) {
     assert(['default', 'mixed', 'none'].includes(hydration));
     assert(mode === 'worker' || mode === 'assets-only');
     assert(!htmlHandling || (mode === 'worker' && htmlHandling === 'none'));
-    const worker = {
-      ssr: false,
-      ...(mode === 'assets-only' && { mode }),
-      ...(htmlHandling && {
-        wrangler: { assets: { html_handling: htmlHandling } },
-      }),
-    };
+    const worker =
+      mode === 'assets-only'
+        ? {
+            mode,
+            publicAssets: [{ from: 'site-not-found.html', to: '404.html' }],
+            wrangler: {
+              env: {
+                custom404: { assets: { not_found_handling: '404-page' } },
+              },
+            },
+          }
+        : {
+            ssr: false,
+            ...(htmlHandling && {
+              wrangler: { assets: { html_handling: htmlHandling } },
+            }),
+          };
     const ssg =
       hydration === 'default'
         ? true

@@ -25,7 +25,26 @@ async function assertCloudflareSurface(baseURL, directory, target) {
     assert.equal(config.assets.run_worker_first, undefined);
     assert.equal(config.assets.html_handling, 'auto-trailing-slash');
     assert.equal(config.assets.not_found_handling, 'none');
-    assert(!fs.existsSync(path.join(directory, 'server/index.mjs')));
+    assert.equal(config.env.custom404.assets.not_found_handling, '404-page');
+    for (const file of [
+      'package.json',
+      'server/index.mjs',
+      'server/modern-worker-manifest.json',
+      'worker',
+      'bundles',
+    ]) {
+      assert(!fs.existsSync(path.join(directory, file)), `Unexpected ${file}`);
+    }
+    assert(fs.statSync(path.join(directory, 'public/_headers')).isFile());
+    const headers = await fetch(new URL('/_headers', baseURL), {
+      method: 'HEAD',
+      redirect: 'manual',
+    });
+    assert.equal(
+      headers.status,
+      404,
+      'Wrangler must consume, not serve, _headers',
+    );
   } else {
     assert.equal(config.assets.binding, 'ASSETS');
     assert.equal(config.assets.run_worker_first, true);
@@ -38,7 +57,28 @@ async function assertCloudflareSurface(baseURL, directory, target) {
     document.headers.has('content-security-policy-report-only') ||
       document.headers.has('content-security-policy'),
   );
+  for (const file of ['mf-manifest.json', 'remoteEntry.js']) {
+    const response = await fetch(new URL(`/${file}`, baseURL), {
+      headers: { Origin: 'http://127.0.0.1' },
+      redirect: 'manual',
+    });
+    await response.body?.cancel();
+    assert.equal(response.status, 200, file);
+    assert.equal(
+      response.headers.get('access-control-allow-origin'),
+      '*',
+      file,
+    );
+  }
   const publicDir = path.join(directory, 'public');
+  const robots = await fetch(new URL('/robots.txt', baseURL), {
+    redirect: 'manual',
+  });
+  assert.equal(robots.status, 200);
+  assert.equal(
+    await robots.text(),
+    fs.readFileSync(path.join(publicDir, 'robots.txt'), 'utf8'),
+  );
   const files = fs.readdirSync(publicDir, {
     recursive: true,
     encoding: 'utf8',
@@ -119,12 +159,15 @@ async function assertPrivateInputs(baseURL, directory, target) {
  * @param {{appDir:string, workDir:string, env:NodeJS.ProcessEnv}} context
  * @param {Target} target
  * @param {Hydration} hydration
+ * @param {'custom404'} [environment]
  */
 export async function serveAndVerify(
   { appDir, workDir, env },
   target,
   hydration,
+  environment,
 ) {
+  assert(!environment || target === 'assets-only');
   const node = target === 'node';
   const directory = path.join(appDir, '.output', node ? 'node' : 'cloudflare');
   const port = await claimPort();
@@ -136,6 +179,7 @@ export async function serveAndVerify(
         'wrangler',
         'dev',
         '--local',
+        ...(environment ? ['--env', environment] : []),
         '--config',
         path.join(directory, 'wrangler.json'),
         '--port',
@@ -154,7 +198,10 @@ export async function serveAndVerify(
         PORT: String(port.port),
         WRANGLER_SEND_METRICS: 'false',
       }),
-      logPath: path.join(workDir, `${target}-${hydration}.log`),
+      logPath: path.join(
+        workDir,
+        `${target}-${hydration}-${environment ?? 'default'}.log`,
+      ),
     });
     try {
       await waitForTarget(
@@ -169,6 +216,22 @@ export async function serveAndVerify(
           serverLogPath: server.logPath,
         },
       );
+      if (environment === 'custom404') {
+        const body = fs.readFileSync(
+          path.join(directory, 'public/404.html'),
+          'utf8',
+        );
+        assert.match(body, /Page not found in the Prague notebook/u);
+        for (const method of ['GET', 'HEAD']) {
+          const response = await fetch(new URL('/en/blog/nope/?x=1', baseURL), {
+            method,
+            redirect: 'manual',
+          });
+          assert.equal(response.status, 404, `${method} custom 404`);
+          assert.equal(await response.text(), method === 'HEAD' ? '' : body);
+        }
+        return;
+      }
       const rows = await assertStaticSite({ baseURL, target, hydration });
       console.log({ target, hydration, requests: rows.length });
       if (!node) await assertCloudflareSurface(baseURL, directory, target);

@@ -144,6 +144,7 @@ async function verifyCandidate(workDir, storeDir) {
     run('pnpm', ['cloudflare:build'], app);
     run('pnpm', ['node:build'], app);
     await serveAndVerify(context, 'assets-only', 'none');
+    await serveAndVerify(context, 'assets-only', 'none', 'custom404');
     await serveAndVerify(context, 'node', 'none');
     verifyStandalone(
       path.join(workDir, 'standalone'),
