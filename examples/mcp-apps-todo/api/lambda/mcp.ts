@@ -10,15 +10,27 @@ import { addTodo, listTodos } from '../server/store';
 async function createServer(request: Request) {
   const server = new McpServer({ name: 'todo-mcp', version: '1.0.0' });
   const ui = await registerUiResources(server, { request });
+  const resourceUri = ui['todos'];
+  if (resourceUri === undefined || resourceUri === '') {
+    throw new Error(
+      'Missing todos UI resource URI. Check the views.todos configuration.',
+    );
+  }
+  const localResourceUri = ui['local'];
+  if (localResourceUri === undefined || localResourceUri === '') {
+    throw new Error(
+      'Missing local UI resource URI. Check the views.local configuration.',
+    );
+  }
   registerAppTool(
     server,
     'list_todos',
     {
       description: 'List todos and open the todo card.',
       inputSchema: z.object({}),
-      _meta: { ui: { resourceUri: ui['todos'] } },
+      _meta: { ui: { resourceUri } },
     },
-    async () => ({
+    () => ({
       content: [{ type: 'text', text: 'Todo list opened.' }],
       structuredContent: { todos: listTodos() },
     }),
@@ -29,9 +41,9 @@ async function createServer(request: Request) {
     {
       description: 'Local todo card.',
       inputSchema: z.object({}),
-      _meta: { ui: { resourceUri: ui['local'] } },
+      _meta: { ui: { resourceUri: localResourceUri } },
     },
-    async () => ({ content: [], structuredContent: { todos: listTodos() } }),
+    () => ({ content: [], structuredContent: { todos: listTodos() } }),
   );
   server.registerTool(
     'add_todo',
@@ -39,7 +51,7 @@ async function createServer(request: Request) {
       description: 'Add a todo.',
       inputSchema: z.object({ title: z.string().min(1) }),
     },
-    async ({ title }) => ({
+    ({ title }) => ({
       content: [{ type: 'text', text: `Added: ${title}` }],
       structuredContent: { todo: addTodo(title) },
     }),

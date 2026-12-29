@@ -1140,6 +1140,10 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/plugin-bff/tests/honoAdapter.test.ts","owner":"bleedingdev","reason":"2026-12-29: Let the Hono binder fixture return the next middleware’s promise without inserting an additional async continuation.","dispositions":["inline-patch"]},
+    {"path":"packages/server/bff-core/tests/fixtures/upload/lambda/index.ts","owner":"bleedingdev","reason":"2026-12-29: Return upload keys from the parsed input and keep asynchronous execution on the BFF API runner, not its synchronous handler.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/src/universal/cache.ts","owner":"bleedingdev","reason":"2026-12-29: Accept an explicit undefined to clear the request bypass callback, just as callers can clear the cache container, under exact optional property types.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts","owner":"bleedingdev","reason":"2026-12-29: Exercise independent cache retries with controlled misses, verify stale responses and policy reset using real requests, and restore configuration and spies even on failure.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/create/package.json","owner":"bleedingdev","reason":"2026-12-29: Check templates against their SDK and framework versions. Build the CLI after i18n-utils only because app-tools bundles the docs that consume the generator through Sandpack.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/create/templates/mcp-apps-mf/api/lambda/mcp.ts","owner":"bleedingdev","reason":"2026-12-29: Require the federated Todo view URI before advertising its MCP tool and let the SDK infer the synchronous tool results.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/create/templates/mcp-apps-mf/src/components/Todos.tsx","owner":"bleedingdev","reason":"2026-12-29: Validate the federated card’s structured Todo before insertion, retain the input on failure and clear the alert on retry.","dispositions":["inline-patch"]},
@@ -4610,6 +4614,10 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/plugin-bff/tests/honoAdapter.test.ts` | bleedingdev | 2026-12-29: Let the Hono binder fixture return the next middleware’s promise without inserting an additional async continuation. | `inline-patch` |
+| `packages/server/bff-core/tests/fixtures/upload/lambda/index.ts` | bleedingdev | 2026-12-29: Return upload keys from the parsed input and keep asynchronous execution on the BFF API runner, not its synchronous handler. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/universal/cache.ts` | bleedingdev | 2026-12-29: Accept an explicit undefined to clear the request bypass callback, just as callers can clear the cache container, under exact optional property types. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts` | bleedingdev | 2026-12-29: Exercise independent cache retries with controlled misses, verify stale responses and policy reset using real requests, and restore configuration and spies even on failure. | `inline-patch` |
 | `packages/toolkit/create/package.json` | bleedingdev | 2026-12-29: Check templates against their SDK and framework versions. Build the CLI after i18n-utils only because app-tools bundles the docs that consume the generator through Sandpack. | `inline-patch` |
 | `packages/toolkit/create/templates/mcp-apps-mf/api/lambda/mcp.ts` | bleedingdev | 2026-12-29: Require the federated Todo view URI before advertising its MCP tool and let the SDK infer the synchronous tool results. | `inline-patch` |
 | `packages/toolkit/create/templates/mcp-apps-mf/src/components/Todos.tsx` | bleedingdev | 2026-12-29: Validate the federated card’s structured Todo before insertion, retain the input on failure and clear the alert on retry. | `inline-patch` |
