@@ -53,11 +53,12 @@ export function resolveNativeCompilerEnvironment(
   from: string,
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const fast = parseFast(nonEmpty(env.TSRS_FAST)) ?? declaredFast(from) ?? true;
+  const fast =
+    parseFast(nonEmpty(env['TSRS_FAST'])) ?? declaredFast(from) ?? true;
   const result: NodeJS.ProcessEnv = { ...env, TSRS_FAST: fast ? '1' : '0' };
-  const assignment = nonEmpty(env.TSRS_CHECKER_ASSIGNMENT);
-  if (assignment) result.TSRS_CHECKER_ASSIGNMENT = assignment;
-  else if (fast) delete result.TSRS_CHECKER_ASSIGNMENT;
-  else result.TSRS_CHECKER_ASSIGNMENT = 'locality';
+  const assignment = nonEmpty(env['TSRS_CHECKER_ASSIGNMENT']);
+  if (assignment !== undefined) result['TSRS_CHECKER_ASSIGNMENT'] = assignment;
+  else if (fast) delete result['TSRS_CHECKER_ASSIGNMENT'];
+  else result['TSRS_CHECKER_ASSIGNMENT'] = 'locality';
   return result;
 }

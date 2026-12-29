@@ -60,18 +60,22 @@ export const resolveUltramodernSourceRevision = (
 ): string => {
   const configuredArgumentValue = configuredSourceRevision?.trim();
   const configuredEnvironmentValue =
-    environment.ULTRAMODERN_SOURCE_REVISION?.trim();
+    environment['ULTRAMODERN_SOURCE_REVISION']?.trim();
   const configuredArgument =
-    configuredArgumentValue && configuredArgumentValue !== 'workspace'
+    configuredArgumentValue !== undefined &&
+    configuredArgumentValue !== '' &&
+    configuredArgumentValue !== 'workspace'
       ? configuredArgumentValue
       : undefined;
   const configuredEnvironment =
-    configuredEnvironmentValue && configuredEnvironmentValue !== 'workspace'
+    configuredEnvironmentValue !== undefined &&
+    configuredEnvironmentValue !== '' &&
+    configuredEnvironmentValue !== 'workspace'
       ? configuredEnvironmentValue
       : undefined;
   if (
-    configuredArgument &&
-    configuredEnvironment &&
+    configuredArgument !== undefined &&
+    configuredEnvironment !== undefined &&
     configuredArgument !== configuredEnvironment
   ) {
     throw new Error(
@@ -80,11 +84,11 @@ export const resolveUltramodernSourceRevision = (
   }
   const configured = configuredArgument ?? configuredEnvironment;
   const gitRoot = gitOutput(workspaceRoot, ['rev-parse', '--show-toplevel']);
-  if (!gitRoot) {
+  if (gitRoot === undefined || gitRoot === '') {
     // Source archives and synthetic non-Git proofs can provide an externally
     // authenticated immutable revision. Git worktrees are handled below so
     // this override can never conceal dirty or mismatched checkout bytes.
-    if (!configured) {
+    if (configured === undefined) {
       return 'workspace';
     }
     if (!PROMOTABLE_SOURCE_REVISION_PATTERN.test(configured)) {
@@ -101,7 +105,12 @@ export const resolveUltramodernSourceRevision = (
     '--porcelain',
     '--untracked-files=all',
   ]);
-  if (!revision || status === undefined || status.length > 0) {
+  if (
+    revision === undefined ||
+    revision === '' ||
+    status === undefined ||
+    status.length > 0
+  ) {
     // Development remains usable, but the release-envelope gate rejects this
     // non-promotable identity. Never label dirty bytes with the clean HEAD.
     return 'workspace';
@@ -109,7 +118,7 @@ export const resolveUltramodernSourceRevision = (
   if (!PROMOTABLE_SOURCE_REVISION_PATTERN.test(revision)) {
     return 'workspace';
   }
-  if (configured && configured !== revision) {
+  if (configured !== undefined && configured !== revision) {
     throw new Error(
       `Configured source revision ${configured} does not match clean Git HEAD ${revision}.`,
     );

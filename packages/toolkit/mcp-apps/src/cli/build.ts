@@ -28,12 +28,15 @@ export function validateInlineHtml(name: string, html: string) {
   for (const match of html.matchAll(
     /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,
   )) {
+    const [, attributes, body] = match;
+    if (attributes === undefined || body === undefined)
+      throw new Error(`Invalid script in view ${name}`);
     const type = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(
-      match[1],
+      attributes,
     );
     const mime = (type?.[1] ?? type?.[2] ?? type?.[3] ?? '').toLowerCase();
     if (
-      mime &&
+      mime !== '' &&
       ![
         'text/javascript',
         'application/javascript',
@@ -42,7 +45,7 @@ export function validateInlineHtml(name: string, html: string) {
       ].includes(mime)
     )
       continue;
-    new Script(match[2]);
+    new Script(body);
   }
 }
 
@@ -59,7 +62,7 @@ function mergeCsp(...sources: Array<UiCsp | undefined>): UiCsp | undefined {
   for (const source of sources)
     for (const [key, domains] of Object.entries(source ?? {}))
       merged[key] = [...new Set([...(merged[key] ?? []), ...(domains ?? [])])];
-  return Object.keys(merged).length ? (merged as UiCsp) : undefined;
+  return Object.keys(merged).length > 0 ? (merged as UiCsp) : undefined;
 }
 
 export function viewEntryName(name: string) {
@@ -68,7 +71,7 @@ export function viewEntryName(name: string) {
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-+|-+$/g, '');
-  if (!label || label.length > 48)
+  if (label === '' || label.length > 48)
     throw new Error(
       `MCP component view ${JSON.stringify(name)} must normalize to 1-48 lowercase letters, digits or hyphens. Rename the view.`,
     );
@@ -89,14 +92,15 @@ export function findMfManifest(
   const matches = assets.filter(
     asset => path.posix.basename(asset.name) === manifestFile,
   );
-  if (matches.length !== 1)
-    throw new Error(
-      `Expected one MF manifest named ${manifestFile} in the web compilation, found ${matches.length}${matches.length ? `: ${matches.map(asset => asset.name).join(', ')}` : ''}. Set mf.manifestFile to the manifest filename`,
-    );
   const [asset] = matches;
+  if (asset === undefined || matches.length !== 1)
+    throw new Error(
+      `Expected one MF manifest named ${manifestFile} in the web compilation, found ${matches.length}${matches.length > 0 ? `: ${matches.map(asset => asset.name).join(', ')}` : ''}. Set mf.manifestFile to the manifest filename`,
+    );
   const manifest: unknown = JSON.parse(String(asset.source.source()));
   if (
-    !manifest ||
+    manifest === null ||
+    typeof manifest !== 'object' ||
     typeof (manifest as MfManifest).name !== 'string' ||
     !Array.isArray((manifest as MfManifest).exposes)
   )
@@ -120,19 +124,19 @@ export function createUiManifest(
   const inlineUi = {
     prefersBorder: true,
     ...metadata,
-    ...(inlineCsp ? { csp: inlineCsp } : {}),
+    ...(inlineCsp !== undefined ? { csp: inlineCsp } : {}),
   };
   const mergedCsp = mergeCsp(
     metadata.csp,
     csp,
-    assetOrigin
+    assetOrigin !== undefined
       ? { resourceDomains: [assetOrigin], connectDomains: [assetOrigin] }
       : undefined,
   );
   const ui = {
     prefersBorder: true,
     ...metadata,
-    ...(mergedCsp ? { csp: mergedCsp } : {}),
+    ...(mergedCsp !== undefined ? { csp: mergedCsp } : {}),
   };
   const manifest: UiManifest = {
     version: 1,
@@ -146,7 +150,9 @@ export function createUiManifest(
   for (const [name, source] of Object.entries(views)) {
     const resource = typeof source === 'string' ? undefined : source.resource;
     const resourceFields = {
-      ...(resource ? { resource: structuredClone(resource) } : {}),
+      ...(resource !== undefined
+        ? { resource: structuredClone(resource) }
+        : {}),
       ...(typeof source !== 'string' && source.http !== undefined
         ? { http: source.http }
         : {}),
@@ -163,7 +169,7 @@ export function createUiManifest(
       continue;
     }
     if (typeof source === 'string' || 'component' in source) {
-      manifest.views[name] = options?.inline
+      manifest.views[name] = Boolean(options?.inline)
         ? {
             html: `./ui/${viewEntryName(name)}.html`,
             inline: true,
@@ -186,7 +192,7 @@ export function createUiManifest(
       entry = deployedRemote;
       remote = `mcp-remote-${createHash('sha256').update(entry).digest('hex').slice(0, 12)}`;
     } else {
-      if (!mf)
+      if (mf === undefined)
         throw new Error(
           `View ${name} requires a Module Federation manifest. Enable the MF plugin and manifest output`,
         );

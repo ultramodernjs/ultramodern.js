@@ -24,11 +24,11 @@ const isStrings = (value: unknown): value is string[] =>
 function isCompilerConfig(value: unknown): value is CompilerConfig {
   if (
     !isRecord(value) ||
-    !isRecord(value.compilerOptions) ||
-    (value.extends !== undefined && typeof value.extends !== 'string')
+    !isRecord(value['compilerOptions']) ||
+    (value['extends'] !== undefined && typeof value['extends'] !== 'string')
   )
     return false;
-  const options = value.compilerOptions;
+  const options = value['compilerOptions'];
   if (
     ![
       'allowJs',
@@ -57,19 +57,20 @@ function isCompilerConfig(value: unknown): value is CompilerConfig {
     return false;
   }
   if (
-    options.paths !== undefined &&
-    (!isRecord(options.paths) || !Object.values(options.paths).every(isStrings))
+    options['paths'] !== undefined &&
+    (!isRecord(options['paths']) ||
+      !Object.values(options['paths']).every(isStrings))
   ) {
     return false;
   }
   return (
-    isStrings(value.files) &&
-    (value.include === undefined || isStrings(value.include)) &&
-    (value.references === undefined ||
-      (Array.isArray(value.references) &&
-        value.references.every(
+    isStrings(value['files']) &&
+    (value['include'] === undefined || isStrings(value['include'])) &&
+    (value['references'] === undefined ||
+      (Array.isArray(value['references']) &&
+        value['references'].every(
           reference =>
-            isRecord(reference) && typeof reference.path === 'string',
+            isRecord(reference) && typeof reference['path'] === 'string',
         )))
   );
 }
@@ -186,8 +187,8 @@ export const nativeServerCompiler: CompilerProvider = async appDirectory => {
     await writeFile(
       path.join(adapter, 'getExePath.js'),
       `module.exports = () => {
-  process.env.TSRS_FAST = ${JSON.stringify(env.TSRS_FAST)};
-  ${env.TSRS_CHECKER_ASSIGNMENT ? `process.env.TSRS_CHECKER_ASSIGNMENT = ${JSON.stringify(env.TSRS_CHECKER_ASSIGNMENT)};` : 'delete process.env.TSRS_CHECKER_ASSIGNMENT;'}
+  process.env.TSRS_FAST = ${JSON.stringify(env['TSRS_FAST'])};
+  ${Boolean(env['TSRS_CHECKER_ASSIGNMENT']) ? `process.env.TSRS_CHECKER_ASSIGNMENT = ${JSON.stringify(env['TSRS_CHECKER_ASSIGNMENT'])};` : 'delete process.env.TSRS_CHECKER_ASSIGNMENT;'}
   return ${JSON.stringify(executable)};
 };\n`,
     );

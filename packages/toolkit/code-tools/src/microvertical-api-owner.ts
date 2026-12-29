@@ -27,7 +27,7 @@ export function resolveBaselinePackageDirectory(fromFile: string): string {
         `${fromFile}: ${baselinePackage} resolved to unrelated package ${String(manifest.name)}`,
       );
     const target = importTarget(manifest.exports?.['./microvertical-api']);
-    if (!target?.startsWith('./'))
+    if (target?.startsWith('./') !== true)
       throw new Error(
         `${fromFile}: ${baselinePackage} has no public Node import export`,
       );
@@ -39,12 +39,12 @@ export function resolveBaselinePackageDirectory(fromFile: string): string {
 
 function importTarget(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
-  if (!value || typeof value !== 'object' || Array.isArray(value))
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
     return undefined;
   for (const [condition, target] of Object.entries(value)) {
     if (['node', 'import', 'default'].includes(condition)) {
       const resolved = importTarget(target);
-      if (resolved) return resolved;
+      if (resolved !== undefined && resolved !== '') return resolved;
     }
   }
   return undefined;
@@ -84,7 +84,7 @@ export function baselinePublicIdentityIsExact(
     return false;
   }
   const target = importTarget(manifest.exports?.['./microvertical-api']);
-  if (!target?.startsWith('./')) return false;
+  if (target?.startsWith('./') !== true) return false;
   const modules = new Map<string, t.File>();
   const load = (
     filename: string,
@@ -92,7 +92,7 @@ export function baselinePublicIdentityIsExact(
     const real = fs.realpathSync(filename);
     if (!within(owner, real)) return undefined;
     let file = modules.get(real);
-    if (!file) {
+    if (file === undefined) {
       if (modules.size >= 64 || fs.statSync(real).size > 1_000_000)
         throw new Error(`${real}: public export analysis budget exceeded`);
       file = parse(fs.readFileSync(real, 'utf8'), {
@@ -122,7 +122,7 @@ export function baselinePublicIdentityIsExact(
     seen = new Set<string>(),
   ): string | undefined => {
     const loaded = load(filename);
-    if (!loaded) return undefined;
+    if (loaded === undefined) return undefined;
     const { file, real } = loaded;
     const key = `${real}:${name}`;
     if (seen.has(key)) return undefined;
@@ -135,7 +135,7 @@ export function baselinePublicIdentityIsExact(
         statement.exportKind !== 'type'
       ) {
         const next = follow(real, statement.source.value);
-        if (!next) return undefined;
+        if (next === undefined || next === '') return undefined;
         stars.push(next);
       }
       if (
@@ -168,9 +168,13 @@ export function baselinePublicIdentityIsExact(
           explicit.push(undefined);
           continue;
         }
-        if (statement.source) {
+        if (statement.source != null) {
           const next = follow(real, statement.source.value);
-          explicit.push(next ? exportedOwner(next, name, seen) : undefined);
+          explicit.push(
+            next !== undefined && next !== ''
+              ? exportedOwner(next, name, seen)
+              : undefined,
+          );
         } else {
           const local = file.program.body.find(
             item =>
@@ -181,7 +185,7 @@ export function baselinePublicIdentityIsExact(
               ((t.isFunctionDeclaration(item) || t.isClassDeclaration(item)) &&
                 t.isIdentifier(item.id, { name })),
           );
-          if (local) {
+          if (local !== undefined) {
             explicit.push(real);
             continue;
           }
@@ -200,11 +204,16 @@ export function baselinePublicIdentityIsExact(
           const next = t.isImportDeclaration(imported)
             ? follow(real, imported.source.value)
             : undefined;
-          explicit.push(next ? exportedOwner(next, name, seen) : undefined);
+          explicit.push(
+            next !== undefined && next !== ''
+              ? exportedOwner(next, name, seen)
+              : undefined,
+          );
         }
       }
     }
-    if (explicit.length) return explicit.length === 1 ? explicit[0] : undefined;
+    if (Boolean(explicit.length))
+      return explicit.length === 1 ? explicit[0] : undefined;
     const owners = stars.map(next => exportedOwner(next, name, seen));
     const unique = new Set(
       owners.filter((value): value is string => value !== undefined),

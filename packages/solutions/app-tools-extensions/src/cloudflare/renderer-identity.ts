@@ -56,17 +56,17 @@ export async function readWorkerRendererBuild(
   const build: unknown = JSON.parse(bytes);
   if (
     !isRecord(build) ||
-    build.schema !== 'ultramodern-renderer-build' ||
-    build.version !== 2 ||
-    typeof build.buildId !== 'string' ||
-    !/^[a-f0-9]{64}$/u.test(build.buildId) ||
-    !isRecord(build.profile) ||
-    build.renderer !== build.profile.renderer ||
-    !isRecord(build.worker) ||
-    typeof build.worker.nativeDocuments !== 'boolean' ||
-    typeof build.worker.rsc !== 'boolean' ||
-    !isRecord(build.entries) ||
-    !Object.keys(build.entries).length
+    build['schema'] !== 'ultramodern-renderer-build' ||
+    build['version'] !== 2 ||
+    typeof build['buildId'] !== 'string' ||
+    !/^[a-f0-9]{64}$/u.test(build['buildId']) ||
+    !isRecord(build['profile']) ||
+    build['renderer'] !== build['profile']['renderer'] ||
+    !isRecord(build['worker']) ||
+    typeof build['worker']['nativeDocuments'] !== 'boolean' ||
+    typeof build['worker']['rsc'] !== 'boolean' ||
+    !isRecord(build['entries']) ||
+    !Boolean(Object.keys(build['entries']).length)
   )
     throw new Error(
       'Invalid or outdated renderer-build.json for the Cloudflare worker; rebuild the application.',
@@ -75,7 +75,7 @@ export async function readWorkerRendererBuild(
   // The SDK profile also carries compiler configuration. Only the neutral
   // renderer protocol fields belong to the worker response binding.
   const { renderer, protocolVersion, compiler, hydration, router } =
-    build.profile;
+    build['profile'];
   const validation = validateRendererProfile({
     renderer,
     protocolVersion,
@@ -88,7 +88,7 @@ export async function readWorkerRendererBuild(
 
   const identities: Record<string, RendererIdentity> = {};
   let appId: string | undefined;
-  for (const [entryName, value] of Object.entries(build.entries)) {
+  for (const [entryName, value] of Object.entries(build['entries'])) {
     const validation = validateRendererIdentity(value);
     if (!validation.ok)
       throw new Error(
@@ -100,7 +100,7 @@ export async function readWorkerRendererBuild(
       identity.entryName !== entryName ||
       identity.renderer !== renderer ||
       identity.protocolVersion !== protocolVersion ||
-      identity.buildId !== build.buildId ||
+      identity.buildId !== build['buildId'] ||
       (appId !== undefined && identity.appId !== appId)
     )
       throw new Error(
@@ -151,7 +151,7 @@ export async function readWorkerRendererBuild(
   }
   const ui = deliveryUnit?.surfaces.ui;
   if (
-    ui &&
+    ui !== undefined &&
     !isDeepStrictEqual(
       identities[ui.rendererIdentity.entryName],
       ui.rendererIdentity,
@@ -163,8 +163,8 @@ export async function readWorkerRendererBuild(
   return Object.freeze({
     renderer: Object.freeze({
       name: renderer as string,
-      nativeDocuments: build.worker.nativeDocuments,
-      rsc: build.worker.rsc,
+      nativeDocuments: build['worker']['nativeDocuments'],
+      rsc: build['worker']['rsc'],
     }),
     identities: Object.freeze(identities),
   });

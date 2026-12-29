@@ -68,7 +68,7 @@ const assertDeployTarget = (target: string, source: string): DeployTarget => {
 export const resolveDeployTarget = ({
   argv = getArgv(),
   configTarget,
-  env = process.env.MODERNJS_DEPLOY,
+  env = process.env['MODERNJS_DEPLOY'],
   provider = detectedProvider,
 }: ResolveDeployTargetOptions = {}): ResolvedDeployTarget => {
   const explicit = (
@@ -78,7 +78,7 @@ export const resolveDeployTarget = ({
       [env, 'MODERNJS_DEPLOY'],
     ] as const
   ).find(([target]) => target);
-  if (explicit?.[0]) {
+  if (explicit?.[0] !== undefined) {
     return {
       target: assertDeployTarget(explicit[0], explicit[1]),
       explicit: true,
@@ -101,6 +101,7 @@ export const getDeployingTarget = ({
   deployTarget?: ResolvedDeployTarget;
   metaName: string;
 }): DeployTarget | undefined =>
-  deployTarget && (metaName === 'modern-js' || deployTarget.explicit)
+  deployTarget !== undefined &&
+  (metaName === 'modern-js' || deployTarget.explicit)
     ? deployTarget.target
     : undefined;

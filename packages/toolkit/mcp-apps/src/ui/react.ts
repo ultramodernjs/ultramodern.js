@@ -49,7 +49,7 @@ export function useMcpApp(
       state: ViewState & { tornDown?: boolean },
       event: ViewEvent,
     ): ViewState & { tornDown?: boolean } => {
-      if (state.tornDown) return state;
+      if (state.tornDown === true) return state;
       const view = reduceViewState(state, event);
       return event.type === 'teardown' ? { ...view, tornDown: true } : view;
     },
@@ -106,16 +106,21 @@ export function createMcpView<P extends object>(
   return function McpView() {
     const { app, isConnected, error, cancelled, tornDown, result, viewProps } =
       useMcpApp({ appInfo, capabilities: appCapabilities }, { bootstrap });
-    if (tornDown) return null;
-    if (error) return createElement('p', { role: 'alert' }, error.message);
+    if (tornDown === true) return null;
+    if (error != null)
+      return createElement('p', { role: 'alert' }, error.message);
     if (cancelled)
       return createElement('p', { role: 'status' }, 'Tool cancelled');
     // Both modes require the SDK handshake. Directly opened URL apps may never
     // receive a tool result, so connected mode can render before business data arrives.
-    if (!app || !isConnected || (!result && bootstrap !== 'connected'))
+    if (
+      app == null ||
+      !isConnected ||
+      (result === undefined && bootstrap !== 'connected')
+    )
       return null;
-    if (result?.isError) {
-      if (options.errorView)
+    if (result?.isError === true) {
+      if (options.errorView !== undefined)
         return createElement(options.errorView, { result, mcpApp: app });
       const message = result.content
         .filter(item => item.type === 'text')

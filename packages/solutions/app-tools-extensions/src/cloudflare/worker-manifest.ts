@@ -139,8 +139,8 @@ const createWorkerResources = async (
       ? {}
       : { loadableStats: JSON.stringify(loadableStats) }),
     ...(isRecord(federationManifest) &&
-    Array.isArray(federationManifest.remotes)
-      ? { federationRemotes: JSON.stringify(federationManifest.remotes) }
+    Array.isArray(federationManifest['remotes'])
+      ? { federationRemotes: JSON.stringify(federationManifest['remotes']) }
       : {}),
   };
 };
@@ -153,25 +153,25 @@ const createModuleFederationWorkerManifest = async (
     MODULE_FEDERATION_MANIFEST_FILE,
   );
   const name =
-    isRecord(manifest) && typeof manifest.name === 'string'
-      ? manifest.name
+    isRecord(manifest) && typeof manifest['name'] === 'string'
+      ? manifest['name']
       : undefined;
   const manifestExposes =
-    isRecord(manifest) && Array.isArray(manifest.exposes)
-      ? manifest.exposes
+    isRecord(manifest) && Array.isArray(manifest['exposes'])
+      ? manifest['exposes']
       : [];
   const exposes = manifestExposes.filter(isRecord).flatMap(expose => {
-    if (typeof expose.path !== 'string') {
+    if (typeof expose['path'] !== 'string') {
       return [];
     }
-    const assets = isRecord(expose.assets) ? expose.assets : undefined;
-    const css = assets && isRecord(assets.css) ? assets.css : undefined;
+    const assets = isRecord(expose['assets']) ? expose['assets'] : undefined;
+    const css = isRecord(assets?.['css']) ? assets['css'] : undefined;
     return [
       {
-        path: expose.path,
+        path: expose['path'],
         css: [
-          ...(css && Array.isArray(css.sync) ? css.sync : []),
-          ...(css && Array.isArray(css.async) ? css.async : []),
+          ...(Array.isArray(css?.['sync']) ? css['sync'] : []),
+          ...(Array.isArray(css?.['async']) ? css['async'] : []),
         ].filter(
           (asset): asset is string =>
             typeof asset === 'string' && asset.endsWith('.css'),
@@ -180,7 +180,8 @@ const createModuleFederationWorkerManifest = async (
     ];
   });
 
-  if (!name || exposes.length === 0) return undefined;
+  if (name === undefined || name === '' || exposes.length === 0)
+    return undefined;
 
   // A fragment is rendered by this app's own route, so it depends on the
   // route stylesheets too (for example a global Tailwind sheet no exposed
@@ -191,13 +192,13 @@ const createModuleFederationWorkerManifest = async (
     ROUTE_MANIFEST_FILE,
   );
   const routeAssets =
-    isRecord(routeManifest) && isRecord(routeManifest.routeAssets)
-      ? Object.values(routeManifest.routeAssets).filter(isRecord)
+    isRecord(routeManifest) && isRecord(routeManifest['routeAssets'])
+      ? Object.values(routeManifest['routeAssets']).filter(isRecord)
       : [];
   const routeCss = [
     ...new Set(
       routeAssets.flatMap(routeAsset =>
-        [routeAsset.referenceCssAssets, routeAsset.assets]
+        [routeAsset['referenceCssAssets'], routeAsset['assets']]
           .flatMap(value => (Array.isArray(value) ? value : []))
           .filter(
             (asset): asset is string =>
@@ -220,30 +221,33 @@ export const createWorkerManifest = async (
   const routes = await Promise.all(
     routeSpec.routes.map(async (route: Record<string, any>) => {
       const worker =
-        typeof route.worker === 'string' ? route.worker : undefined;
+        typeof route['worker'] === 'string' ? route['worker'] : undefined;
       const routeDataWorker =
-        route.isSSR && typeof route.entryName === 'string'
+        Boolean(route['isSSR']) && typeof route['entryName'] === 'string'
           ? `${WORKER_BUNDLE_DIRECTORY}/${getCloudflareWorkerRouteDataEntryName(
-              route.entryName,
+              route['entryName'],
             )}.js`
           : undefined;
-      const hasRouteDataWorker = routeDataWorker
-        ? await fse.pathExists(path.join(outputDirectory, routeDataWorker))
-        : false;
+      const hasRouteDataWorker =
+        routeDataWorker !== undefined
+          ? await fse.pathExists(path.join(outputDirectory, routeDataWorker))
+          : false;
 
       return {
-        urlPath: route.urlPath,
-        entryName: route.entryName,
-        entryPath: route.entryPath,
-        isSSR: Boolean(route.isSSR),
+        urlPath: route['urlPath'],
+        entryName: route['entryName'],
+        entryPath: route['entryPath'],
+        isSSR: Boolean(route['isSSR']),
         worker,
-        workerExists: worker
-          ? await fse.pathExists(path.join(outputDirectory, worker))
-          : false,
+        workerExists:
+          worker !== undefined && worker !== ''
+            ? await fse.pathExists(path.join(outputDirectory, worker))
+            : false,
         ...(hasRouteDataWorker ? { routeDataWorker } : {}),
         // Native workers apply configured route headers as the Node host does.
-        ...(route.responseHeaders && typeof route.responseHeaders === 'object'
-          ? { responseHeaders: route.responseHeaders }
+        ...(route['responseHeaders'] !== null &&
+        typeof route['responseHeaders'] === 'object'
+          ? { responseHeaders: route['responseHeaders'] }
           : {}),
       };
     }),
@@ -263,14 +267,14 @@ export const createWorkerManifest = async (
   for (const route of routes) {
     const renderer =
       typeof route.entryName === 'string' &&
-      rendererIdentities &&
+      rendererIdentities !== undefined &&
       Object.hasOwn(rendererIdentities, route.entryName)
-        ? rendererIdentities[route.entryName].renderer
+        ? rendererIdentities[route.entryName]?.renderer
         : undefined;
     if (
       renderer !== undefined &&
-      rendererBuild?.renderer.nativeDocuments &&
-      (nativeRenderer?.renderer !== renderer || !route.workerExists)
+      rendererBuild?.renderer.nativeDocuments === true &&
+      (nativeRenderer?.renderer !== renderer || route.workerExists === false)
     )
       throw new Error(
         `Cloudflare worker deploy of the ${renderer} renderer requires its native worker build for entry ${route.entryName}. Set deploy.worker.ssr: true and rebuild with the Cloudflare deploy target.`,
@@ -337,11 +341,13 @@ export const createWorkerManifest = async (
     resources: await createWorkerResources(outputDirectory, routes),
     security: createCloudflareWorkerSecurityPolicy(modernConfig),
     ...(moduleFederation === undefined ? {} : { moduleFederation }),
-    ...(deliveryUnitStamp ? { deliveryUnit: deliveryUnitStamp } : {}),
-    ...(rendererBuild
+    ...(deliveryUnitStamp !== undefined
+      ? { deliveryUnit: deliveryUnitStamp }
+      : {}),
+    ...(rendererBuild !== undefined
       ? { renderer: rendererBuild.renderer, rendererIdentities }
       : {}),
-    ...(nativeRenderer ? { nativeRenderer } : {}),
+    ...(nativeRenderer !== undefined ? { nativeRenderer } : {}),
     i18n: createI18nWorkerManifest(routeSpec, appContext),
     bff:
       effectBffPrefix !== undefined && effectApiWorkerExists
@@ -362,17 +368,17 @@ export const createWorkerModuleLoaders = (manifest: any) => {
 
   for (const route of manifest.routeSpec.routes) {
     for (const worker of [
-      route.workerExists ? route.worker : undefined,
+      Boolean(route.workerExists) ? route.worker : undefined,
       route.routeDataWorker,
     ]) {
-      if (worker) {
+      if (Boolean(worker)) {
         const importPath = `../${String(worker).replace(/^\/+/u, '')}`;
         imports.set(worker, `() => import(${JSON.stringify(importPath)})`);
       }
     }
   }
 
-  if (manifest.bff?.worker) {
+  if (Boolean(manifest.bff?.worker)) {
     const importPath = `../${String(manifest.bff.worker).replace(/^\/+/u, '')}`;
     imports.set(
       manifest.bff.worker,
@@ -415,7 +421,7 @@ export const shouldCopyToPublicAssets = (
 ) => {
   const relativePath = path.relative(distDirectory, src);
 
-  if (!relativePath) {
+  if (!Boolean(relativePath)) {
     return true;
   }
 
@@ -443,7 +449,7 @@ export const shouldCopyToWorkerBundle = (
 ) => {
   const relativePath = path.relative(workerBundleDirectory, src);
 
-  if (!relativePath) {
+  if (!Boolean(relativePath)) {
     return true;
   }
 

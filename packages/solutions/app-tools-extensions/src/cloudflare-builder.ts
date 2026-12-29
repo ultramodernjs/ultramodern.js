@@ -197,14 +197,18 @@ const resolvePackageFile = (
     } catch {}
 
     const packageEntry = resolvePackageEntry(packageName, paths);
-    const packageRoot = packageEntry
-      ? findPackageRoot(packageEntry, packageName)
-      : undefined;
-    const packageFile = packageRoot
-      ? path.join(packageRoot, filePath)
-      : undefined;
+    const packageRoot =
+      packageEntry !== undefined && packageEntry !== ''
+        ? findPackageRoot(packageEntry, packageName)
+        : undefined;
+    const packageFile =
+      packageRoot !== undefined && packageRoot !== ''
+        ? path.join(packageRoot, filePath)
+        : undefined;
 
-    return packageFile && fs.existsSync(packageFile)
+    return packageFile !== undefined &&
+      packageFile !== '' &&
+      fs.existsSync(packageFile)
       ? fs.realpathSync(packageFile)
       : undefined;
   }
@@ -215,7 +219,7 @@ const setAliasIfPresent = (
   name: string,
   value: string | undefined,
 ) => {
-  if (value) {
+  if (value !== undefined && value !== '') {
     alias.set(name, value);
   }
 };
@@ -278,7 +282,7 @@ const isRedirectedByAliasField = (
     let value: unknown = manifest;
     for (const key of typeof field === 'string' ? [field] : field) {
       value =
-        value && typeof value === 'object'
+        value !== null && typeof value === 'object'
           ? (value as Record<string, unknown>)[key]
           : undefined;
     }
@@ -355,11 +359,16 @@ export const createAbsentOptionalDependencyFilter = (
   const manifests = new Map<string, OptionalDependencyManifest | undefined>();
   return (request: string, context: string) => {
     const packageName = getPackageNameFromRequest(request);
-    if (!packageName || !context || isRedirected(request)) {
+    if (
+      packageName === undefined ||
+      packageName === '' ||
+      context === '' ||
+      isRedirected(request)
+    ) {
       return false;
     }
     const manifest = findOwningPackageManifest(context, manifests);
-    if (!manifest) {
+    if (manifest === undefined) {
       return false;
     }
     const optional =
@@ -380,10 +389,12 @@ type AliasOption =
   | undefined;
 
 const getAliasNames = (alias: AliasOption) =>
-  !alias
+  alias === undefined || alias === false
     ? []
     : Array.isArray(alias)
-      ? alias.map(entry => (entry.onlyModule ? `${entry.name}$` : entry.name))
+      ? alias.map(entry =>
+          entry.onlyModule === true ? `${entry.name}$` : entry.name,
+        )
       : Object.keys(alias);
 
 type ExternalMatcher = (request: string) => boolean;
@@ -407,7 +418,7 @@ const getExternalMatchers = (externals: unknown): ExternalMatcher[] => {
       },
     ];
   }
-  if (externals && typeof externals === 'object') {
+  if (externals !== null && typeof externals === 'object') {
     const names = new Set(
       Object.entries(externals)
         .filter(([, value]) => value !== false)
@@ -462,7 +473,7 @@ const callFunctionExternal = (
 ) =>
   new Promise<unknown>((resolve, reject) => {
     const returned = external(data, (error, result) =>
-      error ? reject(error) : resolve(result),
+      error != null ? reject(error) : resolve(result),
     );
     if (
       returned !== null &&
@@ -534,13 +545,13 @@ class AbsentOptionalDependencyPlugin {
               request: string,
               callback?: Parameters<typeof resolver.resolve>[4],
             ) {
-              if (callback) {
+              if (callback !== undefined) {
                 resolver.resolve({}, context, request, {}, callback);
                 return undefined;
               }
               return new Promise<string | undefined>((resolve, reject) => {
                 resolver.resolve({}, context, request, {}, (error, result) =>
-                  error ? reject(error) : resolve(result || undefined),
+                  error != null ? reject(error) : resolve(result || undefined),
                 );
               });
             }
@@ -664,14 +675,14 @@ const getEffectBffEntry = (
   appContext: CloudflareBuilderAppContext,
 ) => {
   if (
-    !normalizedConfig.bff ||
+    normalizedConfig.bff == null ||
     normalizedConfig.bff.runtimeFramework === 'hono'
   ) {
     return undefined;
   }
 
   const configuredEntry = normalizedConfig.bff.effect?.entry;
-  if (configuredEntry) {
+  if (configuredEntry !== undefined && configuredEntry !== '') {
     const entryWithoutOrWithExtension = path.isAbsolute(configuredEntry)
       ? configuredEntry
       : path.resolve(appContext.appDirectory, configuredEntry);
@@ -724,12 +735,12 @@ const prependBundlerChain = (
   const bundlerChain = environment.tools?.bundlerChain;
   const handlers = [
     handler,
-    ...(bundlerChain
+    ...(bundlerChain !== undefined
       ? Array.isArray(bundlerChain)
         ? bundlerChain
         : [bundlerChain]
       : []),
-    ...(finalHandler ? [finalHandler] : []),
+    ...(finalHandler !== undefined ? [finalHandler] : []),
   ];
   return {
     ...environment,
@@ -765,7 +776,11 @@ const getWorkerRouteDataEntries = (
   appContext: CloudflareBuilderAppContext,
 ): Record<string, string[]> => {
   const { entrypoints, internalDirectory } = appContext;
-  if (!entrypoints || !internalDirectory) {
+  if (
+    entrypoints === undefined ||
+    internalDirectory === undefined ||
+    internalDirectory === ''
+  ) {
     return {};
   }
 
@@ -797,17 +812,21 @@ const getWorkerEntries = (
 ) => {
   const configuredEntries = environment.source?.entry;
   const effectApiEntry = getEffectBffEntry(normalizedConfig, appContext);
-  if (!configuredEntries && !effectApiEntry) {
+  if (
+    configuredEntries === undefined &&
+    (effectApiEntry === undefined || effectApiEntry === '')
+  ) {
     return undefined;
   }
 
-  const entries = configuredEntries
-    ? {
-        ...rewriteWorkerEntries(configuredEntries),
-        ...getWorkerRouteDataEntries(appContext),
-      }
-    : {};
-  return effectApiEntry
+  const entries =
+    configuredEntries !== undefined
+      ? {
+          ...rewriteWorkerEntries(configuredEntries),
+          ...getWorkerRouteDataEntries(appContext),
+        }
+      : {};
+  return effectApiEntry !== undefined && effectApiEntry !== ''
     ? {
         ...entries,
         [BFF_EFFECT_WORKER_ENTRY_NAME]: [
@@ -941,13 +960,13 @@ export function getCloudflareBuilderEnvironments({
 
   const workerEnvironment =
     environments[SERVICE_WORKER_ENVIRONMENT_NAME] ??
-    (appContext.apiOnly
+    (appContext.apiOnly === true
       ? {
           output: { target: 'web-worker' as const },
           source: { entry: {} },
         }
       : undefined);
-  if (!workerEnvironment) {
+  if (workerEnvironment === undefined) {
     return environments;
   }
 
@@ -956,7 +975,7 @@ export function getCloudflareBuilderEnvironments({
     normalizedConfig,
     appContext,
   );
-  if (!workerEntries) {
+  if (workerEntries === undefined) {
     return environments;
   }
 
@@ -978,7 +997,7 @@ export function getCloudflareBuilderEnvironments({
       Object.keys(workerEntries),
       Boolean(normalizedConfig.server?.rsc),
     ),
-    normalizedConfig.server?.rsc
+    Boolean(normalizedConfig.server?.rsc)
       ? chain => {
           // Source builds may inherit consuming-React file pins. Native RSC
           // issuer conditions must resolve package exports in this worker.
@@ -988,12 +1007,16 @@ export function getCloudflareBuilderEnvironments({
             ['react/jsx-dev-runtime$', 'react', 'jsx-dev-runtime.js'],
             ['react-dom$', 'react-dom', 'index.js'],
             ['react-dom/server.edge$', 'react-dom', 'server.edge.js'],
-          ]) {
+          ] as const) {
             const target = resolvePackageFile(packageName, file, [
               appContext.appDirectory,
               process.cwd(),
             ]);
-            if (target && chain.resolve.alias.get(name) === target) {
+            if (
+              target !== undefined &&
+              target !== '' &&
+              chain.resolve.alias.get(name) === target
+            ) {
               chain.resolve.alias.delete(name);
             }
           }
@@ -1001,7 +1024,7 @@ export function getCloudflareBuilderEnvironments({
       : undefined,
   );
 
-  if (appContext.apiOnly) {
+  if (appContext.apiOnly === true) {
     return { [SERVICE_WORKER_ENVIRONMENT_NAME]: cloudflareWorkerEnvironment };
   }
 

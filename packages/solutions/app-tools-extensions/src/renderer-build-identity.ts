@@ -121,7 +121,7 @@ export function resolveRendererBuildIdentities(
   if (
     entries.length === 0 ||
     new Set(entries).size !== entries.length ||
-    entries.some(value => !value || value === '__proto__')
+    entries.some(value => !Boolean(value) || value === '__proto__')
   )
     throw new Error(
       'Renderer build identity requires unique nonempty entry names.',
@@ -141,7 +141,7 @@ export function resolveRendererBuildIdentities(
     options.appId ??
     JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'))
       .name;
-  if (typeof appId !== 'string' || !appId || appId.trim() !== appId)
+  if (typeof appId !== 'string' || !Boolean(appId) || appId.trim() !== appId)
     throw new Error(
       'Renderer application identity requires a delivery artifact appId or a package name.',
     );
@@ -149,7 +149,7 @@ export function resolveRendererBuildIdentities(
   if (
     deliveryUnit !== undefined &&
     (typeof deliveryUnit.unitId !== 'string' ||
-      !deliveryUnit.unitId ||
+      !Boolean(deliveryUnit.unitId) ||
       deliveryUnit.unitId.trim() !== deliveryUnit.unitId)
   )
     throw new Error(
@@ -158,12 +158,14 @@ export function resolveRendererBuildIdentities(
   const profileKey = rendererProfileKey(options.profile);
   const sourceRevision = resolveUltramodernSourceRevision(
     projectRoot,
-    deliveryUnit ? deliveryUnit.sourceRevision : options.sourceRevision,
+    deliveryUnit !== undefined
+      ? deliveryUnit.sourceRevision
+      : options.sourceRevision,
   );
   const promotable =
     options.mode === 'production' && sourceRevision !== 'workspace';
   let buildId: string;
-  if (promotable && deliveryUnit) {
+  if (promotable && deliveryUnit !== undefined) {
     // One identity per delivery unit, known before compilation.
     if (
       deliveryUnit.sourceRevision !== sourceRevision ||

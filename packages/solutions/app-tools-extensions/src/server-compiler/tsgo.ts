@@ -47,7 +47,8 @@ export const createResolvedTsgoConfig = async (
   options.noEmit = options.declaration !== true;
   // Server sources may import TSX; `jsx` unset fails every such import.
   options.jsx ??= 'react-jsx';
-  if (config.extends) {
+  const inheritsConfig = Boolean(config.extends);
+  if (inheritsConfig) {
     // Deletion would restore the authored values through inheritance.
     options.emitDeclarationOnly = false;
     options.outDir = null;
@@ -74,7 +75,7 @@ export const createResolvedTsgoConfig = async (
   // TS-Go and Rspack's tsconfig resolver both see the mapping the app wrote.
   if (options.baseUrl != null) {
     const baseUrl = path.resolve(tsconfigDir, options.baseUrl);
-    if (options.paths) {
+    if (options.paths != null) {
       options.paths = Object.fromEntries(
         Object.entries(options.paths).map(([key, targets]) => [
           key,
@@ -88,13 +89,13 @@ export const createResolvedTsgoConfig = async (
         ]),
       );
     }
-    if (config.extends) options.baseUrl = null;
+    if (inheritsConfig) options.baseUrl = null;
     else delete options.baseUrl;
   }
   if (
     ['node', 'node10'].includes(String(options.moduleResolution).toLowerCase())
   ) {
-    if (config.extends) options.moduleResolution = null;
+    if (inheritsConfig) options.moduleResolution = null;
     else delete options.moduleResolution;
   }
 
@@ -200,7 +201,7 @@ export const getTsgoBinPath = (
       `Server compilation requires typescript@7.1.2; found ${pkg.name ?? 'unnamed package'}@${pkg.version ?? 'unknown version'} at ${pkgPath}.`,
     );
   }
-  if (typeof pkg.bin?.tsc !== 'string' || !pkg.bin.tsc) {
+  if (typeof pkg.bin?.tsc !== 'string' || !Boolean(pkg.bin.tsc)) {
     throw new Error(`typescript@7.1.2 declares no tsc executable: ${pkgPath}.`);
   }
   const binPath = path.resolve(pkgDir, pkg.bin.tsc);

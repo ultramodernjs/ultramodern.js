@@ -6,7 +6,7 @@
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1697,
   "totalHunks": 6010,
-  "totalChangedLines": 132681,
+  "totalChangedLines": 132763,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -6211,12 +6211,12 @@
     {
       "file": "packages/toolkit/mcp-apps/src/cli/build.ts",
       "hunks": 1,
-      "changedLines": 219
+      "changedLines": 225
     },
     {
       "file": "packages/toolkit/mcp-apps/src/cli/index.ts",
       "hunks": 1,
-      "changedLines": 747
+      "changedLines": 758
     },
     {
       "file": "packages/toolkit/mcp-apps/src/cli/plugin-package.ts",
@@ -6226,17 +6226,17 @@
     {
       "file": "packages/toolkit/mcp-apps/src/cli/server-plugin.ts",
       "hunks": 1,
-      "changedLines": 39
+      "changedLines": 46
     },
     {
       "file": "packages/toolkit/mcp-apps/src/cli/stdio.ts",
       "hunks": 1,
-      "changedLines": 478
+      "changedLines": 493
     },
     {
       "file": "packages/toolkit/mcp-apps/src/manifest.ts",
       "hunks": 1,
-      "changedLines": 328
+      "changedLines": 334
     },
     {
       "file": "packages/toolkit/mcp-apps/src/server/context.ts",
@@ -6246,7 +6246,7 @@
     {
       "file": "packages/toolkit/mcp-apps/src/server/index.ts",
       "hunks": 1,
-      "changedLines": 101
+      "changedLines": 105
     },
     {
       "file": "packages/toolkit/mcp-apps/src/server/resources.ts",
@@ -6276,17 +6276,17 @@
     {
       "file": "packages/toolkit/mcp-apps/src/ui/mf-entry.ts",
       "hunks": 1,
-      "changedLines": 13
+      "changedLines": 14
     },
     {
       "file": "packages/toolkit/mcp-apps/src/ui/mf.tsx",
       "hunks": 1,
-      "changedLines": 89
+      "changedLines": 90
     },
     {
       "file": "packages/toolkit/mcp-apps/src/ui/react.ts",
       "hunks": 1,
-      "changedLines": 137
+      "changedLines": 142
     },
     {
       "file": "packages/toolkit/mcp-apps/src/ui/state.ts",
@@ -6361,7 +6361,7 @@
     {
       "file": "packages/toolkit/mcp-apps/tests/state.test.ts",
       "hunks": 1,
-      "changedLines": 29
+      "changedLines": 55
     },
     {
       "file": "packages/toolkit/mcp-apps/tsconfig.json",

@@ -38,7 +38,11 @@ export const createNoLiteralVisibleJsxAttributesRule = (): Rule => ({
     return {
       JSXAttribute(node) {
         const attributeName = getNodeName(node.name as AstNode | undefined);
-        if (!attributeName || !visibleAttributes.has(attributeName)) {
+        if (
+          attributeName === undefined ||
+          attributeName === '' ||
+          !visibleAttributes.has(attributeName)
+        ) {
           return;
         }
 
@@ -46,7 +50,7 @@ export const createNoLiteralVisibleJsxAttributesRule = (): Rule => ({
           expressionStringValue(node.value as AstNode) ?? '',
         );
         if (
-          !text ||
+          !Boolean(text) ||
           !hasLetters(text) ||
           hasAllowedElementAncestor(node, allowedElements) ||
           hasIgnoreComment(node, context, ignorePattern)

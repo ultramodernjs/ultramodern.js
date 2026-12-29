@@ -53,7 +53,7 @@ export function resolveOfficialTsrs(from: string | URL) {
   const binary = statSync(executable);
   if (
     !binary.isFile() ||
-    !binary.size ||
+    !Boolean(binary.size) ||
     !statSync(join(directory, 'lib.d.ts')).isFile()
   ) {
     throw new Error(
@@ -63,7 +63,11 @@ export function resolveOfficialTsrs(from: string | URL) {
   accessSync(executable, constants.X_OK);
   for (const key of ['EFFECT_TSGO_BIN', 'TSRS_BINARY']) {
     const configured = process.env[key]?.trim();
-    if (configured && realpathSync(configured) !== executable) {
+    if (
+      configured !== undefined &&
+      configured !== '' &&
+      realpathSync(configured) !== executable
+    ) {
       throw new Error(
         `${key} must select the official Effect tsrs executable: ${executable}`,
       );

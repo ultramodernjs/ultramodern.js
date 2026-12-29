@@ -6,7 +6,7 @@ export function connectEntryMcpApp(): App | undefined {
   if (typeof window === 'undefined' || window.parent === window)
     return undefined;
   const current = getEntryMcpState().app;
-  if (current) return current;
+  if (current !== undefined) return current;
   const app = new App(
     { name: document.title || 'MCP App', version: '1.0.0' },
     {

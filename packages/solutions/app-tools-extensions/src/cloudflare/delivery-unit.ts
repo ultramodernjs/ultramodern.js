@@ -117,7 +117,7 @@ const resolveTopologyApp = async (
   appDirectory: string,
 ): Promise<TopologyAppResolution | undefined> => {
   const workspaceRoot = await findWorkspaceRoot(appDirectory);
-  if (!workspaceRoot) {
+  if (workspaceRoot === undefined) {
     return undefined;
   }
 
@@ -126,18 +126,18 @@ const resolveTopologyApp = async (
   );
   if (
     !isRecord(topology) ||
-    !isRecord(topology.shell) ||
-    !Array.isArray(topology.verticals) ||
-    (topology.shells !== undefined && !Array.isArray(topology.shells))
+    !isRecord(topology['shell']) ||
+    !Array.isArray(topology['verticals']) ||
+    (topology['shells'] !== undefined && !Array.isArray(topology['shells']))
   ) {
     throw new Error(
       '[cloudflare-delivery-unit] Invalid declared reference topology.',
     );
   }
   const apps = [
-    topology.shell,
-    ...topology.verticals,
-    ...(Array.isArray(topology.shells) ? topology.shells : []),
+    topology['shell'],
+    ...topology['verticals'],
+    ...(Array.isArray(topology['shells']) ? topology['shells'] : []),
   ];
 
   const resolvedAppDirectory = path.resolve(appDirectory);
@@ -145,7 +145,7 @@ const resolveTopologyApp = async (
     if (!isRecord(candidate)) {
       return false;
     }
-    const appPath = nonEmptyString(candidate.path);
+    const appPath = nonEmptyString(candidate['path']);
     return (
       appPath !== undefined &&
       path.resolve(workspaceRoot, appPath.replace(/^\.\/+/u, '')) ===
@@ -160,8 +160,8 @@ const resolveTopologyApp = async (
   return {
     app,
     role:
-      app === topology.shell ||
-      (Array.isArray(topology.shells) && topology.shells.includes(app))
+      app === topology['shell'] ||
+      (Array.isArray(topology['shells']) && topology['shells'].includes(app))
         ? 'shell'
         : 'microvertical',
     workspaceRoot,
@@ -173,9 +173,9 @@ export const resolveTopologyReleaseRole = async (
   appDirectory: string,
 ): Promise<'microvertical' | 'shell' | undefined> => {
   const resolved = await resolveTopologyApp(appDirectory);
-  if (!resolved?.app) return undefined;
+  if (resolved?.app === undefined) return undefined;
   const kind = resolved.role === 'shell' ? 'shell' : 'vertical';
-  if (resolved.app.kind !== kind) {
+  if (resolved.app['kind'] !== kind) {
     throw new Error(
       '[cloudflare-delivery-unit] Declared app kind disagrees with its topology membership.',
     );
@@ -187,7 +187,7 @@ const createTopologyDeliveryUnitStamp = (
   identity: DeliveryUnitIdentity,
   app: Record<string, unknown>,
 ): TopologyDeliveryUnit => {
-  const surfaceProfile = nonEmptyString(app.surfaceProfile);
+  const surfaceProfile = nonEmptyString(app['surfaceProfile']);
   if (
     surfaceProfile !== undefined &&
     !['api-only', 'ui-only', 'full-stack'].includes(surfaceProfile)
@@ -198,42 +198,42 @@ const createTopologyDeliveryUnitStamp = (
   }
   const emitsUi = surfaceProfile !== 'api-only';
   const emitsApi = surfaceProfile !== 'ui-only';
-  const appId = nonEmptyString(app.id);
-  if (!appId)
+  const appId = nonEmptyString(app['id']);
+  if (appId === undefined)
     throw new Error('[cloudflare-delivery-unit] Declared app requires an id.');
   let ui: TopologyUiSurface | undefined;
   if (emitsUi) {
     if (RENDERER_PROJECTION_FIELDS.every(field => !Object.hasOwn(app, field))) {
       ui = { ...identity, surface: 'ui' };
     } else {
-      const routerBindings = isRecord(app.routerBindings)
-        ? app.routerBindings
+      const routerBindings = isRecord(app['routerBindings'])
+        ? app['routerBindings']
         : {};
       const errors = [
-        ...validateRendererIdentity(app.rendererIdentity).errors,
-        ...validateRendererProfile(app.rendererProfile).errors,
+        ...validateRendererIdentity(app['rendererIdentity']).errors,
+        ...validateRendererProfile(app['rendererProfile']).errors,
         ...validateRendererRouterBindings(
-          app.routerBindings,
+          app['routerBindings'],
           Object.keys(routerBindings),
           'routerBindings',
         ).errors,
       ];
-      if (errors.length) {
+      if (Boolean(errors.length)) {
         throw new Error(
           `[cloudflare-delivery-unit] ${formatBackendFederationValidationErrors(errors)}`,
         );
       }
-      const rendererIdentity = app.rendererIdentity as RendererIdentity;
-      const rendererProfile = app.rendererProfile as RendererProfile;
+      const rendererIdentity = app['rendererIdentity'] as RendererIdentity;
+      const rendererProfile = app['rendererProfile'] as RendererProfile;
       if (!Object.hasOwn(routerBindings, rendererIdentity.entryName))
         throw new Error(
           '[cloudflare-delivery-unit] Topology routerBindings must include the primary renderer identity entry.',
         );
-      const declaredIdentity = toDeliveryUnitIdentity(app.deliveryUnit);
+      const declaredIdentity = toDeliveryUnitIdentity(app['deliveryUnit']);
       if (
-        rendererIdentity.renderer !== app.renderer ||
+        rendererIdentity.renderer !== app['renderer'] ||
         rendererIdentity.renderer !== rendererProfile.renderer ||
-        rendererIdentity.appId !== app.id ||
+        rendererIdentity.appId !== app['id'] ||
         rendererIdentity.buildId !== declaredIdentity?.buildMarker
       ) {
         throw new Error(
@@ -254,9 +254,9 @@ const createTopologyDeliveryUnitStamp = (
       };
     }
   } else if (
-    app.rendererIdentity !== undefined ||
-    app.rendererProfile !== undefined ||
-    app.routerBindings !== undefined
+    app['rendererIdentity'] !== undefined ||
+    app['rendererProfile'] !== undefined ||
+    app['routerBindings'] !== undefined
   ) {
     throw new Error(
       '[cloudflare-delivery-unit] API-only topology must not declare a UI renderer identity or profile.',
@@ -267,7 +267,7 @@ const createTopologyDeliveryUnitStamp = (
     ...identity,
     appId,
     surfaces: {
-      ...(ui ? { ui } : {}),
+      ...(ui !== undefined ? { ui } : {}),
       ...(emitsApi ? { api: { ...identity, surface: 'api' as const } } : {}),
     },
   };
@@ -282,11 +282,11 @@ export const resolveTopologyDeliveryUnit = async (
   appDirectory: string,
 ): Promise<TopologyDeliveryUnit | undefined> => {
   const resolved = await resolveTopologyApp(appDirectory);
-  if (!resolved?.app) {
+  if (resolved?.app === undefined) {
     return undefined;
   }
-  const identity = toDeliveryUnitIdentity(resolved.app.deliveryUnit);
-  if (!identity) {
+  const identity = toDeliveryUnitIdentity(resolved.app['deliveryUnit']);
+  if (identity === undefined) {
     throw new Error(
       '[cloudflare-delivery-unit] Declared app is missing a valid delivery-unit identity.',
     );
@@ -330,14 +330,16 @@ export const resolveWorkerDeliveryUnitStamp = async (
   const resolved = await resolveTopologyApp(appDirectory);
   const stampedArtifact = artifact;
   let emitsApi = true;
-  if (resolved?.app) {
-    if (stampedArtifact.deliveryUnit.appId !== resolved.app.id) {
+  if (resolved?.app !== undefined) {
+    if (stampedArtifact.deliveryUnit.appId !== resolved.app['id']) {
       throw new Error(
         '[cloudflare-delivery-unit] Build artifact appId must match the declared topology app.',
       );
     }
-    const declaredIdentity = toDeliveryUnitIdentity(resolved.app.deliveryUnit);
-    if (!declaredIdentity) {
+    const declaredIdentity = toDeliveryUnitIdentity(
+      resolved.app['deliveryUnit'],
+    );
+    if (declaredIdentity === undefined) {
       throw new Error(
         '[cloudflare-delivery-unit] Declared app is missing a valid delivery-unit identity.',
       );
@@ -356,7 +358,10 @@ export const resolveWorkerDeliveryUnitStamp = async (
         '[cloudflare-delivery-unit] Build artifact UI surface must match the declared topology surface profile.',
       );
     }
-    if (expected.surfaces.ui?.rendererIdentity && ui) {
+    if (
+      expected.surfaces.ui?.rendererIdentity !== undefined &&
+      ui !== undefined
+    ) {
       if (
         !isDeepStrictEqual(
           expected.surfaces.ui.routerBindings,
@@ -393,7 +398,7 @@ export const resolveWorkerDeliveryUnitStamp = async (
     ...stampedArtifact.deliveryUnit,
     surfaces: {
       ...(emitsApi ? { api: stampedArtifact.surfaces.api } : {}),
-      ...(stampedArtifact.surfaces.ui
+      ...(stampedArtifact.surfaces.ui !== undefined
         ? { ui: stampedArtifact.surfaces.ui }
         : {}),
     },

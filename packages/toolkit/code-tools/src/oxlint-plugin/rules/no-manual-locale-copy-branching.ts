@@ -39,14 +39,15 @@ export const createNoManualLocaleCopyBranchingRule = (): Rule => ({
 
     return {
       ConditionalExpression(node) {
-        if (!node.test || !looksLikeLocaleTest(context, node.test)) {
+        if (node.test == null || !looksLikeLocaleTest(context, node.test)) {
           return;
         }
 
         for (const branch of [node.consequent, node.alternate]) {
           const text = expressionStringValue(branch);
           if (
-            text &&
+            text !== undefined &&
+            text !== '' &&
             hasLetters(text) &&
             !isAllowedBranchLiteral(text.trim())
           ) {

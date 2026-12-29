@@ -32,7 +32,7 @@ export interface BffHandlerOptions extends FetchHandlerOptions {
 async function currentContext(
   useContext?: () => HonoLikeContext,
 ): Promise<HonoLikeContext> {
-  if (useContext) return useContext();
+  if (useContext !== undefined) return useContext();
   // Keep the optional Modern.js runtime out of standalone Fetch services.
   const { useHonoContext } = await import('@modern-js/server-runtime');
   return useHonoContext();
@@ -45,15 +45,20 @@ export function createFetchHandler(
 ) {
   const handler = createMcpHandler(
     ({ requestInfo }) => {
-      if (!requestInfo) throw new Error('MCP HTTP request is required');
+      if (requestInfo === undefined)
+        throw new Error('MCP HTTP request is required');
       return createServer(requestInfo);
     },
-    { legacy: 'stateless', onerror: options.onError },
+    {
+      legacy: 'stateless',
+      ...(options.onError !== undefined ? { onerror: options.onError } : {}),
+    },
   );
   return async (request: Request): Promise<Response> => {
     const origin = request.headers.get('origin');
     if (
-      origin &&
+      origin !== null &&
+      origin !== '' &&
       ![
         new URL(request.url).origin,
         // Forwarded hosts resolve public resource URLs, not allowed request origins.
@@ -73,12 +78,11 @@ export function createBffHandlers(
 ) {
   const { useContext, ...fetchOptions } = options;
   const handle = createFetchHandler(async request => {
-    const uiOptions = (await currentContext(useContext)).get('locals')
-      ?.modernMcpApps as
-      | Pick<RegisterUiOptions, 'manifest' | 'mode'>
-      | undefined;
+    const uiOptions = (await currentContext(useContext)).get('locals')?.[
+      'modernMcpApps'
+    ] as Pick<RegisterUiOptions, 'manifest' | 'mode'> | undefined;
     // The SDK may clone the incoming request before invoking its factory.
-    if (uiOptions) requestUiOptions.set(request, uiOptions);
+    if (uiOptions !== undefined) requestUiOptions.set(request, uiOptions);
     return createServer(request);
   }, fetchOptions);
   const route = async (input: { data?: unknown }) => {

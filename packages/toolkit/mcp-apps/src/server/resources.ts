@@ -73,9 +73,10 @@ async function readSource(url: URL, signal?: AbortSignal) {
     return readFile(fileURLToPath(url), { encoding: 'utf8', signal });
   assertHttpUrl(url.href);
   const response = await fetch(url, {
-    signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
-      : AbortSignal.timeout(30_000),
+    signal:
+      signal !== undefined
+        ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+        : AbortSignal.timeout(30_000),
   });
   if (!response.ok)
     throw new Error(`Failed to read UI resource: HTTP ${response.status}`);
@@ -101,7 +102,7 @@ function publicBase(manifest: UiManifest, options: RegisterUiOptions): URL {
     if (!base.pathname.endsWith('/')) base.pathname += '/';
     return base;
   }
-  if (!options.request)
+  if (options.request === undefined)
     throw new Error(
       'Request-relative UI assets require a request or an explicit assetBase',
     );
@@ -114,19 +115,19 @@ export function requestOrigin(
 ): string {
   const url = new URL(request.url);
   // Reverse proxies must sanitize forwarded headers before requests reach this handler.
-  const proto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim();
+  const proto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
   if (proto === 'https' || proto === 'http') url.protocol = `${proto}:`;
   const host = useForwardedHost
-    ? request.headers.get('x-forwarded-host')?.split(',')[0].trim()
+    ? request.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
     : undefined;
-  if (host) {
+  if (host !== undefined && host !== '') {
     // Only accept an authority, never credentials, paths or URL delimiters.
     if (/[\s/\\@?#%]/.test(host))
       throw new Error(
         'Invalid x-forwarded-host: expected a host with an optional port',
       );
     const forwarded = new URL(`${url.protocol}//${host}`);
-    if (!forwarded.hostname)
+    if (!Boolean(forwarded.hostname))
       throw new Error(
         'Invalid x-forwarded-host: expected a host with an optional port',
       );
@@ -163,44 +164,35 @@ export interface ResolvedUiView {
 export async function resolveUiViews(
   options: RegisterUiOptions = {},
 ): Promise<Record<string, ResolvedUiView>> {
-  const injected = options.request && requestUiOptions.get(options.request);
-  options = {
-    ...options,
-    manifest: options.manifest ?? injected?.manifest,
-    mode: options.mode ?? injected?.mode,
-  };
-  if (!options.manifest)
+  const injected =
+    options.request === undefined
+      ? undefined
+      : requestUiOptions.get(options.request);
+  const source = options.manifest ?? injected?.manifest;
+  const mode = options.mode ?? injected?.mode ?? 'production';
+  if (source === undefined || source === '')
     throw new Error(
       'MCP UI manifest is required. Use the Modern.js MCP Apps server plugin with a request or pass an explicit manifest path or URL',
     );
-  const { manifest, location } = await loadUiManifest(
-    options.manifest,
-    options.mode ?? 'production',
-  );
+  const { manifest, location } = await loadUiManifest(source, mode);
   if (
-    manifest.inline &&
+    manifest.inline === true &&
     Object.values(manifest.views).some(view => !('html' in view))
   )
     throw new Error('Inline UI manifests require local HTML views');
   const isInlineView = (view: UiManifest['views'][string]) =>
     manifest.inline === true || ('inline' in view && view.inline === true);
-  const needsBase = Object.values(manifest.views).some(
-    view => !('entry' in view) && !isInlineView(view),
-  );
-  const base = needsBase ? publicBase(manifest, options) : undefined;
-  const devSocket =
-    needsBase && options.mode === 'development' && options.request
-      ? new URL(requestOrigin(options.request))
-      : undefined;
-  if (devSocket)
-    devSocket.protocol = devSocket.protocol === 'https:' ? 'wss:' : 'ws:';
+  let assetBase: URL | undefined;
+  let devSocket: URL | undefined;
   const views: Record<string, Omit<ResolvedUiView, 'url'>> = Object.create(
     null,
   );
   for (const [name, view] of Object.entries(manifest.views)) {
     const configuredUi = mergeUiMetadata(view.ui, view.resource?._meta?.ui);
     const resourceFields = {
-      ...(view.resource ? { resource: structuredClone(view.resource) } : {}),
+      ...(view.resource !== undefined
+        ? { resource: structuredClone(view.resource) }
+        : {}),
       ...(view.http !== undefined ? { http: view.http } : {}),
     };
     if ('entry' in view) {
@@ -224,7 +216,7 @@ export async function resolveUiViews(
         render: signal =>
           readSource(
             sourceUrl,
-            options.request && signal
+            options.request !== undefined && signal !== undefined
               ? AbortSignal.any([options.request.signal, signal])
               : (options.request?.signal ?? signal),
           ),
@@ -232,8 +224,20 @@ export async function resolveUiViews(
       continue;
     }
 
+    if (assetBase === undefined) {
+      assetBase = publicBase(manifest, options);
+      if (mode === 'development' && options.request !== undefined) {
+        devSocket = new URL(requestOrigin(options.request));
+        devSocket.protocol = devSocket.protocol === 'https:' ? 'wss:' : 'ws:';
+      }
+    }
+    const base = assetBase;
     const remote = 'remote' in view ? manifest.remotes[view.remote] : undefined;
-    const entry = remote ? new URL(remote.entry, base!).href : undefined;
+    const source = 'html' in view ? view.html : remote?.shell;
+    if (source === undefined)
+      throw new Error(`Invalid UI manifest view: ${name}`);
+    const entry =
+      remote !== undefined ? new URL(remote.entry, base).href : undefined;
     const ui: UiMetadata = {
       ...configuredUi,
       csp: {
@@ -241,22 +245,22 @@ export async function resolveUiViews(
         resourceDomains: [
           ...new Set([
             ...(configuredUi.csp?.resourceDomains ?? []),
-            base!.origin,
-            ...(entry ? [new URL(entry).origin] : []),
+            base.origin,
+            ...(entry !== undefined ? [new URL(entry).origin] : []),
           ]),
         ],
         baseUriDomains: [
           ...new Set([
             ...(configuredUi.csp?.baseUriDomains ?? []),
-            base!.origin,
+            base.origin,
           ]),
         ],
         connectDomains: [
           ...new Set([
             ...(configuredUi.csp?.connectDomains ?? []),
-            base!.origin,
-            ...(entry ? [new URL(entry).origin] : []),
-            ...(devSocket ? [devSocket.origin] : []),
+            base.origin,
+            ...(entry !== undefined ? [new URL(entry).origin] : []),
+            ...(devSocket !== undefined ? [devSocket.origin] : []),
           ]),
         ],
       },
@@ -265,13 +269,12 @@ export async function resolveUiViews(
       ui,
       ...resourceFields,
       async render(signal) {
-        const source = 'html' in view ? view.html : remote!.shell;
         const sourceUrl = /^https?:\/\//.test(source)
           ? new URL(source)
           : new URL(source, location);
         let html = await readSource(
           sourceUrl,
-          options.request && signal
+          options.request !== undefined && signal !== undefined
             ? AbortSignal.any([options.request.signal, signal])
             : (options.request?.signal ?? signal),
         );
@@ -280,13 +283,12 @@ export async function resolveUiViews(
         if (/<base\b/i.test(html))
           throw new Error('UI HTML must not contain a base element');
         const config =
-          remote && 'expose' in view
+          remote !== undefined && 'expose' in view
             ? `<script type="application/json" id="modern-mcp-config">${JSON.stringify({ name: view.remote, entry, expose: view.expose, view: name }).replace(/</g, '\\u003c')}</script>`
             : '';
         html = html.replace(
           /<head\b[^>]*>/i,
-          head =>
-            `${head}<base href="${escapeAttribute(base!.href)}">${config}`,
+          head => `${head}<base href="${escapeAttribute(base.href)}">${config}`,
         );
         return html;
       },
@@ -308,12 +310,12 @@ export async function resolveUiViews(
         let origin: string;
         if (options.publicBaseUrl !== undefined) {
           const base = assertHttpUrl(options.publicBaseUrl);
-          if (base.pathname !== '/' || base.search || base.hash)
+          if (base.pathname !== '/' || base.search !== '' || base.hash !== '')
             throw new Error(
               'publicBaseUrl must be an application origin without a path, query or fragment',
             );
           origin = base.origin;
-        } else if (options.request) {
+        } else if (options.request !== undefined) {
           origin = requestOrigin(options.request);
         } else {
           throw new Error('View URLs require a request or publicBaseUrl');
@@ -331,21 +333,22 @@ export async function registerUiResources(
 ): Promise<Record<string, string>> {
   const views = await resolveUiViews(options);
   const uris: Record<string, string> = Object.create(null);
+  const selected = new Map<string, { name: string; view: ResolvedUiView }>();
   // Validate the complete selection before mutating the SDK server.
   for (const [name, view] of Object.entries(views)) {
-    if (options.viewNames && !options.viewNames.includes(name)) continue;
-    if (view.entry) {
-      if (options.viewNames)
+    if (options.viewNames !== undefined && !options.viewNames.includes(name))
+      continue;
+    if (view.entry !== undefined) {
+      if (options.viewNames !== undefined)
         throw new Error(`Entry view ${name} requires URL delivery`);
       continue;
     }
     const uri = view.resource?.uri ?? `ui://app/${encodeURIComponent(name)}`;
-    if (Object.values(uris).includes(uri))
-      throw new Error(`Duplicate UI resource URI: ${uri}`);
+    if (selected.has(uri)) throw new Error(`Duplicate UI resource URI: ${uri}`);
     uris[name] = uri;
+    selected.set(uri, { name, view });
   }
-  for (const [name, uri] of Object.entries(uris)) {
-    const view = views[name];
+  for (const [uri, { name, view }] of selected) {
     const { uri: _uri, _meta, ...resourceMetadata } = view.resource ?? {};
     const meta = { ..._meta, ui: view.ui };
     const mimeType = view.resource?.mimeType ?? RESOURCE_MIME_TYPE;
@@ -387,11 +390,8 @@ export function createUiViewHandler(options: RegisterUiOptions = {}) {
       return new Response('Invalid view name', { status: 400 });
     }
     const views = await resolveUiViews({ ...options, request });
-    if (
-      !Object.hasOwn(views, name) ||
-      views[name].entry ||
-      views[name].http !== true
-    )
+    const view = views[name];
+    if (view === undefined || view.entry !== undefined || view.http !== true)
       return new Response('View not found', { status: 404 });
     if (request.method !== 'GET' && request.method !== 'HEAD')
       return new Response('Method not allowed', {
@@ -401,7 +401,7 @@ export function createUiViewHandler(options: RegisterUiOptions = {}) {
     // URL apps can open directly from a host entrypoint without a tool result.
     // Reuse the resource HTML, but tell createMcpView to render after connection.
     // This marker selects the render timing; the page's SDK still performs the handshake.
-    const html = (await views[name].render(request.signal)).replace(
+    const html = (await view.render(request.signal)).replace(
       /<head\b[^>]*>/i,
       head => `${head}<meta name="modern-mcp-bootstrap" content="connected">`,
     );

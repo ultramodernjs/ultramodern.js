@@ -90,7 +90,7 @@ export const verifyCloudflareOutput = async (
     ? await readJson(workerPackagePath)
     : undefined;
 
-  if (manifest) {
+  if (manifest !== undefined && Boolean(manifest)) {
     verifyManifestShape(issues, manifest, manifestPath);
     verifyDeliveryUnitIdentity(
       issues,
@@ -100,10 +100,10 @@ export const verifyCloudflareOutput = async (
     );
 
     const workerReferences = getWorkerBundleReferences(manifest);
+    const dependencies: unknown = workerPackage?.['dependencies'];
     const providedWorkerPackages = new Set(
-      workerPackage?.dependencies &&
-        typeof workerPackage.dependencies === 'object'
-        ? Object.keys(workerPackage.dependencies)
+      dependencies !== null && typeof dependencies === 'object'
+        ? Object.keys(dependencies)
         : [],
     );
     if (workerReferences.length > 0 && !(await pathExists(workerPackagePath))) {
@@ -116,8 +116,8 @@ export const verifyCloudflareOutput = async (
     }
 
     if (
-      manifest.bff?.runtimeFramework === 'effect' &&
-      !getEffectBffWorker(manifest)
+      manifest['bff']?.runtimeFramework === 'effect' &&
+      (getEffectBffWorker(manifest) ?? '') === ''
     ) {
       addIssue(issues, {
         code: 'missing-worker-bundle',
@@ -133,7 +133,7 @@ export const verifyCloudflareOutput = async (
         workerReference,
         manifestPath,
       );
-      if (!resolvedWorker) {
+      if (resolvedWorker === null) {
         continue;
       }
 
@@ -173,10 +173,10 @@ export const verifyCloudflareOutput = async (
     }
   }
 
-  if (wrangler) {
+  if (wrangler !== undefined && Boolean(wrangler)) {
     if (
-      typeof wrangler.name !== 'string' ||
-      wrangler.name.trim().length === 0
+      typeof wrangler['name'] !== 'string' ||
+      wrangler['name'].trim().length === 0
     ) {
       addIssue(issues, {
         code: 'invalid-wrangler',
@@ -185,8 +185,8 @@ export const verifyCloudflareOutput = async (
       });
     }
     if (
-      typeof wrangler.compatibility_date !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}$/u.test(wrangler.compatibility_date)
+      typeof wrangler['compatibility_date'] !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/u.test(wrangler['compatibility_date'])
     ) {
       addIssue(issues, {
         code: 'invalid-wrangler',
@@ -194,14 +194,14 @@ export const verifyCloudflareOutput = async (
         path: wranglerPath,
       });
     }
-    assertEqual(issues, wrangler.main, outputPlan.wrangler.main, {
+    assertEqual(issues, wrangler['main'], outputPlan.wrangler.main, {
       code: 'invalid-wrangler',
       message: `wrangler.json main must be ${outputPlan.wrangler.main}.`,
       path: wranglerPath,
     });
     assertEqual(
       issues,
-      wrangler.assets?.binding,
+      wrangler['assets']?.binding,
       outputPlan.wrangler.assets.binding,
       {
         code: 'invalid-wrangler',
@@ -211,7 +211,7 @@ export const verifyCloudflareOutput = async (
     );
     assertEqual(
       issues,
-      wrangler.assets?.directory,
+      wrangler['assets']?.directory,
       outputPlan.wrangler.assets.directory,
       {
         code: 'invalid-wrangler',
@@ -221,7 +221,7 @@ export const verifyCloudflareOutput = async (
     );
     assertEqual(
       issues,
-      wrangler.assets?.run_worker_first,
+      wrangler['assets']?.run_worker_first,
       outputPlan.wrangler.assets.run_worker_first,
       {
         code: 'invalid-wrangler',
@@ -230,7 +230,7 @@ export const verifyCloudflareOutput = async (
       },
     );
     for (const flag of outputPlan.wrangler.requiredCompatibilityFlags) {
-      assertFlag(issues, wrangler.compatibility_flags, flag, {
+      assertFlag(issues, wrangler['compatibility_flags'], flag, {
         code: 'invalid-wrangler',
         message: `wrangler.json compatibility_flags must include ${flag}.`,
         path: wranglerPath,
@@ -238,20 +238,30 @@ export const verifyCloudflareOutput = async (
     }
   }
 
-  if (outputPackage) {
-    assertEqual(issues, outputPackage.type, outputPlan.packages.output.type, {
-      code: 'invalid-package',
-      message: '.output/package.json must declare type module.',
-      path: packagePath,
-    });
+  if (outputPackage !== undefined && Boolean(outputPackage)) {
+    assertEqual(
+      issues,
+      outputPackage['type'],
+      outputPlan.packages.output.type,
+      {
+        code: 'invalid-package',
+        message: '.output/package.json must declare type module.',
+        path: packagePath,
+      },
+    );
   }
 
-  if (workerPackage) {
-    assertEqual(issues, workerPackage.type, outputPlan.packages.worker.type, {
-      code: 'invalid-package',
-      message: '.output/worker/package.json must declare type commonjs.',
-      path: workerPackagePath,
-    });
+  if (workerPackage !== undefined && Boolean(workerPackage)) {
+    assertEqual(
+      issues,
+      workerPackage['type'],
+      outputPlan.packages.worker.type,
+      {
+        code: 'invalid-package',
+        message: '.output/worker/package.json must declare type commonjs.',
+        path: workerPackagePath,
+      },
+    );
   }
 
   for (const leakedPath of outputPlan.publicLeakDirectories) {
@@ -289,7 +299,7 @@ export const assertCloudflareOutput = async (
         'Cloudflare output verification failed:',
         ...result.issues.map(
           issue =>
-            `- ${issue.code}: ${issue.message}${issue.path ? ` (${issue.path})` : ''}`,
+            `- ${issue.code}: ${issue.message}${issue.path !== undefined && issue.path.length > 0 ? ` (${issue.path})` : ''}`,
         ),
       ].join('\n'),
     );

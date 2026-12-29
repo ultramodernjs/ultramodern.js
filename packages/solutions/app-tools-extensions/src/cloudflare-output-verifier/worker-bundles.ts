@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { parse } from '@babel/parser';
 import traverse, { type NodePath } from '@babel/traverse';
+import { isRecord } from '../cloudflare/utils';
 import {
   CLOUDFLARE_ROUTE_DATA_HANDLER_EXPORT,
   CLOUDFLARE_WORKER_BUNDLE_DIRECTORY,
@@ -27,10 +28,12 @@ const getReferencedRouteWorkers = (
   manifest: JsonObject,
   field: 'routeDataWorker' | 'worker',
 ) =>
-  Array.isArray(manifest?.routeSpec?.routes)
-    ? manifest.routeSpec.routes
-        .map((route: any) =>
-          typeof route?.[field] === 'string' && route[field].length > 0
+  Array.isArray(manifest?.['routeSpec']?.routes)
+    ? manifest['routeSpec'].routes
+        .map((route: unknown) =>
+          isRecord(route) &&
+          typeof route[field] === 'string' &&
+          route[field].length > 0
             ? route[field]
             : undefined,
         )
@@ -39,10 +42,10 @@ const getReferencedRouteWorkers = (
         )
     : [];
 
-export const getEffectBffWorker = (manifest: JsonObject) =>
-  manifest?.bff?.runtimeFramework === 'effect' &&
-  typeof manifest.bff.worker === 'string'
-    ? manifest.bff.worker
+export const getEffectBffWorker = (manifest: JsonObject): string | undefined =>
+  manifest?.['bff']?.runtimeFramework === 'effect' &&
+  typeof manifest['bff'].worker === 'string'
+    ? manifest['bff'].worker
     : undefined;
 
 export const getWorkerBundleReferences = (
@@ -50,12 +53,12 @@ export const getWorkerBundleReferences = (
 ): WorkerBundleReference[] => {
   const effectBffWorker = getEffectBffWorker(manifest);
   return [
-    ...(effectBffWorker
+    ...(effectBffWorker !== undefined && effectBffWorker.length > 0
       ? [
           {
             dispatcherExport:
-              typeof manifest.bff?.dispatcherExport === 'string'
-                ? manifest.bff.dispatcherExport
+              typeof manifest['bff']?.dispatcherExport === 'string'
+                ? manifest['bff'].dispatcherExport
                 : undefined,
             kind: 'effect-bff' as const,
             reference: effectBffWorker,
@@ -145,18 +148,18 @@ const getNodeName = (node: unknown) => {
   if (!isAstNode(node)) {
     return undefined;
   }
-  return node.type === 'Identifier' && typeof node.name === 'string'
-    ? node.name
-    : node.type === 'StringLiteral' && typeof node.value === 'string'
-      ? node.value
+  return node.type === 'Identifier' && typeof node['name'] === 'string'
+    ? node['name']
+    : node.type === 'StringLiteral' && typeof node['value'] === 'string'
+      ? node['value']
       : undefined;
 };
 
 const getStringLiteralValue = (node: unknown) =>
   isAstNode(node) &&
   node.type === 'StringLiteral' &&
-  typeof node.value === 'string'
-    ? node.value
+  typeof node['value'] === 'string'
+    ? node['value']
     : undefined;
 
 const collectBindingNames = (node: unknown, names: Set<string>) => {
@@ -164,26 +167,28 @@ const collectBindingNames = (node: unknown, names: Set<string>) => {
     return;
   }
   const name = getNodeName(node);
-  if (name) {
+  if (name !== undefined && name.length > 0) {
     names.add(name);
     return;
   }
-  if (node.type === 'ObjectPattern' && Array.isArray(node.properties)) {
-    for (const property of node.properties) {
+  if (node.type === 'ObjectPattern' && Array.isArray(node['properties'])) {
+    for (const property of node['properties']) {
       if (isAstNode(property)) {
         collectBindingNames(
-          property.type === 'RestElement' ? property.argument : property.value,
+          property.type === 'RestElement'
+            ? property['argument']
+            : property['value'],
           names,
         );
       }
     }
-  } else if (node.type === 'ArrayPattern' && Array.isArray(node.elements)) {
-    for (const element of node.elements) {
+  } else if (node.type === 'ArrayPattern' && Array.isArray(node['elements'])) {
+    for (const element of node['elements']) {
       collectBindingNames(element, names);
     }
   } else if (node.type === 'AssignmentPattern' || node.type === 'RestElement') {
     collectBindingNames(
-      node.type === 'AssignmentPattern' ? node.left : node.argument,
+      node.type === 'AssignmentPattern' ? node['left'] : node['argument'],
       names,
     );
   }
@@ -193,47 +198,47 @@ const getMemberPropertyName = (node: AstNode) => {
   if (node.type !== 'MemberExpression') {
     return undefined;
   }
-  return node.computed === true
-    ? getStringLiteralValue(node.property)
-    : getNodeName(node.property);
+  return node['computed'] === true
+    ? getStringLiteralValue(node['property'])
+    : getNodeName(node['property']);
 };
 
 const isAmbientModuleRequire = (node: unknown, modulePath: NodePath) =>
   isAstNode(node) &&
   node.type === 'MemberExpression' &&
-  isAstNode(node.object) &&
-  node.object.type === 'Identifier' &&
-  node.object.name === 'module' &&
+  isAstNode(node['object']) &&
+  node['object'].type === 'Identifier' &&
+  node['object']['name'] === 'module' &&
   modulePath.scope.getBinding('module') === undefined &&
   getMemberPropertyName(node) === 'require';
 
 const isModuleExports = (node: unknown) =>
   isAstNode(node) &&
   node.type === 'MemberExpression' &&
-  isAstNode(node.object) &&
-  node.object.type === 'Identifier' &&
-  node.object.name === 'module' &&
+  isAstNode(node['object']) &&
+  node['object'].type === 'Identifier' &&
+  node['object']['name'] === 'module' &&
   getMemberPropertyName(node) === 'exports';
 
 const collectCommonJsExports = (statement: AstNode, exports: Set<string>) => {
   if (
     statement.type !== 'ExpressionStatement' ||
-    !isAstNode(statement.expression) ||
-    statement.expression.type !== 'AssignmentExpression'
+    !isAstNode(statement['expression']) ||
+    statement['expression'].type !== 'AssignmentExpression'
   ) {
     return;
   }
-  const { left, right } = statement.expression;
+  const { left, right } = statement['expression'];
   if (
     isAstNode(left) &&
     left.type === 'MemberExpression' &&
-    ((isAstNode(left.object) &&
-      left.object.type === 'Identifier' &&
-      left.object.name === 'exports') ||
-      isModuleExports(left.object))
+    ((isAstNode(left['object']) &&
+      left['object'].type === 'Identifier' &&
+      left['object']['name'] === 'exports') ||
+      isModuleExports(left['object']))
   ) {
     const exportName = getMemberPropertyName(left);
-    if (exportName) {
+    if (exportName !== undefined && exportName.length > 0) {
       exports.add(exportName);
     }
     return;
@@ -242,12 +247,12 @@ const collectCommonJsExports = (statement: AstNode, exports: Set<string>) => {
     isModuleExports(left) &&
     isAstNode(right) &&
     right.type === 'ObjectExpression' &&
-    Array.isArray(right.properties)
+    Array.isArray(right['properties'])
   ) {
-    for (const property of right.properties) {
+    for (const property of right['properties']) {
       if (isAstNode(property)) {
-        const exportName = getNodeName(property.key);
-        if (exportName) {
+        const exportName = getNodeName(property['key']);
+        if (exportName !== undefined && exportName.length > 0) {
           exports.add(exportName);
         }
       }
@@ -263,28 +268,28 @@ const collectEsmExports = (statement: AstNode, exports: Set<string>) => {
   if (statement.type !== 'ExportNamedDeclaration') {
     return;
   }
-  if (isAstNode(statement.declaration)) {
-    const declaration = statement.declaration;
-    const declarationName = getNodeName(declaration.id);
-    if (declarationName) {
+  if (isAstNode(statement['declaration'])) {
+    const declaration = statement['declaration'];
+    const declarationName = getNodeName(declaration['id']);
+    if (declarationName !== undefined && declarationName.length > 0) {
       exports.add(declarationName);
     }
     if (
       declaration.type === 'VariableDeclaration' &&
-      Array.isArray(declaration.declarations)
+      Array.isArray(declaration['declarations'])
     ) {
-      for (const declarator of declaration.declarations) {
+      for (const declarator of declaration['declarations']) {
         if (isAstNode(declarator)) {
-          collectBindingNames(declarator.id, exports);
+          collectBindingNames(declarator['id'], exports);
         }
       }
     }
   }
-  if (Array.isArray(statement.specifiers)) {
-    for (const specifier of statement.specifiers) {
+  if (Array.isArray(statement['specifiers'])) {
+    for (const specifier of statement['specifiers']) {
       if (isAstNode(specifier)) {
-        const exportName = getNodeName(specifier.exported);
-        if (exportName) {
+        const exportName = getNodeName(specifier['exported']);
+        if (exportName !== undefined && exportName.length > 0) {
           exports.add(exportName);
         }
       }
@@ -298,25 +303,25 @@ const getStaticImport = (modulePath: NodePath) => {
     (node.type === 'ImportDeclaration' ||
       node.type === 'ExportNamedDeclaration' ||
       node.type === 'ExportAllDeclaration') &&
-    isAstNode(node.source)
+    isAstNode(node['source'])
   ) {
-    return getStringLiteralValue(node.source);
+    return getStringLiteralValue(node['source']);
   }
-  if (node.type === 'ImportExpression' && isAstNode(node.source)) {
-    return getStringLiteralValue(node.source);
+  if (node.type === 'ImportExpression' && isAstNode(node['source'])) {
+    return getStringLiteralValue(node['source']);
   }
   if (
     node.type === 'CallExpression' &&
-    Array.isArray(node.arguments) &&
-    node.arguments.length === 1 &&
-    isAstNode(node.callee) &&
-    ((node.callee.type === 'Identifier' &&
-      node.callee.name === 'require' &&
+    Array.isArray(node['arguments']) &&
+    node['arguments'].length === 1 &&
+    isAstNode(node['callee']) &&
+    ((node['callee'].type === 'Identifier' &&
+      node['callee']['name'] === 'require' &&
       modulePath.scope.getBinding('require') === undefined) ||
-      isAmbientModuleRequire(node.callee, modulePath) ||
-      node.callee.type === 'Import')
+      isAmbientModuleRequire(node['callee'], modulePath) ||
+      node['callee'].type === 'Import')
   ) {
-    return getStringLiteralValue(node.arguments[0]);
+    return getStringLiteralValue(node['arguments'][0]);
   }
   return undefined;
 };
@@ -376,8 +381,8 @@ const analyzeWorkerModule = (source: string): WorkerModuleAnalysis => {
       if (
         (node.type === 'ImportExpression' ||
           (node.type === 'CallExpression' &&
-            isAstNode(node.callee) &&
-            node.callee.type === 'Import')) &&
+            isAstNode(node['callee']) &&
+            node['callee'].type === 'Import')) &&
         getStaticImport(modulePath) === undefined
       ) {
         unsafeDynamicImport = true;
@@ -401,8 +406,8 @@ const analyzeWorkerModule = (source: string): WorkerModuleAnalysis => {
       if (
         node.type === 'Identifier' &&
         isAmbientLoaderWrite(modulePath) &&
-        (node.name === 'require' || node.name === 'module') &&
-        modulePath.scope.getBinding(node.name) === undefined
+        (node['name'] === 'require' || node['name'] === 'module') &&
+        modulePath.scope.getBinding(node['name']) === undefined
       ) {
         unsafeCommonJsLoaderUsage = true;
       }
@@ -450,7 +455,7 @@ const analyzeWorkerModule = (source: string): WorkerModuleAnalysis => {
 const getPackageName = (specifier: string) =>
   specifier.startsWith('@')
     ? specifier.split('/').slice(0, 2).join('/')
-    : specifier.split('/')[0];
+    : specifier.split('/', 1).join('');
 
 const CLOUDFLARE_WORKER_NODE_BUILTIN_SPECIFIERS = new Set([
   ...CLOUDFLARE_WORKER_NODE_BUILTINS.map(builtin => `node:${builtin}`),
@@ -588,7 +593,10 @@ const verifyWorkerModuleClosure = async (
         continue;
       }
       const resolved = await resolveWorkerModule(modulePath, specifier);
-      if (resolved && !isInsideDirectory(realWorkerRoot, resolved)) {
+      if (
+        resolved !== undefined &&
+        !isInsideDirectory(realWorkerRoot, resolved)
+      ) {
         addIssue(issues, {
           code: 'invalid-worker-bundle',
           message:
@@ -597,7 +605,7 @@ const verifyWorkerModuleClosure = async (
         });
         continue;
       }
-      if (!resolved) {
+      if (resolved === undefined) {
         addIssue(issues, {
           code: 'invalid-worker-bundle',
           message: `Cloudflare worker bundle import "${specifier}" does not resolve inside worker/.`,
@@ -627,7 +635,7 @@ export const verifyWorkerBundleReferences = async (
   );
   if (
     typeof worker.dispatcherExport === 'string' &&
-    !entryAnalysis?.exports.has(worker.dispatcherExport)
+    entryAnalysis?.exports.has(worker.dispatcherExport) !== true
   ) {
     addIssue(issues, {
       code: 'invalid-worker-bundle',
@@ -651,7 +659,7 @@ export const verifyWorkerImport = async (
     );
     const worker = workerModule.default;
 
-    if (!worker || typeof worker.fetch !== 'function') {
+    if (typeof worker?.fetch !== 'function') {
       addIssue(issues, {
         code: 'worker-import-failed',
         message:

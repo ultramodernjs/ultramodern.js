@@ -90,7 +90,7 @@ export function missingJsxRuntimeHint(diagnostics: string): string {
     /error TS2875: This JSX tag requires the module path '(.+?)\/jsx-(?:dev-)?runtime'/u.exec(
       diagnostics,
     )?.[1];
-  if (!source) return '';
+  if (source === undefined || source === '') return '';
   return `\nHint: JSX compiles against jsxImportSource '${source}', the selected renderer's runtime, but '${source}/jsx-runtime' cannot be resolved from this app. If you changed \`renderer\` in modern.config, install that renderer's packages and port components authored for the previous renderer, or switch \`renderer\` back.\n`;
 }
 
@@ -115,7 +115,7 @@ export class UltramodernNativeTypeChecker {
 
   private async projectConfigFile(): Promise<string> {
     const { configFile, configOverwrite } = this.options;
-    if (!configOverwrite) return configFile;
+    if (configOverwrite === undefined) return configFile;
     // Merge before native parsing: an overwrite may supply the inputs that
     // make an otherwise empty project valid. A same-directory projection
     // preserves the original extends, relative paths and project references.
@@ -126,7 +126,7 @@ export class UltramodernNativeTypeChecker {
       errors,
       { allowTrailingComma: true },
     );
-    if (errors.length) {
+    if (Boolean(errors.length)) {
       throw new Error(
         `${name} requires valid JSONC in ${configFile}: ${errors
           .map(
@@ -135,7 +135,11 @@ export class UltramodernNativeTypeChecker {
           .join(', ')}`,
       );
     }
-    if (!project || typeof project !== 'object' || Array.isArray(project)) {
+    if (
+      project === null ||
+      typeof project !== 'object' ||
+      Array.isArray(project)
+    ) {
       throw new Error(`${name} requires a JSONC object in ${configFile}.`);
     }
     const projectedConfig: TypeCheckerConfig = {
@@ -160,9 +164,9 @@ export class UltramodernNativeTypeChecker {
       const options = resolved.compilerOptions ?? {};
       if (
         (this.options.build ||
-          options.incremental === true ||
-          options.composite === true) &&
-        !options.tsBuildInfoFile
+          options['incremental'] === true ||
+          options['composite'] === true) &&
+        !Boolean(options['tsBuildInfoFile'])
       ) {
         // Native TypeScript derives the default from the config filename.
         // Retain that original identity while this invocation-private config
@@ -172,14 +176,17 @@ export class UltramodernNativeTypeChecker {
           configFile.length - path.extname(configFile).length,
         );
         let buildInfo = original;
-        if (typeof options.outDir === 'string') {
-          const outDir = path.resolve(path.dirname(configFile), options.outDir);
+        if (typeof options['outDir'] === 'string') {
+          const outDir = path.resolve(
+            path.dirname(configFile),
+            options['outDir'],
+          );
           buildInfo =
-            typeof options.rootDir === 'string'
+            typeof options['rootDir'] === 'string'
               ? path.resolve(
                   outDir,
                   path.relative(
-                    path.resolve(path.dirname(configFile), options.rootDir),
+                    path.resolve(path.dirname(configFile), options['rootDir']),
                     original,
                   ),
                 )
@@ -214,7 +221,7 @@ export class UltramodernNativeTypeChecker {
       // Project mode consumes referenced declarations but never builds them.
       // Prepare only the references using their own emit contracts, then keep
       // the app itself in no-emit mode. This also refreshes stale declarations.
-      if (config.references?.length) {
+      if (config.references !== undefined && config.references.length > 0) {
         await this.run([
           '--build',
           ...config.references.map(reference =>
@@ -239,19 +246,30 @@ export class UltramodernNativeTypeChecker {
         typeof selected === 'string'
           ? { executable: selected, args: [] }
           : selected;
-      const inspect = args[0] === '--showConfig' && command.configApi;
+      const { configApi } = command;
+      let inspectionArgs: string[] | undefined;
+      if (
+        args[0] === '--showConfig' &&
+        configApi !== undefined &&
+        configApi !== ''
+      ) {
+        const projectIndex = args.indexOf('--project');
+        const project = args[projectIndex + 1];
+        if (projectIndex < 0 || project === undefined || project === '') {
+          throw new Error('Missing TypeScript project for --showConfig.');
+        }
+        inspectionArgs = [
+          '--input-type=module',
+          '--eval',
+          inspectNativeConfig,
+          configApi,
+          command.executable,
+          project,
+        ];
+      }
       const result = await execute(
-        inspect ? process.execPath : command.executable,
-        inspect
-          ? [
-              '--input-type=module',
-              '--eval',
-              inspectNativeConfig,
-              command.configApi!,
-              command.executable,
-              args[args.indexOf('--project') + 1],
-            ]
-          : [...command.args, ...args],
+        inspectionArgs !== undefined ? process.execPath : command.executable,
+        inspectionArgs ?? [...command.args, ...args],
         {
           cwd: path.dirname(this.options.configFile),
           // Apply to every command, including explicit paths and TSRS_BINARY,
@@ -261,7 +279,7 @@ export class UltramodernNativeTypeChecker {
             path.dirname(this.options.configFile),
           ),
           maxBuffer: 16 * 1024 * 1024,
-          ...(inspect ? { timeout: 10_000 } : {}),
+          ...(inspectionArgs !== undefined ? { timeout: 10_000 } : {}),
         },
       );
       return result.stdout;
@@ -341,7 +359,7 @@ export class UltramodernNativeTypeChecker {
           const projectConfigFile = refreshTsgoCheckerConfig(
             this.options.configFile,
           );
-          if (projectConfigFile) {
+          if (projectConfigFile !== undefined && projectConfigFile !== '') {
             const watched = watchDependencyPath(projectConfigFile);
             compilation.fileDependencies.add(watched);
             // Absent mid-edit: a missing dependency makes its (re)appearance
@@ -388,7 +406,7 @@ export function configureUltramodernTypeChecker(
       }
     | undefined;
   const typescript = options?.typescript;
-  if (!typescript?.configFile) {
+  if (typescript?.configFile === undefined || typescript.configFile === '') {
     throw new Error(`${name} requires the configured TypeScript project.`);
   }
   const configFile = path.resolve(typescript.configFile);
@@ -397,7 +415,9 @@ export function configureUltramodernTypeChecker(
       build: typescript.build === true,
       compiler: () => resolveCompiler(configFile),
       configFile,
-      configOverwrite: typescript.configOverwrite,
+      ...(typescript.configOverwrite === undefined
+        ? {}
+        : { configOverwrite: typescript.configOverwrite }),
     },
   ]);
 }

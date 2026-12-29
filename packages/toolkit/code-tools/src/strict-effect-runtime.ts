@@ -80,7 +80,7 @@ type ApiModule = EffectApiSource & { file: t.File };
  * positions all reach their operands, so writes through them fail closed.
  */
 const valueRoots = (node: t.Node | null | undefined): t.Identifier[] => {
-  if (!node) return [];
+  if (node == null) return [];
   node = unwrapExpression(node, true);
   if (t.isIdentifier(node)) return [node];
   if (t.isMemberExpression(node) || t.isOptionalMemberExpression(node))
@@ -116,7 +116,7 @@ const valueRoots = (node: t.Node | null | undefined): t.Identifier[] => {
 const writtenReceivers = (
   target: t.Node | null | undefined,
 ): t.Identifier[] => {
-  if (!target) return [];
+  if (target == null) return [];
   target = unwrapExpression(target, true);
   if (t.isMemberExpression(target) || t.isOptionalMemberExpression(target))
     return valueRoots(target.object);
@@ -153,7 +153,7 @@ export function strictEffectRuntimeTopologyViolation(
     const pending = receivers.map(receiver => ({ receiver, scope }));
     for (let next = pending.pop(); next; next = pending.pop()) {
       const binding = next.scope.getBinding(next.receiver.name);
-      if (!binding || mutated.has(binding)) continue;
+      if (binding == null || mutated.has(binding)) continue;
       mutated.add(binding);
       const declarator = binding.path.node;
       if (t.isVariableDeclarator(declarator))
@@ -172,7 +172,7 @@ export function strictEffectRuntimeTopologyViolation(
   };
   const load = (input: EffectApiSource): ApiModule => {
     const existing = modules.get(input.id);
-    if (existing) return existing;
+    if (existing != null) return existing;
     if (
       modules.size >= MAX_API_SOURCE_MODULES ||
       input.source.length > 1_000_000
@@ -202,23 +202,27 @@ export function strictEffectRuntimeTopologyViolation(
           t.isIdentifier(nodePath.node.id)
         ) {
           const binding = nodePath.scope.getBinding(nodePath.node.id.name);
-          if (binding) mutated.add(binding);
+          if (binding != null) mutated.add(binding);
         }
       },
     });
     return module;
   };
   try {
-    const entry = load({ id: '/entry.ts', source, resolveImport });
+    const entry = load({
+      id: '/entry.ts',
+      source,
+      ...(resolveImport === undefined ? {} : { resolveImport }),
+    });
     const unwrap = (node: t.Node) => unwrapExpression(node, true);
     const binding = (node: t.Node): Binding | undefined => {
       node = unwrap(node);
       if (!t.isIdentifier(node)) return undefined;
       const nodePath = paths.get(node);
-      if (!nodePath) throw new Error('Missing API lexical scope');
+      if (nodePath == null) throw new Error('Missing API lexical scope');
       const value = nodePath.scope.getBinding(node.name);
       // Imported values are live; their lexical bindings must not be reassigned.
-      return value &&
+      return value != null &&
         value.constantViolations.length === 0 &&
         !mutated.has(value)
         ? value
@@ -228,9 +232,9 @@ export function strictEffectRuntimeTopologyViolation(
       binding(node)?.path.node;
     const imported = (node: t.Node) => {
       const value = binding(node);
-      const decl = value?.path.node;
+      if (value === undefined) return undefined;
+      const decl = value.path.node;
       if (
-        !decl ||
         (!t.isImportSpecifier(decl) && !t.isImportNamespaceSpecifier(decl)) ||
         (t.isImportSpecifier(decl) && decl.importKind === 'type')
       )
@@ -259,7 +263,7 @@ export function strictEffectRuntimeTopologyViolation(
       sources?: readonly string[],
     ): boolean => {
       const value = imported(node);
-      if (!value) return false;
+      if (value == null) return false;
       const importedNameMatches = value.namespace
         ? value.specifier === `effect/${name}`
         : value.name === name && value.specifier !== `effect/${name}`;
@@ -290,9 +294,11 @@ export function strictEffectRuntimeTopologyViolation(
     };
     const moduleFor = (node: t.Node) => {
       const value = imported(node);
-      if (!value) return undefined;
+      if (value == null) return undefined;
       const input = owners.get(node)?.resolveImport?.(value.specifier);
-      return input ? { module: load(input), name: value.name } : undefined;
+      return input != null
+        ? { module: load(input), name: value.name }
+        : undefined;
     };
     const exported = (module: ApiModule, name: string): t.Node | undefined => {
       for (const statement of module.file.program.body) {
@@ -305,7 +311,7 @@ export function strictEffectRuntimeTopologyViolation(
           for (const decl of statement.declaration.declarations)
             if (t.isIdentifier(decl.id, { name })) return decl.id;
         }
-        if (!statement.source) {
+        if (statement.source == null) {
           const specifier = statement.specifiers.find(
             element =>
               t.isExportSpecifier(element) &&
@@ -321,7 +327,7 @@ export function strictEffectRuntimeTopologyViolation(
     };
     const externalValue = (node: t.Node): t.Node | undefined => {
       const value = moduleFor(node);
-      return value ? exported(value.module, value.name) : undefined;
+      return value != null ? exported(value.module, value.name) : undefined;
     };
     const apiIdentity = (
       node: t.Node,
@@ -331,26 +337,30 @@ export function strictEffectRuntimeTopologyViolation(
       if (seen.has(node)) return undefined;
       seen.add(node);
       const value = imported(node);
-      if (value) {
+      if (value != null) {
         if (!value.specifier.startsWith('.')) return undefined;
         const module = moduleFor(node);
         const exportedValue = module && exported(module.module, module.name);
-        if (exportedValue) return apiIdentity(exportedValue, seen);
+        if (exportedValue != null) return apiIdentity(exportedValue, seen);
         // Missing exports remain the full typecheck's diagnostic. Keep the
         // named import's identity, never conflate different contract bindings.
-        if (module && /(?:^|\/)shared\/(?:api|rpc)\.ts$/u.test(value.specifier))
+        if (
+          module != null &&
+          /(?:^|\/)shared\/(?:api|rpc)\.ts$/u.test(value.specifier)
+        )
           return `${module.module.id}:import:${value.name}`;
         if (
-          !owners.get(node)?.resolveImport &&
+          owners.get(node)?.resolveImport == null &&
           /(?:^|\/)shared\/(?:api|rpc)\.ts$/u.test(value.specifier)
         )
           return `${value.specifier}:${value.name}`;
         return undefined;
       }
       const init = initialized(node);
-      if (init && t.isIdentifier(unwrap(init))) return apiIdentity(init, seen);
+      if (init != null && t.isIdentifier(unwrap(init)))
+        return apiIdentity(init, seen);
       const valueBinding = binding(node);
-      return valueBinding
+      return valueBinding != null
         ? `${owners.get(valueBinding.path.node)?.id}:${valueBinding.identifier.start}`
         : undefined;
     };
@@ -440,7 +450,7 @@ export function strictEffectRuntimeTopologyViolation(
           chain(value.callee.object, count + 1)
         );
       };
-      return !!body && chain(body);
+      return body != null && chain(body);
     };
     const handlerCounts = new Map<t.Node, Map<string, number>>();
     const handlerCount = (node: t.Node, api: string): number | undefined => {
@@ -450,7 +460,7 @@ export function strictEffectRuntimeTopologyViolation(
       let count: number | undefined;
       const valid = guarded(node, node => {
         const init = initialized(node) ?? externalValue(node);
-        if (init) {
+        if (init != null) {
           count = handlerCount(init, api);
           return count !== undefined;
         }
@@ -470,7 +480,7 @@ export function strictEffectRuntimeTopologyViolation(
           const counts = node.arguments.map(argument =>
             handlerCount(argument, api),
           );
-          if (!counts.length || counts.some(value => value === undefined))
+          if (counts.length === 0 || counts.some(value => value === undefined))
             return false;
           count = counts.reduce<number>((sum, value) => sum + (value ?? 0), 0);
           return true;
@@ -478,7 +488,9 @@ export function strictEffectRuntimeTopologyViolation(
         const group =
           method(node.callee, 'HttpApiBuilder', 'group') &&
           node.arguments.length === 3 &&
+          node.arguments[0] !== undefined &&
           apiIdentity(node.arguments[0]) === api &&
+          node.arguments[2] !== undefined &&
           handled(node.arguments[2]);
         if (group) count = 1;
         return group;
@@ -510,7 +522,7 @@ export function strictEffectRuntimeTopologyViolation(
       if (seen.has(node) || seen.size >= 128) return node;
       seen.add(node);
       const init = initialized(node) ?? externalValue(node);
-      if (init) return routeValue(init, seen);
+      if (init != null) return routeValue(init, seen);
       const decl = declaration(node);
       return t.isFunctionDeclaration(decl) ? decl : node;
     };
@@ -524,7 +536,7 @@ export function strictEffectRuntimeTopologyViolation(
       t.traverseFast(factory, node => {
         if (!immutable || !t.isIdentifier(node)) return;
         const nodePath = paths.get(node);
-        if (!nodePath?.isReferencedIdentifier()) return;
+        if (nodePath?.isReferencedIdentifier() !== true) return;
         // Type positions are erased: `typeof active` captures nothing at runtime.
         const owner = nodePath.findParent(
           parent =>
@@ -533,11 +545,11 @@ export function strictEffectRuntimeTopologyViolation(
             t.isTSTypeAliasDeclaration(parent.node) ||
             t.isTSInterfaceDeclaration(parent.node),
         );
-        if (owner && owner.node !== factory) return;
+        if (owner != null && owner.node !== factory) return;
         const outer = nodePath.scope.getBinding(node.name);
         if (
-          outer &&
-          !outer.path.findParent(parent => parent.node === factory) &&
+          outer != null &&
+          outer.path.findParent(parent => parent.node === factory) == null &&
           binding(node) === undefined
         )
           immutable = false;
@@ -553,8 +565,10 @@ export function strictEffectRuntimeTopologyViolation(
       if (
         method(value.callee, 'Effect', 'catchTag', effectSources) &&
         value.arguments.length === 2 &&
+        value.arguments[0] !== undefined &&
         t.isStringLiteral(routeValue(value.arguments[0]))
       ) {
+        if (value.arguments[1] === undefined) return undefined;
         const recovery = routeValue(value.arguments[1]);
         return routeFunctionNode(recovery) ? [recovery] : undefined;
       }
@@ -562,14 +576,17 @@ export function strictEffectRuntimeTopologyViolation(
         method(value.callee, 'Effect', 'match', effectSources) &&
         value.arguments.length === 1
       ) {
+        if (value.arguments[0] === undefined) return undefined;
         const options = properties(routeValue(value.arguments[0]));
         const failure = options?.get('onFailure');
         const success = options?.get('onSuccess');
         const callbacks =
-          options?.size === 2 && failure && success
+          options?.size === 2 && failure != null && success != null
             ? [routeValue(failure), routeValue(success)]
             : undefined;
-        return callbacks?.every(routeFunctionNode) ? callbacks : undefined;
+        return callbacks?.every(routeFunctionNode) === true
+          ? callbacks
+          : undefined;
       }
       return undefined;
     };
@@ -593,21 +610,23 @@ export function strictEffectRuntimeTopologyViolation(
         (t.isCallExpression(factory) &&
           method(factory.callee, 'Effect', 'fn', effectSources) &&
           factory.arguments.length === 1 &&
+          factory.arguments[0] !== undefined &&
           t.isStringLiteral(routeValue(factory.arguments[0])));
       if (!traced) {
         const local = routeValue(factory);
         if (
           !routeFunctionNode(local) ||
-          local.async ||
-          local.generator ||
+          local.async === true ||
+          local.generator === true ||
           !immutableCaptures(local)
         )
           return undefined;
         const result = returned(local.body);
-        return result ? routeFunctions(result, seen) : undefined;
+        return result != null ? routeFunctions(result, seen) : undefined;
       }
       if (value.arguments.length === 0) return undefined;
       const [body, ...transforms] = value.arguments;
+      if (body === undefined) return undefined;
       const bodyValue = routeValue(body);
       const callbacks = transforms.map(routeTransform);
       return routeFunctionNode(bodyValue) &&
@@ -629,6 +648,12 @@ export function strictEffectRuntimeTopologyViolation(
         node.arguments.length !== 3
       )
         return undefined;
+      if (
+        node.arguments[0] === undefined ||
+        node.arguments[1] === undefined ||
+        node.arguments[2] === undefined
+      )
+        return undefined;
       const verb = routeValue(node.arguments[0]);
       const route = routeValue(node.arguments[1]);
       return t.isStringLiteral(verb) &&
@@ -642,15 +667,16 @@ export function strictEffectRuntimeTopologyViolation(
     const effectReference = (node: t.Node): boolean =>
       guarded(node, node => {
         const init = initialized(node);
-        if (init) return t.isIdentifier(unwrap(init)) && effectReference(init);
+        if (init != null)
+          return t.isIdentifier(unwrap(init)) && effectReference(init);
         const value = imported(node);
-        return !!value && !value.namespace;
+        return value !== undefined && !value.namespace;
       });
     /** `service => HttpRouter.add(...)` whose handler captures `service`. */
     const capturedRouteFactory = (node: t.Node): boolean =>
       guarded(node, node => {
         const init = initialized(node) ?? externalValue(node);
-        if (init) return capturedRouteFactory(init);
+        if (init != null) return capturedRouteFactory(init);
         if (
           !t.isArrowFunctionExpression(node) ||
           node.async ||
@@ -662,13 +688,13 @@ export function strictEffectRuntimeTopologyViolation(
         const functions = routeHandler(node.body);
         const parameter = binding(node.params[0]);
         return (
-          !!functions &&
-          !!parameter &&
+          functions !== undefined &&
+          parameter !== undefined &&
           parameter.referencePaths.some(
             reference =>
-              !!reference.findParent(path =>
+              reference.findParent(path =>
                 functions.some(handler => path.node === handler),
-              ),
+              ) != null,
           )
         );
       });
@@ -676,12 +702,14 @@ export function strictEffectRuntimeTopologyViolation(
     const capturedTransport = (node: t.Node): boolean =>
       guarded(node, node => {
         const init = initialized(node);
-        if (init) return capturedTransport(init);
+        if (init != null) return capturedTransport(init);
         if (!t.isCallExpression(node)) return false;
         if (method(node.callee, 'Effect', 'map', effectSources))
           return (
             node.arguments.length === 2 &&
+            node.arguments[0] !== undefined &&
             effectReference(node.arguments[0]) &&
+            node.arguments[1] !== undefined &&
             capturedRouteFactory(node.arguments[1])
           );
         if (
@@ -692,11 +720,13 @@ export function strictEffectRuntimeTopologyViolation(
           !effectReference(node.callee.object)
         )
           return false;
+        if (node.arguments[0] === undefined) return false;
         const map = unwrap(node.arguments[0]);
         return (
           t.isCallExpression(map) &&
           method(map.callee, 'Effect', 'map', effectSources) &&
           map.arguments.length === 1 &&
+          map.arguments[0] !== undefined &&
           capturedRouteFactory(map.arguments[0])
         );
       });
@@ -708,7 +738,7 @@ export function strictEffectRuntimeTopologyViolation(
     const transport = (node: t.Node, provided = false): boolean =>
       guarded(node, node => {
         const init = initialized(node) ?? externalValue(node);
-        if (init) return transport(init, provided);
+        if (init != null) return transport(init, provided);
         if (!t.isCallExpression(node))
           return method(node, 'Layer', 'empty', layerSources);
         const providedHere =
@@ -725,6 +755,7 @@ export function strictEffectRuntimeTopologyViolation(
           (provided &&
             method(node.callee, 'Layer', 'unwrap', layerSources) &&
             node.arguments.length === 1 &&
+            node.arguments[0] !== undefined &&
             capturedTransport(node.arguments[0])) ||
           method(node.callee, 'HttpRouter', 'cors') ||
           (method(node.callee, 'Layer', 'succeed', layerSources) &&
@@ -742,7 +773,7 @@ export function strictEffectRuntimeTopologyViolation(
     const directLayer = (node: t.Node, api: string): boolean =>
       guarded(node, node => {
         const init = initialized(node);
-        if (init) return directLayer(init, api);
+        if (init != null) return directLayer(init, api);
         if (
           !t.isCallExpression(node) ||
           !t.isMemberExpression(node.callee) ||
@@ -755,6 +786,7 @@ export function strictEffectRuntimeTopologyViolation(
           t.isCallExpression(base) &&
           method(base.callee, 'HttpApiBuilder', 'layer') &&
           base.arguments.length === 1 &&
+          base.arguments[0] !== undefined &&
           apiIdentity(base.arguments[0]) === api &&
           node.arguments.length > 0 &&
           node.arguments.every(
@@ -762,6 +794,7 @@ export function strictEffectRuntimeTopologyViolation(
               t.isCallExpression(argument) &&
               method(argument.callee, 'Layer', 'provide', layerSources) &&
               argument.arguments.length === 1 &&
+              argument.arguments[0] !== undefined &&
               handlers(argument.arguments[0], api),
           )
         );
@@ -771,11 +804,11 @@ export function strictEffectRuntimeTopologyViolation(
       const apiLayer = values.get('layer');
       const apiInit = api && (initialized(api) ?? unwrap(api));
       if (
-        !apiInit ||
+        apiInit == null ||
         !t.isCallExpression(apiInit) ||
         !method(apiInit.callee, 'HttpApi', 'make') ||
         apiInit.arguments.length !== 1 ||
-        !apiLayer ||
+        apiLayer == null ||
         !transport(apiLayer)
       )
         return false;
@@ -791,12 +824,16 @@ export function strictEffectRuntimeTopologyViolation(
       const group = fields?.get('group');
       const layer = fields?.get('layer');
       const value = group && imported(group);
-      if (!group || !layer || value?.specifier !== '../shared/rpc.ts')
+      if (
+        group == null ||
+        layer == null ||
+        value?.specifier !== '../shared/rpc.ts'
+      )
         return false;
       const groupValue = externalValue(group);
       const groupInit = groupValue && initialized(groupValue);
       if (
-        !groupInit ||
+        groupInit == null ||
         !t.isCallExpression(groupInit) ||
         !method(groupInit.callee, 'RpcGroup', 'make', [
           'effect/rpc',
@@ -814,6 +851,7 @@ export function strictEffectRuntimeTopologyViolation(
         layerInit.arguments.length !== 1
       )
         return false;
+      if (layerInit.arguments[0] === undefined) return false;
       const implementation = unwrap(layerInit.arguments[0]);
       if (
         !t.isCallExpression(implementation) ||
@@ -824,9 +862,11 @@ export function strictEffectRuntimeTopologyViolation(
         implementation.arguments.length !== 1
       )
         return false;
+      if (implementation.arguments[0] === undefined) return false;
       const entries = properties(implementation.arguments[0]);
       return (
-        !!entries?.size &&
+        entries !== undefined &&
+        entries.size > 0 &&
         [...entries.values()].every(
           value =>
             t.isArrowFunctionExpression(value) || t.isFunctionExpression(value),
@@ -836,7 +876,7 @@ export function strictEffectRuntimeTopologyViolation(
     const runtime = (node: t.Node): boolean =>
       guarded(node, node => {
         const init = initialized(node);
-        if (init) return runtime(init);
+        if (init != null) return runtime(init);
         if (!t.isCallExpression(node)) return false;
         const value = imported(node.callee);
         if (
@@ -846,16 +886,17 @@ export function strictEffectRuntimeTopologyViolation(
             value.specifier === assembly)
         ) {
           if (node.arguments.length !== 1) return false;
+          if (node.arguments[0] === undefined) return false;
           const values = properties(node.arguments[0]);
-          if (!values) return false;
+          if (values == null) return false;
           if (value.name === 'defineEffectBff' && values.has('rpc'))
             return rpc(values);
           const api = values.get('api');
           const apiBinding = api && imported(api);
-          if (!api || apiBinding?.specifier !== '../shared/api.ts')
+          if (api == null || apiBinding?.specifier !== '../shared/api.ts')
             return false;
           const identity = apiIdentity(api);
-          if (!identity) return false;
+          if (identity === undefined || identity === '') return false;
           const layer = values.get(
             value.name === 'defineEffectBff' ? 'layer' : 'handlers',
           );
@@ -865,7 +906,7 @@ export function strictEffectRuntimeTopologyViolation(
             (value.name === 'defineEffectBff'
               ? directLayer(layer, identity)
               : handlers(layer, identity)) &&
-            (!extra || transport(extra))
+            (extra === undefined || transport(extra))
           );
         }
         // Dependency parameters do not establish topology: the returned root,
@@ -873,24 +914,24 @@ export function strictEffectRuntimeTopologyViolation(
         // Only straight-line factories prove all return paths.
         const decl = declaration(node.callee);
         const factory =
-          decl && t.isFunctionDeclaration(decl)
+          decl != null && t.isFunctionDeclaration(decl)
             ? decl
             : initialized(node.callee);
         if (
-          !factory ||
+          factory == null ||
           (!t.isFunctionDeclaration(factory) &&
             !t.isArrowFunctionExpression(factory) &&
             !t.isFunctionExpression(factory)) ||
-          !factory.body
+          factory.body == null
         )
           return false;
         const result = returned(factory.body);
-        return !!result && runtime(result);
+        return result != null && runtime(result);
       });
     const root = entry.file.program.body.find(statement =>
       t.isExportDefaultDeclaration(statement),
     );
-    return root && runtime(root.declaration) ? undefined : failure;
+    return root != null && runtime(root.declaration) ? undefined : failure;
   } catch (cause) {
     if (cause instanceof SourceSyntaxError) return failure;
     const message =

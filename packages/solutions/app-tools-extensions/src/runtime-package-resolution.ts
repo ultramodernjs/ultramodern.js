@@ -51,7 +51,11 @@ export const collectRuntimePackageModuleDirectories = (
       packageName,
       registrarDirectory,
     );
-    if (directory && !directories.includes(directory)) {
+    if (
+      directory !== undefined &&
+      directory !== '' &&
+      !directories.includes(directory)
+    ) {
       directories.push(directory);
     }
   }

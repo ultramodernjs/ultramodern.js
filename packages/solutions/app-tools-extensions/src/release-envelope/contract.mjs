@@ -18,7 +18,7 @@ export const releaseEnvelopePayload = envelope => {
     schemaVersion: envelope.schemaVersion,
     target: envelope.target,
     identity: envelope.identity,
-    ...(envelope.ui ? { ui: envelope.ui } : {}),
+    ...(envelope.ui !== undefined ? { ui: envelope.ui } : {}),
     artifacts: envelope.artifacts,
   };
   if (envelope.kind === SHELL_RELEASE_ENVELOPE_KIND) {

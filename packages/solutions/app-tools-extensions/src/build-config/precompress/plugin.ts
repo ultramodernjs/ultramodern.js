@@ -46,7 +46,7 @@ const mergeCompressionOptions = (
     ...next,
   };
 
-  if (base.compressionOptions || next.compressionOptions) {
+  if (Boolean(base.compressionOptions) || Boolean(next.compressionOptions)) {
     const baseCompressionOptions = base.compressionOptions as
       | Record<string, unknown>
       | undefined;
@@ -58,10 +58,13 @@ const mergeCompressionOptions = (
       ...nextCompressionOptions,
     };
 
-    if (baseCompressionOptions?.params || nextCompressionOptions?.params) {
-      mergedCompressionOptions.params = {
-        ...(baseCompressionOptions?.params as Record<string, unknown>),
-        ...(nextCompressionOptions?.params as Record<string, unknown>),
+    if (
+      Boolean(baseCompressionOptions?.['params']) ||
+      Boolean(nextCompressionOptions?.['params'])
+    ) {
+      mergedCompressionOptions['params'] = {
+        ...(baseCompressionOptions?.['params'] as Record<string, unknown>),
+        ...(nextCompressionOptions?.['params'] as Record<string, unknown>),
       };
     }
 
@@ -120,7 +123,7 @@ export const builderPluginAdapterPrecompress = (
         precompressConfig.gzip,
         createDefaultGzipOptions,
       );
-      if (gzipOptions) {
+      if (gzipOptions !== null) {
         chain
           .plugin('modern-precompress-gzip')
           .use(CompressionPlugin, [gzipOptions]);
@@ -130,7 +133,7 @@ export const builderPluginAdapterPrecompress = (
         precompressConfig.brotli,
         createDefaultBrotliOptions,
       );
-      if (brotliOptions) {
+      if (brotliOptions !== null) {
         chain
           .plugin('modern-precompress-brotli')
           .use(CompressionPlugin, [brotliOptions]);

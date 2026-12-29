@@ -115,10 +115,10 @@ const emptyProducerRouteModules = async (
 ): Promise<string[]> => {
   if (
     !isRecord(manifest) ||
-    !Array.isArray(manifest.exposes) ||
-    manifest.exposes.length !== 0 ||
-    !Array.isArray(manifest.remotes) ||
-    manifest.remotes.some(
+    !Array.isArray(manifest['exposes']) ||
+    manifest['exposes'].length !== 0 ||
+    !Array.isArray(manifest['remotes']) ||
+    manifest['remotes'].some(
       remote =>
         !isRecord(remote) ||
         ['federationContainerName', 'moduleName', 'alias', 'entry'].some(
@@ -126,15 +126,15 @@ const emptyProducerRouteModules = async (
             typeof remote[key] !== 'string' || remote[key].trim().length === 0,
         ),
     ) ||
-    !isRecord(manifest.metaData) ||
-    !isRecord(manifest.metaData.remoteEntry) ||
-    manifest.metaData.remoteEntry.name !== '' ||
-    manifest.metaData.remoteEntry.path !== '' ||
-    manifest.metaData.remoteEntry.type !== 'global'
+    !isRecord(manifest['metaData']) ||
+    !isRecord(manifest['metaData']['remoteEntry']) ||
+    manifest['metaData']['remoteEntry']['name'] !== '' ||
+    manifest['metaData']['remoteEntry']['path'] !== '' ||
+    manifest['metaData']['remoteEntry']['type'] !== 'global'
   ) {
     return [];
   }
-  const publicPath = manifest.metaData.publicPath;
+  const publicPath = manifest['metaData']['publicPath'];
   // Reject encoded/ambiguous paths before URL parsing can normalize traversal.
   const safeReference = (value: unknown): value is string =>
     typeof value === 'string' &&
@@ -155,7 +155,11 @@ const emptyProducerRouteModules = async (
   }
   if (absoluteBase) {
     const base = new URL(publicPath);
-    if (base.username || base.password || base.href !== publicPath) {
+    if (
+      base.username.length > 0 ||
+      base.password.length > 0 ||
+      base.href !== publicPath
+    ) {
       return [];
     }
   }
@@ -163,15 +167,15 @@ const emptyProducerRouteModules = async (
   const routesManifest = await readJson(
     path.join(distDirectory, directory, 'routes-manifest.json'),
   );
-  if (!isRecord(routesManifest) || !isRecord(routesManifest.routeAssets)) {
+  if (!isRecord(routesManifest) || !isRecord(routesManifest['routeAssets'])) {
     return [];
   }
   const modules = new Set<string>();
-  for (const route of Object.values(routesManifest.routeAssets)) {
-    if (!isRecord(route) || !Array.isArray(route.assets)) {
+  for (const route of Object.values(routesManifest['routeAssets'])) {
+    if (!isRecord(route) || !Array.isArray(route['assets'])) {
       return [];
     }
-    for (const reference of route.assets) {
+    for (const reference of route['assets']) {
       if (!safeReference(reference) || reference.startsWith('//')) {
         return [];
       }
@@ -291,7 +295,7 @@ const isFilesystemPathInside = (root: string, candidate: string) => {
 };
 
 const isMissingPathError = (error: unknown) =>
-  isRecord(error) && error.code === 'ENOENT';
+  isRecord(error) && error['code'] === 'ENOENT';
 
 const resolveSafeReleaseEnvelopePath = async ({
   artifactRoot,
@@ -364,7 +368,7 @@ const writeReleaseEnvelope = async (
     artifactRoot,
     createDirectory: true,
   });
-  if (!envelopePath) {
+  if (envelopePath === undefined) {
     throw new Error(
       '[ultramodern-release-envelope] could not resolve release envelope path.',
     );
@@ -441,20 +445,20 @@ const readBackendManifest = async (
   const manifest = await readJson(
     path.join(distDirectory, BACKEND_FEDERATION_MANIFEST_FILE),
   );
-  if (!isRecord(manifest) || !isRecord(manifest.backendFederation)) {
+  if (!isRecord(manifest) || !isRecord(manifest['backendFederation'])) {
     throw new Error(
       '[ultramodern-release-envelope] backend federation manifest is missing backendFederation metadata.',
     );
   }
   assertIdentityBlock(
-    manifest.backendFederation.deliveryUnit,
+    manifest['backendFederation']['deliveryUnit'],
     identity,
     'backendFederation.deliveryUnit',
     true,
   );
-  const versionBoundary = manifest.backendFederation.versionBoundary;
+  const versionBoundary = manifest['backendFederation']['versionBoundary'];
   assertIdentityBlock(
-    isRecord(versionBoundary) ? versionBoundary.deliveryUnit : undefined,
+    isRecord(versionBoundary) ? versionBoundary['deliveryUnit'] : undefined,
     identity,
     'backendFederation.versionBoundary.deliveryUnit',
     false,
@@ -602,7 +606,7 @@ const writeReleaseIdentityCarrierMetadata = async (
     artifactRoot,
     createDirectory: true,
   });
-  if (!releaseEnvelopePath) {
+  if (releaseEnvelopePath === undefined) {
     throw new Error(
       '[ultramodern-release-envelope] could not resolve private release metadata directory.',
     );
@@ -769,7 +773,7 @@ const createReleaseArtifactInputs = async (
   const add = (paths: string[], runtime: string) => {
     for (const logicalPath of paths) {
       const existing = runtimeByPath.get(logicalPath);
-      if (existing && existing !== runtime) {
+      if (existing !== undefined && existing !== '' && existing !== runtime) {
         throw new Error(
           `[ultramodern-release-envelope] artifact "${logicalPath}" cannot carry conflicting runtimes "${existing}" and "${runtime}".`,
         );
@@ -884,7 +888,11 @@ const assertShellBuildIdentity = async (
   ))
     ? await resolveWorkerDeliveryUnitStamp(appDirectory, distDirectory)
     : undefined;
-  if (!source.artifact || !finalized || finalized.unitId !== source.unitId) {
+  if (
+    source.artifact === undefined ||
+    finalized === undefined ||
+    finalized.unitId !== source.unitId
+  ) {
     throw new Error(
       '[ultramodern-release-envelope] Shell is missing its native compiled delivery-unit identity.',
     );
@@ -917,9 +925,10 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
   role?: 'microvertical' | 'shell';
   target: MicroVerticalReleaseTarget;
 }): Promise<ReleaseEnvelope | undefined> => {
-  const declaredRole = appDirectory
-    ? await resolveTopologyReleaseRole(appDirectory)
-    : undefined;
+  const declaredRole =
+    appDirectory !== undefined && appDirectory !== ''
+      ? await resolveTopologyReleaseRole(appDirectory)
+      : undefined;
   if (
     role !== undefined &&
     declaredRole !== undefined &&
@@ -943,21 +952,30 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
     pathExists(backendContainerPath),
   ]);
   if (shellConsumer) {
-    if (apiOnly || hasBackendManifest || hasBackendContainer || !appDirectory) {
+    if (
+      apiOnly ||
+      hasBackendManifest ||
+      hasBackendContainer ||
+      appDirectory === undefined ||
+      appDirectory === ''
+    ) {
       throw new Error(
         '[ultramodern-release-envelope] Shell requires a full-stack application source and cannot declare a backend federation producer.',
       );
     }
     await assertShellBuildIdentity(appDirectory, distDirectory);
   } else if (!apiOnly && !hasBackendManifest && !hasBackendContainer) {
-    const source = appDirectory
-      ? path.join(appDirectory, ULTRAMODERN_BUILD_ARTIFACT_PATH)
-      : undefined;
+    const source =
+      appDirectory !== undefined && appDirectory !== ''
+        ? path.join(appDirectory, ULTRAMODERN_BUILD_ARTIFACT_PATH)
+        : undefined;
     const participationPaths = [
       path.join(distDirectory, ULTRAMODERN_BUILD_ARTIFACT_FILE),
       backendManifestPath,
       backendContainerPath,
-      ...(source ? [source, source.replace(/\.json$/u, '.ts')] : []),
+      ...(source !== undefined
+        ? [source, source.replace(/\.json$/u, '.ts')]
+        : []),
     ];
     const hasParticipationEntry = (
       await Promise.all(
@@ -974,7 +992,9 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
     ).some(Boolean);
     if (
       !hasParticipationEntry &&
-      (!appDirectory || !(await resolveTopologyDeliveryUnit(appDirectory)))
+      (appDirectory === undefined ||
+        appDirectory === '' ||
+        (await resolveTopologyDeliveryUnit(appDirectory)) === undefined)
     )
       return undefined;
   }
@@ -983,15 +1003,23 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
     requirePromotable,
   );
   const declared =
-    appDirectory && buildArtifact
+    appDirectory !== undefined &&
+    appDirectory !== '' &&
+    buildArtifact !== undefined
       ? await resolveWorkerDeliveryUnitStamp(appDirectory, distDirectory)
       : undefined;
-  const uiOnly = Boolean(declared?.surfaces.ui && !declared.surfaces.api);
+  const uiOnly =
+    declared?.surfaces.ui !== undefined && declared.surfaces.api === undefined;
   if (uiOnly && (apiOnly || hasBackendManifest || hasBackendContainer))
     throw new Error(
       '[ultramodern-release-envelope] UI-only application cannot declare API-only configuration or backend federation output.',
     );
-  if (!hasBackendManifest && !hasBackendContainer && !apiOnly && !buildArtifact)
+  if (
+    !hasBackendManifest &&
+    !hasBackendContainer &&
+    !apiOnly &&
+    buildArtifact === undefined
+  )
     return undefined;
   if (
     !shellConsumer &&
@@ -1003,7 +1031,7 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
     );
   }
 
-  if (!buildArtifact) {
+  if (buildArtifact === undefined) {
     return undefined;
   }
   const builtUi = buildArtifact.surfaces.ui;
@@ -1018,13 +1046,14 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
       builtUi?.rendererProfile,
     );
   }
-  const ui: MicroVerticalReleaseUi | undefined = builtUi
-    ? {
-        rendererIdentity: builtUi.rendererIdentity,
-        rendererProfile: builtUi.rendererProfile,
-        routerBindings: builtUi.routerBindings,
-      }
-    : undefined;
+  const ui: MicroVerticalReleaseUi | undefined =
+    builtUi !== undefined
+      ? {
+          rendererIdentity: builtUi.rendererIdentity,
+          rendererProfile: builtUi.rendererProfile,
+          routerBindings: builtUi.routerBindings,
+        }
+      : undefined;
   const identity = {
     unitId: buildArtifact.deliveryUnit.unitId,
     buildMarker: buildArtifact.deliveryUnit.buildMarker,
@@ -1046,7 +1075,7 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
     artifactRoot: distDirectory,
     target,
     identity,
-    ...(ui ? { ui } : {}),
+    ...(ui !== undefined ? { ui } : {}),
     artifacts,
     ...releaseEnvelopeSurfaces(surfaces, shellConsumer),
   });
@@ -1072,7 +1101,7 @@ export const readFrameworkMicroVerticalReleaseEnvelope = async ({
     artifactRoot,
     createDirectory: false,
   });
-  if (!envelopePath) {
+  if (envelopePath === undefined) {
     if (required) {
       throw new Error(
         `[ultramodern-release-envelope] required envelope is missing at ${MICROVERTICAL_RELEASE_ENVELOPE_PATH}.`,
@@ -1084,9 +1113,13 @@ export const readFrameworkMicroVerticalReleaseEnvelope = async ({
     await readJson(envelopePath),
     {
       artifactRoot,
-      ...(expectedTarget ? { expectedTarget } : {}),
-      ...(logicalPathForArtifact ? { logicalPathForArtifact } : {}),
-      ...(expectedRendererProfile ? { expectedRendererProfile } : {}),
+      ...(expectedTarget !== undefined ? { expectedTarget } : {}),
+      ...(logicalPathForArtifact !== undefined
+        ? { logicalPathForArtifact }
+        : {}),
+      ...(expectedRendererProfile !== undefined
+        ? { expectedRendererProfile }
+        : {}),
     },
   );
   await verifyBuildArtifactCarriers(
@@ -1140,7 +1173,7 @@ const verifyBuildArtifactCarriers = async (
         '[ultramodern-release-envelope] bound build artifact UI surface differs from the release envelope.',
       );
     }
-    if (envelope.ui && built.surfaces.ui) {
+    if (envelope.ui !== undefined && built.surfaces.ui !== undefined) {
       if (
         !isDeepStrictEqual(
           envelope.ui.routerBindings,
@@ -1185,7 +1218,7 @@ export const verifyBuildOutputReleaseEnvelope = async (
   ]);
   return readFrameworkMicroVerticalReleaseEnvelope({
     artifactRoot: distDirectory,
-    ...(expectedTarget ? { expectedTarget } : {}),
+    ...(expectedTarget !== undefined ? { expectedTarget } : {}),
     required: hasEnvelope || hasBuildArtifact,
   });
 };
@@ -1423,7 +1456,7 @@ export const emitNodeStagedReleaseEnvelope = async ({
   outputDirectory: string;
 }) => {
   const source = await verifyBuildOutputReleaseEnvelope(distDirectory, 'node');
-  if (!source) {
+  if (source === undefined) {
     return undefined;
   }
   const shellConsumer = source.kind === SHELL_RELEASE_ENVELOPE_KIND;
@@ -1439,7 +1472,7 @@ export const emitNodeStagedReleaseEnvelope = async ({
     artifactRoot: outputDirectory,
     target: 'node',
     identity: source.identity,
-    ...(source.ui ? { ui: source.ui } : {}),
+    ...(source.ui !== undefined ? { ui: source.ui } : {}),
     artifacts,
     ...releaseEnvelopeSurfaces(surfaces, shellConsumer),
   });
@@ -1459,7 +1492,7 @@ export const stageCloudflareReleaseEnvelope = async ({
     distDirectory,
     'cloudflare',
   );
-  if (!source) {
+  if (source === undefined) {
     return undefined;
   }
   const stagedEnvelopePath = path.join(
@@ -1720,7 +1753,7 @@ export const emitCloudflareStagedReleaseEnvelope = async ({
     distDirectory,
     'cloudflare',
   );
-  if (!source) {
+  if (source === undefined) {
     return undefined;
   }
   const shellConsumer = source.kind === SHELL_RELEASE_ENVELOPE_KIND;
@@ -1737,7 +1770,7 @@ export const emitCloudflareStagedReleaseEnvelope = async ({
     artifactRoot: outputDirectory,
     target: 'cloudflare',
     identity: source.identity,
-    ...(source.ui ? { ui: source.ui } : {}),
+    ...(source.ui !== undefined ? { ui: source.ui } : {}),
     artifacts,
     ...releaseEnvelopeSurfaces(surfaces, shellConsumer),
   });

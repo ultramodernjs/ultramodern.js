@@ -13,35 +13,35 @@ export const verifyManifestShape = (
   manifest: JsonObject,
   manifestPath: string,
 ) => {
-  assertEqual(issues, manifest.runtime?.type, CLOUDFLARE_RUNTIME_TYPE, {
+  assertEqual(issues, manifest['runtime']?.type, CLOUDFLARE_RUNTIME_TYPE, {
     code: 'invalid-manifest',
     message:
       'Cloudflare output manifest runtime.type must be cloudflare-module-worker.',
     path: manifestPath,
   });
-  assertEqual(issues, manifest.runtime?.entry, CLOUDFLARE_WORKER_ENTRY, {
+  assertEqual(issues, manifest['runtime']?.entry, CLOUDFLARE_WORKER_ENTRY, {
     code: 'invalid-manifest',
     message: `Cloudflare output manifest runtime.entry must be ${CLOUDFLARE_WORKER_ENTRY}.`,
     path: manifestPath,
   });
-  assertEqual(issues, manifest.runtime?.fetchExport, true, {
+  assertEqual(issues, manifest['runtime']?.fetchExport, true, {
     code: 'invalid-manifest',
     message: 'Cloudflare output manifest runtime.fetchExport must be true.',
     path: manifestPath,
   });
-  assertEqual(issues, manifest.runtime?.nodeListen, false, {
+  assertEqual(issues, manifest['runtime']?.nodeListen, false, {
     code: 'invalid-manifest',
     message: 'Cloudflare output manifest runtime.nodeListen must be false.',
     path: manifestPath,
   });
-  assertEqual(issues, manifest.assets?.binding, CLOUDFLARE_ASSETS_BINDING, {
+  assertEqual(issues, manifest['assets']?.binding, CLOUDFLARE_ASSETS_BINDING, {
     code: 'invalid-manifest',
     message: 'Cloudflare output manifest assets.binding must be ASSETS.',
     path: manifestPath,
   });
   assertEqual(
     issues,
-    manifest.assets?.directory,
+    manifest['assets']?.directory,
     `./${CLOUDFLARE_PUBLIC_ASSETS_DIRECTORY}`,
     {
       code: 'invalid-manifest',
@@ -49,21 +49,21 @@ export const verifyManifestShape = (
       path: manifestPath,
     },
   );
-  assertEqual(issues, manifest.assets?.runWorkerFirst, true, {
+  assertEqual(issues, manifest['assets']?.runWorkerFirst, true, {
     code: 'invalid-manifest',
     message: 'Cloudflare output manifest assets.runWorkerFirst must be true.',
     path: manifestPath,
   });
-  if (!Array.isArray(manifest.routeSpec?.routes)) {
+  if (!Array.isArray(manifest['routeSpec']?.routes)) {
     addIssue(issues, {
       code: 'invalid-manifest',
       message: 'Cloudflare output manifest routeSpec.routes must be array.',
       path: manifestPath,
     });
   }
-  const security = manifest.security;
+  const security = manifest['security'];
   if (
-    !security ||
+    security === null ||
     typeof security !== 'object' ||
     typeof security.enabled !== 'boolean'
   ) {
@@ -75,7 +75,7 @@ export const verifyManifestShape = (
   } else {
     const cors = security.cors;
     if (
-      !cors ||
+      cors === null ||
       typeof cors !== 'object' ||
       typeof cors.assets !== 'boolean' ||
       !Array.isArray(cors.allowedOrigins) ||
@@ -88,12 +88,12 @@ export const verifyManifestShape = (
         path: manifestPath,
       });
     }
-    if (security.enabled) {
+    if (security.enabled === true) {
       const headers = security.headers;
       const csp = security.contentSecurityPolicy;
       const noindex = security.noindex;
       if (
-        !headers ||
+        headers === null ||
         typeof headers !== 'object' ||
         !['string', 'boolean'].includes(typeof headers.referrerPolicy) ||
         !['string', 'boolean'].includes(typeof headers.contentTypeOptions) ||
@@ -106,9 +106,10 @@ export const verifyManifestShape = (
         });
       }
       if (
-        !csp ||
+        csp === null ||
+        typeof csp !== 'object' ||
         !['off', 'report-only', 'enforce'].includes(csp.mode) ||
-        !csp.directives ||
+        csp.directives === null ||
         typeof csp.directives !== 'object' ||
         Array.isArray(csp.directives) ||
         Object.values(csp.directives).some(
@@ -125,7 +126,8 @@ export const verifyManifestShape = (
         });
       }
       if (
-        !noindex ||
+        noindex === null ||
+        typeof noindex !== 'object' ||
         typeof noindex.workersDev !== 'boolean' ||
         typeof noindex.localhost !== 'boolean' ||
         !Array.isArray(noindex.previewHostnames)
@@ -138,10 +140,10 @@ export const verifyManifestShape = (
       }
     }
   }
-  if (manifest.bff?.runtimeFramework === 'effect') {
+  if (manifest['bff']?.runtimeFramework === 'effect') {
     assertEqual(
       issues,
-      manifest.bff.dispatcherExport,
+      manifest['bff'].dispatcherExport,
       BFF_EFFECT_WORKER_DISPATCHER_EXPORT,
       {
         code: 'invalid-manifest',

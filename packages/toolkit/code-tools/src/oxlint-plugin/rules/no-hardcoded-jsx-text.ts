@@ -21,7 +21,7 @@ const expressionVisibleText = (
   const text = expressionStringValue(node);
   if (text !== undefined) {
     const visibleText = normalizeVisibleText(text);
-    return visibleText && hasLetters(visibleText) ? text : undefined;
+    return visibleText !== '' && hasLetters(visibleText) ? text : undefined;
   }
 
   if (node?.type === 'ConditionalExpression') {
@@ -57,7 +57,7 @@ export const createNoHardcodedJsxTextRule = (): Rule => ({
     return {
       JSXText(node) {
         const text = normalizeVisibleText(String(node.value ?? ''));
-        if (!text || !hasLetters(text) || shouldSkipNode(node)) {
+        if (!Boolean(text) || !hasLetters(text) || shouldSkipNode(node)) {
           return;
         }
         reportVisibleText(context, node, text);
@@ -73,7 +73,7 @@ export const createNoHardcodedJsxTextRule = (): Rule => ({
         const text = normalizeVisibleText(
           expressionVisibleText(node.expression) ?? '',
         );
-        if (!text || !hasLetters(text) || shouldSkipNode(node)) {
+        if (!Boolean(text) || !hasLetters(text) || shouldSkipNode(node)) {
           return;
         }
         reportVisibleText(context, node, text);

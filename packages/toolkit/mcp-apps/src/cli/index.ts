@@ -65,7 +65,7 @@ function shouldInline(
 
 function resolveConfigAlias(config: {
   source?: { alias?: unknown };
-  resolve?: { alias?: unknown };
+  resolve?: { alias?: unknown } | undefined;
 }): Record<string, string | string[]> {
   const result: Record<string, string | string[]> = {};
   for (const entry of [config.resolve?.alias, config.source?.alias]) {
@@ -73,8 +73,9 @@ function resolveConfigAlias(config: {
     for (const item of items) {
       if (typeof item === 'function') {
         const next = item(result);
-        if (next && typeof next === 'object') Object.assign(result, next);
-      } else if (item && typeof item === 'object') {
+        if (next !== null && typeof next === 'object')
+          Object.assign(result, next);
+      } else if (item !== null && typeof item === 'object') {
         Object.assign(result, item);
       }
     }
@@ -89,7 +90,7 @@ function resolveMcpDevUrl(
     bff?: { prefix?: string | string[] };
   },
 ): string {
-  const protocol = config.dev?.https ? 'https' : 'http';
+  const protocol = Boolean(config.dev?.https) ? 'https' : 'http';
   return `${protocol}://localhost:${port ?? 8080}${resolveMcpPath(config.bff?.prefix)}`;
 }
 
@@ -113,10 +114,11 @@ export const mcpAppsPlugin = (
   name: '@modern-js/mcp-apps',
   post: ['@modern-js/runtime'],
   setup(api) {
-    if (options.plugin && !options.mcpServers)
+    if (Boolean(options.plugin) && !Boolean(options.mcpServers))
       throw new Error('Plugin packaging requires mcpServers');
     api.onAfterBuild(async () => {
-      if (!options.mcpServers) return;
+      if (options.mcpServers === undefined || !Boolean(options.mcpServers))
+        return;
       const ctx = api.getAppContext();
       await buildPluginPackage(
         ctx.appDirectory,
@@ -179,7 +181,7 @@ export const mcpAppsPlugin = (
         view => typeof view !== 'string' && 'expose' in view,
       );
       const useInline = shouldInline(options.inline, ctx.command);
-      if (closeInlineWatch) {
+      if (closeInlineWatch !== undefined) {
         const stop = closeInlineWatch;
         closeInlineWatch = undefined;
         await stop();
@@ -237,7 +239,7 @@ export const mcpAppsPlugin = (
         const entryName = viewEntryName(name);
         const entry = path.join(entryDir, `${entryName}.jsx`);
         const mountEntry =
-          !useInline && enableAsyncEntry
+          !useInline && Boolean(enableAsyncEntry)
             ? path.join(entryDir, `${entryName}-mount.jsx`)
             : entry;
         await writeArtifact(
@@ -252,7 +254,7 @@ export const mcpAppsPlugin = (
         // MF shared dependencies initialize asynchronously. Mount directly
         // instead of loading the framework's page runtime, which reads cookies
         // unavailable in an opaque app sandbox.
-        if (enableAsyncEntry)
+        if (Boolean(enableAsyncEntry))
           await writeArtifact(
             entry,
             `import(${JSON.stringify(mountEntry)});\n`,
@@ -279,7 +281,7 @@ export const mcpAppsPlugin = (
         ].map(name => [name + '$', appRequire.resolve(name)]),
       );
 
-      if (Object.keys(inlineEntries).length) {
+      if (Boolean(Object.keys(inlineEntries).length)) {
         const inlineOutput = path.join(
           ctx.internalDirectory,
           'mcp-apps/inline',
@@ -289,7 +291,7 @@ export const mcpAppsPlugin = (
           cwd: ctx.appDirectory,
           rsbuildConfig: {
             mode: 'production',
-            ...(config.builderPlugins?.length
+            ...(Boolean(config.builderPlugins?.length)
               ? { plugins: config.builderPlugins }
               : {}),
             html: { inject: 'body', title: 'MCP App' },
@@ -320,7 +322,8 @@ export const mcpAppsPlugin = (
             },
             performance: { chunkSplit: { strategy: 'all-in-one' } },
             tools: {
-              ...(config.tools?.postcss
+              ...(config.tools?.postcss !== undefined &&
+              Boolean(config.tools.postcss)
                 ? { postcss: config.tools.postcss }
                 : {}),
               swc: {
@@ -349,7 +352,7 @@ export const mcpAppsPlugin = (
           inlineHtml.clear();
           for (const [entryName, html] of next) {
             inlineHtml.set(entryName, html);
-            if (writeDir)
+            if (writeDir !== undefined && writeDir !== '')
               await writeArtifact(
                 path.join(writeDir, `${entryName}.html`),
                 html,
@@ -365,7 +368,7 @@ export const mcpAppsPlugin = (
           inlineBuilder.onAfterBuild(async ({ isFirstCompile, stats }) => {
             const initial = isFirstCompile ? pendingInitial : undefined;
             if (isFirstCompile) pendingInitial = undefined;
-            if (stats?.hasErrors()) {
+            if (stats?.hasErrors() === true) {
               initial?.reject(new Error('Failed to build inline MCP UI views'));
               return;
             }
@@ -375,7 +378,7 @@ export const mcpAppsPlugin = (
             } catch (error) {
               const err =
                 error instanceof Error ? error : new Error(String(error));
-              if (initial) initial.reject(err);
+              if (initial !== undefined) initial.reject(err);
               else
                 console.error(
                   `[@modern-js/mcp-apps] Failed to update inline view: ${err.message}`,
@@ -402,13 +405,13 @@ export const mcpAppsPlugin = (
           }
           const result = await inlineBuilder.build();
           await result.close();
-          if (result.stats?.hasErrors())
+          if (result.stats?.hasErrors() === true)
             throw new Error('Failed to build inline MCP UI views');
           await collectInlineHtml();
         };
 
         buildInline = () => {
-          if (inlineBuild) return inlineBuild;
+          if (inlineBuild !== undefined) return inlineBuild;
           if (!inlineDirty) return Promise.resolve();
           inlineDirty = false;
           inlineBuild = runInlineBuild()
@@ -426,7 +429,7 @@ export const mcpAppsPlugin = (
       if (needsMf) {
         shellEntries['mcp-shell'] = packageFile('mf-entry.mjs');
       }
-      if (Object.keys(shellEntries).length) {
+      if (Boolean(Object.keys(shellEntries).length)) {
         const shellOutput = path.join(ctx.internalDirectory, 'mcp-apps/shell');
         const assetPrefix = development
           ? config.dev.assetPrefix
@@ -462,8 +465,7 @@ export const mcpAppsPlugin = (
             },
             output: {
               distPath: { root: shellOutput },
-              assetPrefix:
-                typeof assetPrefix === 'string' ? assetPrefix : undefined,
+              ...(typeof assetPrefix === 'string' ? { assetPrefix } : {}),
               inlineScripts: true,
               inlineStyles: true,
               legalComments: 'inline',
@@ -505,7 +507,7 @@ export const mcpAppsPlugin = (
           }
         };
         buildShell = () => {
-          if (shellBuild) return shellBuild;
+          if (shellBuild !== undefined) return shellBuild;
           if (!shellDirty) return Promise.resolve();
           shellDirty = false;
           shellBuild = compileShell()
@@ -525,8 +527,12 @@ export const mcpAppsPlugin = (
 
     api.modifyRsbuildConfig(config => {
       const entries =
-        config.environments?.client?.source?.entry ?? config.source?.entry;
-      if (entries && definition && options.entryAutoConnect !== false) {
+        config.environments?.['client']?.source?.entry ?? config.source?.entry;
+      if (
+        entries !== undefined &&
+        Boolean(definition) &&
+        options.entryAutoConnect !== false
+      ) {
         const selected = new Set(
           Object.values(definition.views).flatMap(view =>
             typeof view !== 'string' && 'entry' in view ? [view.entry] : [],
@@ -534,7 +540,7 @@ export const mcpAppsPlugin = (
         );
         for (const name of selected) {
           const entry = entries[name];
-          if (!entry) continue;
+          if (entry === undefined || !Boolean(entry)) continue;
           const bootstrap = packageFile('app-entry.mjs');
           if (typeof entry === 'string') entries[name] = [bootstrap, entry];
           else if (Array.isArray(entry))
@@ -556,7 +562,7 @@ export const mcpAppsPlugin = (
         }
       }
       const lazy = config.dev?.lazyCompilation;
-      if (!lazy) return config;
+      if (!Boolean(lazy)) return config;
       const current = typeof lazy === 'object' ? lazy : {};
       const test = current.test;
       const internal = api.getAppContext().internalDirectory;
@@ -568,7 +574,8 @@ export const mcpAppsPlugin = (
           test(module) {
             const resource = (module as { resource?: string }).resource;
             if (
-              resource &&
+              resource !== undefined &&
+              resource !== '' &&
               eager.some(directory => resource.startsWith(directory))
             )
               return false;
@@ -585,13 +592,13 @@ export const mcpAppsPlugin = (
 
     api.onAfterCreateCompiler(({ compiler, environments }) => {
       api.onBeforeRestart(async () => {
-        if (closeInlineWatch) {
+        if (closeInlineWatch !== undefined) {
           const stop = closeInlineWatch;
           closeInlineWatch = undefined;
           await stop();
         }
         await new Promise<void>((resolve, reject) =>
-          compiler.close(error => (error ? reject(error) : resolve())),
+          compiler.close(error => (Boolean(error) ? reject(error) : resolve())),
         );
       });
       const compilers =
@@ -599,7 +606,10 @@ export const mcpAppsPlugin = (
       for (const child of compilers) {
         if (attachedCompilers.has(child)) continue;
         const environment = environments[child.name ?? 'client'];
-        if (!environment || environment.config.output.target !== 'web')
+        if (
+          environment === undefined ||
+          environment.config.output.target !== 'web'
+        )
           continue;
         attachedCompilers.add(child);
         child.hooks.invalid.tap('modern-mcp-card-invalidate', () => {
@@ -620,7 +630,7 @@ export const mcpAppsPlugin = (
             },
             () => {
               for (const [filename, contents] of shellAssets) {
-                if (!compilation.getAsset(filename))
+                if (compilation.getAsset(filename) === undefined)
                   compilation.emitAsset(
                     filename,
                     new child.webpack.sources.RawSource(contents),
@@ -632,7 +642,7 @@ export const mcpAppsPlugin = (
         child.hooks.afterEmit.tapPromise(
           'modern-mcp-ui-manifest',
           async compilation => {
-            if (compilation.errors.length) return;
+            if (Boolean(compilation.errors.length)) return;
             const ctx = api.getAppContext();
             const development = ['dev', 'start'].includes(ctx.command);
             const useInline = shouldInline(options.inline, ctx.command);
@@ -675,7 +685,8 @@ export const mcpAppsPlugin = (
             for (const name of localEntries) {
               const htmlPath = environment.htmlPaths[name];
               const html = htmlPath && compilation.getAsset(htmlPath);
-              if (!html) throw new Error(`Missing MCP HTML output: ${name}`);
+              if (html === undefined || html === '')
+                throw new Error(`Missing MCP HTML output: ${name}`);
               await writeArtifact(
                 path.join(output, 'ui', `${name}.html`),
                 html.source.source(),

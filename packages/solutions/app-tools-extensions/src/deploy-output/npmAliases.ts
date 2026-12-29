@@ -10,6 +10,17 @@ type PackageJson = {
   [key: string]: unknown;
 };
 
+function hasPackageIdentity(
+  pkg: PackageJson,
+): pkg is PackageJson & { name: string; version: string } {
+  return (
+    typeof pkg.name === 'string' &&
+    pkg.name !== '' &&
+    typeof pkg.version === 'string' &&
+    pkg.version !== ''
+  );
+}
+
 type PackageRecord = {
   directory: string;
   packageJson: PackageJson;
@@ -63,7 +74,7 @@ function aliasesFromPackageJson(
       packageJson[dependencyKey] ?? {},
     )) {
       const alias = parseNpmAlias(aliasName, specifier);
-      if (alias) {
+      if (alias !== undefined) {
         aliases.push(alias);
       }
     }
@@ -94,7 +105,7 @@ async function catalogAliasesFromInstalledPackages(
         }
         throw error;
       }
-      if (!installedPackage.name || !installedPackage.version) {
+      if (!hasPackageIdentity(installedPackage)) {
         throw new Error(
           `Installed catalog package ${aliasName} has no identity`,
         );
@@ -122,7 +133,7 @@ async function installedAliasesByOwner(
   const visited = new Set<string>();
   const rootFile = await fs.realpath(path.join(appDirectory, 'package.json'));
   const pending = [rootFile];
-  while (pending.length) {
+  while (Boolean(pending.length)) {
     const file = await fs.realpath(pending.pop()!);
     if (visited.has(file)) continue;
     visited.add(file);
@@ -149,7 +160,7 @@ async function installedAliasesByOwner(
             directory = parent;
             continue;
           }
-          if (!target.name || !target.version) {
+          if (!hasPackageIdentity(target)) {
             throw new Error(`Installed package ${name} has no identity`);
           }
           pending.push(packageFile);
@@ -173,7 +184,10 @@ async function installedAliasesByOwner(
           .map(item => `${item.aliasName}=${aliasSpecifier(item)}`)
           .sort()
           .join('\n');
-      if (existing && normalized(existing) !== normalized(aliases)) {
+      if (
+        existing !== undefined &&
+        normalized(existing) !== normalized(aliases)
+      ) {
         throw new Error(
           `Cannot preserve npm aliases for ${identity}: installed contexts resolve different dependency identities`,
         );
@@ -194,7 +208,7 @@ async function collectPackageRecords(
     const packageJsonPath = path.join(directory, 'package.json');
     try {
       const packageJson = await readPackageJson(packageJsonPath);
-      if (packageJson.name && packageJson.version) {
+      if (hasPackageIdentity(packageJson)) {
         records.push({ directory, packageJson });
       }
     } catch (error) {
@@ -293,7 +307,10 @@ async function resolveAliasTarget(
       const packageJson = await readPackageJson(
         path.join(candidate, 'package.json'),
       );
-      if (packageJson.name !== alias.targetName || !packageJson.version) {
+      if (
+        packageJson.name !== alias.targetName ||
+        !hasPackageIdentity(packageJson)
+      ) {
         throw new Error(
           `npm alias ${alias.aliasName} resolved ${candidate} to unexpected package ${String(packageJson.name)}`,
         );
@@ -364,7 +381,7 @@ export async function readPackageIdentity(
       const packageJson = await readPackageJson(
         path.join(directory, 'package.json'),
       );
-      if (packageJson.name && packageJson.version) {
+      if (hasPackageIdentity(packageJson)) {
         return { name: packageJson.name, version: packageJson.version };
       }
     } catch (error) {
@@ -420,7 +437,7 @@ export async function preserveNpmAliases({
       alias,
       outputDirectory,
     );
-    if (!target) {
+    if (target === undefined) {
       if (implicitAliases.includes(alias)) {
         throw new Error(
           `Cannot preserve implicit npm alias ${alias.aliasName}: emitted target ${alias.targetName}@${alias.targetVersion} is missing`,
@@ -447,7 +464,7 @@ export async function preserveNpmAliases({
         alias,
         outputDirectory,
       );
-      if (!target) {
+      if (target === undefined) {
         // ndepe emits only runtime-traced packages. A package manifest can
         // still declare type-only or otherwise unused aliases whose targets
         // correctly are not part of this deployment output.

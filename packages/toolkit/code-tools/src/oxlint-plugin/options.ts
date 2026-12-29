@@ -78,10 +78,13 @@ export const getCommonRuleOption = (
   }
 
   return {
-    allowElements: asStringArray(options.allowElements, defaults.allowElements),
+    allowElements: asStringArray(
+      options['allowElements'],
+      defaults.allowElements,
+    ),
     ignoreCommentPattern:
-      typeof options.ignoreCommentPattern === 'string'
-        ? options.ignoreCommentPattern
+      typeof options['ignoreCommentPattern'] === 'string'
+        ? options['ignoreCommentPattern']
         : defaults.ignoreCommentPattern,
   };
 };
@@ -96,7 +99,7 @@ export const getAttributeRuleOption = (
   return {
     ...commonOptions,
     visibleAttributes: isRecord(options)
-      ? asStringArray(options.visibleAttributes, defaults.visibleAttributes)
+      ? asStringArray(options['visibleAttributes'], defaults.visibleAttributes)
       : defaults.visibleAttributes,
   };
 };
@@ -112,7 +115,7 @@ export const getSplitTranslationKeyRuleOption = (
 
   return {
     translationFunctions: asStringArray(
-      options.translationFunctions,
+      options['translationFunctions'],
       defaults.translationFunctions,
     ),
   };

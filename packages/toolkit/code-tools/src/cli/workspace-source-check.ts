@@ -140,7 +140,7 @@ const visitLocaleKeys = (
   visitor: (key: string, value: unknown, pathParts: readonly string[]) => void,
   pathParts: readonly string[] = [],
 ): void => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return;
   }
 
@@ -167,7 +167,7 @@ const checkPluralResources = (
     }
 
     const suffixMatch = key.match(pluralSuffixPattern);
-    if (!suffixMatch) {
+    if (suffixMatch === null) {
       throw new SourceViolation(
         `${relative} key ${pathParts.join('.')} contains {{count}} but is not plural-suffixed.`,
       );
@@ -366,7 +366,7 @@ const readWorkspaceCheckOptions = (
   const modernjs = JSON.parse(readText(manifestPath)).modernjs;
   const config =
     isRecord(modernjs) && Object.hasOwn(modernjs, 'i18nCheck')
-      ? modernjs.i18nCheck
+      ? modernjs['i18nCheck']
       : {};
   const invalid = (field: string, expected: string) =>
     new Error(
@@ -387,7 +387,7 @@ const readWorkspaceCheckOptions = (
   }
   // Omitted roots mean the conventional ones this workspace actually has.
   const sourceRoots = Object.hasOwn(config, 'sourceRoots')
-    ? config.sourceRoots
+    ? config['sourceRoots']
     : DEFAULT_SOURCE_ROOTS.filter(entry => isWorkspaceDirectory(root, entry));
   if (
     !isStringArray(sourceRoots) ||
@@ -399,13 +399,19 @@ const readWorkspaceCheckOptions = (
       `a non-empty array of existing workspace-relative directories (default: whichever of ${DEFAULT_SOURCE_ROOTS.join(', ')} exist)`,
     );
   }
-  return { cwd: root, sourceRoots, locales, pluralCategories };
+  return {
+    cwd: root,
+    sourceRoots,
+    ...(locales === undefined ? {} : { locales }),
+    ...(pluralCategories === undefined ? {} : { pluralCategories }),
+  };
 };
 
 export const runWorkspaceSourceCheckCli = (
   args: readonly string[] = process.argv.slice(2),
 ): number => {
-  let workspaceRoot = process.env.ULTRAMODERN_WORKSPACE_ROOT ?? process.cwd();
+  let workspaceRoot =
+    process.env['ULTRAMODERN_WORKSPACE_ROOT'] ?? process.cwd();
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === '--help' || argument === '-h') {
@@ -413,7 +419,12 @@ export const runWorkspaceSourceCheckCli = (
       return 0;
     }
     const value = args[index + 1];
-    if (argument !== '--workspace-root' || !value || value.startsWith('--')) {
+    if (
+      argument !== '--workspace-root' ||
+      value === undefined ||
+      value === '' ||
+      value.startsWith('--')
+    ) {
       console.error(`Invalid argument: ${argument ?? ''}. Use --help.`);
       return 2;
     }

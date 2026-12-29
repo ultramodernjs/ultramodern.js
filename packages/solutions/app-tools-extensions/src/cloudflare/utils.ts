@@ -23,9 +23,9 @@ export const normalizeRelativePath = (
   const isRootDestination = normalized === '.';
 
   if (
-    !normalized ||
+    !Boolean(normalized) ||
     path.isAbsolute(normalized) ||
-    (!options.allowRoot && isRootDestination) ||
+    (options.allowRoot !== true && isRootDestination) ||
     segments.includes('..')
   ) {
     throw new Error(`${label} must be a relative path inside the ${scope}.`);

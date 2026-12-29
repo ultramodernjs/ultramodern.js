@@ -56,7 +56,7 @@ export class CssExtractRuntimePlugin {
         }
 
         const source = runtimeModule.source;
-        if (!source) {
+        if (source == null) {
           return;
         }
 

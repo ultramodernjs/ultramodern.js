@@ -185,38 +185,40 @@ interface ReferenceTopology {
 function configuredApps(
   root: string,
   supplied?: readonly MicroVerticalConfiguredApp[],
-): readonly MicroVerticalConfiguredApp[] {
-  const topology: ReferenceTopology | undefined = supplied
-    ? undefined
-    : JSON.parse(
-        fs.readFileSync(
-          path.join(root, 'topology/reference-topology.json'),
-          'utf8',
-        ),
-      );
+): ReadonlyMap<string, MicroVerticalConfiguredApp> {
+  const topology: ReferenceTopology | undefined =
+    supplied != null
+      ? undefined
+      : JSON.parse(
+          fs.readFileSync(
+            path.join(root, 'topology/reference-topology.json'),
+            'utf8',
+          ),
+        );
   if (
-    topology &&
-    (!topology.shell ||
+    topology != null &&
+    (topology.shell == null ||
       !Array.isArray(topology.verticals) ||
       (topology.shells !== undefined && !Array.isArray(topology.shells)))
   )
     throw new Error(
       'topology/reference-topology.json: shell and verticals must be present',
     );
-  const entries = topology?.shell
-    ? [
-        topology.shell,
-        ...(topology.shells ?? []),
-        ...(topology.verticals ?? []),
-      ]
-    : undefined;
+  const entries =
+    topology?.shell != null
+      ? [
+          topology.shell,
+          ...(topology.shells ?? []),
+          ...(topology.verticals ?? []),
+        ]
+      : undefined;
   const source: readonly MicroVerticalConfiguredApp[] | undefined =
     supplied ??
     entries?.map(entry => {
       if (
-        !entry ||
+        entry == null ||
         typeof entry.path !== 'string' ||
-        !entry.path ||
+        entry.path === '' ||
         path.isAbsolute(entry.path) ||
         entry.path.split(/[\\/]/u).includes('..')
       )
@@ -227,7 +229,7 @@ function configuredApps(
       const manifest = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
       if (
         typeof manifest.name !== 'string' ||
-        !manifest.name ||
+        manifest.name === '' ||
         (entry.package !== undefined && entry.package !== manifest.name)
       )
         throw new Error(
@@ -240,34 +242,45 @@ function configuredApps(
           /^\/([a-z0-9]+(?:-[a-z0-9]+)*)\/readiness$/u,
         )?.[1];
       return {
-        id: entry.id,
+        ...(entry.id === undefined ? {} : { id: entry.id }),
         kind: entry.kind as string,
         path: entry.path,
         package: manifest.name,
-        surfaceProfile: entry.surfaceProfile,
-        deliveryUnitKind: entry.deliveryUnitKind,
+        ...(entry.surfaceProfile === undefined
+          ? {}
+          : { surfaceProfile: entry.surfaceProfile }),
+        ...(entry.deliveryUnitKind === undefined
+          ? {}
+          : { deliveryUnitKind: entry.deliveryUnitKind }),
         ...(api === undefined
           ? {}
           : {
               api: {
-                stem,
-                prefix: api.bff?.prefix,
-                protocol: api.protocol,
+                ...(stem === undefined ? {} : { stem }),
+                ...(api.bff?.prefix === undefined
+                  ? {}
+                  : { prefix: api.bff.prefix }),
+                ...(api.protocol === undefined
+                  ? {}
+                  : { protocol: api.protocol }),
               },
             }),
       };
     });
-  if (!Array.isArray(source))
+  if (
+    source === undefined ||
+    (supplied !== undefined && !Array.isArray(supplied))
+  )
     throw new Error(
       'topology/reference-topology.json: shell and verticals must describe apps',
     );
-  const paths = new Set<string>();
+  const byPath = new Map<string, MicroVerticalConfiguredApp>();
   for (const app of source) {
     if (
-      !app ||
+      app == null ||
       typeof app !== 'object' ||
       typeof app.path !== 'string' ||
-      !app.path ||
+      app.path === '' ||
       path.isAbsolute(app.path) ||
       app.path.split(/[\\/]/u).includes('..')
     )
@@ -275,11 +288,11 @@ function configuredApps(
         'topology/reference-topology.json: each app must have a relative workspace path',
       );
     const key = normalize(app.path);
-    if (paths.has(key))
+    if (byPath.has(key))
       throw new Error(
         `topology/reference-topology.json: duplicate app path ${key}`,
       );
-    paths.add(key);
+    byPath.set(key, app);
     for (const name of [
       'id',
       'kind',
@@ -306,7 +319,11 @@ function configuredApps(
         throw new Error(`${key}: invalid ${field}`);
     }
     if (app.api !== undefined) {
-      if (!app.api || typeof app.api !== 'object' || Array.isArray(app.api))
+      if (
+        app.api == null ||
+        typeof app.api !== 'object' ||
+        Array.isArray(app.api)
+      )
         throw new Error(`${key}: api must be an object`);
       if (
         app.api.protocol !== undefined &&
@@ -329,7 +346,7 @@ function configuredApps(
         const value = app.api[field];
         if (
           value !== undefined &&
-          (!value ||
+          (value == null ||
             typeof value !== 'object' ||
             Array.isArray(value) ||
             Object.values(value).some(entry => typeof entry !== 'string'))
@@ -338,7 +355,7 @@ function configuredApps(
       }
     }
   }
-  return source;
+  return byPath;
 }
 
 function check(
@@ -353,7 +370,7 @@ function check(
   const exists = (file: string) => fs.existsSync(absolute(file));
   const read = (file: string) => fs.readFileSync(absolute(file), 'utf8');
   const assert = (value: unknown, message: string) => {
-    if (!value) diagnostics.push(message);
+    if (!Boolean(value)) diagnostics.push(message);
   };
   const noPath = (file: string, reason: string) =>
     assert(!exists(file), `${file}: ${reason}`);
@@ -365,14 +382,13 @@ function check(
     }
   };
   try {
-    const apps = configuredApps(root, options.configuredApps);
+    const byPath = configuredApps(root, options.configuredApps);
     const workspace = fs.realpathSync(root);
     /** Workspace-relative path of a real file, so symlinked spellings agree. */
     const realRelative = (file: string) =>
       normalize(path.relative(workspace, fs.realpathSync(absolute(file))));
     const inside = (directory: string, real: string) =>
       real.startsWith(`${directory}${path.sep}`);
-    const byPath = new Map(apps.map(app => [normalize(app.path), app]));
     const directories = (base: string) =>
       exists(base)
         ? fs
@@ -513,7 +529,7 @@ function check(
       let graph: ModuleGraph | undefined;
       for (const { file: current, depth } of queue) {
         const ast = parseFile(current);
-        if (!ast) continue;
+        if (ast == null) continue;
         const sources: string[] = [];
         let callsRequire = false;
         for (const statement of ast.program.body)
@@ -524,7 +540,7 @@ function check(
             ((t.isExportNamedDeclaration(statement) ||
               t.isExportAllDeclaration(statement)) &&
               statement.exportKind !== 'type' &&
-              statement.source)
+              statement.source != null)
           )
             sources.push(statement.source!.value);
         t.traverseFast(ast, node => {
@@ -632,6 +648,7 @@ function check(
           node.arguments.length !== 1
         )
           return false;
+        if (node.arguments[0] === undefined) return false;
         const values = graph.evaluate(module, node.arguments[0]);
         return values.length > 0 && values.every(isIdentity);
       };
@@ -696,7 +713,10 @@ function check(
             if (++visits > MAX_API_VISITS) return false;
             if (t.isIdentifier(node) || t.isMemberExpression(node)) {
               const receiver = apiBinding(module, node);
-              if (!receiver || !builtApi(receiver.module, receiver.expression))
+              if (
+                receiver == null ||
+                !builtApi(receiver.module, receiver.expression)
+              )
                 return false;
               break;
             }
@@ -729,7 +749,8 @@ function check(
             const method = node.callee.property.name;
             const count = node.arguments.length;
             const [first] = node.arguments;
-            if (method === 'addHttpApi' && count === 1) children.push(first);
+            if (method === 'addHttpApi' && count === 1 && first !== undefined)
+              children.push(first);
             else if (
               !(
                 (method === 'add' && count > 0) ||
@@ -763,7 +784,7 @@ function check(
       };
       if (!rpc && ownExport?.kind === 'declaration') {
         const root = normalizedApi(ownExport);
-        if (root && collectApi(root)) own(root);
+        if (root != null && collectApi(root)) own(root);
         else ownedApis.clear();
       }
       /**
@@ -781,7 +802,7 @@ function check(
           if (
             !t.isVariableDeclarator(node) ||
             !t.isIdentifier(node.id) ||
-            !node.init
+            node.init == null
           )
             return;
           let initializer = unwrapExpression(node.init, true);
@@ -813,7 +834,7 @@ function check(
         return valid;
       };
       const ownedBy = (module: SourceModule, argument: t.Node | undefined) => {
-        if (!argument) return false;
+        if (argument == null) return false;
         if (rpc) {
           const binding = graphBinding(graph, module, argument);
           return (
@@ -826,7 +847,8 @@ function check(
         const binding = apiBinding(module, argument);
         return (
           binding !== undefined &&
-          !!ownedApis.get(binding.module.path)?.has(binding.expression) &&
+          ownedApis.get(binding.module.path)?.has(binding.expression) ===
+            true &&
           immutablePipeAliases(module, binding)
         );
       };
@@ -864,7 +886,7 @@ function check(
           if (t.isVariableDeclaration(declaration, { kind: 'const' }))
             for (const binding of declaration.declarations)
               if (
-                binding.init &&
+                binding.init != null &&
                 t.isIdentifier(binding.id) &&
                 graph.resolveReference(module, binding.id)?.kind ===
                   'declaration'
@@ -897,25 +919,26 @@ function check(
             !t.isFunctionExpression(body) ||
             !body.generator ||
             body.async ||
-            body.params.length
+            body.params.length > 0
           )
             return;
           const [acquire, result, ...rest] = body.body.body;
           if (
-            rest.length ||
+            rest.length > 0 ||
             !t.isVariableDeclaration(acquire, { kind: 'const' }) ||
             acquire.declarations.length !== 1 ||
             !t.isReturnStatement(result)
           )
             return;
           const declaration = acquire.declarations[0];
+          if (declaration === undefined) return;
           const injected = declaration.init;
           const returned = result.argument;
           if (
             !t.isIdentifier(declaration.id) ||
             !t.isYieldExpression(injected) ||
             !injected.delegate ||
-            !injected.argument ||
+            injected.argument == null ||
             !nativeMethod(
               module,
               injected.argument,
@@ -1034,12 +1057,13 @@ function check(
     ) => {
       if (!exists(file)) return;
       const ast = parseFile(file);
-      if (!ast) return;
+      if (ast == null) return;
       // Source-shape rules (`patterns`, `defaultExport`) stay on this file;
       // only imports and calls may be satisfied by a composed module.
-      const shapeFiles = composedAppPath
-        ? composedModules(file, composedAppPath)
-        : [file];
+      const shapeFiles =
+        composedAppPath != null
+          ? composedModules(file, composedAppPath)
+          : [file];
       const body = shapeFiles.flatMap(
         shapeFile => parseFile(shapeFile)?.program.body ?? [],
       );
@@ -1091,14 +1115,14 @@ function check(
       };
       for (const shapeFile of shapeFiles) {
         const shapeAst = parseFile(shapeFile);
-        if (shapeAst) t.traverseFast(shapeAst, collectCalls);
+        if (shapeAst != null) t.traverseFast(shapeAst, collectCalls);
       }
       for (const call of calls)
         assert(found.has(call), `${file}: must call ${call}(...)`);
       const source = read(file).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/gu, '');
       for (const [pattern, reason] of patterns)
         assert(pattern.test(source), `${file}: ${reason}`);
-      if (defaultExport)
+      if (defaultExport != null)
         assert(
           body.some(
             item =>
@@ -1178,7 +1202,7 @@ function check(
         if (/\/api\//u.test(file) && /\.[cm]?[jt]sx?$/u.test(file)) {
           const ast = parseFile(file);
           let unconstrained = false;
-          if (ast)
+          if (ast != null)
             t.traverseFast(ast, node => {
               unconstrained ||= runtimeSchemaMember(node) !== undefined;
             });
@@ -1193,17 +1217,18 @@ function check(
             source,
             createEffectApiImportResolver(absolute(file)),
           );
-          if (violation) diagnostics.push(`${file}: ${violation}`);
+          if (violation != null) diagnostics.push(`${file}: ${violation}`);
         }
       });
     for (const appPath of appDirectories)
       guarded(appPath, () => {
         const app = byPath.get(appPath);
-        const emits = app
-          ? apiApp(app) || (app.kind !== 'vertical' && app.api !== undefined)
-          : appPath.startsWith('verticals/') ||
-            exists(`${appPath}/api/index.ts`) ||
-            exists(`${appPath}/shared/api.ts`);
+        const emits =
+          app != null
+            ? apiApp(app) || (app.kind !== 'vertical' && app.api !== undefined)
+            : appPath.startsWith('verticals/') ||
+              exists(`${appPath}/api/index.ts`) ||
+              exists(`${appPath}/shared/api.ts`);
         if (!emits) {
           if (app?.kind === 'vertical') {
             assert(
@@ -1298,7 +1323,9 @@ function check(
           const apiPrefix = app?.api?.prefix ?? `/${stem}-api`;
           const basePath = `${apiPrefix}/${stem}`;
           const expectation: MicroVerticalApiBaselineExpectation = {
-            operationPaths: app?.api?.operationPaths,
+            ...(app?.api?.operationPaths === undefined
+              ? {}
+              : { operationPaths: app.api.operationPaths }),
             additionalPaths: app?.api?.additionalPaths ?? {},
             apiPrefix,
             basePath,
@@ -1313,9 +1340,9 @@ function check(
             absolute(contract),
             expectation,
           );
-          if (violation) diagnostics.push(`${contract}: ${violation}`);
+          if (violation != null) diagnostics.push(`${contract}: ${violation}`);
         }
-        if (client) {
+        if (client != null) {
           const relativeContract = path.posix.relative(
             path.posix.dirname(client),
             contract,
@@ -1323,7 +1350,7 @@ function check(
           const constructions = exists(contract)
             ? foreignClientConstructions(client, appPath, contract, stem, rpc)
             : undefined;
-          if (!constructions?.native)
+          if (constructions?.native !== true)
             moduleShape(
               client,
               [
@@ -1346,7 +1373,8 @@ function check(
               undefined,
               appPath,
             );
-          if (constructions) diagnostics.push(...constructions.diagnostics);
+          if (constructions != null)
+            diagnostics.push(...constructions.diagnostics);
         }
         moduleShape(
           `${appPath}/api/effect-api.ts`,
@@ -1397,7 +1425,7 @@ function check(
         );
       });
     const sourceRules = options.sourceRules ?? [];
-    for (const file of sourceRules.length ? sourceFiles : [])
+    for (const file of sourceRules.length > 0 ? sourceFiles : [])
       if (/\.[cm]?[jt]sx?$/u.test(file))
         guarded(file, () => {
           // A fresh graph per file keeps memory bounded by one file's closure.
@@ -1448,7 +1476,7 @@ function check(
       const targets = (exported: unknown): string[] =>
         typeof exported === 'string'
           ? [exported]
-          : exported && typeof exported === 'object'
+          : exported != null && typeof exported === 'object'
             ? Object.values(exported).flatMap(targets)
             : [];
       const filesUnder = (
@@ -1506,7 +1534,7 @@ function check(
             shellPath,
             `./${path.posix.relative(shellPath, candidate)}`,
           );
-          if (!file) {
+          if (file == null) {
             invalidExport();
             continue;
           }
@@ -1532,7 +1560,7 @@ function check(
         resolveRelative(from, specifier) ?? ownerClients.get(specifier);
       const returnExpressions = (node: t.Node): t.Node[] => {
         if (t.isReturnStatement(node))
-          return node.argument ? [node.argument] : [];
+          return node.argument != null ? [node.argument] : [];
         if (t.isFunction(node)) return [];
         return (t.VISITOR_KEYS[node.type] ?? []).flatMap(key => {
           const value: unknown = Reflect.get(node, key);
@@ -1566,7 +1594,7 @@ function check(
       ): boolean => {
         if (value.kind === 'external') {
           const source = resolveSource(workspacePath(from), value.specifier);
-          if (!source) return foreignSpecifier(value.specifier);
+          if (source == null) return foreignSpecifier(value.specifier);
           return value.name === '*'
             ? inspect(source)
             : exportedValue(source, value.name);
@@ -1580,7 +1608,7 @@ function check(
         ) {
           const specifier = value.node.source.value;
           const source = resolveSource(workspacePath(value.module), specifier);
-          return source ? inspect(source) : foreignSpecifier(specifier);
+          return source != null ? inspect(source) : foreignSpecifier(specifier);
         }
         if (value.kind !== 'node' || seenValues.has(value.node)) return false;
         seenValues.add(value.node);
@@ -1597,9 +1625,10 @@ function check(
             )
         ) {
           const [argument] = node.arguments;
-          const binding = argument
-            ? graphBinding(graph, module, argument)
-            : undefined;
+          const binding =
+            argument != null
+              ? graphBinding(graph, module, argument)
+              : undefined;
           if (
             module.boundary !== owner ||
             binding?.kind !== 'declaration' ||
@@ -1630,11 +1659,11 @@ function check(
               return [];
             if (t.isExportAllDeclaration(statement)) {
               const target = resolveSource(source, statement.source.value);
-              return target
+              return target != null
                 ? names(target, visited).filter(name => name !== 'default')
                 : [];
             }
-            return statement.declaration
+            return statement.declaration != null
               ? Object.keys(t.getOuterBindingIdentifiers(statement.declaration))
               : statement.specifiers.flatMap(specifier =>
                   t.isExportSpecifier(specifier) &&
@@ -1673,15 +1702,15 @@ function check(
           const specifier = statement.specifiers.find(
             item => exportName(item.exported) === name,
           );
-          if (!specifier) continue;
+          if (specifier == null) continue;
           if (t.isExportSpecifier(specifier) && specifier.exportKind === 'type')
             return false;
-          if (!statement.source)
+          if (statement.source == null)
             return t.isExportSpecifier(specifier)
               ? evaluates(module, specifier.local)
               : false;
           const target = resolveSource(source, statement.source.value);
-          if (!target) return foreignSpecifier(statement.source.value);
+          if (target == null) return foreignSpecifier(statement.source.value);
           if (t.isExportNamespaceSpecifier(specifier)) return inspect(target);
           if (t.isExportSpecifier(specifier))
             return exportedValue(target, exportName(specifier.local));
@@ -1694,7 +1723,7 @@ function check(
             return false;
           const target = resolveSource(source, statement.source.value);
           return (
-            !!target &&
+            target !== undefined &&
             names(target).includes(name) &&
             exportedValue(target, name)
           );
@@ -1707,16 +1736,18 @@ function check(
     // Public client entry points by specifier, so a Shell re-export of
     // another owner's `<package>/api/client` is followed into that owner.
     const ownerClients = new Map<string, string>();
-    for (const app of apps)
+    for (const app of byPath.values())
       if (exists(`${app.path}/package.json`)) {
         const manifest = JSON.parse(read(`${app.path}/package.json`));
         for (const key of ['./api/client', './api/rpc-client'] as const) {
           const file = clientExportFile(app.path, manifest.exports?.[key]);
-          if (file) ownerClients.set(`${manifest.name}${key.slice(1)}`, file);
+          if (file != null)
+            ownerClients.set(`${manifest.name}${key.slice(1)}`, file);
         }
       }
-    for (const shell of apps.filter(app => app.kind === 'shell'))
-      guarded(shell.path, () => checkShellExports(normalize(shell.path)));
+    for (const [appPath, app] of byPath)
+      if (app.kind === 'shell')
+        guarded(app.path, () => checkShellExports(appPath));
     if (exists('topology/reference-topology.json'))
       guarded('topology/reference-topology.json', () => {
         for (const vertical of JSON.parse(
@@ -1734,7 +1765,7 @@ function check(
             );
           }
           assert(
-            !vertical.api?.effect,
+            !Boolean(vertical.api?.effect),
             `${vertical.id}: topology must describe API directly, not api.effect`,
           );
         }

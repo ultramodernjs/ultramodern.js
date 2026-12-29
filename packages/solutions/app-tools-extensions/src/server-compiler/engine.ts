@@ -84,7 +84,7 @@ const groupSources = (appDirectory: string, files: Iterable<string>) => {
   for (const file of files) {
     const output = emittedName(file);
     const existing = outputs.get(output);
-    if (existing) {
+    if (existing !== undefined && existing !== '') {
       throw new Error(
         `"${existing}" and "${file}" both compile to "${toPosix(path.relative(appDirectory, output))}". Rename one of them.`,
       );
@@ -154,12 +154,20 @@ const classifyImport = async (
   data: Rspack.ExternalItemFunctionData,
 ): Promise<ImportTarget & { resolve?: Resolve }> => {
   const { request, context, contextInfo, getResolve } = data;
-  if (!request || !context || !contextInfo?.issuer || !getResolve) {
+  if (
+    request === undefined ||
+    request === '' ||
+    context === undefined ||
+    context === '' ||
+    contextInfo?.issuer === undefined ||
+    contextInfo.issuer === '' ||
+    getResolve === undefined
+  ) {
     return { kind: 'entry' };
   }
   const resolve = getResolve() as Resolve;
   const resolved = await resolve(context, request).catch(() => '');
-  if (!resolved) {
+  if (typeof resolved !== 'string' || resolved === '') {
     return { kind: 'unresolved', request, resolve };
   }
   // `path.relative` across Windows drives returns an absolute path.
@@ -242,7 +250,12 @@ const emitExternal =
         return /^[./]/u.test(target.request) ? undefined : target.request;
       case 'external': {
         const aliased = matchAlias(alias, target.request);
-        if (!aliased || !target.resolve || !data.context) {
+        if (
+          aliased === undefined ||
+          target.resolve === undefined ||
+          data.context === undefined ||
+          data.context === ''
+        ) {
           return target.request;
         }
         // An alias array falls back target by target; keep the package that
@@ -299,11 +312,14 @@ const isSourceDiagnosticsOnly = (
   if (code !== 1 && code !== 2) return false;
   // Native checker panics share exit code 2 with source diagnostics. Never
   // hide their stderr behind diagnostics already printed to stdout.
-  if (errorOutput.trim()) return false;
+  if (errorOutput.trim() !== '') return false;
   const text = output.replace(ANSI, '');
   if (GLOBAL_DIAGNOSTIC.test(text)) return false;
   const files = [...text.matchAll(LOCATED_DIAGNOSTIC)].map(match => match[1]);
-  return files.length > 0 && files.every(file => !/\.json$/u.test(file));
+  return (
+    files.length > 0 &&
+    files.every(file => file !== undefined && !/\.json$/u.test(file))
+  );
 };
 
 const nodeTargetOf = async (
@@ -315,8 +331,11 @@ const nodeTargetOf = async (
   const nodeEngine = appPackage?.engines?.node;
   const nodeRange =
     typeof nodeEngine === 'string' ? semver.validRange(nodeEngine) : null;
-  const nodeVersion = nodeRange ? semver.minVersion(nodeRange) : null;
-  return nodeVersion?.major
+  const nodeVersion =
+    nodeRange !== null && nodeRange !== ''
+      ? semver.minVersion(nodeRange)
+      : null;
+  return nodeVersion != null && nodeVersion.major !== 0
     ? `node${nodeVersion.major}.${nodeVersion.minor}`
     : undefined;
 };
@@ -337,7 +356,7 @@ export const compileServerSources = async (
   validateAbsolute(sourceDirs, 'source dir');
   validateAbsolute([distDir], 'dist dir');
   validateAbsolute(excludeFiles, 'excluded file');
-  if (!tsconfigPath) {
+  if (tsconfigPath === undefined || tsconfigPath === '') {
     return { rootFiles: [], emittedFiles: [] };
   }
   try {
@@ -353,7 +372,7 @@ export const compileServerSources = async (
       await compiler?.dispose?.();
     }
   } catch (error) {
-    if (options.throwErrorInsteadOfExit) {
+    if (options.throwErrorInsteadOfExit === true) {
       throw error;
     }
     logger.error(error);
@@ -401,7 +420,8 @@ const compileWithCompiler = async (
     });
   } finally {
     await fs.remove(scratch);
-    if (resolvedConfigPath) await fs.remove(resolvedConfigPath);
+    if (resolvedConfigPath !== undefined && resolvedConfigPath !== '')
+      await fs.remove(resolvedConfigPath);
   }
 };
 
@@ -460,7 +480,7 @@ const compileProgram = async ({
   ): Omit<RslibConfig, 'lib'> => ({
     source: {
       tsconfigPath: resolvedConfigPath,
-      ...(compilerOptions.experimentalDecorators
+      ...(compilerOptions.experimentalDecorators === true
         ? { decorators: { version: 'legacy' } }
         : {}),
     },
@@ -469,7 +489,7 @@ const compileProgram = async ({
       target: 'node',
       distPath: { root: distRoot },
       cleanDistPath: false,
-      sourceMap,
+      ...(sourceMap === undefined ? {} : { sourceMap }),
     },
     // Concurrent server compiles of one app would share the cache.
     performance: { buildCache: false, printFileSize: false },
@@ -477,7 +497,7 @@ const compileProgram = async ({
       rspack: rspackConfig => {
         // Keep Rslib's engine-based syntax transforms, but describe the Node
         // runtime with Rspack's native target, not its browser database.
-        if (nodeTarget) rspackConfig.target = nodeTarget;
+        if (nodeTarget !== undefined) rspackConfig.target = nodeTarget;
         rspack(rspackConfig);
       },
     },
@@ -621,13 +641,15 @@ const compileProgram = async ({
         }),
       );
       // TS-Go emits declarations for the whole program; one library runs it.
-      if (compilerOptions.declaration === true && compiler) {
-        libs[0].plugins = [
+      const firstLib = libs[0];
+      if (firstLib === undefined) throw new Error('No server library to emit.');
+      if (compilerOptions.declaration === true && compiler !== undefined) {
+        firstLib.plugins = [
           await compiler.declarationPlugin(declarationOptions),
         ];
       } else if (compilerOptions.declaration === true) {
-        libs[0].redirect = { dts: declarationOptions.redirect };
-        libs[0].dts = {
+        firstLib.redirect = { dts: declarationOptions.redirect };
+        firstLib.dts = {
           bundle: false,
           distPath: declarationOptions.distPath,
           tsgo: true,

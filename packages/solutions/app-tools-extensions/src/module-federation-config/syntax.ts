@@ -82,7 +82,7 @@ function locateExportedConfig(
       declaration.kind === 'const'
     ) {
       for (const binding of declaration.declarations) {
-        if (binding.id.type === 'Identifier' && binding.init) {
+        if (binding.id.type === 'Identifier' && binding.init != null) {
           constants.set(binding.id.name, binding.init);
           bindingStarts.set(binding.id.name, binding.id.start);
         }
@@ -92,7 +92,7 @@ function locateExportedConfig(
       defaults.push(statement.declaration);
     } else if (
       statement.type === 'ExportNamedDeclaration' &&
-      !statement.source &&
+      statement.source == null &&
       statement.exportKind !== 'type'
     ) {
       for (const specifier of statement.specifiers) {
@@ -113,7 +113,7 @@ function locateExportedConfig(
     node: ConfigNode | undefined,
     seen = new Set<string>(),
   ): ConfigNode | undefined => {
-    if (!node) return undefined;
+    if (node === undefined) return undefined;
     if (node.type === 'Identifier') {
       if (seen.has(node.name)) return undefined;
       seen.add(node.name);
@@ -152,7 +152,7 @@ function locateExportedConfig(
     if (!supported) return undefined;
     const argument = node.arguments[0];
     if (
-      !argument ||
+      argument === undefined ||
       argument.type === 'SpreadElement' ||
       argument.type === 'ArgumentPlaceholder'
     )
@@ -168,14 +168,15 @@ function locateExportedConfig(
   // A const object can still be mutated or passed to arbitrary code. Only
   // references followed along the exported config chain are statically safe.
   const hasOtherReference = (value: unknown): boolean => {
-    if (!value || typeof value !== 'object') return false;
+    if (value === null || typeof value !== 'object') return false;
     if (Array.isArray(value)) return value.some(hasOtherReference);
     const entry = value as Record<string, unknown>;
     if (
-      entry.type === 'Identifier' &&
-      typeof entry.name === 'string' &&
-      resolvedBindings.has(entry.name) &&
-      (typeof entry.start !== 'number' || !allowedReferences.has(entry.start))
+      entry['type'] === 'Identifier' &&
+      typeof entry['name'] === 'string' &&
+      resolvedBindings.has(entry['name']) &&
+      (typeof entry['start'] !== 'number' ||
+        !allowedReferences.has(entry['start']))
     )
       return true;
     return Object.entries(entry).some(
