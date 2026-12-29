@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1735,
-  "totalHunks": 6393,
-  "totalChangedLines": 134618,
+  "totalFiles": 1736,
+  "totalHunks": 6395,
+  "totalChangedLines": 134651,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -4524,6 +4524,11 @@
       "changedLines": 53
     },
     {
+      "file": "packages/server/core/src/plugins/render/utils.ts",
+      "hunks": 2,
+      "changedLines": 16
+    },
+    {
       "file": "packages/server/core/src/plugins/route.ts",
       "hunks": 4,
       "changedLines": 10
@@ -4575,8 +4580,8 @@
     },
     {
       "file": "packages/server/core/src/types/requestHandler.ts",
-      "hunks": 9,
-      "changedLines": 36
+      "hunks": 8,
+      "changedLines": 26
     },
     {
       "file": "packages/server/core/src/types/server.ts",
@@ -4745,8 +4750,8 @@
     },
     {
       "file": "packages/server/core/tests/plugins/render.test.ts",
-      "hunks": 6,
-      "changedLines": 244
+      "hunks": 7,
+      "changedLines": 271
     },
     {
       "file": "packages/server/core/tests/plugins/renderMatchedRoute.test.ts",
