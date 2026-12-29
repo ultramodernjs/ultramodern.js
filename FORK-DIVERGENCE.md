@@ -1140,6 +1140,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/server/core/tests/adapters/staticCache.test.ts","owner":"bleedingdev","reason":"2026-12-29: Exercise promise-only and callback-only memory filesystems through public route requests, including binary response bytes and ETag revalidation.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-data-loader/src/cli/createRequest.ts","owner":"bleedingdev","reason":"2026-12-29: Build loader URLs from real optional router parameters and a usable browser origin.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-data-loader/src/cli/data.ts","owner":"bleedingdev","reason":"2026-12-29: Distinguish empty deferred sections from available data and omit an unavailable remote error stack.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-data-loader/src/cli/generateClient.ts","owner":"bleedingdev","reason":"2026-12-29: Keep action generation conditional on a supplied action export.","dispositions":["inline-patch"]},
@@ -1254,7 +1255,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/toolkit/runtime-utils/src/browser/deferreds.ts","owner":"bleedingdev","reason":"2026-12-29: Narrow deferred errors and pending keys without changing response initialization.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/runtime-utils/src/browser/nestedRoutes.tsx","owner":"bleedingdev","reason":"2026-12-29: Check nested route handles, error boundaries, components and index flags before rendering.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/runtime-utils/src/merge.ts","owner":"bleedingdev","reason":"2026-12-29: Preserve i18n instances and empty-source behavior when merging runtime options.","dispositions":["inline-patch"]},
-    {"path":"packages/toolkit/runtime-utils/src/node/fileReader.ts","owner":"bleedingdev","reason":"2026-12-29: Read from Node and compiler filesystems through their shared callback contract and cache bytes.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/src/node/fileReader.ts","owner":"bleedingdev","reason":"2026-12-29: Read cached bytes through the active filesystem’s promise or callback API without changing its receiver.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/runtime-utils/src/node/loaderContext/createLoaderCtx.ts","owner":"bleedingdev","reason":"2026-12-29: Check the loader context default before returning it to the request owner.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/runtime-utils/src/node/serialize.ts","owner":"bleedingdev","reason":"2026-12-29: Escape each script-sensitive JSON character from its UTF-16 code unit without unchecked lookup.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/runtime-utils/src/node/storer/storage.ts","owner":"bleedingdev","reason":"2026-12-29: Await the complete batch of namespace deletions including asynchronous failures.","dispositions":["inline-patch"]},
@@ -4220,6 +4221,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/server/core/tests/adapters/staticCache.test.ts` | bleedingdev | 2026-12-29: Exercise promise-only and callback-only memory filesystems through public route requests, including binary response bytes and ETag revalidation. | `inline-patch` |
 | `packages/cli/plugin-data-loader/src/cli/createRequest.ts` | bleedingdev | 2026-12-29: Build loader URLs from real optional router parameters and a usable browser origin. | `inline-patch` |
 | `packages/cli/plugin-data-loader/src/cli/data.ts` | bleedingdev | 2026-12-29: Distinguish empty deferred sections from available data and omit an unavailable remote error stack. | `inline-patch` |
 | `packages/cli/plugin-data-loader/src/cli/generateClient.ts` | bleedingdev | 2026-12-29: Keep action generation conditional on a supplied action export. | `inline-patch` |
@@ -4334,7 +4336,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/toolkit/runtime-utils/src/browser/deferreds.ts` | bleedingdev | 2026-12-29: Narrow deferred errors and pending keys without changing response initialization. | `inline-patch` |
 | `packages/toolkit/runtime-utils/src/browser/nestedRoutes.tsx` | bleedingdev | 2026-12-29: Check nested route handles, error boundaries, components and index flags before rendering. | `inline-patch` |
 | `packages/toolkit/runtime-utils/src/merge.ts` | bleedingdev | 2026-12-29: Preserve i18n instances and empty-source behavior when merging runtime options. | `inline-patch` |
-| `packages/toolkit/runtime-utils/src/node/fileReader.ts` | bleedingdev | 2026-12-29: Read from Node and compiler filesystems through their shared callback contract and cache bytes. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/node/fileReader.ts` | bleedingdev | 2026-12-29: Read cached bytes through the active filesystem’s promise or callback API without changing its receiver. | `inline-patch` |
 | `packages/toolkit/runtime-utils/src/node/loaderContext/createLoaderCtx.ts` | bleedingdev | 2026-12-29: Check the loader context default before returning it to the request owner. | `inline-patch` |
 | `packages/toolkit/runtime-utils/src/node/serialize.ts` | bleedingdev | 2026-12-29: Escape each script-sensitive JSON character from its UTF-16 code unit without unchecked lookup. | `inline-patch` |
 | `packages/toolkit/runtime-utils/src/node/storer/storage.ts` | bleedingdev | 2026-12-29: Await the complete batch of namespace deletions including asynchronous failures. | `inline-patch` |

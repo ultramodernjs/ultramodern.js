@@ -4,16 +4,20 @@ import Fs from '@modern-js/utils/fs-extra';
 import { createMemoryStorage } from './storer';
 import type { Storage } from './storer/storage';
 
-interface ReadFileSystem {
+type ReadFileSystem = {
   stat(
     path: string,
     callback: (error?: Error | null, stats?: { isFile(): boolean }) => void,
   ): void;
-  readFile(
-    path: string,
-    callback: (error?: Error | null, data?: string | Buffer) => void,
-  ): void;
-}
+} & (
+  | { promises: { readFile(path: string): Promise<string | Buffer> } }
+  | {
+      readFile(
+        path: string,
+        callback: (error?: Error | null, data?: string | Buffer) => void,
+      ): void;
+    }
+);
 
 export class FileReader {
   private storage: Storage<Buffer | null>;
@@ -72,7 +76,10 @@ export class FileReader {
       });
 
       if (isExistFile === true) {
-        const data = await promisify(fs.readFile.bind(fs))(path);
+        const data =
+          'promises' in fs
+            ? await fs.promises.readFile(path)
+            : await promisify(fs.readFile.bind(fs))(path);
         if (data === undefined) {
           throw new Error(`Missing file content: ${path}`);
         }
