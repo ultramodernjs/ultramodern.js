@@ -36,11 +36,38 @@ function required(value) {
   return value;
 }
 
+/** @typedef {['close'] | ['unroute', unknown]} PageCleanup */
+
+/** @param {PageCleanup[]} cleanup */
+function pageCleanup(cleanup) {
+  return {
+    /** @param {unknown} options */
+    async unrouteAll(options) {
+      cleanup.push(['unroute', options]);
+    },
+    async close() {
+      cleanup.push(['close']);
+    },
+  };
+}
+
+/**
+ * @template T
+ * @param {T} page
+ */
+function fixtureBrowser(page) {
+  return {
+    async newPage() {
+      return page;
+    },
+  };
+}
+
 for (const inspectionFails of [false, true]) {
   test(`Worker composition failure diagnostics retain the original assertion and cleanup (inspectionFails=${inspectionFails})`, async t => {
     const original = new Error('Original SSR CSS assertion failure');
     const listeners = new Map();
-    /** @type {('close' | 'unroute' | ['close'] | ['unroute', unknown])[]} */
+    /** @type {PageCleanup[]} */
     const cleanup = [];
     /** @type {[string,string][]} */
     const logs = [];
@@ -134,15 +161,7 @@ for (const inspectionFails of [false, true]) {
           argument,
         });
       },
-      /**
-       * @param {unknown} options
-       */
-      async unrouteAll(options) {
-        cleanup.push(['unroute', options]);
-      },
-      async close() {
-        cleanup.push(['close']);
-      },
+      ...pageCleanup(cleanup),
     };
     const expected = {
       remote: 'remote-a',
@@ -152,11 +171,7 @@ for (const inspectionFails of [false, true]) {
     };
     await assert.rejects(
       verifyWorkerCompositionRoutes(
-        {
-          async newPage() {
-            return page;
-          },
-        },
+        fixtureBrowser(page),
         'http://127.0.0.1:9999',
         [{ path: '/en', expected: [expected] }],
         'host',
@@ -201,7 +216,7 @@ test('Worker fixture failures report the streamed remote markers and keep the or
   const original = new Error('Original remote b visibility timeout');
   /** @type {[string,string][]} */
   const logs = [];
-  /** @type {('close' | 'unroute' | ['close'] | ['unroute', unknown])[]} */
+  /** @type {PageCleanup[]} */
   const cleanup = [];
   t.mock.method(
     console,
@@ -243,23 +258,11 @@ test('Worker fixture failures report the streamed remote markers and keep the or
         getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
       });
     },
-    /**
-     * @param {unknown} options
-     */
-    async unrouteAll(options) {
-      cleanup.push(['unroute', options]);
-    },
-    async close() {
-      cleanup.push(['close']);
-    },
+    ...pageCleanup(cleanup),
   };
   await assert.rejects(
     verifyWorkerFixtureBrowser(
-      {
-        async newPage() {
-          return page;
-        },
-      },
+      fixtureBrowser(page),
       'http://127.0.0.1:9999/en',
       { failedRemote: 'a', hostAppId: 'host' },
     ),
@@ -407,11 +410,7 @@ for (const failurePhase of ['context', 'final errors']) {
     };
     await assert.rejects(
       verifyWorkerCompositionRoutes(
-        {
-          async newPage() {
-            return page;
-          },
-        },
+        fixtureBrowser(page),
         'http://127.0.0.1:9999',
         [{ path: '/en', context: canonical, expected: [expected] }],
         appId,
@@ -803,6 +802,22 @@ test('the fault Worker pass mode preserves the native Request and Response objec
   );
 });
 
+/**
+ * @param {Response} original
+ * @param {AbortSignal | null} [signal]
+ */
+function fetchFailure(original, signal = null) {
+  const handler = createWorkerFederationFaultHandler();
+  /** @type {Promise<unknown>[]} */
+  const jobs = [];
+  const pending = handler.fetch(
+    new Request('https://remote.invalid/_mf/widget', { signal }),
+    { TARGET: { fetch: async () => original } },
+    { waitUntil: /** @param {Promise<unknown>} job */ job => jobs.push(job) },
+  );
+  return { pending, jobs };
+}
+
 test('native failure diagnostics preserve the original Response and report bounded status and body', async t => {
   /** @type {[string,string][]} */
   const logs = [];
@@ -811,18 +826,12 @@ test('native failure diagnostics preserve the original Response and report bound
     'error',
     /** @param {[string, string]} args */ (...args) => logs.push(args),
   );
-  const handler = createWorkerFederationFaultHandler();
-  /** @type {Promise<unknown>[]} */
-  const jobs = [];
   const original = new Response('Native context admission rejected', {
     status: 400,
     headers: { 'x-native': 'preserved' },
   });
-  const response = await handler.fetch(
-    new Request('https://remote.invalid/_mf/widget'),
-    { TARGET: { fetch: async () => original } },
-    { waitUntil: /** @param {Promise<unknown>} job */ job => jobs.push(job) },
-  );
+  const { pending, jobs } = fetchFailure(original);
+  const response = await pending;
   assert.equal(response, original);
   assert.equal(response.bodyUsed, false);
   assert.equal(response.headers.get('x-native'), 'preserved');
@@ -846,16 +855,10 @@ test('native failure diagnostics truncate at 1024 bytes without truncating the o
     'error',
     /** @param {[string, string]} args */ (...args) => logs.push(args),
   );
-  const handler = createWorkerFederationFaultHandler();
-  /** @type {Promise<unknown>[]} */
-  const jobs = [];
   const body = 'x'.repeat(4096);
   const original = new Response(body, { status: 400 });
-  const response = await handler.fetch(
-    new Request('https://remote.invalid/_mf/widget'),
-    { TARGET: { fetch: async () => original } },
-    { waitUntil: /** @param {Promise<unknown>} job */ job => jobs.push(job) },
-  );
+  const { pending, jobs } = fetchFailure(original);
+  const response = await pending;
   assert.equal(response, original);
   assert.equal(await response.text(), body);
   await Promise.all(jobs);
@@ -875,9 +878,6 @@ for (const stop of ['abort', 'budget']) {
       'error',
       /** @param {[string, string]} args */ (...args) => logs.push(args),
     );
-    const handler = createWorkerFederationFaultHandler();
-    /** @type {Promise<unknown>[]} */
-    const jobs = [];
     const controller = new AbortController();
     let canceled = 0;
     const original = new Response(
@@ -889,13 +889,8 @@ for (const stop of ['abort', 'budget']) {
       }),
       { status: 400 },
     );
-    const response = await handler.fetch(
-      new Request('https://remote.invalid/_mf/widget', {
-        signal: controller.signal,
-      }),
-      { TARGET: { fetch: async () => original } },
-      { waitUntil: /** @param {Promise<unknown>} job */ job => jobs.push(job) },
-    );
+    const { pending, jobs } = fetchFailure(original, controller.signal);
+    const response = await pending;
     assert.equal(response, original);
     assert.equal(response.bodyUsed, false);
     if (stop === 'abort')

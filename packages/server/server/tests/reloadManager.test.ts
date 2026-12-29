@@ -16,12 +16,19 @@ function makeHandle(tag: string): ReloadableHandle {
 const fakeRequest = {} as Request;
 
 describe('ReloadManager', () => {
-  it('forwards requests to the initial handle before any reload', () => {
-    const initial = makeHandle('initial');
+  function setupReloadManager(dispose?: () => Promise<void>) {
+    const handle = makeHandle('initial');
+    const initial =
+      dispose === undefined ? handle : createDrainingHandle(handle, dispose);
     const manager = new ReloadManager({
       initialHandle: initial,
       build: async () => makeHandle('next'),
     });
+    return { initial, manager };
+  }
+
+  it('forwards requests to the initial handle before any reload', () => {
+    const { initial, manager } = setupReloadManager();
 
     const result = manager.handle(fakeRequest, { node: {} });
 
@@ -235,11 +242,7 @@ describe('ReloadManager', () => {
 
   it('close() releases the active runtime exactly once', async () => {
     const dispose = rstest.fn(() => Promise.resolve());
-    const initial = createDrainingHandle(makeHandle('initial'), dispose);
-    const manager = new ReloadManager({
-      initialHandle: initial,
-      build: async () => makeHandle('next'),
-    });
+    const { manager } = setupReloadManager(dispose);
 
     manager.close();
     manager.close();
@@ -431,11 +434,7 @@ describe('ReloadManager', () => {
   });
 
   it('holds new requests until every held task settles, in order', async () => {
-    const initial = makeHandle('initial');
-    const manager = new ReloadManager({
-      initialHandle: initial,
-      build: async () => makeHandle('next'),
-    });
+    const { initial, manager } = setupReloadManager();
     const first = Promise.withResolvers<void>();
     const second = Promise.withResolvers<void>();
     const firstHold = manager.hold(() => first.promise);
@@ -456,11 +455,7 @@ describe('ReloadManager', () => {
   });
 
   it('releases held requests when a held task rejects', async () => {
-    const initial = makeHandle('initial');
-    const manager = new ReloadManager({
-      initialHandle: initial,
-      build: async () => makeHandle('next'),
-    });
+    const { manager } = setupReloadManager();
     const error = new Error('reset failed');
     const hold = manager.hold(() => Promise.reject(error));
     const response = manager.handle(fakeRequest);
@@ -490,11 +485,7 @@ describe('ReloadManager', () => {
   });
   it('dispatches held requests before close disposes the runtime', async () => {
     const dispose = rstest.fn(() => Promise.resolve());
-    const initial = createDrainingHandle(makeHandle('initial'), dispose);
-    const manager = new ReloadManager({
-      initialHandle: initial,
-      build: async () => makeHandle('next'),
-    });
+    const { manager } = setupReloadManager(dispose);
     const task = Promise.withResolvers<void>();
     const hold = manager.hold(() => task.promise);
     const response = manager.handle(fakeRequest);

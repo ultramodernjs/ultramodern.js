@@ -619,7 +619,9 @@ describe('native development compiler snapshot provider', () => {
       throw new Error('Development composition reached the legacy resolver.');
     });
     const snapshot = solidSnapshot();
-    const provider = rstest.fn(async () => snapshot);
+    const provider = rstest
+      .fn<() => Promise<NativeDevelopmentSnapshot>>()
+      .mockResolvedValue(snapshot);
     const render = await installedRender({
       ...providerOptions(provider),
       resolveManifest: legacy,
