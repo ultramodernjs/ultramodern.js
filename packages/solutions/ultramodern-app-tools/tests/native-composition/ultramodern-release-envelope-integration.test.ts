@@ -35,12 +35,28 @@ import { uiBuildArtifactOptions } from '../../../app-tools-extensions/tests/rend
 import { ultramodernReleaseEnvelopePlugin } from '../../src/native-composition/release-envelope-plugin';
 import { resolveRendererProfile } from '../../src/native-composition/renderer-profile';
 
-/** Register the envelope and its nested build seal on one stubbed plugin API. */
+type LifecycleApi = Omit<ReleaseEnvelopePluginApi, 'onBeforeBuild'>;
+
+/** Start a build on one stubbed plugin API whose compiler shares its hooks. */
+const startedBuildApi = (api: LifecycleApi): ReleaseEnvelopePluginApi => ({
+  ...api,
+  getAppContext: () => ({
+    ...api.getAppContext(),
+    builder: {
+      onAfterBuild: ({ handler }) => {
+        api.onAfterBuild(handler);
+      },
+    },
+  }),
+  onBeforeBuild: handler => {
+    void handler();
+  },
+});
+
 const installReleaseEnvelope =
   (options?: Parameters<typeof createUltramodernReleaseEnvelopePlugin>[0]) =>
-  (api: ReleaseEnvelopePluginApi) => {
-    const plugin = createUltramodernReleaseEnvelopePlugin(options);
-    for (const { setup } of [plugin, ...(plugin.usePlugins ?? [])]) setup(api);
+  (api: LifecycleApi) => {
+    createUltramodernReleaseEnvelopePlugin(options).setup(startedBuildApi(api));
   };
 
 const temporaryDirectories: string[] = [];
@@ -486,7 +502,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
     const afterBuild: Array<() => Promise<void>> = [];
     const beforeDeploy: Array<() => Promise<void>> = [];
     const afterDeploy: Array<() => Promise<void>> = [];
-    const api: ReleaseEnvelopePluginApi = {
+    const api: LifecycleApi = {
       getAppContext: () => ({
         apiOnly: false,
         appDirectory: fixture.root,
@@ -674,7 +690,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
     const afterBuild: Array<() => Promise<void>> = [];
     const beforeDeploy: Array<() => Promise<void>> = [];
     const afterDeploy: Array<() => Promise<void>> = [];
-    const api: ReleaseEnvelopePluginApi = {
+    const api: LifecycleApi = {
       getAppContext: () => ({
         apiOnly: false,
         appDirectory: fixture.root,
@@ -1001,7 +1017,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
     const afterDeploy: Array<() => Promise<void>> = [];
     const plugin = ultramodernReleaseEnvelopePlugin();
 
-    const api: ReleaseEnvelopePluginApi = {
+    const api = startedBuildApi({
       getAppContext: () => ({
         apiOnly: false,
         appDirectory: fixture.root,
@@ -1017,9 +1033,8 @@ describe('framework target-specific MicroVertical release-envelope integration',
       onAfterBuild: handler => afterBuild.push(handler),
       onBeforeDeploy: handler => beforeDeploy.push(handler),
       onAfterDeploy: handler => afterDeploy.push(handler),
-    };
-    for (const item of [plugin, ...(plugin.usePlugins ?? [])])
-      Reflect.apply(item.setup!, item, [api]);
+    });
+    Reflect.apply(plugin.setup!, plugin, [api]);
 
     await afterBuild[0]!();
     await expect(

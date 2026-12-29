@@ -1,6 +1,7 @@
 import os from 'node:os';
 import { createAsyncHook, createPluginManager } from '@modern-js/plugin';
 import { fs, upath } from '@modern-js/utils';
+import { createRsbuild } from '@rsbuild/core';
 import { ssgPlugin } from '../../../cli/plugin-ssg/src';
 import {
   readJSONSpec,
@@ -28,51 +29,89 @@ type PluginApi = Parameters<
 >[0] &
   ReleaseEnvelopePluginApi;
 
-it('seals the build after MCP Apps and Module Federation write their output', async () => {
+it('seals only after app-tools writes its last build file', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-seal-order-'));
   const events: string[] = [];
-  const onAfterBuild = createAsyncHook<() => Promise<void>>();
-  const manager = createPluginManager<PluginApi>();
-  const writer = (name: string) => ({
-    name,
-    setup(api: PluginApi) {
-      api.onAfterBuild(() => {
-        events.push(name);
-        return Promise.resolve();
+  try {
+    const entry = path.join(root, 'index.js');
+    fs.writeFileSync(entry, 'export default 1;\n');
+    const builder = await createRsbuild({
+      cwd: root,
+      config: {
+        logLevel: 'silent',
+        source: { entry: { index: entry } },
+        output: { distPath: { root: path.join(root, 'dist') } },
+      },
+    });
+    const beforeBuild = createAsyncHook<() => Promise<void>>();
+    const deferred = () => Promise.resolve();
+    rstest
+      .mocked(emitFrameworkMicroVerticalReleaseEnvelope)
+      .mockImplementation(() => {
+        events.push('envelope');
+        return Promise.resolve(undefined);
       });
-    },
-  });
-  const mcpApps = '@modern-js/mcp-apps';
-  const federation = '@modern-js/plugin-module-federation-ssr';
-  // App-tools bundles the deploy plugin that the envelope precedes, while
-  // application plugins may follow app-tools itself.
-  manager.addPlugins([
-    createUltramodernReleaseEnvelopePlugin(),
-    {
-      name: '@modern-js/app-tools',
-      usePlugins: [{ name: '@modern-js/plugin-deploy' }],
-    },
-    { ...writer(mcpApps), pre: ['@modern-js/app-tools'] },
-    {
-      name: 'application-federation',
-      usePlugins: [{ ...writer(federation), pre: ['@modern-js/app-tools'] }],
-    },
-  ]);
+    await createUltramodernReleaseEnvelopePlugin().setup({
+      getAppContext: () => ({
+        apiOnly: false,
+        appDirectory: root,
+        distDirectory: path.join(root, 'dist'),
+        metaName: 'modern-js',
+        deployTarget: { target: 'node', explicit: true },
+        builder,
+      }),
+      getNormalizedConfig: () => ({}),
+      onBeforeBuild: beforeBuild.tap,
+      onAfterBuild: deferred,
+      onBeforeDeploy: deferred,
+      onAfterDeploy: deferred,
+    } as unknown as ReleaseEnvelopePluginApi);
+    builder.onBeforeBuild(() => beforeBuild.call());
+    // The application plugin hooks, then the resolved configuration.
+    builder.onAfterBuild(() => {
+      events.push('plugins', 'modern.config.json');
+    });
+    // The build command adds this writer after every plugin is installed.
+    builder.onAfterBuild(() => {
+      events.push('.env');
+    });
+    await (await builder.build()).close();
+    expect(events).toEqual([
+      'plugins',
+      'modern.config.json',
+      '.env',
+      'envelope',
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('seals an API-only build after every after-build plugin hook', async () => {
+  const events: string[] = [];
+  const beforeBuild = createAsyncHook<() => Promise<void>>();
+  const afterBuild = createAsyncHook<() => Promise<void>>();
   rstest
     .mocked(emitFrameworkMicroVerticalReleaseEnvelope)
     .mockImplementation(() => {
       events.push('envelope');
       return Promise.resolve(undefined);
     });
-  const api = {
-    getAppContext: () => ({ deployTarget: { target: 'node' } }),
+  createUltramodernReleaseEnvelopePlugin().setup({
+    getAppContext: () => ({ apiOnly: true, deployTarget: { target: 'node' } }),
     getNormalizedConfig: () => ({}),
-    onAfterBuild: onAfterBuild.tap,
+    onBeforeBuild: beforeBuild.tap,
+    onAfterBuild: afterBuild.tap,
     onBeforeDeploy: () => {},
     onAfterDeploy: () => {},
-  } as unknown as PluginApi;
-  for (const plugin of manager.getPlugins()) await plugin.setup?.(api);
-  await onAfterBuild.call();
-  expect(events).toEqual([mcpApps, federation, 'envelope']);
+  } as unknown as ReleaseEnvelopePluginApi);
+  afterBuild.tap(() => {
+    events.push('mcp-apps');
+    return Promise.resolve();
+  });
+  await beforeBuild.call();
+  await afterBuild.call();
+  expect(events).toEqual(['mcp-apps', 'envelope']);
 });
 
 it.each([
@@ -89,6 +128,7 @@ it.each([
       { entryName: 'main', urlPath: '/', entryPath: 'index.html', isSPA: true },
     ];
     const events: string[] = [];
+    const onBeforeBuild = createAsyncHook<() => Promise<void>>();
     const onAfterBuild = createAsyncHook<() => Promise<void>>();
     const manager = createPluginManager<PluginApi>();
     manager.addPlugins([
@@ -111,11 +151,16 @@ it.each([
         deployTarget: { target: 'node', explicit: true },
         entrypoints: [{ entryName: 'main' }],
         serverRoutes: routes,
+        builder: {
+          onAfterBuild: ({ handler }: { handler: () => Promise<void> }) =>
+            onAfterBuild.tap(handler),
+        },
       }),
       getNormalizedConfig: () => ({ output: { ssg }, server: {} }),
       modifyFileSystemRoutes: () => {},
       onBeforeDeploy: () => {},
       onAfterDeploy: () => {},
+      onBeforeBuild: onBeforeBuild.tap,
       onAfterBuild: onAfterBuild.tap,
     } as unknown as PluginApi;
     rstest.mocked(createServer).mockImplementation(() =>
@@ -156,6 +201,7 @@ it.each([
         plugin.setup?.(api),
       );
     })
+      .then(() => onBeforeBuild.call())
       .then(() => onAfterBuild.call())
       .then(() => {
         expect(events).toEqual(order);

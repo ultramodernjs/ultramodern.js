@@ -37,6 +37,9 @@ export interface ReleaseEnvelopeAppContext extends DeployOutputContext {
   distDirectory: string;
   metaName: string;
   deployTarget?: ResolvedDeployTarget;
+  builder?: {
+    onAfterBuild(hook: { order: 'post'; handler: () => Promise<void> }): void;
+  } | null;
 }
 
 export interface ReleaseEnvelopePluginApi<
@@ -44,6 +47,7 @@ export interface ReleaseEnvelopePluginApi<
 > {
   getAppContext(): ReleaseEnvelopeAppContext;
   getNormalizedConfig(): Config;
+  onBeforeBuild(handler: () => Promise<void>): void;
   onAfterBuild(handler: () => Promise<void>): void;
   onBeforeDeploy(handler: () => Promise<void>): void;
   onAfterDeploy(handler: () => Promise<void>): void;
@@ -55,54 +59,54 @@ export interface ReleaseEnvelopePlugin<
   name: string;
   pre: string[];
   post?: string[];
-  usePlugins?: ReleaseEnvelopePlugin<Config>[];
   setup(api: ReleaseEnvelopePluginApi<Config>): void;
 }
 
-const RELEASE_ENVELOPE_PLUGIN = '@modern-js/ultramodern-release-envelope';
-
-/** Hash the finished build. Deployment checks must precede app-tools' deploy
- * plugin, but application plugins that follow app-tools still write output:
- * Module Federation adds the server entry to the browser manifests and MCP Apps
- * packages its plugin. Nothing may depend on this last build step. */
-const createBuildSealPlugin = <Config extends ReleaseEnvelopeConfig>(
+/** Hash the finished build. App-tools writes the resolved configuration and
+ * environment files after every plugin's after-build hook, so the seal joins
+ * the compiler's own last hook group. Registering it once the build starts also
+ * keeps it out of parallel compile workers, which only see part of the output. */
+const sealFinishedBuild = <Config extends ReleaseEnvelopeConfig>(
+  api: ReleaseEnvelopePluginApi<Config>,
   resolveRendererProfile?: (config: Config) => RendererProfile,
-): ReleaseEnvelopePlugin<Config> => ({
-  name: `${RELEASE_ENVELOPE_PLUGIN}-build`,
-  pre: [
-    RELEASE_ENVELOPE_PLUGIN,
-    '@modern-js/mcp-apps',
-    '@modern-js/plugin-module-federation-ssr',
-  ],
-  setup(api) {
-    api.onAfterBuild(async () => {
-      const { apiOnly, appDirectory, distDirectory, deployTarget } =
-        api.getAppContext();
-      const target = deployTarget?.target;
-      if (target !== 'node' && target !== 'cloudflare') return;
-      const config = api.getNormalizedConfig();
-      const role = config.deploy?.releaseEnvelopeRole;
-      await emitFrameworkMicroVerticalReleaseEnvelope({
-        apiOnly,
-        appDirectory,
-        distDirectory,
-        ...(role !== undefined ? { role } : {}),
-        // A local compile may have a workspace identity but cannot be promoted.
-        requirePromotable: false,
-        target,
-        mode:
-          target === 'node'
-            ? 'node'
-            : resolveCloudflareMode(config.deploy?.worker),
-        ...(!apiOnly && resolveRendererProfile !== undefined
-          ? {
-              expectedRendererProfile: resolveRendererProfile(config),
-            }
-          : {}),
-      });
+) => {
+  const seal = async () => {
+    const { apiOnly, appDirectory, distDirectory, deployTarget } =
+      api.getAppContext();
+    const target = deployTarget?.target;
+    if (target !== 'node' && target !== 'cloudflare') return;
+    const config = api.getNormalizedConfig();
+    const role = config.deploy?.releaseEnvelopeRole;
+    await emitFrameworkMicroVerticalReleaseEnvelope({
+      apiOnly,
+      appDirectory,
+      distDirectory,
+      ...(role !== undefined ? { role } : {}),
+      // A local compile may have a workspace identity but cannot be promoted.
+      requirePromotable: false,
+      target,
+      mode:
+        target === 'node'
+          ? 'node'
+          : resolveCloudflareMode(config.deploy?.worker),
+      ...(!apiOnly && resolveRendererProfile !== undefined
+        ? {
+            expectedRendererProfile: resolveRendererProfile(config),
+          }
+        : {}),
     });
-  },
-});
+  };
+  const { apiOnly, builder } = api.getAppContext();
+  if (apiOnly) {
+    api.onAfterBuild(seal);
+    return;
+  }
+  if (builder === undefined || builder === null)
+    throw new Error(
+      '[ultramodern-release-envelope] A UI build requires its compiler before it can be sealed.',
+    );
+  builder.onAfterBuild({ order: 'post', handler: seal });
+};
 
 export const createUltramodernReleaseEnvelopePlugin = <
   Config extends ReleaseEnvelopeConfig,
@@ -111,7 +115,7 @@ export const createUltramodernReleaseEnvelopePlugin = <
 }: {
   resolveRendererProfile?: (config: Config) => RendererProfile;
 } = {}): ReleaseEnvelopePlugin<Config> => ({
-  name: RELEASE_ENVELOPE_PLUGIN,
+  name: '@modern-js/ultramodern-release-envelope',
   pre: [
     '@modern-js/backend-federation-build',
     '@modern-js/plugin-bff',
@@ -120,8 +124,11 @@ export const createUltramodernReleaseEnvelopePlugin = <
     '@modern-js/deploy-output-public-assets',
   ],
   post: ['@modern-js/plugin-deploy'],
-  usePlugins: [createBuildSealPlugin(resolveRendererProfile)],
   setup(api) {
+    api.onBeforeBuild(async () => {
+      sealFinishedBuild(api, resolveRendererProfile);
+    });
+
     api.onBeforeDeploy(async () => {
       const context = api.getAppContext();
       if (getDeployingTarget(context) !== 'node') return;
