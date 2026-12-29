@@ -71,9 +71,9 @@ export function nativeClientAssetsPlugin(
         if (environment.name === 'server') {
           config.output ??= {};
           config.output.library = {
-            type: config.output.module ? 'module' : 'commonjs2',
+            type: config.output.module === true ? 'module' : 'commonjs2',
           };
-          const format = config.output.module ? 'module' : 'commonjs';
+          const format = config.output.module === true ? 'module' : 'commonjs';
           config.plugins ??= [];
           config.plugins.push({
             apply(compiler: Rspack.Compiler) {
@@ -102,7 +102,7 @@ export function nativeClientAssetsPlugin(
         }
         if (environment.name !== 'client') return;
         if (
-          !config.entry ||
+          config.entry === null ||
           typeof config.entry !== 'object' ||
           Array.isArray(config.entry)
         )
@@ -139,7 +139,7 @@ export function nativeClientAssetsPlugin(
                       );
                     }
                     const scriptType =
-                      compilation.outputOptions.module ||
+                      compilation.outputOptions.module === true ||
                       compilation.outputOptions.scriptType === 'module'
                         ? 'module'
                         : 'classic';
@@ -148,13 +148,13 @@ export function nativeClientAssetsPlugin(
                     const entries: Record<string, unknown> = {};
                     for (const entryName of applicationEntryNames) {
                       const entrypoint = compilation.entrypoints.get(entryName);
-                      if (!entrypoint)
+                      if (entrypoint === undefined)
                         throw new Error(
                           `Native application entry ${entryName} was not emitted`,
                         );
                       const rendererIdentity = resolved[entryName];
                       if (
-                        !rendererIdentity ||
+                        rendererIdentity == null ||
                         rendererIdentity.renderer !== renderer
                       ) {
                         throw new Error(
@@ -171,17 +171,20 @@ export function nativeClientAssetsPlugin(
                       ) =>
                         files.flatMap<DocumentAsset>(file => {
                           const emitted = compilation.getAsset(file);
-                          if (!emitted)
+                          if (emitted === undefined)
                             throw new Error(
                               `Native entry references an unemitted asset ${file}`,
                             );
                           // HMR deltas need the already initialized runtime;
                           // they are never roots for a fresh server document.
-                          if (emitted.info.hotModuleReplacement) return [];
-                          const href = `${publicPath}${publicPath && !publicPath.endsWith('/') ? '/' : ''}${file}`;
+                          if (emitted.info.hotModuleReplacement === true)
+                            return [];
+                          const href = `${publicPath}${!publicPath.endsWith('/') ? '/' : ''}${file}`;
                           const common = {
                             href,
-                            ...(crossOrigin ? { crossOrigin } : {}),
+                            ...(typeof crossOrigin === 'string'
+                              ? { crossOrigin }
+                              : {}),
                           };
                           if (/\.[cm]?js$/u.test(file)) {
                             if (scripts === 'script')

@@ -126,7 +126,7 @@ export const composeReactRenderer = (
       api.modifyResolvedConfig(config => {
         const builderPlugins = [
           ...(config.builderPlugins ?? []),
-          ...(config.server?.rsc ? [] : [rscDisabledRuntimePlugin()]),
+          ...(Boolean(config.server?.rsc) ? [] : [rscDisabledRuntimePlugin()]),
         ];
         return { ...config, builderPlugins };
       });

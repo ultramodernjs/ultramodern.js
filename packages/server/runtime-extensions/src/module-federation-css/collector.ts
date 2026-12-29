@@ -47,7 +47,7 @@ export const createModuleFederationCssCollector = (
   const refresh = (monitors?: Monitors) => {
     const promise = collectDirectRemoteModuleFederationCssWithMeta(pwd, {
       ...collectOptions,
-      monitors: monitors ?? collectOptions.monitors,
+      ...(monitors == null ? {} : { monitors }),
     })
       .then(result => {
         if (!result.errored) {
@@ -61,7 +61,7 @@ export const createModuleFederationCssCollector = (
         }
 
         const assets = lastGoodAssets ?? result.assets;
-        cached = errorRetryMs
+        cached = Boolean(errorRetryMs)
           ? { assets, expiresAt: now() + errorRetryMs, errored: true }
           : undefined;
         return assets;
@@ -78,11 +78,11 @@ export const createModuleFederationCssCollector = (
 
   return {
     collect(monitors?: Monitors): Promise<string[]> {
-      if (cached && now() < cached.expiresAt) {
+      if (cached !== undefined && now() < cached.expiresAt) {
         return Promise.resolve(cached.assets);
       }
       const pending = inflight ?? refresh(monitors);
-      if (cached?.errored) {
+      if (cached?.errored === true) {
         pending.catch(() => {});
         return Promise.resolve(cached.assets);
       }

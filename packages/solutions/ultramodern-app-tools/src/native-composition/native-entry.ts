@@ -39,12 +39,12 @@ export function resolveNativeEntryIdentity(
     throw new Error('Native generator renderer conflict');
   const identity = context.rendererIdentity;
   if (
-    !identity ||
+    identity == null ||
     identity.renderer !== context.renderer ||
     identity.entryName !== context.entrypoint.entryName ||
     identity.protocolVersion !== 1 ||
-    !identity.appId?.trim() ||
-    !identity.buildId?.trim()
+    (identity.appId?.trim() ?? '') === '' ||
+    (identity.buildId?.trim() ?? '') === ''
   ) {
     throw new Error(
       'Native entry emission requires its resolved immutable build identity',
@@ -54,7 +54,8 @@ export function resolveNativeEntryIdentity(
 }
 
 function entryDirectory(context: NativeEntryGeneration): string {
-  return context.entrypoint.internalEntry
+  return context.entrypoint.internalEntry != null &&
+    context.entrypoint.internalEntry !== ''
     ? path.dirname(context.entrypoint.internalEntry)
     : path.join(
         context.internalDirectory,
@@ -87,7 +88,7 @@ export async function emitNativeEntryApplication(
   const source = context.entrypoint.entry;
   const routed = (await fs.stat(source)).isDirectory();
   const sources: Record<string, string> = {};
-  if (context.i18n) {
+  if (context.i18n != null) {
     if (!routed)
       throw new Error(
         `i18nPlugin() localizes file-system routes; entry ${context.entrypoint.entryName} has no routes directory`,
@@ -96,7 +97,7 @@ export async function emitNativeEntryApplication(
   }
   if (routed) {
     let discovery = entryRoutes.get(context);
-    if (!discovery) {
+    if (discovery === undefined) {
       discovery = discoverNativeFileSystemRoutes({
         routesDirectory: source,
         entryName: context.entrypoint.entryName,
@@ -110,7 +111,7 @@ export async function emitNativeEntryApplication(
       context.profile.sourceExtensions,
       mode === 'server' ? 'node' : mode,
     );
-    if (context.i18n) validateNativeLocalisedUrls(context.i18n, routes);
+    if (context.i18n != null) validateNativeLocalisedUrls(context.i18n, routes);
     sources[`app.${mode}.ts`] = emitNativeApplicationModule({
       routes,
       mode: mode === 'client' ? 'client' : 'server',
@@ -160,10 +161,10 @@ export function createNativeEntryStubGenerator(
       !worker && findNativeFederationConfig(context.appDirectory),
     );
     const server = `import { createNativeServerEntry } from ${JSON.stringify(adapter.runtime.entryServer)};
-${worker && !context.workerFederation?.plan ? workerContextStartup(context, routed) : ''}${context.i18n ? 'import { i18n } from "./i18n";\n' : ''}${federated ? nativeFederationDeclaration : ''}
+${worker && context.workerFederation?.plan == null ? workerContextStartup(context, routed) : ''}${context.i18n != null ? 'import { i18n } from "./i18n";\n' : ''}${federated ? nativeFederationDeclaration : ''}
 export const { ${nativeServerHandlers.join(', ')} } = createNativeServerEntry({
   identity: ${JSON.stringify(identity)},
-  app: () => import("./app.${worker ? 'worker' : 'server'}"),${worker && context.workerFederation ? `\n  workerFederationLocale: ${JSON.stringify(context.i18n?.fallbackLanguage ?? 'default')},` : ''}${federated ? `\n  federation: ${nativeServerFederationBinding},` : ''}${context.i18n ? '\n  i18n,' : ''}
+  app: () => import("./app.${worker ? 'worker' : 'server'}"),${worker && context.workerFederation != null ? `\n  workerFederationLocale: ${JSON.stringify(context.i18n?.fallbackLanguage ?? 'default')},` : ''}${federated ? `\n  federation: ${nativeServerFederationBinding},` : ''}${context.i18n != null ? '\n  i18n,' : ''}
 });
 `;
     if (!federated) return { source: server, directory, routed };
@@ -184,16 +185,16 @@ export const { ${nativeServerHandlers.join(', ')} } = createNativeServerEntry({
       const fields = {
         identity: JSON.stringify(identity),
         load: `() => import(${JSON.stringify(NATIVE_APPLICATION_CLIENT_REQUEST)})`,
-        ...(context.i18n ? { i18n: 'i18n' } : {}),
+        ...(context.i18n != null ? { i18n: 'i18n' } : {}),
         hot: 'import.meta.webpackHot',
         ...(federated ? { federation: nativeFederationBinding } : {}),
-        ...(context.workerFederation
+        ...(context.workerFederation != null
           ? { workerFederation: 'workerFederation' }
           : {}),
         ...extra?.fields,
       };
       return `import { startNativeClient } from ${JSON.stringify(adapter.runtime.entryClient)};
-${workerContextStartup(context, routed)}${context.workerFederation ? nativeWorkerClientTransportSource(context) : ''}${context.i18n ? 'import { i18n } from "./i18n";\n' : ''}${extra?.declarations ?? ''}${federated ? nativeFederationDeclaration : ''}
+${workerContextStartup(context, routed)}${context.workerFederation != null ? nativeWorkerClientTransportSource(context) : ''}${context.i18n != null ? 'import { i18n } from "./i18n";\n' : ''}${extra?.declarations ?? ''}${federated ? nativeFederationDeclaration : ''}
 startNativeClient({
 ${Object.entries(fields)
   .map(([name, value]) => `  ${name === value ? name : `${name}: ${value}`},`)
@@ -207,7 +208,7 @@ ${Object.entries(fields)
       const federation = context.workerFederation;
       await writeNativeEntryModules(directory, {
         'handlers.worker.ts': source,
-        ...(federation?.plan
+        ...(federation?.plan != null
           ? {
               'federation.worker.ts': nativeWorkerFederationRegistrySource(
                 federation.plan,
@@ -218,11 +219,13 @@ ${Object.entries(fields)
       });
       return nativeWorkerEntrySource(
         './handlers.worker',
-        federation
+        federation != null
           ? {
               runtime: adapter.runtime.entryServer,
               compatibility: federation.compatibility,
-              registry: federation.plan ? './federation.worker' : undefined,
+              ...(federation.plan != null
+                ? { registry: './federation.worker' }
+                : {}),
             }
           : undefined,
       );
@@ -231,11 +234,13 @@ ${Object.entries(fields)
 }
 
 function workerContextOptions(context: NativeEntryGeneration, routed: boolean) {
-  return context.renderer === 'octane' && context.workerFederation
+  return context.renderer === 'octane' && context.workerFederation != null
     ? {
         router: routed,
         i18n: Boolean(context.i18n),
-        contextProfiles: context.workerFederation.contextProfiles,
+        ...(context.workerFederation.contextProfiles !== undefined
+          ? { contextProfiles: context.workerFederation.contextProfiles }
+          : {}),
       }
     : {};
 }
@@ -244,7 +249,7 @@ function workerContextStartup(context: NativeEntryGeneration, routed: boolean) {
   const source = nativeWorkerContextStartupSource(
     workerContextOptions(context, routed),
   );
-  return source ? `${source}\n` : '';
+  return source !== '' ? `${source}\n` : '';
 }
 
 // MF owns this compiler-local runtime. Passing a getter from the generated

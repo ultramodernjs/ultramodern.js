@@ -59,7 +59,7 @@ const compare = (left: string, right: string): number =>
   left < right ? -1 : left > right ? 1 : 0;
 
 function requiredString(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value || value.trim() !== value)
+  if (typeof value !== 'string' || value === '' || value.trim() !== value)
     throw configError(`requires ${label}.`);
   return value;
 }
@@ -80,12 +80,12 @@ export function concreteNativeWorkerFederationPaths(
     );
   readWorkerFederationPath(canonical);
   const prefix = basePath === '/' ? '' : basePath.replace(/\/$/u, '');
-  if (prefix) readWorkerFederationPath(prefix);
-  if (!i18n)
+  if (prefix !== '') readWorkerFederationPath(prefix);
+  if (i18n === undefined)
     return Object.freeze({
       default: readWorkerFederationPath(`${prefix}${canonical}`),
     });
-  if (!i18n.languages.length)
+  if (i18n.languages.length === 0)
     throw configError('resolved remote i18n has no languages.');
   const paths = Object.fromEntries(
     [...i18n.languages].sort(compare).map(locale => {
@@ -109,30 +109,32 @@ function selfTopologyRemote(
   fallbackAppId: string,
 ): string {
   const workspaceRoot = findWorkspaceRoot(appDirectory);
-  if (!workspaceRoot) return fallbackAppId;
+  if (workspaceRoot === undefined || workspaceRoot === '') return fallbackAppId;
   const topology: unknown = JSON.parse(
     readFileSync(path.join(workspaceRoot, REFERENCE_TOPOLOGY_PATH), 'utf8'),
   );
+  if (!record(topology)) throw configError('invalid reference topology.');
+  const { schemaVersion, shell, shells = [], verticals = [] } = topology;
   if (
-    !record(topology) ||
-    topology.schemaVersion !== 1 ||
-    (topology.shell !== undefined && !record(topology.shell)) ||
-    (topology.shells !== undefined && !Array.isArray(topology.shells)) ||
-    (topology.verticals !== undefined && !Array.isArray(topology.verticals))
+    schemaVersion !== 1 ||
+    (shell !== undefined && !record(shell)) ||
+    !Array.isArray(shells) ||
+    !Array.isArray(verticals)
   )
     throw configError('invalid reference topology.');
   const apps: unknown[] = [
-    ...(topology.shell ? [topology.shell] : []),
-    ...((topology.shells as unknown[] | undefined) ?? []),
-    ...((topology.verticals as unknown[] | undefined) ?? []),
+    ...(shell !== undefined ? [shell] : []),
+    ...shells,
+    ...verticals,
   ];
   const ids = new Set<string>();
   const paths = new Set<string>();
   let selected: TopologyApp | undefined;
   for (const app of apps) {
     if (!record(app)) throw configError('invalid reference topology app.');
-    const id = requiredString(app.id, 'a topology app id');
-    const declared = requiredString(app.path, `${id} topology app path`);
+    const { id: appId, path: appPath } = app;
+    const id = requiredString(appId, 'a topology app id');
+    const declared = requiredString(appPath, `${id} topology app path`);
     const absolute = path.resolve(
       workspaceRoot,
       normalizeRelativePath(declared),
@@ -140,7 +142,7 @@ function selfTopologyRemote(
     const relative = path.relative(workspaceRoot, absolute);
     if (
       path.isAbsolute(declared) ||
-      !relative ||
+      relative === '' ||
       relative === '..' ||
       relative.startsWith(`..${path.sep}`) ||
       ids.has(id) ||
@@ -153,7 +155,7 @@ function selfTopologyRemote(
     paths.add(absolute);
     if (absolute === appDirectory) selected = app;
   }
-  if (!selected)
+  if (selected === undefined)
     throw configError(
       'the application directory has no reference topology owner.',
     );
@@ -179,14 +181,15 @@ export function resolveNativeWorkerFederationConfig(options: {
     Record<string, NativeWorkerFederationLocaleConfig>
   >;
 }): NativeWorkerFederationConfig {
+  const { exposes: authoredExposes } = options.authored;
   const exposes = normalizeNativeWorkerFederationExposes(
-    options.authored.exposes,
+    authoredExposes,
     options.appDirectory,
   );
   let publication: NativeWorkerFederationConfig['publication'];
-  if (exposes.length) {
+  if (exposes.length > 0) {
     const entries = Object.entries(options.identities.identities);
-    if (entries.length !== 1)
+    if (entries.length !== 1 || entries[0] === undefined)
       throw configError(
         'Worker exposes require one finalized compiler entry until multi-entry ownership is established.',
       );
@@ -195,10 +198,8 @@ export function resolveNativeWorkerFederationConfig(options: {
       throw configError(
         'finalized entry identity conflicts with its compiler key.',
       );
-    const boundaryId = requiredString(
-      options.authored.name,
-      'the authored container name',
-    );
+    const { name } = options.authored;
+    const boundaryId = requiredString(name, 'the authored container name');
     const remote = selfTopologyRemote(
       path.resolve(options.appDirectory),
       boundaryId,
@@ -238,7 +239,8 @@ export function resolveNativeWorkerFederationConfig(options: {
   const services = new Map<string, NativeWorkerFederationServiceConfig>();
   const bindings = new Set<string>();
   for (const service of options.services) {
-    if (!service.fragments?.length) continue;
+    if (service.fragments === undefined || service.fragments.length === 0)
+      continue;
     const binding = requiredString(service.binding, 'a Worker service binding');
     if (bindings.has(binding))
       throw configError('Worker fragment service bindings must be unique.');
@@ -261,12 +263,15 @@ export function resolveNativeWorkerFederationConfig(options: {
         'a service fragment boundary id',
       );
       const matches = remotes.filter(value => value.name === boundaryId);
-      if (matches.length !== 1)
+      if (matches.length !== 1 || matches[0] === undefined)
         throw configError(
           'each Worker fragment container must match exactly one authored MF remote.',
         );
       const match = matches[0];
-      if (owner && (owner.remote !== remote || owner.name !== boundaryId))
+      if (
+        owner !== undefined &&
+        (owner.remote !== remote || owner.name !== boundaryId)
+      )
         throw configError(
           'a Worker service binding has conflicting remote owners.',
         );
@@ -276,13 +281,16 @@ export function resolveNativeWorkerFederationConfig(options: {
         remote,
         manifestUrl: readWorkerFederationManifestUrl(match.url).href,
       };
-      if (!options.remoteI18n || !Object.hasOwn(options.remoteI18n, remote))
+      if (
+        options.remoteI18n == null ||
+        !Object.hasOwn(options.remoteI18n, remote)
+      )
         throw configError(
           `remote ${remote} requires its compiler-resolved i18n/base-path policy.`,
         );
       const localeConfig = options.remoteI18n[remote];
       if (
-        !localeConfig ||
+        localeConfig === null ||
         typeof localeConfig !== 'object' ||
         Array.isArray(localeConfig)
       )
@@ -312,7 +320,7 @@ export function resolveNativeWorkerFederationConfig(options: {
         Object.freeze({ expose, boundaryId, paths: endpoints }),
       );
     }
-    if (!owner) continue;
+    if (owner === undefined) continue;
     if (
       services.has(owner.remote) ||
       [...services.values()].some(value => value.alias === owner.alias)
@@ -333,7 +341,7 @@ export function resolveNativeWorkerFederationConfig(options: {
   }
   return Object.freeze({
     contextProfiles: Object.freeze([...(options.contextProfiles ?? [])]),
-    ...(publication ? { publication } : {}),
+    ...(publication !== undefined ? { publication } : {}),
     services: Object.freeze(
       [...services.values()].sort((left, right) =>
         compare(left.remote, right.remote),

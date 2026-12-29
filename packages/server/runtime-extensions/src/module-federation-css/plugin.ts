@@ -49,7 +49,7 @@ export const injectModuleFederationCssPlugin = (
         distDirectory: pwd,
       } = api.getServerContext();
 
-      if (!pwd) {
+      if (pwd == null || pwd === '') {
         return;
       }
 
@@ -71,7 +71,10 @@ export const injectModuleFederationCssPlugin = (
       const handler: Middleware<ServerEnv> = async (c, next) => {
         const serverManifest = c.get('serverManifest');
 
-        if (serverManifest && !serverManifest.moduleFederationCssAssets) {
+        if (
+          serverManifest != null &&
+          serverManifest.moduleFederationCssAssets == null
+        ) {
           const monitors = c.get('monitors');
           const moduleFederationCssAssets = await collector.collect(monitors);
 

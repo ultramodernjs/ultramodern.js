@@ -57,7 +57,7 @@ export const evaluateTelemetryHealth = (
 
   for (const gateName of metrics.requiredContractGates) {
     const gate = metrics.contractGates.get(gateName);
-    if (!gate) {
+    if (gate === undefined) {
       failures.push({
         reason: 'contract_gate_missing',
         gate: gateName,

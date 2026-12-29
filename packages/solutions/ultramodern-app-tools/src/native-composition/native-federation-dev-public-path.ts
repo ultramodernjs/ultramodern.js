@@ -13,10 +13,10 @@ export function resolveNativeFederationDevPublicPath(
   devServer: RsbuildContext['devServer'],
   assetPrefix?: string | boolean,
 ): string {
-  if (!publicPath || publicPath === 'auto')
+  if (publicPath === '' || publicPath === 'auto')
     throw invalid('development containers require a resolved publicPath.');
   if (
-    !devServer ||
+    devServer == null ||
     !Number.isInteger(devServer.port) ||
     devServer.port < 1 ||
     devServer.port > 65535
@@ -73,10 +73,10 @@ export function nativeFederationDevGraphPublicPath(
   const prefix = new URL(publicPath);
   if (
     !['http:', 'https:'].includes(prefix.protocol) ||
-    prefix.username ||
-    prefix.password ||
-    prefix.search ||
-    prefix.hash
+    prefix.username !== '' ||
+    prefix.password !== '' ||
+    prefix.search !== '' ||
+    prefix.hash !== ''
   )
     throw invalid('completed graphs require a safe HTTP publicPath.');
   if (fullHash !== undefined && !/^[a-f0-9]+$/iu.test(fullHash))
@@ -101,7 +101,7 @@ export function nativeFederationDevHotUpdateTarget(
   const url = URL.parse(target, origin);
   const prefix = new URL(nativeFederationDevGraphPublicPath(publicPath));
   if (
-    !url ||
+    url === null ||
     url.pathname !== pathname ||
     url.origin !== prefix.origin ||
     !url.pathname.startsWith(prefix.pathname)
@@ -112,13 +112,14 @@ export function nativeFederationDevHotUpdateTarget(
     /^[a-f0-9]+\/(.+\.hot-update\.(?:json(?:\.mjs)?|[cm]?js))$/iu.exec(
       relative,
     );
-  if (!match) return;
+  const update = match?.[1];
+  if (update === undefined) return;
   try {
     if (
-      match[1].split('/').some(segment => {
+      update.split('/').some(segment => {
         const decoded = decodeURIComponent(segment);
         return (
-          !decoded ||
+          decoded === '' ||
           decoded === '.' ||
           decoded === '..' ||
           /[\\/\0]/u.test(decoded)
@@ -129,7 +130,7 @@ export function nativeFederationDevHotUpdateTarget(
   } catch {
     return;
   }
-  return `${new URL(match[1], publicPath.endsWith('/') ? publicPath : `${publicPath}/`).pathname}${url.search}`;
+  return `${new URL(update, publicPath.endsWith('/') ? publicPath : `${publicPath}/`).pathname}${url.search}`;
 }
 
 /**
@@ -151,7 +152,7 @@ export function isNativeFederationDevGraphAsset(
   const url = URL.parse(target, origin);
   const prefix = new URL(nativeFederationDevGraphPublicPath(publicPath));
   return (
-    !!url &&
+    url !== null &&
     url.pathname === pathname &&
     url.origin === prefix.origin &&
     url.pathname.startsWith(prefix.pathname) &&

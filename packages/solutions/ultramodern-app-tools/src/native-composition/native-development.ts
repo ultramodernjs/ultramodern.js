@@ -76,31 +76,38 @@ export async function applyDevServerHeaders(
 ): Promise<void> {
   for (const [name, value] of Object.entries(server?.headers ?? {}))
     response.setHeader(name, value);
-  if (!server?.cors) return;
-  const options: DevCorsOptions =
-    server.cors === true ? {} : (server.cors as DevCorsOptions);
+  const cors = server?.cors;
+  const corsEnabled = Boolean(cors);
+  if (!corsEnabled) return;
+  const options: DevCorsOptions = cors === true ? {} : (cors as DevCorsOptions);
   const requestOrigin = request.headers.origin;
   let allowed: unknown = options.origin ?? '*';
   if (typeof allowed === 'function')
     allowed = await new Promise<unknown>((resolve, reject) =>
       (
         allowed as (origin: unknown, done: (...args: unknown[]) => void) => void
-      )(requestOrigin, (error, value) =>
-        error ? reject(error) : resolve(value),
-      ),
+      )(requestOrigin, (error, value) => {
+        const failed = Boolean(error);
+        if (failed) reject(error);
+        else resolve(value);
+      }),
     );
   if (allowed === '*') response.setHeader('Access-Control-Allow-Origin', '*');
   else {
     response.setHeader('Vary', 'Origin');
     if (typeof allowed === 'string')
       response.setHeader('Access-Control-Allow-Origin', allowed);
-    else if (requestOrigin && allowsOrigin(allowed, requestOrigin))
+    else if (
+      requestOrigin !== undefined &&
+      requestOrigin !== '' &&
+      allowsOrigin(allowed, requestOrigin)
+    )
       response.setHeader('Access-Control-Allow-Origin', requestOrigin);
   }
   if (options.credentials === true)
     response.setHeader('Access-Control-Allow-Credentials', 'true');
   const exposed = options.exposedHeaders;
-  if (exposed?.length)
+  if (exposed !== undefined && exposed.length > 0)
     response.setHeader(
       'Access-Control-Expose-Headers',
       typeof exposed === 'string' ? exposed : exposed.join(','),
@@ -121,7 +128,7 @@ export function nativeDevelopmentOutputDirectory(
   name: string,
 ): string {
   if (
-    !name ||
+    name.length === 0 ||
     name !== path.basename(name) ||
     name === '.' ||
     name === '..' ||
@@ -143,11 +150,16 @@ const serverModules = createRequire(import.meta.url);
 function emittedBytes(result: Rspack.Stats, name: string): Promise<Buffer> {
   const output = result.compilation.outputOptions.path;
   const filesystem = result.compilation.compiler.outputFileSystem;
-  if (!result.compilation.getAsset(name) || !output || !filesystem)
+  if (
+    result.compilation.getAsset(name) == null ||
+    output == null ||
+    output === '' ||
+    filesystem == null
+  )
     throw new Error(`Native compilation did not emit ${name}`);
   return new Promise((resolve, reject) => {
     filesystem.readFile(path.join(output, name), (error, bytes) => {
-      if (error || !bytes)
+      if (error != null || bytes == null)
         reject(error ?? new Error(`Missing emitted native asset ${name}`));
       else resolve(Buffer.from(bytes));
     });
@@ -230,7 +242,8 @@ export class NativeDevelopment {
           }
           if (environment.name !== 'client') return;
           // Publication needs the selected client graph compiled up front.
-          if (config.lazyCompilation)
+          const lazyCompilation = Boolean(config.lazyCompilation);
+          if (lazyCompilation)
             config.lazyCompilation = {
               ...(config.lazyCompilation === true
                 ? {}
@@ -284,7 +297,7 @@ export class NativeDevelopment {
                 );
               };
               if (
-                !owner.federationGraph &&
+                owner.federationGraph == null &&
                 [...owner.federationCompilers].some(compiler => {
                   const manifest = nativeFederationDevManifest(compiler);
                   return manifest && URL.parse(manifest)?.pathname === pathname;
@@ -295,7 +308,7 @@ export class NativeDevelopment {
                 // Discovery must wait for that publication, not fall through
                 // to a manifest without its completed-graph coordinates.
                 afterPublication(() => {
-                  if (!owner.federationGraph)
+                  if (owner.federationGraph == null)
                     return next(
                       new Error('Native browser manifest was not published'),
                     );
@@ -304,13 +317,14 @@ export class NativeDevelopment {
                 return;
               }
               const hotUpdate =
-                owner.federationGraph &&
-                nativeFederationDevHotUpdateTarget(
-                  owner.federationGraph.publicPath,
-                  request.url ?? '/',
-                  origin,
-                );
-              if (hotUpdate) {
+                owner.federationGraph == null
+                  ? undefined
+                  : nativeFederationDevHotUpdateTarget(
+                      owner.federationGraph.publicPath,
+                      request.url ?? '/',
+                      origin,
+                    );
+              if (hotUpdate != null && hotUpdate !== '') {
                 // Native check/apply still consumes the live compiler's actual
                 // deltas. They are never admitted to immutable graph storage.
                 request.url = hotUpdate;
@@ -322,20 +336,24 @@ export class NativeDevelopment {
                   request.url ?? '/',
                   origin,
                 ) ??
-                (owner.federationGraph &&
-                  resolveNativeFederationDevManifest(
-                    owner.federationAssets,
-                    request.url ?? '/',
-                    owner.federationGraph.manifest,
-                  ));
+                (owner.federationGraph == null
+                  ? undefined
+                  : resolveNativeFederationDevManifest(
+                      owner.federationAssets,
+                      request.url ?? '/',
+                      owner.federationGraph.manifest,
+                    ));
               const revision = owner.federationRevision;
               const asset =
-                federationAsset || (pathname && owner.retained.get(pathname));
-              if (!asset) {
+                federationAsset ??
+                (pathname == null || pathname === ''
+                  ? undefined
+                  : owner.retained.get(pathname));
+              if (asset == null) {
                 if (
-                  owner.federationGraph &&
-                  !owner.ready &&
-                  !owner.failure &&
+                  owner.federationGraph != null &&
+                  owner.ready == null &&
+                  owner.failure == null &&
                   isNativeFederationDevGraphAsset(
                     owner.federationGraph.publicPath,
                     request.url ?? '/',
@@ -359,26 +377,29 @@ export class NativeDevelopment {
                 response.setHeader('Content-Length', asset.bytes.length);
                 response.setHeader(
                   'Cache-Control',
-                  asset.immutable
+                  asset.immutable === true
                     ? 'public, max-age=31536000, immutable'
                     : 'no-store',
                 );
-                if (federationAsset) {
+                if (federationAsset != null) {
                   const graphManifest =
                     asset.graphManifest ??
                     owner.federationGraph?.immutableManifest;
-                  if (graphManifest)
+                  if (graphManifest != null && graphManifest !== '')
                     response.setHeader(
                       'Link',
                       `<${graphManifest}>; rel="ultramodern-completed-graph"`,
                     );
                   const graphRevision = asset.revision ?? revision;
-                  if (graphRevision)
+                  if (graphRevision != null && graphRevision !== '')
                     response.setHeader(
                       NATIVE_FEDERATION_DEV_REVISION_HEADER,
                       graphRevision,
                     );
-                  if (api.getNormalizedConfig().server.cors) {
+                  const exposeCorsHeaders = Boolean(
+                    api.getNormalizedConfig().server.cors,
+                  );
+                  if (exposeCorsHeaders) {
                     const previous = response.getHeader(
                       'Access-Control-Expose-Headers',
                     );
@@ -411,16 +432,15 @@ export class NativeDevelopment {
               retain,
               ...(Array.isArray(previous)
                 ? previous
-                : previous
+                : previous != null
                   ? [previous]
                   : []),
             ],
           };
         });
         api.onAfterCreateCompiler(({ compiler, environments }) => {
-          for (const filename of Object.values(
-            environments.client?.htmlPaths ?? {},
-          ))
+          const { client } = environments;
+          for (const filename of Object.values(client?.htmlPaths ?? {}))
             this.mutableClientAssets.add(filename);
           const compilers =
             'compilers' in compiler ? compiler.compilers : [compiler];
@@ -458,7 +478,8 @@ export class NativeDevelopment {
             candidate.hooks.done.tapPromise(runHook, async result => {
               if (result.hasErrors()) return;
               const finished = await this.captureFederationGraph(result);
-              if (finished) this.finishedFederationGraphs.push(finished);
+              if (finished != null)
+                this.finishedFederationGraphs.push(finished);
             });
           }
         });
@@ -564,7 +585,11 @@ export class NativeDevelopment {
           new Map(
             [...finished.assets].map(([url, asset]) => [
               url,
-              { ...asset, revision, graphManifest },
+              {
+                ...asset,
+                revision,
+                ...(graphManifest !== undefined ? { graphManifest } : {}),
+              },
             ]),
           ),
         );
@@ -608,10 +633,10 @@ export class NativeDevelopment {
     for (;;) {
       signal.throwIfAborted();
       if (this.closed) throw new Error('Native development compiler is closed');
-      if (this.failure) throw this.failure.error;
-      if (this.ready) {
+      if (this.failure != null) throw this.failure.error;
+      if (this.ready != null) {
         const snapshot = this.ready.get(identity.entryName);
-        if (!snapshot)
+        if (snapshot == null)
           throw new Error(
             `Native development has no entry ${identity.entryName}`,
           );
@@ -626,8 +651,8 @@ export class NativeDevelopment {
     for (;;) {
       signal.throwIfAborted();
       if (this.closed) throw new Error('Native development compiler is closed');
-      if (this.failure) throw this.failure.error;
-      if (this.ready) return;
+      if (this.failure != null) throw this.failure.error;
+      if (this.ready != null) return;
       await new Promise<void>((resolve, reject) => {
         const resumed = () => {
           signal.removeEventListener('abort', aborted);
@@ -657,7 +682,14 @@ export class NativeDevelopment {
     const client = results.find(result => result.compilation.name === 'client');
     const server = results.find(result => result.compilation.name === 'server');
     const serverRoot = server?.compilation.outputOptions.path;
-    if (!client?.compilation.hash || !server?.compilation.hash || !serverRoot)
+    if (
+      client?.compilation.hash == null ||
+      client.compilation.hash === '' ||
+      server?.compilation.hash == null ||
+      server.compilation.hash === '' ||
+      serverRoot == null ||
+      serverRoot === ''
+    )
       throw new Error(
         'Native development requires completed client and server compilations',
       );
@@ -672,9 +704,10 @@ export class NativeDevelopment {
       )),
     ]);
     const federationGraph = nativeFederationDevGraph(client);
-    const federationRevision = federationAssets.size
-      ? nativeFederationDevRevision(federationAssets)
-      : undefined;
+    const federationRevision =
+      federationAssets.size > 0
+        ? nativeFederationDevRevision(federationAssets)
+        : undefined;
     const retainedFederationAssets = retainNativeFederationDevAssets(
       this.retainedFederationAssets,
       new Map(
@@ -682,8 +715,12 @@ export class NativeDevelopment {
           url,
           {
             ...asset,
-            revision: federationRevision,
-            graphManifest: federationGraph?.immutableManifest,
+            ...(federationRevision !== undefined
+              ? { revision: federationRevision }
+              : {}),
+            ...(federationGraph?.immutableManifest !== undefined
+              ? { graphManifest: federationGraph.immutableManifest }
+              : {}),
           },
         ]),
       ),
@@ -698,7 +735,7 @@ export class NativeDevelopment {
     for (const asset of client.compilation.getAssets()) {
       if (
         asset.info.immutable !== true ||
-        asset.info.hotModuleReplacement ||
+        asset.info.hotModuleReplacement === true ||
         this.mutableClientAssets.has(asset.name) ||
         this.compilerArtifacts.isMutableDevelopmentAsset(asset.name, entryNames)
       )
@@ -739,7 +776,7 @@ export class NativeDevelopment {
         ...(server.compilation.entrypoints.get(entryName)?.getEntrypointChunk()
           .files ?? []),
       ].filter(filename => /\.[cm]?js$/u.test(filename));
-      if (files.length !== 1)
+      if (files.length !== 1 || files[0] === undefined)
         throw new Error(
           `Native development entry ${entryName} requires one emitted server module`,
         );
@@ -750,7 +787,8 @@ export class NativeDevelopment {
       const loaded = await import(
         `${pathToFileURL(filename).href}?compilation=${server.compilation.hash}`
       );
-      const exported = loaded.rendererIdentity ? loaded : loaded.default;
+      const hasIdentity = Boolean(loaded.rendererIdentity);
+      const exported = hasIdentity ? loaded : loaded.default;
       assertRendererIdentity(exported?.rendererIdentity, identity);
       if (
         typeof exported?.nativeRequestHandler !== 'function' ||
@@ -820,6 +858,7 @@ export class NativeDevelopment {
     this.federationGraph = undefined;
     this.federationCompilers.clear();
     this.retainedFederationAssets = new Map();
-    if (this.manifestFile) await fs.rm(this.manifestFile, { force: true });
+    if (this.manifestFile != null && this.manifestFile !== '')
+      await fs.rm(this.manifestFile, { force: true });
   }
 }

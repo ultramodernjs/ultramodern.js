@@ -66,9 +66,15 @@ function toPrometheusLine(
     service: envelope.service,
     module: envelope.module,
     environment: envelope.environment,
-    ...(envelope.level ? { level: envelope.level } : {}),
-    ...(envelope.traceId ? { trace_id: envelope.traceId } : {}),
-    ...(envelope.spanId ? { span_id: envelope.spanId } : {}),
+    ...(envelope.level !== undefined && envelope.level.length > 0
+      ? { level: envelope.level }
+      : {}),
+    ...(envelope.traceId !== undefined && envelope.traceId.length > 0
+      ? { trace_id: envelope.traceId }
+      : {}),
+    ...(envelope.spanId !== undefined && envelope.spanId.length > 0
+      ? { span_id: envelope.spanId }
+      : {}),
     ...(envelope.tags || {}),
   };
 
@@ -154,7 +160,7 @@ export function createVictoriaMetricsTelemetryExporter(
 }
 
 export function warnOnMetricsOtlpEndpoint(endpoint: string | undefined) {
-  if (!endpoint || !endpoint.includes('/v1/metrics')) {
+  if (endpoint === undefined || !endpoint.includes('/v1/metrics')) {
     return;
   }
   // Keep this warning lightweight and runtime-safe.

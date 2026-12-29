@@ -373,12 +373,13 @@ export function createBatchTransportQueue({
     }
     const endpoint = firstItem.endpoint;
 
-    if (items.length === 1 || disabledEndpoints.has(endpoint)) {
+    const disabled = disabledEndpoints.has(endpoint);
+    if (items.length === 1 || disabled) {
       emitDataBatchTransportEvent(onEvent, {
-        type: disabledEndpoints.has(endpoint) ? 'fallback' : 'flush',
+        type: disabled ? 'fallback' : 'flush',
         endpoint,
         size: items.length,
-        reason: disabledEndpoints.has(endpoint) ? 'batch-disabled' : undefined,
+        ...(disabled ? { reason: 'batch-disabled' } : {}),
       });
       try {
         await settleRequests(items, runSingle);
@@ -412,8 +413,8 @@ export function createBatchTransportQueue({
 
     const payloadJson = JSON.stringify(payload);
     const traceparent =
-      items.find(item => typeof item.item.headers?.traceparent === 'string')
-        ?.item.headers?.traceparent || undefined;
+      items.find(item => typeof item.item.headers?.['traceparent'] === 'string')
+        ?.item.headers?.['traceparent'] || undefined;
     const authorization = firstItem.authorization;
     const cookie = firstItem.cookie;
 
@@ -513,7 +514,9 @@ export function createBatchTransportQueue({
           isNullBodyStatus(resultItem.status) ? null : reconstructedBody,
           {
             status: resultItem.status,
-            headers: resultItem.headers,
+            ...(resultItem.headers !== undefined
+              ? { headers: resultItem.headers }
+              : {}),
           },
         );
         return parseResponseLikeCreateRequest(reconstructedResponse);
@@ -534,7 +537,7 @@ export function createBatchTransportQueue({
       await settleAmbiguousBatchRequests('batch-transport-error');
     } finally {
       for (const item of items) {
-        item.abortBatchIfUnused = undefined;
+        delete item.abortBatchIfUnused;
       }
       buckets.releaseIfIdle(bucketKey, bucket);
     }
@@ -583,15 +586,15 @@ export function createBatchTransportQueue({
     ).toString();
 
     const itemHeaders = { ...headers };
-    delete itemHeaders.authorization;
-    delete itemHeaders.cookie;
+    delete itemHeaders['authorization'];
+    delete itemHeaders['cookie'];
     return {
       itemHeaders,
       itemPath: `${requestUrl.pathname}${requestUrl.search}`,
       bucketKey: stableStringify({
         endpoint,
-        authorization: headers.authorization ?? null,
-        cookie: headers.cookie ?? null,
+        authorization: headers['authorization'] ?? null,
+        cookie: headers['cookie'] ?? null,
         credentials,
       }),
       requestUrl,
@@ -610,8 +613,10 @@ export function createBatchTransportQueue({
         method,
         headers,
         credentials,
-        ...(initDefinesBody ? { body: initBody } : {}),
-        ...(initDefinesSignal ? { signal: initSignal } : {}),
+        ...(initDefinesBody && initBody !== undefined
+          ? { body: initBody }
+          : {}),
+        ...(initSignal !== undefined ? { signal: initSignal } : {}),
       },
       sourceSignal,
     };
@@ -717,8 +722,8 @@ export function createBatchTransportQueue({
       endpoint: request.endpoint,
       requestInput: request.requestInput,
       requestInit: request.requestInit,
-      authorization: request.headers.authorization,
-      cookie: request.headers.cookie,
+      authorization: request.headers['authorization'],
+      cookie: request.headers['cookie'],
       credentials: request.credentials,
       item,
       lifetime,

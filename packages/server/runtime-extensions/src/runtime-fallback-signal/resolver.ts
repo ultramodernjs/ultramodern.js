@@ -23,7 +23,10 @@ import { cleanupRuntimeFallbackSignalRuntimeState } from './store';
 export function resolveRuntimeFallbackSignalEndpoint(
   configuredEndpoint?: string,
 ) {
-  if (typeof configuredEndpoint === 'string' && configuredEndpoint.trim()) {
+  if (
+    typeof configuredEndpoint === 'string' &&
+    configuredEndpoint.trim().length > 0
+  ) {
     return configuredEndpoint.trim();
   }
 
@@ -41,7 +44,8 @@ export function normalizeRuntimeFallbackSignalAuthConfig(
     | undefined,
 ): RuntimeFallbackSignalAuthConfig {
   const headerName =
-    typeof configured?.headerName === 'string' && configured.headerName.trim()
+    typeof configured?.headerName === 'string' &&
+    configured.headerName.trim().length > 0
       ? configured.headerName.trim().toLowerCase()
       : DEFAULT_RUNTIME_FALLBACK_AUTH_HEADER;
   const expectedFromEnv =
@@ -57,7 +61,7 @@ export function normalizeRuntimeFallbackSignalAuthConfig(
   const expectedValue = expectedFromConfig || expectedFromEnv;
   const enabled = configured?.enabled === true;
 
-  if (enabled && !expectedValue) {
+  if (enabled && !Boolean(expectedValue)) {
     throw new Error(
       '[telemetry.health.runtimeFallbackSignal] auth.enabled true but no expected token configured',
     );
@@ -66,7 +70,7 @@ export function normalizeRuntimeFallbackSignalAuthConfig(
   return {
     enabled,
     headerName,
-    expectedValue,
+    ...(expectedValue !== undefined ? { expectedValue } : {}),
   };
 }
 
@@ -85,7 +89,7 @@ export function normalizeRequiredRuntimeFallbackSignalAuthConfig(
   }
 
   const authConfig = normalizeRuntimeFallbackSignalAuthConfig(configured);
-  if (!authConfig.expectedValue) {
+  if (!Boolean(authConfig.expectedValue)) {
     throw new Error(
       '[telemetry.health.runtimeFallbackSignal] auth.expectedValue or auth.expectedValueEnv is required when runtimeFallbackSignal.enabled is true',
     );
@@ -113,8 +117,10 @@ export function enforceRuntimeFallbackSignalAuthToken(
   }
 
   if (
-    !token ||
-    !authConfig.expectedValue ||
+    token == null ||
+    token.length === 0 ||
+    authConfig.expectedValue == null ||
+    authConfig.expectedValue.length === 0 ||
     !safeTokenEquals(token, authConfig.expectedValue)
   ) {
     throw createRuntimeSignalError(
@@ -215,7 +221,7 @@ export function enforceRuntimeFallbackSignalTrustPolicy(
   cleanupRuntimeFallbackSignalRuntimeState(now, runtimeState, trustPolicy);
 
   const appName = normalizeRuntimeSignalAppName(payload);
-  const entryOrigin = normalizeRuntimeSignalOrigin(payload.entry);
+  const entryOrigin = normalizeRuntimeSignalOrigin(payload['entry']);
   const runtimeDigest = normalizeRuntimeSignalRuntimeDigest(payload);
 
   if (
@@ -230,7 +236,8 @@ export function enforceRuntimeFallbackSignalTrustPolicy(
 
   if (trustPolicy.allowedEntryOrigins.length > 0) {
     if (
-      !entryOrigin ||
+      entryOrigin === undefined ||
+      entryOrigin.length === 0 ||
       !trustPolicy.allowedEntryOrigins.includes(entryOrigin)
     ) {
       throw createRuntimeSignalError(
@@ -243,14 +250,14 @@ export function enforceRuntimeFallbackSignalTrustPolicy(
   }
 
   const expectedDigest = trustPolicy.expectedRuntimeDigests[appName];
-  if (expectedDigest && runtimeDigest !== expectedDigest) {
+  if (Boolean(expectedDigest) && runtimeDigest !== expectedDigest) {
     throw createRuntimeSignalError(
       `runtime fallback runtimeDigest mismatch for app "${appName}"`,
       'UNTRUSTED_SOURCE',
     );
   }
 
-  if (trustPolicy.enforceRuntimeDigest && !runtimeDigest) {
+  if (trustPolicy.enforceRuntimeDigest && !Boolean(runtimeDigest)) {
     throw createRuntimeSignalError(
       `runtime fallback signal app "${appName}" missing runtimeDigest`,
       'UNTRUSTED_SOURCE',
@@ -260,8 +267,8 @@ export function enforceRuntimeFallbackSignalTrustPolicy(
   const dedupeFingerprint = JSON.stringify({
     appName,
     entryOrigin: entryOrigin || 'unknown',
-    reason: payload.reason || 'runtime_fallback',
-    phase: payload.phase || 'unknown',
+    reason: payload['reason'] || 'runtime_fallback',
+    phase: payload['phase'] || 'unknown',
     runtimeDigest: runtimeDigest || 'unknown',
   });
   const dedupeWindowMs = trustPolicy.dedupeWindowMs;
@@ -283,7 +290,10 @@ export function enforceRuntimeFallbackSignalTrustPolicy(
   const remoteAddress = source.remoteAddress?.trim();
   const sourceKey = remoteAddress || 'unknown-remote';
   const rateState = runtimeState.rateLimitBySource.get(sourceKey);
-  if (!rateState || now - rateState.windowStartedAt > trustPolicy.windowMs) {
+  if (
+    rateState === undefined ||
+    now - rateState.windowStartedAt > trustPolicy.windowMs
+  ) {
     runtimeState.rateLimitBySource.set(sourceKey, {
       count: 1,
       windowStartedAt: now,

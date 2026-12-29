@@ -127,7 +127,7 @@ export interface PresetUltramodernOptions {
    * enables the OTLP exporter unless `enableTelemetryExporters` is `false`.
    * The localhost endpoint is used only when exporters are forced on with
    * `enableTelemetryExporters: true` and no endpoint was provided.
-   * @default process.env.MODERN_TELEMETRY_OTLP_ENDPOINT
+   * @default process.env['MODERN_TELEMETRY_OTLP_ENDPOINT']
    */
   otlpEndpoint?: string;
   /**
@@ -136,7 +136,7 @@ export interface PresetUltramodernOptions {
    * `enableTelemetryExporters` is `false`.
    * The localhost endpoint is used only when exporters are forced on with
    * `enableTelemetryExporters: true` and no endpoint was provided.
-   * @default process.env.MODERN_TELEMETRY_VICTORIA_ENDPOINT
+   * @default process.env['MODERN_TELEMETRY_VICTORIA_ENDPOINT']
    */
   victoriaMetricsEndpoint?: string;
   /**
@@ -155,12 +155,14 @@ export interface PresetUltramodernOptions {
 const resolveReactRouterPackageDir = (appDirectory: string) => {
   const findPackage = (name: string, from: string) => {
     const modules = findHostingModuleDirectory(name, from);
-    return modules ? fs.realpathSync(path.join(modules, name)) : undefined;
+    return modules !== undefined && modules.length > 0
+      ? fs.realpathSync(path.join(modules, name))
+      : undefined;
   };
   const direct = findPackage('react-router', appDirectory);
-  if (direct) return direct;
+  if (direct !== undefined) return direct;
   const dom = findPackage('react-router-dom', appDirectory);
-  return dom ? findPackage('react-router', dom) : undefined;
+  return dom !== undefined ? findPackage('react-router', dom) : undefined;
 };
 
 // Dependency-driven opt-in surface for apps that explicitly install
@@ -178,7 +180,7 @@ const setReactRouterBridgeSafeAliases = (
       ? chainContext
       : process.cwd();
   const reactRouterPackageDir = resolveReactRouterPackageDir(appDirectory);
-  if (!reactRouterPackageDir) {
+  if (reactRouterPackageDir === undefined) {
     return;
   }
 
@@ -224,8 +226,8 @@ const createRendererPreset = (
     enableBffRequestId = true,
     enableTelemetry = true,
     enableTelemetryExporters,
-    otlpEndpoint = environment.MODERN_TELEMETRY_OTLP_ENDPOINT,
-    victoriaMetricsEndpoint = environment.MODERN_TELEMETRY_VICTORIA_ENDPOINT,
+    otlpEndpoint = environment['MODERN_TELEMETRY_OTLP_ENDPOINT'],
+    victoriaMetricsEndpoint = environment['MODERN_TELEMETRY_VICTORIA_ENDPOINT'],
     telemetryFailLoudStartup = false,
     enableModuleFederationSSR = renderer === 'react',
   } = options;
@@ -237,21 +239,23 @@ const createRendererPreset = (
   }
 
   const server: NonNullable<AppUserConfig['server']> = {};
-  const releaseIdentity = deliveryUnit
-    ? resolveUltramodernReleaseIdentity({
-        generationBuildMarker: deliveryUnit.buildMarker,
-        unitId: deliveryUnit.unitId,
-        workspaceRoot: deliveryUnit.workspaceRoot,
-        sourceRevision: deliveryUnit.sourceRevision,
-        environment,
-      })
-    : undefined;
-  const bundledReleaseIdentity = releaseIdentity
-    ? {
-        ...releaseIdentity,
-        releaseVersion: deliveryUnit!.version,
-      }
-    : undefined;
+  const bundledReleaseIdentity =
+    deliveryUnit !== undefined
+      ? {
+          ...resolveUltramodernReleaseIdentity({
+            generationBuildMarker: deliveryUnit.buildMarker,
+            unitId: deliveryUnit.unitId,
+            ...(deliveryUnit.workspaceRoot !== undefined
+              ? { workspaceRoot: deliveryUnit.workspaceRoot }
+              : {}),
+            ...(deliveryUnit.sourceRevision !== undefined
+              ? { sourceRevision: deliveryUnit.sourceRevision }
+              : {}),
+            environment,
+          }),
+          releaseVersion: deliveryUnit.version,
+        }
+      : undefined;
 
   if (enableTelemetry) {
     server.telemetry = {
@@ -264,14 +268,20 @@ const createRendererPreset = (
         NonNullable<typeof server.telemetry>['exporters']
       > = {};
 
-      if (enableTelemetryExporters === true || otlpEndpoint) {
+      if (
+        enableTelemetryExporters === true ||
+        (otlpEndpoint ?? '').length > 0
+      ) {
         exporters.otlp = {
           enabled: true,
           endpoint: otlpEndpoint || DEFAULT_OTLP_ENDPOINT,
         };
       }
 
-      if (enableTelemetryExporters === true || victoriaMetricsEndpoint) {
+      if (
+        enableTelemetryExporters === true ||
+        (victoriaMetricsEndpoint ?? '').length > 0
+      ) {
         exporters.victoriaMetrics = {
           enabled: true,
           endpoint:
@@ -298,8 +308,8 @@ const createRendererPreset = (
       // never reads them: it compresses the original file at the edge.
       precompress:
         resolveDeployTarget({
-          configTarget,
-          env: environment.MODERNJS_DEPLOY ?? '',
+          ...(configTarget !== undefined ? { configTarget } : {}),
+          env: environment['MODERNJS_DEPLOY'] ?? '',
         }).target !== 'cloudflare',
       // Without a retry, one dropped script request leaves the page without
       // interactivity until the bundler gives up on that chunk after 120 s.
@@ -310,7 +320,7 @@ const createRendererPreset = (
     ...(renderer === 'react'
       ? { plugins: [ultramodernModuleFederationSharedPlugin()] }
       : {}),
-    ...(bundledReleaseIdentity
+    ...(bundledReleaseIdentity !== undefined
       ? {
           builderPlugins: [
             ultramodernReleaseIdentityBannerPlugin([
@@ -326,12 +336,14 @@ const createRendererPreset = (
       // Client code only: the builder applies React Compiler to `web`
       // environments and never to node/workerSSR/BFF graphs.
       ...(renderer === 'react' ? { reactCompiler: true } : {}),
-      ...(deliveryUnit
+      ...(bundledReleaseIdentity !== undefined
         ? {
             globalVars: {
-              ULTRAMODERN_BUILD_MARKER: releaseIdentity?.buildMarker,
-              ULTRAMODERN_RELEASE_VERSION: deliveryUnit.version,
-              ULTRAMODERN_SOURCE_REVISION: releaseIdentity?.sourceRevision,
+              ULTRAMODERN_BUILD_MARKER: bundledReleaseIdentity.buildMarker,
+              ULTRAMODERN_RELEASE_VERSION:
+                bundledReleaseIdentity.releaseVersion,
+              ULTRAMODERN_SOURCE_REVISION:
+                bundledReleaseIdentity.sourceRevision,
             },
           }
         : {}),

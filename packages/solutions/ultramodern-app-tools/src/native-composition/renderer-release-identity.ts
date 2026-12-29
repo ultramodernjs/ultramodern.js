@@ -23,7 +23,7 @@ export function applyRendererReleaseIdentity(
     order: 'post',
     handler: chain => {
       const identities = getIdentities();
-      if (!identities) return;
+      if (identities === undefined) return;
       if (chain.plugins.has('globalVars'))
         chain.plugin('globalVars').tap(args => {
           const definitions = { ...args[0] };
@@ -47,7 +47,7 @@ export function applyRendererReleaseIdentity(
     order: 'post',
     handler: config => {
       const identities = getIdentities();
-      if (!identities) return config;
+      if (identities === undefined) return config;
       const { buildId, sourceRevision } = identities;
       config.plugins = (config.plugins ?? []).filter(
         plugin => !isUltramodernReleaseIdentityBannerPlugin(plugin),

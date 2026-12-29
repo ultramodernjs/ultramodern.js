@@ -50,9 +50,9 @@ export function retainNativeFederationDevAssets(
     0,
   );
   for (const [url, asset] of candidate) {
-    if (!asset.immutable) continue;
+    if (asset.immutable !== true) continue;
     const existing = next.get(url);
-    if (existing) {
+    if (existing !== undefined) {
       if (
         existing.contentType !== asset.contentType ||
         !existing.bytes.equals(asset.bytes)
@@ -95,7 +95,11 @@ export function nativeFederationDevManifest(
   compiler: Rspack.Compiler,
 ): string | undefined {
   const descriptor = compilerContainers.get(compiler);
-  if (!descriptor?.browserManifest) return;
+  if (
+    descriptor?.browserManifest === undefined ||
+    descriptor.browserManifest === ''
+  )
+    return;
   const publicPath = compiler.options.output.publicPath;
   if (typeof publicPath !== 'string')
     throw new Error(
@@ -112,9 +116,17 @@ export function nativeFederationDevGraph(
 ): NativeFederationDevGraph | undefined {
   const compilation = result.compilation;
   const descriptor = containers.get(compilation);
-  if (!descriptor?.browserManifest) return;
+  if (
+    descriptor?.browserManifest === undefined ||
+    descriptor.browserManifest === ''
+  )
+    return;
   const publicPath = compilation.outputOptions.publicPath;
-  if (typeof publicPath !== 'string' || !compilation.fullHash)
+  if (
+    typeof publicPath !== 'string' ||
+    compilation.fullHash == null ||
+    compilation.fullHash === ''
+  )
     throw new Error(
       'Native development federation requires a completed browser publicPath and full hash',
     );
@@ -143,7 +155,7 @@ export class NativeFederationDevAssetsPlugin {
     compiler.hooks.thisCompilation.tap(name, compilation => {
       containers.set(compilation, { name: this.container, ...this.options });
       const manifestFile = this.options.browserManifest;
-      if (!manifestFile) return;
+      if (manifestFile === undefined || manifestFile === '') return;
       if (!safeAssetPathname(`/${manifestFile}`))
         throw new Error('Unsafe native development federation manifest path');
       const publicPath = compilation.outputOptions.publicPath;
@@ -162,7 +174,7 @@ export class NativeFederationDevAssetsPlugin {
           // also advances publicPath before a previously unloaded chunk loads.
           this.fullHash = true;
         }
-        generate() {
+        override generate() {
           // Rspack generates once before its full hash exists, then regenerates
           // fullHash modules during final hashing. Emit that completed graph
           // directly: HMR may execute this module before installing its new
@@ -191,15 +203,19 @@ export class NativeFederationDevAssetsPlugin {
         { name, stage: rspack.Compilation.PROCESS_ASSETS_STAGE_REPORT + 1 },
         () => {
           const asset = compilation.getAsset(manifestFile);
-          if (!asset || !compilation.fullHash)
+          if (
+            asset === undefined ||
+            compilation.fullHash == null ||
+            compilation.fullHash === ''
+          )
             throw new Error(
               'Native development federation browser manifest was not emitted by a completed compilation',
             );
           const manifest = JSON.parse(asset.source.source().toString());
           if (
-            !manifest ||
+            manifest === null ||
             typeof manifest !== 'object' ||
-            !manifest.metaData ||
+            manifest.metaData === null ||
             typeof manifest.metaData !== 'object' ||
             manifest.metaData.name !== this.container
           )
@@ -241,32 +257,33 @@ export async function collectNativeFederationDevAssets(
   const assets = new Map<string, NativeDevelopmentAsset>();
   const compilation = result.compilation;
   const descriptor = containers.get(compilation);
-  if (!descriptor) return assets;
+  if (descriptor === undefined) return assets;
   const container = descriptor.name;
   if (privateEntries.includes(container))
     throw new Error(
       'Native development federation container conflicts with an application entry',
     );
   const entry = compilation.entrypoints.get(container);
-  if (!entry)
+  if (entry === undefined)
     throw new Error(
       `Native development federation container ${container} was not emitted`,
     );
   const graph = nativeFederationDevGraph(result);
-  const publicPath = graph
-    ? nativeFederationDevGraphPublicPath(
-        graph.publicPath,
-        compilation.fullHash!,
-      )
-    : compilation.outputOptions.publicPath;
+  const publicPath =
+    graph !== undefined
+      ? nativeFederationDevGraphPublicPath(
+          graph.publicPath,
+          compilation.fullHash!,
+        )
+      : compilation.outputOptions.publicPath;
   const prefix = typeof publicPath === 'string' ? URL.parse(publicPath) : null;
   if (
-    !prefix ||
+    prefix === null ||
     !['http:', 'https:'].includes(prefix.protocol) ||
-    prefix.username ||
-    prefix.password ||
-    prefix.search ||
-    prefix.hash ||
+    prefix.username !== '' ||
+    prefix.password !== '' ||
+    prefix.search !== '' ||
+    prefix.hash !== '' ||
     !safeAssetPathname(prefix.pathname)
   )
     throw new Error(
@@ -288,37 +305,43 @@ export async function collectNativeFederationDevAssets(
     for (const name of chunk.auxiliaryFiles) {
       const type = mime.contentType(path.extname(name));
       if (
-        type &&
+        typeof type === 'string' &&
         /^(?:image\/|font\/|audio\/|video\/|application\/(?:wasm|vnd\.ms-fontobject|font-sfnt)(?:;|$))/u.test(
           type,
         )
       )
         files.add(name);
     }
-  if (descriptor.browserManifest) files.add(descriptor.browserManifest);
+  if (
+    descriptor.browserManifest !== undefined &&
+    descriptor.browserManifest !== ''
+  )
+    files.add(descriptor.browserManifest);
   for (const name of files) {
     if (privateFiles.has(name) || /\.hot-update\./u.test(name)) continue;
     const asset = compilation.getAsset(name);
-    if (!asset)
+    if (asset === undefined)
       throw new Error(
         `Native development federation asset ${name} was not emitted`,
       );
     if (
-      asset.info.hotModuleReplacement ||
-      asset.info.development ||
+      asset.info.hotModuleReplacement === true ||
+      asset.info.development === true ||
       (name !== descriptor.browserManifest &&
-        asset.info.sourceFilename &&
+        asset.info.sourceFilename !== undefined &&
         /\.(?:map|json|[cm]?[jt]sx?|g[jt]s|ya?ml|toml)$|(?:^|[/\\])\.env(?:\.|$)/u.test(
-          asset.info.sourceFilename.split(/[?#]/u)[0],
+          asset.info.sourceFilename.replace(/[?#][\s\S]*$/u, ''),
         ))
     )
       continue;
     if (
-      !name ||
+      name === '' ||
       path.win32.isAbsolute(name) ||
       name
         .split('/')
-        .some(segment => !segment || segment === '.' || segment === '..') ||
+        .some(
+          segment => segment === '' || segment === '.' || segment === '..',
+        ) ||
       /[\\\0?#]/u.test(name)
     )
       throw new Error(`Unsafe native development federation asset ${name}`);
@@ -330,10 +353,10 @@ export async function collectNativeFederationDevAssets(
       bytes: await readAsset(name),
       contentType:
         mime.contentType(path.extname(name)) || 'application/octet-stream',
-      ...(graph ? { immutable: true } : {}),
+      ...(graph !== undefined ? { immutable: true } : {}),
     };
     assets.set(url.href, published);
-    if (graph && name === descriptor.browserManifest)
+    if (graph !== undefined && name === descriptor.browserManifest)
       assets.set(graph.manifest, { ...published, immutable: false });
   }
   return assets;
@@ -345,10 +368,10 @@ export function resolveNativeFederationDevAsset(
   target: string,
   origin: string,
 ): NativeDevelopmentAsset | undefined {
-  const pathname = target.split('?')[0];
+  const pathname = target.replace(/\?[\s\S]*$/u, '');
   if (target.includes('#') || !safeAssetPathname(pathname)) return undefined;
   const url = URL.parse(target, origin);
-  if (!url || url.pathname !== pathname) return undefined;
+  if (url === null || url.pathname !== pathname) return undefined;
   url.search = '';
   return assets.get(url.href);
 }
@@ -362,7 +385,7 @@ export function resolveNativeFederationDevManifest(
   manifest: string,
 ): NativeDevelopmentAsset | undefined {
   const published = URL.parse(manifest);
-  if (!published) return;
+  if (published === null) return;
   const requested = URL.parse(target, published.origin);
   if (requested?.pathname !== published.pathname) return;
   return resolveNativeFederationDevAsset(assets, target, published.origin);

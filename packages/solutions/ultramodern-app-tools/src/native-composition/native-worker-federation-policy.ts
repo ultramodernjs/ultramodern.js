@@ -21,9 +21,9 @@ export async function loadNativeWorkerFederationPolicies(options: {
       ),
     ),
   ];
-  if (!remotes.length) return {};
+  if (remotes.length === 0) return {};
   const workspace = findWorkspaceRoot(options.appDirectory);
-  if (!workspace)
+  if (workspace === undefined || workspace === '')
     throw new Error(
       'Native Worker federation locale admission requires the remote configuration in its declared workspace.',
     );
@@ -31,7 +31,7 @@ export async function loadNativeWorkerFederationPolicies(options: {
     await fs.readFile(path.join(workspace, REFERENCE_TOPOLOGY_PATH), 'utf8'),
   );
   if (
-    !topology ||
+    topology === null ||
     typeof topology !== 'object' ||
     !('verticals' in topology) ||
     !Array.isArray(topology.verticals)
@@ -54,7 +54,7 @@ export async function loadNativeWorkerFederationPolicies(options: {
       const relative = path.relative(workspace, appDirectory);
       if (
         path.isAbsolute(selected[0].path) ||
-        !relative ||
+        relative === '' ||
         relative === '..' ||
         relative.startsWith(`..${path.sep}`)
       )
@@ -67,7 +67,7 @@ export async function loadNativeWorkerFederationPolicies(options: {
         canonicalDirectory,
       );
       if (
-        !canonicalRelative ||
+        canonicalRelative === '' ||
         path.isAbsolute(canonicalRelative) ||
         canonicalRelative === '..' ||
         canonicalRelative.startsWith(`..${path.sep}`)
@@ -88,7 +88,7 @@ export async function loadNativeWorkerFederationPolicies(options: {
     });
     if (
       !('entryBasePaths' in entries) ||
-      !entries.entryBasePaths ||
+      entries.entryBasePaths === null ||
       typeof entries.entryBasePaths !== 'object' ||
       Array.isArray(entries.entryBasePaths)
     )
@@ -106,12 +106,12 @@ export async function loadNativeWorkerFederationPolicies(options: {
         }),
       ),
     ];
-    if (prefixes.length !== 1)
+    if (prefixes.length !== 1 || prefixes[0] === undefined)
       throw new Error(
         `Native Worker federation remote ${remote} requires one analyzed public entry prefix.`,
       );
     policies[remote] = {
-      i18n: entries.i18n,
+      ...(entries.i18n === undefined ? {} : { i18n: entries.i18n }),
       basePath: prefixes[0],
     };
   }

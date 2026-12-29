@@ -21,21 +21,20 @@ import { CONTRACT_GATE_SNAPSHOT_SCHEMA_VERSION } from './types';
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-export const normalizeSnapshot = (
-  snapshot: unknown,
-): GateSnapshot | undefined => {
-  if (!isRecord(snapshot)) {
+export const normalizeSnapshot = (input: unknown): GateSnapshot | undefined => {
+  if (!isRecord(input)) {
     return undefined;
   }
 
+  const snapshot: Record<string, unknown> & { updatedAt?: unknown } = input;
   const schemaVersion =
-    typeof snapshot.schemaVersion === 'number'
-      ? snapshot.schemaVersion
+    typeof snapshot['schemaVersion'] === 'number'
+      ? snapshot['schemaVersion']
       : CONTRACT_GATE_SNAPSHOT_SCHEMA_VERSION;
   const updatedAt =
     typeof snapshot.updatedAt === 'number' ? snapshot.updatedAt : Date.now();
-  const gates = isRecord(snapshot.gates)
-    ? (snapshot.gates as Record<string, GateSnapshotGateValue>)
+  const gates = isRecord(snapshot['gates'])
+    ? (snapshot['gates'] as Record<string, GateSnapshotGateValue>)
     : {};
 
   return {
@@ -61,7 +60,7 @@ const pickStoreFactory = (
   }
 
   if (
-    mod.default &&
+    mod.default !== null &&
     typeof mod.default === 'object' &&
     typeof mod.default.createContractGateSnapshotStore === 'function'
   ) {
@@ -76,7 +75,7 @@ const ensureStoreShape = (
   modulePath: string,
 ) => {
   if (
-    !store ||
+    store === null ||
     typeof store !== 'object' ||
     typeof store.readSnapshot !== 'function' ||
     typeof store.writeSnapshot !== 'function'
@@ -98,7 +97,7 @@ const ensureStoreShape = (
  */
 const resolveStoreModulePath = (appDirectory: string, modulePath: string) => {
   const normalized = modulePath.trim();
-  if (!normalized) {
+  if (!Boolean(normalized)) {
     throw new Error(
       'Contract gate snapshot stateStore.module must be non-empty',
     );
@@ -133,12 +132,12 @@ export const resolveContractGateSnapshotStore = async (input: {
 }): Promise<ContractGateSnapshotStore> => {
   const { appDirectory, gateSnapshotPath, stateStore, logger } = input;
 
-  if (!stateStore?.module) {
+  if (stateStore == null || !Boolean(stateStore.module)) {
     return createFileContractGateSnapshotStore(gateSnapshotPath);
   }
 
   const builtinStore = tryResolveBuiltinSnapshotStore({ stateStore });
-  if (builtinStore) {
+  if (builtinStore !== undefined) {
     logger?.info?.(
       `[telemetry.health.snapshot] using built-in contract gate snapshot store "${builtinStore.name}"`,
     );
@@ -158,7 +157,7 @@ export const resolveContractGateSnapshotStore = async (input: {
   }
 
   const factory = pickStoreFactory(mod);
-  if (!factory) {
+  if (factory === undefined) {
     throw new Error(
       `[telemetry.health.snapshot] stateStore.module "${stateStore.module}" does not export createContractGateSnapshotStore()`,
     );
@@ -167,8 +166,10 @@ export const resolveContractGateSnapshotStore = async (input: {
   const store = await factory({
     appDirectory,
     gateSnapshotPath,
-    options: stateStore.options,
-    logger,
+    ...(stateStore.options !== undefined
+      ? { options: stateStore.options }
+      : {}),
+    ...(logger !== undefined ? { logger } : {}),
   });
   ensureStoreShape(store, modulePath);
   logger?.info?.(

@@ -61,31 +61,39 @@ export const setupTelemetryHealthMonitoring = ({
   appDirectory,
   healthConfig,
 }: SetupTelemetryHealthMonitoringOptions): SetupTelemetryHealthMonitoringResult => {
-  if (!healthConfig?.enabled) {
+  if (healthConfig?.enabled !== true) {
     return {};
   }
 
-  const contractGates = healthConfig.contractGates as
-    | Record<string, boolean | { passed: boolean; reason?: string }>
-    | undefined;
+  const {
+    contractGates,
+    evaluationIntervalMs,
+    minConsecutiveHealthyEvaluations,
+    minConsecutiveFailedEvaluations,
+    maxQueueUtilization,
+    maxTotalDropped,
+    maxUnhealthyExporters,
+  } = healthConfig;
 
   const healthMonitor = new TelemetryHealthMonitor({
     registry,
-    evaluationIntervalMs: healthConfig.evaluationIntervalMs,
-    minConsecutiveHealthyEvaluations:
-      healthConfig.minConsecutiveHealthyEvaluations,
-    minConsecutiveFailedEvaluations:
-      healthConfig.minConsecutiveFailedEvaluations,
-    maxQueueUtilization: healthConfig.maxQueueUtilization,
-    maxTotalDropped: healthConfig.maxTotalDropped,
-    maxUnhealthyExporters: healthConfig.maxUnhealthyExporters,
+    ...(evaluationIntervalMs !== undefined ? { evaluationIntervalMs } : {}),
+    ...(minConsecutiveHealthyEvaluations !== undefined
+      ? { minConsecutiveHealthyEvaluations }
+      : {}),
+    ...(minConsecutiveFailedEvaluations !== undefined
+      ? { minConsecutiveFailedEvaluations }
+      : {}),
+    ...(maxQueueUtilization !== undefined ? { maxQueueUtilization } : {}),
+    ...(maxTotalDropped !== undefined ? { maxTotalDropped } : {}),
+    ...(maxUnhealthyExporters !== undefined ? { maxUnhealthyExporters } : {}),
     requiredContractGates: Object.keys(contractGates || {}),
     onTransition: evaluation => {
       emitHealthTransitionMetric(registry, evaluation);
     },
   });
 
-  if (contractGates) {
+  if (contractGates !== undefined) {
     healthMonitor.setContractGates(contractGates);
   }
 
@@ -99,10 +107,11 @@ export const setupTelemetryHealthMonitoring = ({
       appDirectory,
       healthConfig.snapshotObservation?.gateSnapshotPath,
     );
+    const stateStore = healthConfig.snapshotObservation?.stateStore;
     gateSnapshotStorePromise = resolveContractGateSnapshotStore({
       appDirectory,
       gateSnapshotPath: gateSnapshotPath || DEFAULT_CONTRACT_GATE_SNAPSHOT_PATH,
-      stateStore: healthConfig.snapshotObservation?.stateStore,
+      ...(stateStore !== undefined ? { stateStore } : {}),
     });
 
     const runtimeSignalConfig =
@@ -147,8 +156,14 @@ export const setupTelemetryHealthMonitoring = ({
 
   return {
     healthMonitor,
-    gateSnapshotStorePromise,
-    runtimeFallbackSignalConfig,
-    runtimeStatusAuthConfig,
+    ...(gateSnapshotStorePromise !== undefined
+      ? { gateSnapshotStorePromise }
+      : {}),
+    ...(runtimeFallbackSignalConfig !== undefined
+      ? { runtimeFallbackSignalConfig }
+      : {}),
+    ...(runtimeStatusAuthConfig !== undefined
+      ? { runtimeStatusAuthConfig }
+      : {}),
   };
 };

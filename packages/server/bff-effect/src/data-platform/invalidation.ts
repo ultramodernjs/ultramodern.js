@@ -17,12 +17,16 @@ export function createInvalidationEvent(input: {
     sourceNamespace: sanitizeSegment(input.sourceOperation.appNamespace),
     sourceOperationId: createOperationId(input.sourceOperation),
     scopeKey: buildScopeKey(input.sourceScope),
-    targetNamespaces: input.targetNamespaces?.map(namespace =>
-      sanitizeSegment(namespace),
-    ),
-    targetOperationIds: input.targetOperations?.map(operation =>
-      createOperationId(operation),
-    ),
+    ...(input.targetNamespaces !== undefined && {
+      targetNamespaces: input.targetNamespaces.map(namespace =>
+        sanitizeSegment(namespace),
+      ),
+    }),
+    ...(input.targetOperations !== undefined && {
+      targetOperationIds: input.targetOperations.map(operation =>
+        createOperationId(operation),
+      ),
+    }),
   };
 }
 

@@ -19,7 +19,7 @@ const runtimeLifecycleStates = new WeakMap<object, RuntimeLifecycleState>();
 
 const getRuntimeLifecycleState = (owner: object) => {
   let state = runtimeLifecycleStates.get(owner);
-  if (!state) {
+  if (state === undefined) {
     state = { disposers: new Set(), retired: false };
     runtimeLifecycleStates.set(owner, state);
   }
@@ -42,7 +42,7 @@ export const registerServerRuntimeDisposer = (
 
 export const disposeServerRuntime = (owner: object): Promise<void> => {
   const state = getRuntimeLifecycleState(owner);
-  if (state.disposePromise) {
+  if (state.disposePromise != null) {
     return state.disposePromise;
   }
   state.retired = true;

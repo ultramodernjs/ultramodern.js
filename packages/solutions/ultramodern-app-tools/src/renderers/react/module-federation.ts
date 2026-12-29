@@ -39,7 +39,7 @@ export function resolveReactFederationCompatibility(
   const bootstrap = metadata.frameworkPackages.find(
     owner => owner.specifier === '@modern-js/runtime',
   );
-  if (!bootstrap)
+  if (bootstrap === undefined)
     throw rendererFederationError(
       'the installed React bootstrap owner is absent.',
     );
@@ -75,7 +75,8 @@ export function withReactRuntimeShared(
   const result: Record<string, unknown> = {};
   for (const entry of Array.isArray(shared) ? shared : [shared]) {
     if (typeof entry === 'string') result[entry] = {};
-    else if (entry && typeof entry === 'object') Object.assign(result, entry);
+    else if (entry !== null && typeof entry === 'object')
+      Object.assign(result, entry);
   }
   const redacted = compatibility.runtime.name === '@tanstack/redact';
   const aliases = redacted ? resolveRedactAliases(require) : {};
@@ -103,7 +104,7 @@ export function withReactRuntimeShared(
         : compatibility.runtime.version;
     const previous = result[request];
     if (
-      previous &&
+      previous !== null &&
       typeof previous === 'object' &&
       'shareKey' in previous &&
       previous.shareKey !== request &&
@@ -114,7 +115,7 @@ export function withReactRuntimeShared(
       );
     }
     result[request] = {
-      ...(previous && typeof previous === 'object' ? previous : {}),
+      ...(previous !== null && typeof previous === 'object' ? previous : {}),
       ...(redacted
         ? {
             import: aliases[`${request}$`],

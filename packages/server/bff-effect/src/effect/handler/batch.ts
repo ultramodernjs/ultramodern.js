@@ -31,10 +31,10 @@ export function isBatchRequestPayload(
 ): value is ParsedBatchRequestPayload {
   return (
     isPlainObject(value) &&
-    value.protocolVersion === 2 &&
-    typeof value.batchId === 'string' &&
-    typeof value.sentAt === 'number' &&
-    Array.isArray(value.items)
+    value['protocolVersion'] === 2 &&
+    typeof value['batchId'] === 'string' &&
+    typeof value['sentAt'] === 'number' &&
+    Array.isArray(value['items'])
   );
 }
 

@@ -51,7 +51,7 @@ const fetchJsonWithTimeout = async (
 
     return (await response.json()) as ModuleFederationManifest;
   } finally {
-    if (timeoutId) {
+    if (timeoutId !== undefined) {
       clearTimeout(timeoutId);
     }
   }
@@ -72,12 +72,12 @@ export const collectDirectRemoteModuleFederationCssWithMeta = async (
 ): Promise<RemoteModuleFederationCssCollection> => {
   const hostManifest = await getHostManifest(pwd, options.monitors);
 
-  if (!hostManifest) {
+  if (hostManifest == null) {
     return { assets: [], errored: false };
   }
 
   const fetcher = options.fetcher || globalThis.fetch?.bind(globalThis);
-  if (!fetcher) {
+  if (typeof fetcher !== 'function') {
     warn(
       options.monitors,
       'Skip module federation remote CSS collection because fetch is unavailable.',
@@ -92,12 +92,12 @@ export const collectDirectRemoteModuleFederationCssWithMeta = async (
   const remoteResults = await Promise.all(
     (hostManifest.remotes || []).map(
       async (remote): Promise<{ assets: string[]; errored: boolean }> => {
-        if (!remote.entry) {
+        if (remote.entry == null || remote.entry === '') {
           return { assets: [], errored: false };
         }
 
         const remoteEntry = normalizeRemoteEntry(remote.entry);
-        if (!remoteEntry) {
+        if (remoteEntry == null || remoteEntry === '') {
           return { assets: [], errored: false };
         }
 

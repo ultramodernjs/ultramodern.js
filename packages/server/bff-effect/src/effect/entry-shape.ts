@@ -199,11 +199,11 @@ export function classifyEffectBffEntryModule(
 
   const rootModule = value;
 
-  if (predicates.isRequestHandler(rootModule.handler)) {
+  if (predicates.isRequestHandler(rootModule['handler'])) {
     return createEntryShapeFacts(rootModule, predicates, '`handler` export');
   }
 
-  const defaultEntry = rootModule.default;
+  const defaultEntry = rootModule['default'];
   if (predicates.isRequestHandler(defaultEntry)) {
     return createEntryShapeFacts(
       rootModule,
@@ -216,7 +216,7 @@ export function classifyEffectBffEntryModule(
     ? { ...rootModule, ...defaultEntry }
     : rootModule;
 
-  if (predicates.isRequestHandler(module.handler)) {
+  if (predicates.isRequestHandler(module['handler'])) {
     return createEntryShapeFacts(module, predicates, '`handler` export');
   }
 
@@ -237,7 +237,7 @@ function createEntryShapeFacts(
 
   return {
     module,
-    unsupportedShape,
+    ...(unsupportedShape !== undefined && { unsupportedShape }),
     createHandler,
     createHandlerValidatorAware:
       createHandler !== undefined &&

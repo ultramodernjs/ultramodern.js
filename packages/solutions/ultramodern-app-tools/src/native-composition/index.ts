@@ -100,6 +100,7 @@ function composeNativeRenderer(
   const federation = createRendererModuleFederationIntegration(renderer);
   // Prerendering derives paths from the same final trees the build generates.
   const routeTrees = new Map<string, readonly unknown[]>();
+  const i18n = findNativeI18nConfig(consumerPlugins);
   const selected = [
     appTools({ rendererExtensions: false, serverExtensions: false }),
     rendererTypeCheckerPlugin(renderer),
@@ -109,13 +110,13 @@ function composeNativeRenderer(
       createNativeEntryStubGenerator(adapter),
       {
         adapter,
-        i18n: findNativeI18nConfig(consumerPlugins),
+        ...(i18n === undefined ? {} : { i18n }),
         onRoutes: (entryName, routes) => routeTrees.set(entryName, routes),
         async resolveBuildIdentities(context) {
           const resolved = await resolveBuildIdentities(context);
           if (
             context.mode !== 'development' ||
-            !Object.keys(rendererIdentities).length
+            !Boolean(Object.keys(rendererIdentities).length)
           ) {
             rendererIdentities = resolved.identities;
             federation.controller.onBuildIdentities(resolved);
@@ -158,6 +159,9 @@ function composeNativeRenderer(
           const svgComponents =
             adapter.profile.capabilities.svgComponent &&
             adapter.svgComponentTemplate?.();
+          const hasSvgComponents =
+            typeof svgComponents === 'string' && svgComponents.length > 0;
+          const defaultExport = config.output?.svgDefaultExport;
           // The adapter compiles sources; UltraModern owns SVG and ownership.
           const compiler = attachRendererCompilerClaim(
             adapter.compiler({
@@ -169,7 +173,7 @@ function composeNativeRenderer(
               sourceExtensions: adapter.profile.sourceExtensions,
               transform: 'native',
               refresh: 'native',
-              svg: svgComponents ? 'component' : 'url',
+              svg: hasSvgComponents ? 'component' : 'url',
             },
           );
           const builderPlugins = [
@@ -180,12 +184,12 @@ function composeNativeRenderer(
               adapter.lazyStyles,
             ),
             compiler,
-            ...(svgComponents
+            ...(hasSvgComponents
               ? [
                   nativeSvgComponentsPlugin({
                     renderer,
                     template: svgComponents,
-                    defaultExport: config.output?.svgDefaultExport,
+                    ...(defaultExport === undefined ? {} : { defaultExport }),
                   }),
                 ]
               : []),
@@ -197,7 +201,7 @@ function composeNativeRenderer(
           return { ...config, builderPlugins };
         });
       api._internalRuntimePlugins(({ entrypoint, plugins }) => {
-        if (plugins.length) {
+        if (Boolean(plugins.length)) {
           throw new Error(
             `Renderer ${renderer} does not support React runtime descriptors: ${plugins.map(plugin => plugin.path).join(', ')}`,
           );

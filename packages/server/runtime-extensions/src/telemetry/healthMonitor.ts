@@ -84,10 +84,8 @@ export class TelemetryHealthMonitor {
   private readonly maxTotalDropped: number;
   private readonly maxUnhealthyExporters: number;
   private requiredContractGates: string[] = [];
-  private readonly onEvaluate?: (evaluation: TelemetryHealthEvaluation) => void;
-  private readonly onTransition?: (
-    evaluation: TelemetryHealthEvaluation,
-  ) => void;
+  private readonly onEvaluate: TelemetryHealthMonitorOptions['onEvaluate'];
+  private readonly onTransition: TelemetryHealthMonitorOptions['onTransition'];
   private readonly contractGates = new Map<
     string,
     TelemetryContractGateStatus
@@ -95,7 +93,7 @@ export class TelemetryHealthMonitor {
   private state: TelemetryHealthState = 'pending';
   private consecutiveHealthy = 0;
   private consecutiveFailures = 0;
-  private evaluationTimer?: ReturnType<typeof setInterval>;
+  private evaluationTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(options: TelemetryHealthMonitorOptions) {
     this.registry = options.registry;
@@ -131,7 +129,7 @@ export class TelemetryHealthMonitor {
   addRequiredContractGate(name: string) {
     const normalizedName = name.trim();
     if (
-      normalizedName &&
+      normalizedName.length > 0 &&
       !this.requiredContractGates.includes(normalizedName)
     ) {
       this.requiredContractGates.push(normalizedName);
@@ -142,7 +140,7 @@ export class TelemetryHealthMonitor {
     this.contractGates.set(name, {
       name,
       passed,
-      reason,
+      ...(reason !== undefined ? { reason } : {}),
       updatedAt: Date.now(),
     });
   }
@@ -257,7 +255,7 @@ export class TelemetryHealthMonitor {
   }
 
   start() {
-    if (this.evaluationTimer) {
+    if (this.evaluationTimer !== undefined) {
       return;
     }
     this.evaluationTimer = setInterval(() => {
@@ -269,7 +267,7 @@ export class TelemetryHealthMonitor {
   }
 
   stop() {
-    if (this.evaluationTimer) {
+    if (this.evaluationTimer !== undefined) {
       clearInterval(this.evaluationTimer);
       this.evaluationTimer = undefined;
     }

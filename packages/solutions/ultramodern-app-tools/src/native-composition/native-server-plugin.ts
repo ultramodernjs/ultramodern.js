@@ -118,7 +118,8 @@ function awaitDevelopmentSnapshot(
 }
 
 function assertFinalCapabilities(config: ServerConfig): void {
-  if (config.server?.rsc) {
+  const rscEnabled = Boolean(config.server?.rsc);
+  if (rscEnabled) {
     throw new Error(
       'unsupported-renderer-capability: RSC requires the React renderer.',
     );
@@ -132,18 +133,18 @@ function nativeManifestFromBundle(
   // The Node resource loader retains a CJS bundle's ESM namespace. Its
   // default export is the emitted native manifest, including its own identity.
   const manifest =
-    value &&
+    value != null &&
     typeof value === 'object' &&
     !('rendererIdentity' in value) &&
     'default' in value
       ? value.default
       : value;
   if (
-    !manifest ||
+    manifest == null ||
     typeof manifest !== 'object' ||
     Array.isArray(manifest) ||
     !('rendererIdentity' in manifest) ||
-    !manifest.rendererIdentity ||
+    manifest.rendererIdentity == null ||
     typeof manifest.rendererIdentity !== 'object'
   ) {
     throw new Error(
@@ -181,7 +182,7 @@ function loaderContext(context: Context): Map<string, unknown> {
     set(name: 'loaderContext', value: Map<string, unknown>): void;
   };
   let values = requestContext.get('loaderContext');
-  if (!values) {
+  if (values == null) {
     values = new Map<string, unknown>();
     requestContext.set('loaderContext', values);
   }
@@ -215,11 +216,19 @@ export function matchNativeServerRoute(
 ): ServerRoute | undefined {
   let best: ServerRoute | undefined;
   for (const route of routes) {
-    if (route.isApi || !route.entryName) continue;
-    if (entryName && route.entryName !== entryName) continue;
+    if (
+      route.isApi === true ||
+      route.entryName == null ||
+      route.entryName === ''
+    )
+      continue;
+    if (entryName != null && entryName !== '' && route.entryName !== entryName)
+      continue;
     const base = route.urlPath.replace(/\/$/u, '');
-    if (base && pathname !== base && !pathname.startsWith(`${base}/`)) continue;
-    if (!best || route.urlPath.length > best.urlPath.length) best = route;
+    if (base !== '' && pathname !== base && !pathname.startsWith(`${base}/`))
+      continue;
+    if (best == null || route.urlPath.length > best.urlPath.length)
+      best = route;
   }
   return best;
 }
@@ -257,7 +266,7 @@ export function applyMiddlewareHeaders(
       const fields = new Map<string, string>();
       for (const field of `${native.get('vary') ?? ''},${value}`.split(',')) {
         const item = field.trim();
-        if (item && !fields.has(item.toLowerCase()))
+        if (item !== '' && !fields.has(item.toLowerCase()))
           fields.set(item.toLowerCase(), item);
       }
       native.set('vary', [...fields.values()].join(', '));
@@ -298,7 +307,7 @@ function confirmNodeDelivery(
   capturedResponse: Response,
   finalResponse: () => Response | undefined,
 ): Promise<Headers | undefined> {
-  if (!response) return Promise.resolve(undefined);
+  if (response == null) return Promise.resolve(undefined);
   return new Promise(resolve => {
     const clear = () => {
       response.off('finish', finished);
@@ -342,7 +351,7 @@ const requireManifest = createRequire(import.meta.url);
 function loadCompilerArtifacts(
   specifier: string | undefined,
 ): NativeCompilerArtifacts {
-  if (typeof specifier !== 'string' || !specifier)
+  if (typeof specifier !== 'string' || specifier === '')
     throw new Error(
       "Native server plugin requires its renderer's manifest module.",
     );
@@ -360,11 +369,14 @@ function loadCompilerArtifacts(
 export function nativeServerPlugin(
   options: NativeServerPluginOptions,
 ): ServerPlugin {
-  if (!options)
+  if (options == null)
     throw new Error('Native server plugin requires a selected renderer.');
   // Loaded on the first manifest, so API-only servers never need it.
   let compilerArtifacts = options.compilerArtifacts;
-  if (options.resolveDevelopmentSnapshot && options.cacheAllowed === true) {
+  if (
+    options.resolveDevelopmentSnapshot != null &&
+    options.cacheAllowed === true
+  ) {
     throw new Error(
       'Native development snapshots cannot enable document cache.',
     );
@@ -393,7 +405,11 @@ export function nativeServerPlugin(
   // check each build's manifest once instead of on every request.
   const parsedManifests = new Map<string, { source: string; value: unknown }>();
   const readManifest = async (file: string): Promise<unknown> => {
-    if (!file || path.isAbsolute(file) || file.split(/[\\/]/u).includes('..')) {
+    if (
+      file === '' ||
+      path.isAbsolute(file) ||
+      file.split(/[\\/]/u).includes('..')
+    ) {
       throw new Error(
         'Native asset manifests must live inside the application output.',
       );
@@ -419,10 +435,11 @@ export function nativeServerPlugin(
   };
   const dispatch: Render = async (request, requestOptions) => {
     const rejection = rejectNativeRscRequest(request);
-    if (rejection) return rejection;
+    if (rejection != null) return rejection;
     const entryName = requestOptions.matchEntryName;
-    const identity = entryName ? entries[entryName] : undefined;
-    if (!identity)
+    const identity =
+      entryName != null && entryName !== '' ? entries[entryName] : undefined;
+    if (identity == null)
       throw new Error(
         `Native server has no immutable identity for entry ${String(entryName)}.`,
       );
@@ -440,16 +457,17 @@ export function nativeServerPlugin(
           request.headers.get(fallbackHeader) ||
           requestOptions.contextForceCSR),
     );
-    const snapshot = options.resolveDevelopmentSnapshot
-      ? await awaitDevelopmentSnapshot(
-          options.resolveDevelopmentSnapshot,
-          identity,
-          request.signal,
-        )
-      : undefined;
+    const snapshot =
+      options.resolveDevelopmentSnapshot != null
+        ? await awaitDevelopmentSnapshot(
+            options.resolveDevelopmentSnapshot,
+            identity,
+            request.signal,
+          )
+        : undefined;
     let snapshotManifest: NativeServerManifest<NativeNodeBindings> | undefined;
-    if (options.resolveDevelopmentSnapshot) {
-      if (!snapshot?.manifest || !Array.isArray(snapshot.assets)) {
+    if (options.resolveDevelopmentSnapshot != null) {
+      if (snapshot?.manifest == null || !Array.isArray(snapshot.assets)) {
         throw new Error(
           'Native development requires a complete compiler snapshot.',
         );
@@ -462,25 +480,30 @@ export function nativeServerPlugin(
         }),
       });
     }
-    const assets = snapshot
-      ? collectDocumentAssets(snapshot.assets)
-      : options.assetManifestFile
-        ? validateNativeClientAssetManifest(
-            await readManifest(options.assetManifestFile),
-            identity,
-          )
-        : undefined;
-    if (snapshot && !assets?.some(asset => asset.kind === 'script')) {
+    const assets =
+      snapshot != null
+        ? collectDocumentAssets(snapshot.assets)
+        : options.assetManifestFile != null && options.assetManifestFile !== ''
+          ? validateNativeClientAssetManifest(
+              await readManifest(options.assetManifestFile),
+              identity,
+            )
+          : undefined;
+    if (
+      snapshot != null &&
+      assets?.some(asset => asset.kind === 'script') !== true
+    ) {
       throw new Error('Native development snapshot has no application script.');
     }
     const nativeManifestFile = options.nativeManifestFiles?.[entryName!];
-    let nativeManifest = snapshot
-      ? snapshot.nativeManifest
-      : nativeManifestFile
-        ? await readManifest(nativeManifestFile)
-        : undefined;
+    let nativeManifest =
+      snapshot != null
+        ? snapshot.nativeManifest
+        : nativeManifestFile != null && nativeManifestFile !== ''
+          ? await readManifest(nativeManifestFile)
+          : undefined;
     let hydrationBuildId = snapshot?.hydrationBuildId;
-    if (snapshot && nativeManifest === undefined) {
+    if (snapshot != null && nativeManifest === undefined) {
       throw new Error('Native development snapshot has no compiler manifest.');
     }
     if (nativeManifest !== undefined) {
@@ -488,7 +511,10 @@ export function nativeServerPlugin(
       const validated = await compilerArtifacts.validateClientManifest(
         nativeManifest,
         identity,
-        { hydrationBuildId, development: snapshot !== undefined },
+        {
+          ...(hydrationBuildId !== undefined ? { hydrationBuildId } : {}),
+          development: snapshot !== undefined,
+        },
       );
       nativeManifest = validated.nativeManifest;
       hydrationBuildId = validated.hydrationBuildId;
@@ -498,44 +524,56 @@ export function nativeServerPlugin(
       async loadManifest() {
         const manifest =
           snapshotManifest ??
-          (options.resolveManifest
+          (options.resolveManifest != null
             ? await options.resolveManifest(
                 requestOptions.serverManifest,
                 identity,
               )
             : requestOptions.serverManifest.renderBundles?.[entryName!]);
-        if (!manifest)
+        const hasManifest = Boolean(manifest);
+        if (!hasManifest)
           throw new Error(
             `Native server manifest is missing entry ${entryName}.`,
           );
         return nativeManifestFromBundle(manifest, identity);
       },
       context: {
-        assets,
+        ...(assets !== undefined ? { assets } : {}),
         nativeManifest,
         bindings: {
           loaderContext:
             requestOptions.loaderContext ??
-            (requestOptions.serverContext
+            (requestOptions.serverContext != null
               ? loaderContext(requestOptions.serverContext)
               : new Map<string, unknown>()),
           nodeRequest: requestOptions.nodeReq,
-          locals: requestOptions.locals,
+          ...(requestOptions.locals !== undefined
+            ? { locals: requestOptions.locals }
+            : {}),
         },
         serverConfig: {
-          ssr: !ssr
-            ? false
-            : typeof ssr === 'object' && ssr.mode === 'stream'
-              ? 'stream'
-              : true,
+          ssr:
+            ssr == null || ssr === false
+              ? false
+              : typeof ssr === 'object' && ssr.mode === 'stream'
+                ? 'stream'
+                : true,
           forceCSR,
-          ssrByRouteIds: finalConfig.server?.ssrByRouteIds,
+          ...(finalConfig.server?.ssrByRouteIds !== undefined
+            ? { ssrByRouteIds: finalConfig.server.ssrByRouteIds }
+            : {}),
         },
-        nonce: finalConfig.security?.nonce,
+        ...(finalConfig.security?.nonce !== undefined
+          ? { nonce: finalConfig.security.nonce }
+          : {}),
       },
-      cache: options.cacheAllowed === true ? options.cache : undefined,
-      maxCacheBytes: options.maxCacheBytes,
-      hydrationBuildId,
+      ...(options.cacheAllowed === true && options.cache !== undefined
+        ? { cache: options.cache }
+        : {}),
+      ...(options.maxCacheBytes !== undefined
+        ? { maxCacheBytes: options.maxCacheBytes }
+        : {}),
+      ...(hydrationBuildId !== undefined ? { hydrationBuildId } : {}),
       confirmDelivery: capturedResponse =>
         confirmNodeDelivery(
           requestOptions.serverContext?.env?.node?.res,
@@ -543,7 +581,7 @@ export function nativeServerPlugin(
           capturedResponse,
           () => requestOptions.serverContext?.res,
         ),
-      onError: options.onError,
+      ...(options.onError !== undefined ? { onError: options.onError } : {}),
     });
     // A middleware rewrite to another entry renders with that entry's route.
     const matchedRoute = requestOptions.serverContext?.get('route');
@@ -583,7 +621,7 @@ export function nativeServerPlugin(
       // Production publishes the emitted federation containers, manifests and
       // chunks with the React host's CORS and cache policy. Development
       // answers them from the live compiler instead.
-      ...(options.resolveDevelopmentSnapshot
+      ...(options.resolveDevelopmentSnapshot != null
         ? []
         : [injectMfAssetCacheHeadersPlugin(), injectStaticServingPlugin()]),
       {
@@ -607,9 +645,10 @@ export function nativeServerPlugin(
             distDirectory = outputDirectory ?? '';
             fallbackHeader = `x-${cutNameByHyphen(metaName || 'modern-js')}-ssr-fallback`;
             if (
-              !options.resolveDevelopmentSnapshot &&
-              (options.assetManifestFile || options.nativeManifestFiles) &&
-              !distDirectory
+              options.resolveDevelopmentSnapshot == null &&
+              (Boolean(options.assetManifestFile) ||
+                options.nativeManifestFiles != null) &&
+              distDirectory === ''
             ) {
               throw new Error(
                 'Native asset manifests require an application output directory.',
@@ -623,9 +662,10 @@ export function nativeServerPlugin(
                 new Headers([[name, String(value)]]);
               }
               if (
-                !route.isApi &&
-                route.entryName &&
-                !entries[route.entryName]
+                route.isApi !== true &&
+                route.entryName != null &&
+                route.entryName !== '' &&
+                entries[route.entryName] == null
               ) {
                 throw new Error(
                   `Native server route has no selected identity: ${route.entryName}.`,
@@ -653,12 +693,10 @@ export function nativeServerPlugin(
         post: ['@modern-js/plugin-render'],
         setup(api) {
           api.onPrepare(() => {
-            const context = api.getServerContext();
+            const { render, middlewares } = api.getServerContext();
             if (
-              typeof context.render !== 'function' ||
-              context.middlewares.some(
-                middleware => middleware.name === 'render',
-              )
+              typeof render !== 'function' ||
+              middlewares.some(middleware => middleware.name === 'render')
             ) {
               throw new Error(
                 'Native server dispatch was registered outside the admitted render seam.',
@@ -685,14 +723,20 @@ export function nativeServerPlugin(
                 // the React render does; otherwise render the mounted entry.
                 const entryName =
                   renderOptions.matchEntryName ??
-                  (renderOptions.matchPathname
+                  (renderOptions.matchPathname != null &&
+                  renderOptions.matchPathname !== ''
                     ? matchNativeServerRoute(
                         serverRoutes,
                         renderOptions.matchPathname,
                       )?.entryName
                     : undefined) ??
                   route?.entryName;
-                if (!entryName || !entries[entryName]) return next();
+                if (
+                  entryName == null ||
+                  entryName === '' ||
+                  entries[entryName] == null
+                )
+                  return next();
                 renderOptions.matchEntryName = entryName;
                 return bindContextResponse(
                   context,

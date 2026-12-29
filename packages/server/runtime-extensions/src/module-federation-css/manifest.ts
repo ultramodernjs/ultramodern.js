@@ -33,7 +33,7 @@ export const warn = (
   message: string,
   ...args: unknown[]
 ) => {
-  if (monitors) {
+  if (monitors != null) {
     monitors.warn(message, ...args);
     return;
   }
@@ -54,7 +54,7 @@ const tryResolveUrl = (value: string, base: string) => {
 
 export const normalizeRemoteEntry = (entry: string) => {
   const value = entry.trim();
-  if (!value) {
+  if (!Boolean(value)) {
     return undefined;
   }
 
@@ -79,7 +79,7 @@ const getManifestPublicPathBase = (
   publicPath: string | undefined,
   manifestUrl: string,
 ) => {
-  if (!publicPath || publicPath === 'auto') {
+  if (publicPath == null || publicPath === '' || publicPath === 'auto') {
     return getManifestFallbackBase(manifestUrl);
   }
 
@@ -94,13 +94,13 @@ const appendResolvedCssAssets = (
   base: string,
 ) => {
   for (const asset of assets) {
-    if (!asset) {
+    if (!Boolean(asset)) {
       continue;
     }
 
     const resolved = tryResolveUrl(asset, base);
 
-    if (resolved && !seen.has(resolved)) {
+    if (resolved != null && resolved !== '' && !seen.has(resolved)) {
       seen.add(resolved);
       result.push(resolved);
     }

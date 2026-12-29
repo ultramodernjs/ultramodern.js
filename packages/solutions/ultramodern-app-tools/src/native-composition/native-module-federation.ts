@@ -7,7 +7,7 @@ import type { AppTools, CliPlugin } from '@modern-js/app-tools';
 import type { Renderer } from '@modern-js/renderer-core';
 import type { NativeRendererFederation } from '@modern-js/renderer-core/adapter';
 import { SERVER_BUNDLE_DIRECTORY } from '@modern-js/utils';
-import { type Rspack, rspack } from '@rsbuild/core';
+import { type ModifyBundlerChainFn, type Rspack, rspack } from '@rsbuild/core';
 import { resolveManifestRecoveryRuntimePlugin } from '../renderers/react/module-federation-recovery-plugin';
 import { NATIVE_MODULE_FEDERATION_PLUGIN } from './module-federation-renderer-plugin';
 import {
@@ -32,7 +32,18 @@ export const NATIVE_FEDERATION_CHAIN_KEY = 'plugin-module-federation';
 export const NATIVE_SERVER_CONTAINER_TYPE = 'commonjs-module';
 
 type NativeRenderer = Exclude<Renderer, 'react'>;
-type FederationOptions = Record<string, unknown>;
+interface FederationOptions extends Record<string, unknown> {
+  name?: unknown;
+  remotes?: unknown;
+  runtimePlugins?: unknown;
+  filename?: unknown;
+  shareStrategy?: unknown;
+  manifest?: unknown;
+  dts?: unknown;
+  shared?: unknown;
+  experiments?: unknown;
+  exposes?: unknown;
+}
 type NativeFederationEnvironment = 'client' | 'server';
 
 interface NativeSharedOwner {
@@ -51,7 +62,7 @@ export interface NativeSharedBindings {
 /** The selected adapter's federation descriptor and its bootstrap package. */
 function nativeFederationProfile(renderer: NativeRenderer) {
   const adapter = resolveNativeRendererAdapter(renderer);
-  if (!adapter.federation)
+  if (adapter.federation === undefined)
     throw federationError(`renderer ${renderer} has no federation profile.`);
   return { ...adapter.federation, bootstrap: adapter.runtime.bootstrap };
 }
@@ -83,23 +94,26 @@ export function readNativeFederationRemotes(
   // A valid alias such as `__proto__` must stay an own entry.
   const result: Record<string, string> = Object.create(null);
   for (const [alias, remote] of entries) {
+    const { entry: remoteEntry, name } = record(remote) ? remote : {};
     const entry =
       typeof remote === 'string'
         ? remote
-        : record(remote) && typeof remote.entry === 'string'
-          ? `${String(remote.name ?? alias)}@${remote.entry}`
+        : typeof remoteEntry === 'string'
+          ? `${String(name ?? alias)}@${remoteEntry}`
           : undefined;
     const separator = entry?.indexOf('@') ?? -1;
-    const url = entry && separator > 0 ? entry.slice(separator + 1) : '';
-    if (!alias || !/^[a-z0-9_@][\w@./-]*$/iu.test(alias))
+    const url =
+      entry !== undefined && separator > 0 ? entry.slice(separator + 1) : '';
+    if (alias === '' || !/^[a-z0-9_@][\w@./-]*$/iu.test(alias))
       throw federationError(`remote alias ${alias} is not a module request.`);
     if (
+      entry === undefined ||
       !/^(?:https?:)?\/\/[^?#]+\.json(?:[?#].*)?$|^\/[^?#]*\.json$/u.test(url)
     )
       throw federationError(
         `remote ${alias} must name its native manifest (name@https://host/mf-manifest.json); direct remote entries skip renderer admission.`,
       );
-    result[alias] = entry!;
+    result[alias] = entry;
   }
   return result;
 }
@@ -115,18 +129,19 @@ export async function loadNativeFederationConfig(
     throw federationError(
       `${path.basename(file)} must default-export Module Federation options.`,
     );
-  if (typeof value.name !== 'string' || !value.name)
+  const { name, experiments, manifest } = value;
+  if (typeof name !== 'string' || name === '')
     throw federationError('options require a container name.');
   for (const key of OWNED_OPTIONS)
     if (value[key] !== undefined)
       throw federationError(
         `${key} is owned by the native renderer output format; remove it.`,
       );
-  if (record(value.experiments) && 'asyncStartup' in value.experiments)
+  if (record(experiments) && 'asyncStartup' in experiments)
     throw federationError(
       'experiments.asyncStartup is owned by the native renderer bootstrap.',
     );
-  if (value.manifest === false)
+  if (manifest === false)
     throw federationError(
       'renderer components require native manifest publication.',
     );
@@ -164,16 +179,19 @@ function nativeSharedRequests(
 function resolveNativeSharedOwners(
   renderer: NativeRenderer,
   appDirectory: string,
-): Readonly<Record<string, NativeSharedOwner>> {
+): (request: string) => NativeSharedOwner {
   const profile = nativeFederationProfile(renderer);
   const bootstrap = installedPackageOwner(profile.bootstrap, [appDirectory]);
-  const from = [...(bootstrap ? [bootstrap.directory] : []), appDirectory];
+  const from = [
+    ...(bootstrap !== undefined ? [bootstrap.directory] : []),
+    appDirectory,
+  ];
   const adapter = resolveNativeRendererAdapter(renderer);
   const router =
     adapter.profile.router.name === profile.bootstrap
       ? bootstrap
       : installedPackageOwner(adapter.profile.router.name, from);
-  const routerFrom = router ? [router.directory, ...from] : from;
+  const routerFrom = router !== undefined ? [router.directory, ...from] : from;
   const core = installedPackageOwner(
     adapter.profile.router.coreName,
     routerFrom,
@@ -188,17 +206,22 @@ function resolveNativeSharedOwners(
           ? bootstrap
           : installedPackageOwner(
               name,
-              name === '@tanstack/history' && core
+              name === '@tanstack/history' && core !== undefined
                 ? [core.directory, ...routerFrom]
                 : from,
             );
-    if (!owner)
+    if (owner === undefined)
       throw federationError(
         `cannot find the installed ${name} that ${renderer} shares.`,
       );
     owners[name] = owner;
   }
-  return owners;
+  return request => {
+    const owner = owners[sharedPackageName(request)];
+    if (owner === undefined)
+      throw federationError(`native import ${request} has no selected owner.`);
+    return owner;
+  };
 }
 
 /** Installed versions for all required providers, including both native targets. */
@@ -207,12 +230,9 @@ export function resolveNativeSharedVersions(
   appDirectory: string,
 ): Readonly<Record<string, string>> {
   const profile = nativeFederationProfile(renderer);
-  const owners = resolveNativeSharedOwners(renderer, appDirectory);
+  const ownerFor = resolveNativeSharedOwners(renderer, appDirectory);
   return Object.fromEntries(
-    nativeSharedRequests(profile).map(name => [
-      name,
-      owners[sharedPackageName(name)].version,
-    ]),
+    nativeSharedRequests(profile).map(name => [name, ownerFor(name).version]),
   );
 }
 
@@ -238,8 +258,6 @@ export function resolveNativeSharedBindings(
   environment: NativeFederationEnvironment,
   configuration: Rspack.Configuration = {},
 ): NativeSharedBindings {
-  const profile = nativeFederationProfile(renderer);
-  const owners = resolveNativeSharedOwners(renderer, appDirectory);
   const normalized = rspack.config.getNormalizedRspackOptions({
     ...configuration,
     context: appDirectory,
@@ -247,14 +265,35 @@ export function resolveNativeSharedBindings(
       configuration.target ?? (environment === 'server' ? 'async-node' : 'web'),
   });
   rspack.config.applyRspackOptionsDefaults(normalized);
-  const { byDependency, ...base } = normalized.resolve;
-  const esm = rspack.util.cleverMerge(base, byDependency?.esm ?? {});
+  return resolveSharedProviders(
+    renderer,
+    appDirectory,
+    environment,
+    normalized.resolve,
+  );
+}
+
+function resolveSharedProviders(
+  renderer: NativeRenderer,
+  appDirectory: string,
+  environment: NativeFederationEnvironment,
+  options: Rspack.Compiler['options']['resolve'],
+): NativeSharedBindings {
+  const profile = nativeFederationProfile(renderer);
+  const ownerFor = resolveNativeSharedOwners(renderer, appDirectory);
+  const { byDependency, ...base } = options;
+  const { esm: esmOptions } = byDependency ?? {};
+  const esm = rspack.util.cleverMerge(base, esmOptions ?? {});
   const resolver = new rspack.experiments.resolver.ResolverFactory({
-    conditionNames: esm.conditionNames,
-    extensions: esm.extensions,
-    mainFields: esm.mainFields,
-    mainFiles: esm.mainFiles,
-    exportsFields: esm.exportsFields,
+    ...(esm.conditionNames === undefined
+      ? {}
+      : { conditionNames: esm.conditionNames }),
+    ...(esm.extensions === undefined ? {} : { extensions: esm.extensions }),
+    ...(esm.mainFields === undefined ? {} : { mainFields: esm.mainFields }),
+    ...(esm.mainFiles === undefined ? {} : { mainFiles: esm.mainFiles }),
+    ...(esm.exportsFields === undefined
+      ? {}
+      : { exportsFields: esm.exportsFields }),
     symlinks: true,
   });
   const conditions = new Set<string>(esm.conditionNames);
@@ -264,19 +303,17 @@ export function resolveNativeSharedBindings(
   const overrides = profile.sharedByEnvironment?.[environment] ?? {};
   const resolve = (request: string): string => {
     const canonical = sharedPackageName(request);
-    const owner = owners[canonical];
-    if (!owner)
-      throw federationError(`native import ${request} has no selected owner.`);
+    const owner = ownerFor(request);
     const physicalRequest = `${owner.name}${request.slice(canonical.length)}`;
     const resolved = resolver.sync(owner.directory, physicalRequest);
-    if (!resolved.path)
+    if (resolved.path === undefined || resolved.path === '')
       throw federationError(
         `native import ${request} has no ESM implementation.`,
       );
     return resolved.path;
   };
   for (const key of nativeSharedRequests(profile, environment)) {
-    const owner = owners[sharedPackageName(key)];
+    const owner = ownerFor(key);
     versions[key] = owner.version;
     if (key.endsWith('/')) {
       // Prefix shares consume optional subpaths when present. Anchor those
@@ -320,8 +357,8 @@ export class NativeFederationSharedOwnersPlugin {
         factory.hooks.beforeResolve.tap(
           'UltraModernFederationSharedOwners',
           data => {
-            if (!data) return;
-            const request = data.request.split(/[?#]/u, 1)[0];
+            if (data === undefined) return;
+            const [request = ''] = data.request.split(/[?#]/u, 1);
             if (
               !Object.hasOwn(this.bindings.aliases, `${request}$`) &&
               owned.some(
@@ -346,11 +383,11 @@ export class NativeFederationSharedOwnersPlugin {
         stage: 100,
       },
       () => {
-        const finalized = resolveNativeSharedBindings(
+        const finalized = resolveSharedProviders(
           this.renderer,
           this.appDirectory,
           this.environment,
-          compiler.options as Rspack.Configuration,
+          compiler.options.resolve,
         );
         for (const [request, imported] of Object.entries(this.bindings.imports))
           if (finalized.imports[request] !== imported)
@@ -368,7 +405,7 @@ export class NativeFederationSharedOwnersPlugin {
         for (const dependency of Object.values(
           compiler.options.resolve.byDependency ?? {},
         )) {
-          if (!dependency) continue;
+          if (dependency === undefined) continue;
           dependency.alias = {
             ...finalized.aliases,
             ...Object.fromEntries(
@@ -458,14 +495,17 @@ export function createNativeSharedConfig(
   // Exact versions: workspace and alias ranges in manifests are not semver.
   for (const name of nativeSharedRequests(profile, environment)) {
     const version = versions[name];
-    if (!version)
+    if (version === undefined || version === '')
       throw federationError(`shared ${name} has no installed version.`);
+    const imported = bindings?.imports[name];
     result[name] = {
       singleton: true,
       strictVersion: true,
       requiredVersion: version,
       version,
-      ...(bindings?.imports[name] ? { import: bindings.imports[name] } : {}),
+      ...(imported !== undefined && imported !== ''
+        ? { import: imported }
+        : {}),
       eager: false,
     };
   }
@@ -478,6 +518,19 @@ export function exposesNativeModules(authored: FederationOptions): boolean {
   if (Array.isArray(exposes)) return exposes.length > 0;
   if (record(exposes)) return Object.keys(exposes).length > 0;
   return Boolean(exposes);
+}
+
+function readManifestAdditionalData(value: unknown) {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'function')
+    throw federationError('manifest additionalData must be callable.');
+  return value;
+}
+
+function readRuntimePlugins(value: unknown = []): readonly unknown[] {
+  if (!Array.isArray(value))
+    throw federationError('runtimePlugins must be an array.');
+  return value;
 }
 
 /**
@@ -495,27 +548,25 @@ export function withNativeServerContainer(
       'renderer components require native manifest publication.',
     );
   const options = record(manifest) ? manifest : {};
-  const previous = options.additionalData;
-  if (previous !== undefined && typeof previous !== 'function')
-    throw federationError('manifest additionalData must be callable.');
+  const previous = readManifestAdditionalData(options['additionalData']);
   return {
     ...options,
     async additionalData(input: { stats: Record<string, unknown> }) {
-      const stats =
-        ((await (previous as ((value: typeof input) => unknown) | undefined)?.(
-          input,
-        )) as Record<string, unknown> | undefined) ?? input.stats;
-      const metaData = stats.metaData;
-      if (!record(metaData) || typeof metaData.publicPath !== 'string')
+      const stats: unknown = (await previous?.(input)) ?? input.stats;
+      const { metaData } = record(stats) ? stats : {};
+      const { publicPath } = record(metaData) ? metaData : {};
+      if (!record(metaData) || typeof publicPath !== 'string')
         throw federationError(
           'a server container requires an explicit browser publicPath.',
         );
-      metaData.ssrRemoteEntry = {
-        name: filename,
-        path: '',
-        type: NATIVE_SERVER_CONTAINER_TYPE,
-      };
-      metaData.ssrPublicPath = `${metaData.publicPath}${metaData.publicPath.endsWith('/') ? '' : '/'}${serverDirectory}/`;
+      Object.assign(metaData, {
+        ssrRemoteEntry: {
+          name: filename,
+          path: '',
+          type: NATIVE_SERVER_CONTAINER_TYPE,
+        },
+        ssrPublicPath: `${publicPath}${publicPath.endsWith('/') ? '' : '/'}${serverDirectory}/`,
+      });
       return stats;
     },
   };
@@ -532,17 +583,15 @@ export function createNativeClientFederationOptions(
 ): FederationOptions {
   const profile = nativeFederationProfile(renderer);
   const { remotes: _remotes, ...container } = authored;
-  if (
-    authored.runtimePlugins !== undefined &&
-    !Array.isArray(authored.runtimePlugins)
-  )
-    throw federationError('runtimePlugins must be an array.');
+  const authoredPlugins = readRuntimePlugins(authored.runtimePlugins);
   return {
     ...container,
     // Remotes register at runtime; see nativeFederationRuntimePluginSource.
     runtimePlugins: [
-      ...((authored.runtimePlugins as unknown[] | undefined) ?? []),
-      ...(runtimePlugin ? [runtimePlugin] : []),
+      ...authoredPlugins,
+      ...(runtimePlugin !== undefined && runtimePlugin !== ''
+        ? [runtimePlugin]
+        : []),
     ],
     filename: authored.filename ?? 'remoteEntry.js',
     library: { type: profile.library },
@@ -551,7 +600,9 @@ export function createNativeClientFederationOptions(
     // A host must start without contacting remotes it has not rendered yet.
     shareStrategy: authored.shareStrategy ?? 'loaded-first',
     manifest:
-      serverDirectory && exposesNativeModules(authored)
+      serverDirectory !== undefined &&
+      serverDirectory !== '' &&
+      exposesNativeModules(authored)
         ? withNativeServerContainer(
             authored.manifest,
             serverDirectory,
@@ -591,14 +642,10 @@ export function createNativeServerFederationOptions(
   bindings?: NativeSharedBindings,
 ): FederationOptions {
   const { remotes: _remotes, ...container } = authored;
-  if (
-    authored.runtimePlugins !== undefined &&
-    !Array.isArray(authored.runtimePlugins)
-  )
-    throw federationError('runtimePlugins must be an array.');
+  const authoredPlugins = readRuntimePlugins(authored.runtimePlugins);
+  const experiments = record(authored.experiments) ? authored.experiments : {};
+  const { optimization } = experiments;
   const recovery = resolveManifestRecoveryRuntimePlugin(import.meta.url);
-  const authoredPlugins =
-    (authored.runtimePlugins as unknown[] | undefined) ?? [];
   if (
     authoredPlugins.some(
       plugin => (Array.isArray(plugin) ? plugin[0] : plugin) === recovery,
@@ -633,13 +680,10 @@ export function createNativeServerFederationOptions(
       'server',
     ),
     experiments: {
-      ...(record(authored.experiments) ? authored.experiments : {}),
+      ...experiments,
       asyncStartup: false,
       optimization: {
-        ...(record(authored.experiments) &&
-        record(authored.experiments.optimization)
-          ? authored.experiments.optimization
-          : {}),
+        ...(record(optimization) ? optimization : {}),
         target: 'node',
       },
     },
@@ -681,16 +725,13 @@ export function nativeFederationBootstrapSource(entry: string): string {
  * share scope is initialized before the renderer runtime is consumed.
  */
 async function splitClientEntries(
-  chain: {
-    entryPoints: { entries(): Record<string, unknown> | undefined };
-    entry(name: string): any;
-  },
+  chain: Parameters<ModifyBundlerChainFn>[0],
   internalDirectory: string,
 ): Promise<void> {
   for (const name of Object.keys(chain.entryPoints.entries() ?? {})) {
     const entry = chain.entry(name);
-    const values: unknown[] = entry.values();
-    const next: unknown[] = [];
+    const values = entry.values();
+    const next: typeof values = [];
     for (const value of values) {
       if (
         typeof value !== 'string' ||
@@ -745,7 +786,10 @@ export function nativeFederationRuntimePluginSource(
   browserDev = false,
 ): string {
   const requestTimeout = server?.requestTimeout ?? 3000;
-  if (server && (!Number.isSafeInteger(requestTimeout) || requestTimeout <= 0))
+  if (
+    server !== undefined &&
+    (!Number.isSafeInteger(requestTimeout) || requestTimeout <= 0)
+  )
     throw federationError('server requestTimeout must be a positive integer.');
   return `${
     browserDev
@@ -756,7 +800,7 @@ import { prepareNativeBrowserDevClient, releaseNativeBrowserDevClient } from '@m
       : ''
   }const remotes = ${JSON.stringify(remotes)};
 ${
-  server
+  server !== undefined
     ? `const requestTimeout = ${requestTimeout};
 `
     : ''
@@ -793,7 +837,7 @@ ${
   }
   return {
     name: 'ultramodern-native-federation',${
-      server
+      server !== undefined
         ? `
     async fetch(url, options) {
       // The deadline belongs to this shared transport, and stays active while
@@ -867,7 +911,11 @@ export function init(token, config, serverHost, serverPort, serverBase, liveRelo
 `;
 }
 
-function resolveModuleFederationPlugin(appDirectory: string): unknown {
+type FederationPlugin = new (
+  options: FederationOptions,
+) => Rspack.RspackPluginInstance;
+
+function resolveModuleFederationPlugin(appDirectory: string): FederationPlugin {
   const require = createRequire(path.join(appDirectory, 'package.json'));
   let file: string;
   try {
@@ -880,9 +928,9 @@ function resolveModuleFederationPlugin(appDirectory: string): unknown {
       { cause: error },
     );
   }
-  const { ModuleFederationPlugin } = require(file) as {
-    ModuleFederationPlugin?: unknown;
-  };
+  const {
+    ModuleFederationPlugin,
+  }: { ModuleFederationPlugin?: FederationPlugin } = require(file);
   if (typeof ModuleFederationPlugin !== 'function')
     throw federationError(
       '@module-federation/enhanced/rspack has no ModuleFederationPlugin.',
@@ -909,30 +957,7 @@ const STATIC_ASSET_MODULE_TYPES = ['asset', 'asset/resource'] as const;
 
 /** Emit the hydration module beside the client's own scripts. */
 class NativeFederationHydrationModulePlugin {
-  apply(compiler: {
-    webpack: {
-      Compilation: { PROCESS_ASSETS_STAGE_ADDITIONAL: number };
-      sources: { RawSource: new (source: string) => unknown };
-    };
-    hooks: {
-      thisCompilation: {
-        tap(
-          name: string,
-          callback: (compilation: {
-            hooks: {
-              processAssets: {
-                tap(
-                  options: { name: string; stage: number },
-                  callback: () => void,
-                ): void;
-              };
-            };
-            emitAsset(file: string, source: unknown): void;
-          }) => void,
-        ): void;
-      };
-    };
-  }): void {
+  apply(compiler: Rspack.Compiler): void {
     const name = 'UltraModernFederationHydrationModule';
     compiler.hooks.thisCompilation.tap(name, compilation => {
       compilation.hooks.processAssets.tap(
@@ -975,8 +1000,8 @@ export function nativeModuleFederationPlugin(
           const file = findNativeFederationConfig(
             api.getAppContext().appDirectory,
           );
-          if (!file) return undefined;
-          if (!resolveNativeRendererAdapter(renderer).federation)
+          if (file === undefined || file === '') return undefined;
+          if (resolveNativeRendererAdapter(renderer).federation === undefined)
             throw new Error(
               `unsupported-renderer-capability: renderer ${renderer} does not support Module Federation; remove ${path.basename(file)}`,
             );
@@ -992,7 +1017,7 @@ export function nativeModuleFederationPlugin(
         // stamped by native infrastructure with exact Worker coordinates.
         if (
           workerBuild() ||
-          !resolveNativeRendererAdapter(renderer).federation?.ssr
+          resolveNativeRendererAdapter(renderer).federation?.ssr !== true
         )
           return false;
         if (exposesNativeModules(authored)) return true;
@@ -1018,7 +1043,7 @@ export function nativeModuleFederationPlugin(
 
       api.modifyBundlerChain(async (chain, { environment }) => {
         const authored = await load();
-        if (!authored) return;
+        if (authored === undefined) return;
         const server = environment.name === 'server';
         if (!server && environment.name !== 'client') return;
         const ssr = serverRendered(authored);
@@ -1062,40 +1087,36 @@ export function nativeModuleFederationPlugin(
             'native-runtime.server.mjs',
             nativeFederationRuntimePluginSource(remotes, {}),
           );
-          chain.plugin(NATIVE_FEDERATION_CHAIN_KEY).use(
-            Plugin as never,
-            [
-              createNativeServerFederationOptions(
-                renderer,
-                authored,
-                versions,
-                [
-                  resolveNodeRuntimePlugin(appDirectory),
-                  runtimePlugin,
-                  ...(api.getAppContext().command === 'dev'
-                    ? [
-                        [
-                          createRequire(import.meta.url).resolve(
-                            '@modern-js/federation-runtime/native-dev-refresh-runtime-plugin',
+          chain.plugin(NATIVE_FEDERATION_CHAIN_KEY).use(Plugin, [
+            createNativeServerFederationOptions(
+              renderer,
+              authored,
+              versions,
+              [
+                resolveNodeRuntimePlugin(appDirectory),
+                runtimePlugin,
+                ...(api.getAppContext().command === 'dev'
+                  ? [
+                      [
+                        createRequire(import.meta.url).resolve(
+                          '@modern-js/federation-runtime/native-dev-refresh-runtime-plugin',
+                        ),
+                        {
+                          remotes,
+                          shared: nativeSharedRequests(
+                            nativeFederationProfile(renderer),
+                            'server',
                           ),
-                          {
-                            remotes,
-                            shared: nativeSharedRequests(
-                              nativeFederationProfile(renderer),
-                              'server',
-                            ),
-                            revisionHeader:
-                              NATIVE_FEDERATION_DEV_REVISION_HEADER,
-                            requestTimeout: 3000,
-                          },
-                        ] as const,
-                      ]
-                    : []),
-                ],
-                bindings,
-              ),
-            ] as never,
-          );
+                          revisionHeader: NATIVE_FEDERATION_DEV_REVISION_HEADER,
+                          requestTimeout: 3000,
+                        },
+                      ] as const,
+                    ]
+                  : []),
+              ],
+              bindings,
+            ),
+          ]);
           return;
         }
         const browserDev =
@@ -1124,12 +1145,14 @@ export function nativeModuleFederationPlugin(
               'the selected Rsbuild HMR client cannot be resolved.',
             );
           chain.resolve.alias.set(`${hmr}$`, client);
-          const manifest = record(authored.manifest) ? authored.manifest : {};
+          const { fileName, filePath } = record(authored.manifest)
+            ? authored.manifest
+            : {};
           const filename =
-            typeof manifest.fileName === 'string' && manifest.fileName
-              ? manifest.fileName.endsWith('.json')
-                ? manifest.fileName
-                : `${manifest.fileName}.json`
+            typeof fileName === 'string' && fileName !== ''
+              ? fileName.endsWith('.json')
+                ? fileName
+                : `${fileName}.json`
               : 'mf-manifest.json';
           chain
             .plugin('ultramodern-federation-dev-browser-assets')
@@ -1137,7 +1160,7 @@ export function nativeModuleFederationPlugin(
               String(authored.name),
               {
                 browserManifest: path.posix.join(
-                  String(manifest.filePath ?? '').replace(/\\/gu, '/'),
+                  String(filePath ?? '').replace(/\\/gu, '/'),
                   filename,
                 ),
               },
@@ -1145,24 +1168,21 @@ export function nativeModuleFederationPlugin(
         }
         chain
           .plugin(NATIVE_FEDERATION_CHAIN_KEY)
-          .use(
-            Plugin as never,
-            [
-              createNativeClientFederationOptions(
-                renderer,
-                authored,
-                versions,
-                runtimePlugin,
-                ssr ? SERVER_BUNDLE_DIRECTORY : undefined,
-                bindings,
-              ),
-            ] as never,
-          );
+          .use(Plugin, [
+            createNativeClientFederationOptions(
+              renderer,
+              authored,
+              versions,
+              runtimePlugin,
+              ssr ? SERVER_BUNDLE_DIRECTORY : undefined,
+              bindings,
+            ),
+          ]);
         if (ssr)
           chain
             .plugin('ultramodern-federation-hydration-module')
             .use(NativeFederationHydrationModulePlugin);
-        await splitClientEntries(chain as never, internalDirectory);
+        await splitClientEntries(chain, internalDirectory);
       });
 
       // A server container resolves its chunks from its own public path,
@@ -1172,7 +1192,7 @@ export function nativeModuleFederationPlugin(
           return;
         const authored = await load();
         const enabled =
-          authored &&
+          authored !== undefined &&
           (environment.name === 'client' || serverRendered(authored));
         // Restored shared dependencies require the same federation factories.
         // CSR still has a shell compiler, but it has no server container.
@@ -1181,10 +1201,10 @@ export function nativeModuleFederationPlugin(
           config.cache.type === 'persistent'
         )
           config.cache.version = `${config.cache.version ?? ''}-ultramodern-mf-${enabled ? 'on' : 'off'}`;
-        if (!authored) return;
+        if (authored === undefined) return;
         const context = api.getAppContext();
         const address = context.builder?.context.devServer;
-        if (context.command === 'dev' && address) {
+        if (context.command === 'dev' && address !== undefined) {
           config.output ??= {};
           config.output.publicPath = resolveNativeFederationDevPublicPath(
             typeof config.output.publicPath === 'string'
@@ -1197,25 +1217,25 @@ export function nativeModuleFederationPlugin(
         // Private compiler discovery precedes the live dev server and never
         // emits. The public dev compiler receives its resolved address above.
         if (environment.name !== 'server' || !serverRendered(authored)) return;
-        const publicPath = config.output?.publicPath;
+        const output = config.output;
+        const publicPath = output?.publicPath;
         if (
+          output === undefined ||
           typeof publicPath !== 'string' ||
-          !publicPath ||
+          publicPath === '' ||
           publicPath === 'auto'
         )
           throw federationError(
             'server containers require an explicit output.assetPrefix.',
           );
         config.module ??= {};
-        const generator = (config.module.generator ??= {}) as Record<
-          string,
-          Record<string, unknown>
-        >;
+        config.module.generator ??= {};
+        const generator = config.module.generator;
         for (const type of STATIC_ASSET_MODULE_TYPES) {
           generator[type] ??= {};
           generator[type].publicPath ??= publicPath;
         }
-        config.output!.publicPath = `${publicPath}${publicPath.endsWith('/') ? '' : '/'}${SERVER_BUNDLE_DIRECTORY}/`;
+        output.publicPath = `${publicPath}${publicPath.endsWith('/') ? '' : '/'}${SERVER_BUNDLE_DIRECTORY}/`;
       });
     },
   };

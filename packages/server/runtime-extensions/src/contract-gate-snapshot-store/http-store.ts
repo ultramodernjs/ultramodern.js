@@ -12,32 +12,34 @@ const normalizeHttpStoreOptions = (
   options: Record<string, unknown> | undefined,
 ): ContractGateSnapshotHttpStoreOptions => {
   const endpoint =
-    typeof options?.endpoint === 'string' ? options.endpoint.trim() : '';
-  if (!endpoint) {
+    typeof options?.['endpoint'] === 'string' ? options['endpoint'].trim() : '';
+  if (!Boolean(endpoint)) {
     throw new Error(
       '[telemetry.health.snapshot] HTTP stateStore requires options.endpoint',
     );
   }
 
   const readMethod =
-    typeof options?.readMethod === 'string' && options.readMethod.trim()
-      ? options.readMethod.trim().toUpperCase()
+    typeof options?.['readMethod'] === 'string' &&
+    options['readMethod'].trim().length > 0
+      ? options['readMethod'].trim().toUpperCase()
       : 'GET';
   const writeMethod =
-    typeof options?.writeMethod === 'string' && options.writeMethod.trim()
-      ? options.writeMethod.trim().toUpperCase()
+    typeof options?.['writeMethod'] === 'string' &&
+    options['writeMethod'].trim().length > 0
+      ? options['writeMethod'].trim().toUpperCase()
       : 'PUT';
 
-  const timeoutMsRaw = Number(options?.timeoutMs);
+  const timeoutMsRaw = Number(options?.['timeoutMs']);
   const timeoutMs =
     Number.isFinite(timeoutMsRaw) && timeoutMsRaw > 0
       ? Math.floor(timeoutMsRaw)
       : DEFAULT_HTTP_STORE_TIMEOUT_MS;
 
-  const headersRaw = options?.headers;
+  const headersRaw = options?.['headers'];
   const headers: Record<string, string> = {};
   if (
-    headersRaw &&
+    headersRaw !== null &&
     typeof headersRaw === 'object' &&
     !Array.isArray(headersRaw)
   ) {

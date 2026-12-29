@@ -76,13 +76,12 @@ function localImport(
     throw federationError(`unsupported import declaration for ${expose}.`);
   let request: unknown = value;
   if (record(value)) {
-    if (
-      Object.keys(value).some(key => key !== 'import' && key !== 'name') ||
-      (value.name !== undefined &&
-        (typeof value.name !== 'string' || !value.name.trim()))
-    )
+    if (Object.keys(value).some(key => key !== 'import' && key !== 'name'))
       throw federationError(`unsupported import declaration for ${expose}.`);
-    request = value.import;
+    const { name } = value;
+    if (name !== undefined && (typeof name !== 'string' || name.trim() === ''))
+      throw federationError(`unsupported import declaration for ${expose}.`);
+    ({ import: request } = value);
   }
   if (Array.isArray(request)) {
     if (request.length !== 1)
@@ -124,7 +123,7 @@ export function normalizeNativeWorkerFederationExposes(
   );
 }
 
-function concreteFragmentPath(value: string): void {
+function concreteFragmentPath(value: unknown): asserts value is string {
   if (
     typeof value !== 'string' ||
     !/^\/[A-Za-z0-9_$@.-]+(?:\/[A-Za-z0-9_$@.-]+)*$/u.test(value) ||
@@ -141,15 +140,16 @@ function concreteFragmentPath(value: string): void {
 function fragmentPaths(
   value: Readonly<Record<string, string>>,
 ): Readonly<Record<string, string>> {
-  if (!record(value) || !Object.keys(value).length)
+  if (!record(value) || Object.keys(value).length === 0)
     throw federationError(
       'fragment coordinates require a concrete locale path map.',
     );
   const locales = Object.keys(value).sort(compare);
   const paths: Record<string, string> = Object.create(null);
   for (const locale of locales) {
-    concreteFragmentPath(value[locale]);
-    paths[locale] = value[locale];
+    const endpoint = value[locale];
+    concreteFragmentPath(endpoint);
+    paths[locale] = endpoint;
   }
   return Object.freeze(paths);
 }
@@ -167,18 +167,19 @@ export function createNativeWorkerFederationPlan(options: {
   readonly compatibility: RendererFederationCompatibility;
   readonly identities: RendererBuildIdentities;
 }): NativeWorkerFederationPlan {
+  const { exposes: authoredExposes } = options.authored;
   const exposes = normalizeNativeWorkerFederationExposes(
-    options.authored.exposes,
+    authoredExposes,
     options.appDirectory,
   );
-  if (!exposes.length)
+  if (exposes.length === 0)
     throw federationError('a Worker publication requires component exposes.');
-  const boundaryId = options.authored.name;
+  const { name: boundaryId } = options.authored;
   if (
     typeof boundaryId !== 'string' ||
-    !boundaryId.trim() ||
+    boundaryId.trim() === '' ||
     typeof options.remote !== 'string' ||
-    !options.remote.trim()
+    options.remote.trim() === ''
   )
     throw federationError(
       'publication requires its container name and topology remote id.',
@@ -244,7 +245,7 @@ export function createNativeWorkerFederationPlan(options: {
         `${expose} has no finalized compiler entry identity.`,
       );
     const fragment = fragments.get(expose);
-    if (!fragment)
+    if (fragment === undefined)
       throw federationError(
         `${expose} has no Worker service fragment coordinates.`,
       );
@@ -278,7 +279,7 @@ export function finalizeNativeWorkerFederationPublication(
 ): WorkerFederationPublication {
   if (
     !record(validatedClientArtifacts) ||
-    !Object.keys(validatedClientArtifacts).length ||
+    Object.keys(validatedClientArtifacts).length === 0 ||
     Object.keys(validatedClientArtifacts).some(
       entryName => !Object.hasOwn(plan.renderer.identities, entryName),
     )
@@ -301,7 +302,7 @@ export function finalizeNativeWorkerFederationPublication(
           artifact.nativeManifest === undefined ||
           artifact.nativeManifest === null ||
           typeof artifact.hydrationBuildId !== 'string' ||
-          !artifact.hydrationBuildId
+          artifact.hydrationBuildId === ''
         )
           throw federationError(
             `${expose} requires a validated client artifact and native hydration build ID for ${coordinate.entryName}.`,
@@ -343,7 +344,7 @@ export function nativeWorkerContextStartupSource(options: {
   readonly contextProfiles?: readonly string[];
 }): string {
   const registrations = [
-    ...(options.router
+    ...(options.router === true
       ? [
           {
             name: 'registerOctaneRouterWorkerContexts',
@@ -351,7 +352,7 @@ export function nativeWorkerContextStartupSource(options: {
           },
         ]
       : []),
-    ...(options.i18n
+    ...(options.i18n === true
       ? [
           {
             name: 'registerOctaneI18nWorkerContexts',

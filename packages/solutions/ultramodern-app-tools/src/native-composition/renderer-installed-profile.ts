@@ -73,7 +73,7 @@ export function projectInstalledFederationProfile<TRenderer extends Renderer>(
   ) => {
     if (specifier === bootstrap.specifier) return bootstrap;
     const owner = resolveInstalledRendererPackage(specifier, from);
-    if (!owner)
+    if (owner === undefined)
       throw new Error(
         `Installed native federation owner ${specifier} is absent`,
       );
@@ -113,14 +113,14 @@ function readInstalledFrameworkOwner(
     if (fs.existsSync(manifestFile)) {
       const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
       const formatMarker =
-        manifest &&
+        manifest !== null &&
         typeof manifest === 'object' &&
         !Array.isArray(manifest) &&
         Object.keys(manifest).length === 1 &&
         (manifest.type === 'module' || manifest.type === 'commonjs');
       if (!formatMarker) {
         if (
-          !manifest ||
+          manifest === null ||
           typeof manifest !== 'object' ||
           Array.isArray(manifest) ||
           typeof manifest.name !== 'string' ||
@@ -128,7 +128,7 @@ function readInstalledFrameworkOwner(
             manifest.name,
           ) ||
           typeof manifest.version !== 'string' ||
-          !semver.valid(manifest.version)
+          semver.valid(manifest.version) === null
         )
           throw new Error(
             `Invalid installed framework manifest for ${module.specifier}: ${manifestFile}`,

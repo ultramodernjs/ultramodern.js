@@ -6,12 +6,12 @@ import { isBatchBody, isBatchHeaderList, isNullBodyStatus } from './protocol';
 function isBatchResponseItem(value: unknown): value is DataBatchResponseItem {
   return (
     isPlainObject(value) &&
-    typeof value.id === 'string' &&
-    typeof value.status === 'number' &&
-    (typeof value.headers === 'undefined' ||
-      isBatchHeaderList(value.headers)) &&
-    (typeof value.body === 'undefined' || isBatchBody(value.body)) &&
-    !(isNullBodyStatus(value.status) && typeof value.body !== 'undefined')
+    typeof value['id'] === 'string' &&
+    typeof value['status'] === 'number' &&
+    (typeof value['headers'] === 'undefined' ||
+      isBatchHeaderList(value['headers'])) &&
+    (typeof value['body'] === 'undefined' || isBatchBody(value['body'])) &&
+    !(isNullBodyStatus(value['status']) && typeof value['body'] !== 'undefined')
   );
 }
 
@@ -20,11 +20,11 @@ export function isBatchResponsePayload(
 ): value is DataBatchResponsePayload {
   return (
     isPlainObject(value) &&
-    value.protocolVersion === 2 &&
-    typeof value.batchId === 'string' &&
-    typeof value.receivedAt === 'number' &&
-    Array.isArray(value.items) &&
-    value.items.every(item => isBatchResponseItem(item))
+    value['protocolVersion'] === 2 &&
+    typeof value['batchId'] === 'string' &&
+    typeof value['receivedAt'] === 'number' &&
+    Array.isArray(value['items']) &&
+    value['items'].every(item => isBatchResponseItem(item))
   );
 }
 

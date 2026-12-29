@@ -46,7 +46,7 @@ const resolveZodToJSONSchema = (): ZodToJSONSchema | null => {
     const zod = load(ZOD_SPECIFIER) as Record<string, unknown> & {
       z?: Record<string, unknown>;
     };
-    const candidate = zod?.toJSONSchema ?? zod?.z?.toJSONSchema;
+    const candidate = zod?.['toJSONSchema'] ?? zod?.z?.['toJSONSchema'];
     cachedZodToJSONSchema =
       typeof candidate === 'function' ? (candidate as ZodToJSONSchema) : null;
   } catch {
@@ -65,7 +65,7 @@ const INPUT_SCHEMA_METADATA_KEYS = [
 
 const serializeSchema = (schema: unknown): unknown => {
   const toJSONSchema = resolveZodToJSONSchema();
-  if (toJSONSchema) {
+  if (toJSONSchema !== null) {
     try {
       return toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
     } catch {
@@ -197,12 +197,13 @@ export const buildOperationContractMap = ({
   const contracts: OperationContractMap = {};
   handlers.forEach(item => {
     const httpMethod = String(item.httpMethod || '').toUpperCase();
+    const schemas = serializeOperationSchemas(item.handler);
     const schemaHash = createOperationContractHash(
       {
         name: item.name,
         httpMethod,
         routePath: item.routePath,
-        schemas: serializeOperationSchemas(item.handler),
+        ...(schemas !== undefined ? { schemas } : {}),
       },
       normalizedRequestId,
     );
@@ -215,7 +216,7 @@ export const buildOperationContractMap = ({
       routePath: item.routePath,
       operationId,
       handlerName: item.name,
-      filename: item.filename,
+      ...(item.filename !== undefined ? { filename: item.filename } : {}),
     };
     contracts[`${httpMethod}:${item.routePath}`] = contract;
     contracts[`operation:${operationId}`] = contract;

@@ -31,7 +31,7 @@ function normalizeMetricsInput(
 }
 
 function normalizeMetricName(name: string, prefix: string | undefined) {
-  return prefix && prefix.length > 0 ? `${prefix}.${name}` : name;
+  return prefix !== undefined && prefix.length > 0 ? `${prefix}.${name}` : name;
 }
 
 function toTelemetryMetricTags(tags: TelemetryMetricsTags) {
@@ -46,31 +46,37 @@ function toTelemetryMetricTags(tags: TelemetryMetricsTags) {
 }
 
 function getTraceContext(tags: TelemetryMetricsTags) {
+  const {
+    trace_id,
+    traceId: trace,
+    span_id,
+    spanId: span,
+    parent_span_id,
+    parentSpanId: parent,
+  } = tags;
   const traceId =
-    typeof tags.trace_id === 'string'
-      ? tags.trace_id
-      : typeof tags.traceId === 'string'
-        ? tags.traceId
+    typeof trace_id === 'string'
+      ? trace_id
+      : typeof trace === 'string'
+        ? trace
         : undefined;
-
   const spanId =
-    typeof tags.span_id === 'string'
-      ? tags.span_id
-      : typeof tags.spanId === 'string'
-        ? tags.spanId
+    typeof span_id === 'string'
+      ? span_id
+      : typeof span === 'string'
+        ? span
         : undefined;
-
   const parentSpanId =
-    typeof tags.parent_span_id === 'string'
-      ? tags.parent_span_id
-      : typeof tags.parentSpanId === 'string'
-        ? tags.parentSpanId
+    typeof parent_span_id === 'string'
+      ? parent_span_id
+      : typeof parent === 'string'
+        ? parent
         : undefined;
 
   return {
-    traceId,
-    spanId,
-    parentSpanId,
+    ...(traceId !== undefined ? { traceId } : {}),
+    ...(spanId !== undefined ? { spanId } : {}),
+    ...(parentSpanId !== undefined ? { parentSpanId } : {}),
   };
 }
 
@@ -84,10 +90,7 @@ export const createTelemetryAwareMetrics = <T extends Metrics>(
     prefixOrTags,
     tags,
   ) => {
-    const normalized = normalizeMetricsInput(
-      prefixOrTags as TelemetryMetricsPrefixOrTags | undefined,
-      tags,
-    );
+    const normalized = normalizeMetricsInput(prefixOrTags, tags);
     baseMetrics.emitCounter(name, value, normalized.prefix, normalized.tags);
 
     try {
@@ -97,9 +100,7 @@ export const createTelemetryAwareMetrics = <T extends Metrics>(
         name: metricName,
         value,
         unit: 'count',
-        traceId: traceContext.traceId,
-        spanId: traceContext.spanId,
-        parentSpanId: traceContext.parentSpanId,
+        ...traceContext,
         tags: toTelemetryMetricTags(normalized.tags),
         attributes: normalized.tags,
       });
@@ -109,10 +110,7 @@ export const createTelemetryAwareMetrics = <T extends Metrics>(
   };
 
   const emitTimer: Metrics['emitTimer'] = (name, value, prefixOrTags, tags) => {
-    const normalized = normalizeMetricsInput(
-      prefixOrTags as TelemetryMetricsPrefixOrTags | undefined,
-      tags,
-    );
+    const normalized = normalizeMetricsInput(prefixOrTags, tags);
     baseMetrics.emitTimer(name, value, normalized.prefix, normalized.tags);
 
     try {
@@ -122,9 +120,7 @@ export const createTelemetryAwareMetrics = <T extends Metrics>(
         name: metricName,
         value,
         unit: 'ms',
-        traceId: traceContext.traceId,
-        spanId: traceContext.spanId,
-        parentSpanId: traceContext.parentSpanId,
+        ...traceContext,
         tags: toTelemetryMetricTags(normalized.tags),
         attributes: normalized.tags,
       });

@@ -24,7 +24,8 @@ const createStaticServer = async (
   const server = createServerBase({
     config: {
       ...getDefaultConfig(),
-      output: assetPrefix ? { assetPrefix } : {},
+      output:
+        assetPrefix === undefined || assetPrefix === '' ? {} : { assetPrefix },
     },
     pwd,
     routes,
@@ -42,6 +43,7 @@ const createStaticServer = async (
 };
 
 afterEach(async () => {
+  rstest.restoreAllMocks();
   await Promise.all(
     tempDirs.splice(0).map(dir =>
       rm(dir, {
@@ -93,7 +95,7 @@ describe('static plugin precompressed assets', () => {
     const etag = first.headers.get('etag');
     expect(etag).not.toBeNull();
     const headers = new Headers({ 'accept-encoding': 'br' });
-    if (etag) headers.set('if-none-match', etag);
+    if (etag !== null && etag !== '') headers.set('if-none-match', etag);
     const cached = await server.request('/static/validator.js', { headers });
     expect(cached.status).toBe(304);
     expect(cached.headers.get('content-encoding')).toBe('br');
@@ -325,7 +327,7 @@ describe('static plugin Module Federation backend assets', () => {
     const manifestFile = path.join(pwd, 'mf-manifest.json');
     const remoteEntryFile = path.join(pwd, 'remoteEntry.js');
     let now = 1_000;
-    rstest.spyOn(Date, 'now').mockImplementation(() => now);
+    rstest.spyOn(performance, 'now').mockImplementation(() => now);
 
     const server = await createStaticServer(pwd);
     const beforeBuildResponse = await server.request('/remoteEntry.js');
@@ -347,8 +349,11 @@ describe('static plugin Module Federation backend assets', () => {
       remoteEntryFile,
       '__webpack_require__.p = "/"; export function init() {}',
     );
-    now += 1_001;
+    now += 999;
+    const cachedResponse = await server.request('/remoteEntry.js');
+    expect(cachedResponse.status).toBe(404);
 
+    now += 1;
     const afterBuildResponse = await server.request('/remoteEntry.js');
 
     expect(afterBuildResponse.status).toBe(200);

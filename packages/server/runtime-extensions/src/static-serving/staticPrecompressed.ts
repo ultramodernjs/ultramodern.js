@@ -27,13 +27,13 @@ const parseAcceptEncoding = (value: string) =>
     .map(item => item.trim())
     .filter(Boolean)
     .map(item => {
-      const [rawName, ...params] = item.split(';');
+      const [rawName = '', ...params] = item.split(';');
       const name = rawName.trim().toLowerCase();
       let q = 1;
       let qualitySeen = false;
 
       for (const param of params) {
-        const [key, rawValue] = param.split('=').map(v => v.trim());
+        const [key = '', rawValue] = param.split('=').map(v => v.trim());
         if (key.toLowerCase() !== 'q') {
           continue;
         }
@@ -60,7 +60,7 @@ const parseAcceptEncoding = (value: string) =>
 const getAcceptedRepresentations = (
   value: string | null | undefined,
 ): Array<SupportedEncoding | 'identity'> => {
-  if (!value) {
+  if (value == null || value === '') {
     return ['identity'];
   }
 
@@ -108,7 +108,7 @@ const appendVaryHeader = (
 ): void => {
   const current = c.res.headers.get('Vary');
 
-  if (!current) {
+  if (current === null || current === '') {
     c.header('Vary', value);
     return;
   }
@@ -188,7 +188,7 @@ export const applyPreCompressedAssetHeaders = (
     appendVaryHeader(c, 'Accept-Encoding');
   }
 
-  if (preCompressedAsset.selected) {
+  if (preCompressedAsset.selected !== null) {
     c.header('Content-Encoding', preCompressedAsset.selected.encoding);
   }
 };

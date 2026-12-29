@@ -41,7 +41,9 @@ export async function resolveNativeWorkerContextProfiles(
   for (let index = 0; index < moduleCount; index++) {
     const descriptor = Object.getOwnPropertyDescriptor(value, index);
     const module: unknown =
-      descriptor && 'value' in descriptor ? descriptor.value : undefined;
+      descriptor !== undefined && 'value' in descriptor
+        ? descriptor.value
+        : undefined;
     if (
       typeof module !== 'string' ||
       module.length > maxProfilePathCharacters ||
@@ -51,7 +53,9 @@ export async function resolveNativeWorkerContextProfiles(
       module
         .slice(2)
         .split('/')
-        .some(segment => !segment || segment === '.' || segment === '..') ||
+        .some(
+          segment => segment === '' || segment === '.' || segment === '..',
+        ) ||
       !sourceExtensions.has(path.extname(module))
     )
       throw new Error(
@@ -64,7 +68,7 @@ export async function resolveNativeWorkerContextProfiles(
     lexicalModules.add(module);
     modules.push(module);
   }
-  if (!modules.length) return Object.freeze([]);
+  if (modules.length === 0) return Object.freeze([]);
 
   const appRoot = await fs.realpath(appDirectory);
   if (!(await fs.stat(appRoot)).isDirectory())
@@ -76,7 +80,7 @@ export async function resolveNativeWorkerContextProfiles(
       const canonical = await fs.realpath(path.resolve(appRoot, module));
       const relative = path.relative(appRoot, canonical);
       if (
-        !relative ||
+        relative === '' ||
         path.isAbsolute(relative) ||
         relative === '..' ||
         relative.startsWith(`..${path.sep}`)

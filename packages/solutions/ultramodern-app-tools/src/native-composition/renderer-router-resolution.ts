@@ -30,26 +30,29 @@ export async function resolveEntrypointRouterBindings(
   if (!pluginNames.includes(owner))
     throw new Error(`The ${renderer} entry router owner is not registered`);
   const routerFrameworks = resolveRendererRouterFrameworks(renderer);
-  const provider = {
-    ...(
-      metadata?.profile ??
-      (isEntryMetadataRead()
-        ? resolveCandidateRendererProfile(renderer)
-        : resolveRendererProfile(renderer))
-    ).router,
-    framework: routerFrameworks[0],
-  };
-  const bindings: RendererRouterBindings = Object.fromEntries(
-    entrypoints.map(entry => [
-      entry.entryName,
-      {
-        owner,
-        evidence: 'owned-default' as const,
-        defaultProvider: provider,
-        providers: [provider] as const,
-      },
-    ]),
-  );
+  const [framework] = routerFrameworks;
+  const router = (
+    metadata?.profile ??
+    (isEntryMetadataRead()
+      ? resolveCandidateRendererProfile(renderer)
+      : resolveRendererProfile(renderer))
+  ).router;
+  const provider =
+    framework === undefined ? undefined : { ...router, framework };
+  const bindings: RendererRouterBindings =
+    provider === undefined
+      ? {}
+      : Object.fromEntries(
+          entrypoints.map(entry => [
+            entry.entryName,
+            {
+              owner,
+              evidence: 'owned-default' as const,
+              defaultProvider: provider,
+              providers: [provider] as const,
+            },
+          ]),
+        );
   const validation = validateRendererRouterBindings(
     bindings,
     entrypoints.map(entry => entry.entryName),

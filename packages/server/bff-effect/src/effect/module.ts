@@ -132,14 +132,20 @@ function resolveClassifiedEffectBffModuleHandler(
     return null;
   }
 
+  const handlerOptions = {
+    ...(options.openapi !== undefined && { openapi: options.openapi }),
+    ...(options.dataPlatform !== undefined && {
+      dataPlatform: options.dataPlatform,
+    }),
+    ...(options.validateRequest !== undefined && {
+      validateRequest: options.validateRequest,
+    }),
+  };
+
   if (typeof facts.createHandler === 'function') {
     if (facts.createHandlerValidatorAware) {
       const factory = facts.createHandler as EffectBffHandlerFactory;
-      const webHandler = factory({
-        openapi: options.openapi,
-        dataPlatform: options.dataPlatform,
-        validateRequest: options.validateRequest,
-      });
+      const webHandler = factory(handlerOptions);
       return createLoadedHandler(webHandler);
     }
 
@@ -165,9 +171,7 @@ function resolveClassifiedEffectBffModuleHandler(
     const webHandler = createHttpApiHandler({
       api: facts.api as HttpApi.Top,
       layer: facts.layer as EffectRuntimeLayer,
-      openapi: options.openapi,
-      dataPlatform: options.dataPlatform,
-      validateRequest: options.validateRequest,
+      ...handlerOptions,
     });
     return createLoadedHttpApiHandler(webHandler);
   }

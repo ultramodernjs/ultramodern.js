@@ -23,7 +23,7 @@ export const createRendererBuildOutputResolver =
     );
     const actualEntries = context.entrypoints.map(entry => entry.entryName);
     if (
-      !actualEntries.length ||
+      actualEntries.length === 0 ||
       new Set(actualEntries).size !== actualEntries.length ||
       !isDeepStrictEqual(
         [...actualEntries].sort(),
@@ -38,14 +38,14 @@ export const createRendererBuildOutputResolver =
       context.entrypoints.find(entry => entry.isMainEntry) ??
       context.entrypoints[0];
     if (
-      !primary ||
+      primary === undefined ||
       context.entrypoints.filter(entry => entry.isMainEntry).length > 1
     )
       throw new Error(
         'Finalized renderer output requires one actual primary application entry.',
       );
     const identity = manifest.entries[primary.entryName];
-    if (!identity)
+    if (identity === undefined)
       throw new Error(
         'Finalized renderer output has no primary application identity.',
       );

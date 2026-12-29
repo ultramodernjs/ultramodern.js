@@ -77,9 +77,9 @@ export type RuntimeFallbackSignalSource = {
 
 export function createRuntimeSignalError(
   message: string,
-  code: RuntimeSignalError['code'],
+  code: RuntimeSignalErrorCode,
 ) {
-  const error = new Error(message) as RuntimeSignalError;
+  const error: RuntimeSignalError = new Error(message);
   error.code = code;
   return error;
 }
@@ -120,11 +120,11 @@ export function normalizeRuntimeSignalOrigin(value: unknown) {
 export function normalizeRuntimeSignalAppName(
   payload: Record<string, unknown>,
 ) {
-  if (typeof payload.appName !== 'string') {
+  if (typeof payload['appName'] !== 'string') {
     return 'unknown';
   }
 
-  const normalized = payload.appName.trim();
+  const normalized = payload['appName'].trim();
   return normalized.length > 0 ? normalized : 'unknown';
 }
 
@@ -132,23 +132,23 @@ export function normalizeRuntimeSignalRuntimeDigest(
   payload: Record<string, unknown>,
 ) {
   if (
-    typeof payload.runtimeDigest === 'string' &&
-    payload.runtimeDigest.trim()
+    typeof payload['runtimeDigest'] === 'string' &&
+    Boolean(payload['runtimeDigest'].trim())
   ) {
-    return payload.runtimeDigest.trim();
+    return payload['runtimeDigest'].trim();
   }
 
-  const metadata = payload.metadata;
+  const metadata = payload['metadata'];
   if (
-    metadata &&
+    metadata !== null &&
     typeof metadata === 'object' &&
     !Array.isArray(metadata) &&
-    typeof (metadata as Record<string, unknown>).runtimeDigest === 'string'
+    typeof (metadata as Record<string, unknown>)['runtimeDigest'] === 'string'
   ) {
     const digest = String(
-      (metadata as Record<string, unknown>).runtimeDigest,
+      (metadata as Record<string, unknown>)['runtimeDigest'],
     ).trim();
-    if (digest) {
+    if (Boolean(digest)) {
       return digest;
     }
   }
@@ -169,7 +169,10 @@ export async function parseRuntimeFallbackSignalPayload(
   maxBodyBytes: number,
 ) {
   const contentLengthHeader = c.req.header('content-length');
-  if (contentLengthHeader) {
+  if (
+    typeof contentLengthHeader === 'string' &&
+    contentLengthHeader.length > 0
+  ) {
     const contentLength = Number.parseInt(contentLengthHeader, 10);
     if (Number.isFinite(contentLength) && contentLength > maxBodyBytes) {
       throw createRuntimeSignalError(
@@ -195,7 +198,7 @@ export function parseRuntimeFallbackSignalPayloadFromRawBody(
   rawBody: string,
   maxBodyBytes: number,
 ) {
-  if (!rawBody || rawBody.trim().length === 0) {
+  if (!Boolean(rawBody) || rawBody.trim().length === 0) {
     throw createRuntimeSignalError(
       'runtime fallback signal body empty',
       'INVALID_PAYLOAD',
@@ -219,7 +222,11 @@ export function parseRuntimeFallbackSignalPayloadFromRawBody(
     );
   }
 
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+  if (
+    payload === null ||
+    typeof payload !== 'object' ||
+    Array.isArray(payload)
+  ) {
     throw createRuntimeSignalError(
       'runtime fallback signal body must be a JSON object',
       'INVALID_PAYLOAD',

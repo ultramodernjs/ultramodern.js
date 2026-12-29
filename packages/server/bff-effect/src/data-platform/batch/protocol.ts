@@ -50,10 +50,10 @@ export function decodeBatchBody(body: DataBatchBody): Uint8Array<ArrayBuffer> {
 export function isBatchBody(value: unknown): value is DataBatchBody {
   return (
     isPlainObject(value) &&
-    value.encoding === 'base64' &&
-    typeof value.data === 'string' &&
-    CANONICAL_BASE64.test(value.data) &&
-    btoa(atob(value.data)) === value.data
+    value['encoding'] === 'base64' &&
+    typeof value['data'] === 'string' &&
+    CANONICAL_BASE64.test(value['data']) &&
+    btoa(atob(value['data'])) === value['data']
   );
 }
 

@@ -55,12 +55,11 @@ export const createRuntimeFallbackSignalMiddleware = (
         c,
         signalConfig.maxBodyBytes,
       );
+      const remoteAddress = getRequestRemoteAddress(c);
       const trustResult = enforceRuntimeFallbackSignalTrustPolicy(
         payload,
         signalConfig,
-        {
-          remoteAddress: getRequestRemoteAddress(c),
-        },
+        remoteAddress === undefined ? {} : { remoteAddress },
       );
       if (trustResult.deduped) {
         return c.json({ ok: true, deduped: true }, 202);
@@ -99,7 +98,7 @@ export const createRuntimeStatusMiddleware = ({
       // Telemetry/health/trust internals are only disclosed to
       // authenticated callers. Without a configured auth token the
       // endpoint stays bare health probe.
-      if (!runtimeStatusAuthConfig?.enabled) {
+      if (runtimeStatusAuthConfig?.enabled !== true) {
         return c.json({
           ok: true,
           timestamp: Date.now(),
@@ -119,42 +118,45 @@ export const createRuntimeStatusMiddleware = ({
           queueStats: registry.getQueueStats(),
           exporterHealth: registry.getExporterHealth(),
         },
-        health: healthSnapshot
-          ? {
-              enabled: true,
-              ...healthSnapshot,
-            }
-          : { enabled: false },
-        runtimeFallbackSignal: runtimeFallbackSignalConfig
-          ? {
-              enabled: true,
-              endpoint: runtimeFallbackSignalConfig.endpoint,
-              gateName: runtimeFallbackSignalConfig.gateName,
-              failureHoldMs: runtimeFallbackSignalConfig.failureHoldMs,
-              maxBodyBytes: runtimeFallbackSignalConfig.maxBodyBytes,
-              auth: {
-                enabled: runtimeFallbackSignalConfig.auth.enabled,
-                headerName: runtimeFallbackSignalConfig.auth.headerName,
-              },
-              trustPolicy: {
-                allowedApps:
-                  runtimeFallbackSignalConfig.trustPolicy.allowedApps,
-                allowedEntryOrigins:
-                  runtimeFallbackSignalConfig.trustPolicy.allowedEntryOrigins,
-                enforceRuntimeDigest:
-                  runtimeFallbackSignalConfig.trustPolicy.enforceRuntimeDigest,
-                expectedRuntimeDigestsCount: Object.keys(
-                  runtimeFallbackSignalConfig.trustPolicy
-                    .expectedRuntimeDigests,
-                ).length,
-                maxSignalsPerWindow:
-                  runtimeFallbackSignalConfig.trustPolicy.maxSignalsPerWindow,
-                windowMs: runtimeFallbackSignalConfig.trustPolicy.windowMs,
-                dedupeWindowMs:
-                  runtimeFallbackSignalConfig.trustPolicy.dedupeWindowMs,
-              },
-            }
-          : { enabled: false },
+        health:
+          healthSnapshot !== undefined
+            ? {
+                enabled: true,
+                ...healthSnapshot,
+              }
+            : { enabled: false },
+        runtimeFallbackSignal:
+          runtimeFallbackSignalConfig !== undefined
+            ? {
+                enabled: true,
+                endpoint: runtimeFallbackSignalConfig.endpoint,
+                gateName: runtimeFallbackSignalConfig.gateName,
+                failureHoldMs: runtimeFallbackSignalConfig.failureHoldMs,
+                maxBodyBytes: runtimeFallbackSignalConfig.maxBodyBytes,
+                auth: {
+                  enabled: runtimeFallbackSignalConfig.auth.enabled,
+                  headerName: runtimeFallbackSignalConfig.auth.headerName,
+                },
+                trustPolicy: {
+                  allowedApps:
+                    runtimeFallbackSignalConfig.trustPolicy.allowedApps,
+                  allowedEntryOrigins:
+                    runtimeFallbackSignalConfig.trustPolicy.allowedEntryOrigins,
+                  enforceRuntimeDigest:
+                    runtimeFallbackSignalConfig.trustPolicy
+                      .enforceRuntimeDigest,
+                  expectedRuntimeDigestsCount: Object.keys(
+                    runtimeFallbackSignalConfig.trustPolicy
+                      .expectedRuntimeDigests,
+                  ).length,
+                  maxSignalsPerWindow:
+                    runtimeFallbackSignalConfig.trustPolicy.maxSignalsPerWindow,
+                  windowMs: runtimeFallbackSignalConfig.trustPolicy.windowMs,
+                  dedupeWindowMs:
+                    runtimeFallbackSignalConfig.trustPolicy.dedupeWindowMs,
+                },
+              }
+            : { enabled: false },
       });
     } catch (error) {
       const signalError = error as RuntimeSignalError;

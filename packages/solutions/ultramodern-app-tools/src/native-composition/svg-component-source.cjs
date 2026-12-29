@@ -2,17 +2,23 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
+/** @type {Record<string, string>} */
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
+/** @param {string} value */
 function decodeEntities(value) {
   return value.replace(
-    /&(?:#(\d+)|#x([\da-f]+)|(amp|lt|gt|quot|apos));/giu,
-    (_match, decimal, hex, named) =>
-      named
-        ? entities[named.toLowerCase()]
-        : String.fromCodePoint(
-            Number.parseInt(decimal ?? hex, decimal ? 10 : 16),
-          ),
+    /&(?:#\d+|#x[\da-f]+|amp|lt|gt|quot|apos);/giu,
+    match => {
+      if (match[1] !== '#') {
+        const name = match.slice(1, -1).toLowerCase();
+        return String(entities[name]);
+      }
+      const hex = match[2] === 'x' || match[2] === 'X';
+      return String.fromCodePoint(
+        Number.parseInt(match.slice(hex ? 3 : 2, -1), hex ? 16 : 10),
+      );
+    },
   );
 }
 
@@ -22,12 +28,15 @@ const ignorable =
 /**
  * Split one SVG document into its root attributes and inner markup. Inner
  * markup stays verbatim: renderers insert it as trusted HTML in SVG context.
+ * @param {string | Buffer} source
+ * @param {string} filename
  */
 function parseSvgDocument(source, filename) {
   const text = String(source).replace(/^﻿/u, '');
   const start = text.search(/<svg[\s/>]/iu);
-  if (start < 0 || text.slice(0, start).replace(ignorable, '').trim())
+  if (start < 0 || text.slice(0, start).replace(ignorable, '').trim() !== '')
     throw new Error(`${filename} must contain one <svg> root element`);
+  /** @type {Record<string, string>} */
   const attributes = {};
   const attribute =
     /\s*([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/uy;
@@ -46,7 +55,7 @@ function parseSvgDocument(source, filename) {
     }
     attribute.lastIndex = index;
     const match = attribute.exec(text);
-    if (!match || match[0].length === 0)
+    if (match === null || match[1] === undefined || match[0].length === 0)
       throw new Error(`${filename} has a malformed <svg> start tag`);
     index = attribute.lastIndex;
     const name = match[1];
@@ -62,7 +71,7 @@ function parseSvgDocument(source, filename) {
     markup = text.slice(index, close).trim();
     end = close + '</svg>'.length;
   }
-  if (text.slice(end).replace(ignorable, '').trim())
+  if (text.slice(end).replace(ignorable, '').trim() !== '')
     throw new Error(`${filename} has content after its <svg> root element`);
   return { attributes, markup };
 }
@@ -70,6 +79,7 @@ function parseSvgDocument(source, filename) {
 /**
  * Write the generated component beside the native entry sources so the
  * selected renderer compiles it with its ordinary application pipeline.
+ * @param {{ resourcePath: string, outputDirectory: string, source: string }} options
  */
 function writeSvgComponentModule(options) {
   const { resourcePath, outputDirectory, source } = options;
@@ -85,7 +95,13 @@ function writeSvgComponentModule(options) {
   try {
     current = fs.readFileSync(file, 'utf8');
   } catch (error) {
-    if (error?.code !== 'ENOENT') throw error;
+    if (
+      typeof error !== 'object' ||
+      error === null ||
+      !('code' in error) ||
+      error.code !== 'ENOENT'
+    )
+      throw error;
   }
   if (current !== source) {
     fs.mkdirSync(outputDirectory, { recursive: true });
@@ -100,11 +116,14 @@ function writeSvgComponentModule(options) {
 /**
  * Generate a `?component` SVG module from the selected renderer's template,
  * a CommonJS module exporting `({ attributes, markup, origin }) => source`.
+ * @this {{ cacheable(enabled: boolean): void, getOptions(): { outputDirectory: string, template: string }, resourcePath: string, rootContext?: string }}
+ * @param {string | Buffer} source
  */
 function svgComponentLoader(source) {
   // The emitted module points at a generated file; always regenerate it.
   this.cacheable(false);
   const { outputDirectory, template } = this.getOptions();
+  /** @type {(input: { attributes: string, markup: string, origin: string }) => string} */
   const render = require(template);
   const { attributes, markup } = parseSvgDocument(source, this.resourcePath);
   const file = writeSvgComponentModule({

@@ -23,7 +23,7 @@ export function resolveSdkServerPlugin(
           '@modern-js/ultramodern-app-tools',
           '@bleedingdev/modern-js-ultramodern-app-tools',
         ].includes(manifest.name) ||
-        !manifest.exports?.[`./${subpath}`]
+        !Boolean(manifest.exports?.[`./${subpath}`])
       )
         throw new Error(`${label} server registrar is not its owning package`);
       ownerName = manifest.name;

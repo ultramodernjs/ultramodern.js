@@ -53,7 +53,7 @@ function selectConfig(
   config: UltramodernAppUserConfig,
   factory: SelectedCompositionFactory,
 ): UltramodernAppUserConfig {
-  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) {
     throw new Error('UltraModern configuration must be an object');
   }
   validateRedactConfig(config.redact);
@@ -114,12 +114,13 @@ export async function loadUltramodernConfigFile({
   env,
   command,
 }: LoadUltramodernConfigOptions): Promise<LoadedUltramodernConfig> {
-  const resolvedFile = configFile
-    ? path.resolve(appDirectory, configFile)
-    : CONFIG_FILE_EXTENSIONS.map(extension =>
-        path.join(appDirectory, `modern.config${extension}`),
-      ).find(file => fs.existsSync(file));
-  if (!resolvedFile) {
+  const resolvedFile =
+    configFile !== undefined && configFile !== ''
+      ? path.resolve(appDirectory, configFile)
+      : CONFIG_FILE_EXTENSIONS.map(extension =>
+          path.join(appDirectory, `modern.config${extension}`),
+        ).find(file => fs.existsSync(file));
+  if (resolvedFile === undefined) {
     throw new Error(`Cannot find modern.config in ${appDirectory}`);
   }
   const loaded = await createLoadedConfig<UltramodernAppUserConfig>(
@@ -193,7 +194,8 @@ export async function resolveUltramodernEntryIdentities({
     });
     const context = resolved.getAppContext();
     const hooks = context._internalContext.pluginAPI?.getHooks();
-    if (!hooks) throw new Error('The owning entry hooks are unavailable');
+    if (hooks === undefined)
+      throw new Error('The owning entry hooks are unavailable');
     const { getBundleEntry } = await import('@modern-js/app-tools/builder');
     const { entrypoints } = await hooks.modifyEntrypoints.call({
       entrypoints: await getBundleEntry(hooks, context, resolved.config),
@@ -203,7 +205,7 @@ export async function resolveUltramodernEntryIdentities({
       isMainEntry,
     }));
     const primary = entries.find(entry => entry.isMainEntry) ?? entries[0];
-    if (!primary)
+    if (primary === undefined)
       throw new Error('UltraModern configuration has no application entries');
     const renderer = resolveRendererAdapter(config.renderer).name;
     const routerBindings = await resolveEntrypointRouterBindings(

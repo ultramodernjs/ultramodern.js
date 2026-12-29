@@ -28,7 +28,7 @@ function arrayAliasMatchesDisabledRuntime(alias: {
   name: string;
   onlyModule?: boolean;
 }) {
-  const aliasName = `${alias.name}${alias.onlyModule ? '$' : ''}`;
+  const aliasName = `${alias.name}${alias.onlyModule === true ? '$' : ''}`;
   return objectAliasMatchesDisabledRuntime(aliasName);
 }
 
@@ -44,7 +44,7 @@ function normalizeArrayAliases(
     if (arrayAliasMatchesDisabledRuntime(alias)) {
       continue;
     }
-    const aliasName = `${alias.name}${alias.onlyModule ? '$' : ''}`;
+    const aliasName = `${alias.name}${alias.onlyModule === true ? '$' : ''}`;
     const existing = normalized[aliasName];
     if (existing === undefined) {
       normalized[aliasName] = alias.alias;

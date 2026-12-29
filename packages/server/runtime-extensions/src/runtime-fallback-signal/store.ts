@@ -46,14 +46,20 @@ export async function persistRuntimeFallbackContractGate(
   const gateSnapshotStore = await runtimeSignalConfig.gateSnapshotStore;
   const snapshot: GateSnapshot = (await gateSnapshotStore.readSnapshot()) || {};
   const existingGates =
-    snapshot.gates && typeof snapshot.gates === 'object' ? snapshot.gates : {};
+    snapshot.gates !== null && typeof snapshot.gates === 'object'
+      ? snapshot.gates
+      : {};
 
   const reason =
-    typeof payload.reason === 'string' ? payload.reason : 'runtime_fallback';
-  const phase = typeof payload.phase === 'string' ? payload.phase : 'unknown';
+    typeof payload['reason'] === 'string'
+      ? payload['reason']
+      : 'runtime_fallback';
+  const phase =
+    typeof payload['phase'] === 'string' ? payload['phase'] : 'unknown';
   const appName =
-    typeof payload.appName === 'string' ? payload.appName : 'unknown';
-  const entry = typeof payload.entry === 'string' ? payload.entry : undefined;
+    typeof payload['appName'] === 'string' ? payload['appName'] : 'unknown';
+  const entry =
+    typeof payload['entry'] === 'string' ? payload['entry'] : undefined;
 
   snapshot.schemaVersion =
     typeof snapshot.schemaVersion === 'number'
@@ -65,7 +71,7 @@ export async function persistRuntimeFallbackContractGate(
     [runtimeSignalConfig.gateName]: {
       passed: false,
       reason: `runtime_fallback:${reason} phase=${phase} app=${appName}${
-        entry ? ` entry=${entry}` : ''
+        Boolean(entry) ? ` entry=${entry}` : ''
       }`,
       updatedAt: now,
       expiresAt: now + runtimeSignalConfig.failureHoldMs,

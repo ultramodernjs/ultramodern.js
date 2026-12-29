@@ -83,7 +83,9 @@ export function createHttpApiHandler<
   };
 
   const batchHandler = createDataPlatformBatchRequestHandler({
-    dataPlatform: options.dataPlatform,
+    ...(options.dataPlatform === undefined
+      ? {}
+      : { dataPlatform: options.dataPlatform }),
     handleItem: withRequestPolicy,
   });
 
