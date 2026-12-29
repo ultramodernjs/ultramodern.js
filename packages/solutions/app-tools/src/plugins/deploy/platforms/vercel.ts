@@ -106,7 +106,7 @@ export const createVercelPreset: CreatePreset = ({
         `vercel-entry.${isEsmProject ? 'mjs' : 'cjs'}`,
       );
 
-      const code = await generateHandler({
+      const code = generateHandler({
         template,
         appContext,
         config: modernConfig,

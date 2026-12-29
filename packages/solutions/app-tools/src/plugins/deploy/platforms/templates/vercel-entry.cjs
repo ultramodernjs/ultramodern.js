@@ -2,15 +2,13 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createProdServer } = require('@modern-js/prod-server');
 
-p_genPluginImportsCode;
+/** @typedef {import('@modern-js/prod-server').ProdServerOptions} ProdServerOptions */
+/** @typedef {NonNullable<ProdServerOptions['routes']>} Routes */
 
-if (!process.env.NODE_ENV) {
-  process.env.NODE_ENV = 'production';
-}
-
-let requestHandler = null;
-let handlerCreationPromise = null;
-
+/**
+ * @param {string} routeFilepath
+ * @returns {Promise<Routes>}
+ */
 async function loadRoutes(routeFilepath) {
   try {
     await fs.access(routeFilepath);
@@ -25,53 +23,49 @@ async function loadRoutes(routeFilepath) {
   }
 }
 
-async function initServer() {
-  const routeFilepath = path.join(__dirname, p_ROUTE_SPEC_FILE);
-  const routes = await loadRoutes(routeFilepath);
+/**
+ * @param {string} routeFile
+ * @param {(routes: Routes) => ProdServerOptions} createOptions
+ */
+function createServerlessHandler(routeFile, createOptions) {
+  if (!Boolean(process.env['NODE_ENV'])) {
+    process.env['NODE_ENV'] = 'production';
+  }
 
-  const dynamicProdOptions = p_dynamicProdOptions;
+  /** @typedef {Awaited<ReturnType<typeof initServer>>} RequestListener */
+  /** @type {RequestListener | null} */
+  let requestHandler = null;
 
-  const prodServerOptions = {
-    pwd: __dirname,
-    routes,
-    disableCustomHook: true,
-    appContext: {
-      sharedDirectory: p_sharedDirectory,
-      apiDirectory: p_apiDirectory,
-      lambdaDirectory: p_lambdaDirectory,
-      bffRuntimeFramework: p_bffRuntimeFramework,
-    },
-    plugins: p_plugins,
-    serverConfigPath: p_serverDirectory,
-    ...dynamicProdOptions,
+  async function initServer() {
+    const routeFilepath = path.join(__dirname, routeFile);
+    const routes = await loadRoutes(routeFilepath);
+
+    const prodServerOptions = createOptions(routes);
+
+    const app = await createProdServer(prodServerOptions);
+
+    return app.getRequestListener();
+  }
+
+  async function createHandler() {
+    try {
+      requestHandler = await initServer();
+      return requestHandler;
+    } catch (error) {
+      console.error('Error creating server:', error);
+      process.exit(1);
+    }
+  }
+
+  const handlerCreationPromise = createHandler();
+
+  /** @type {RequestListener} */
+  const handler = async (req, res) => {
+    const listener = requestHandler ?? (await handlerCreationPromise);
+    return listener(req, res);
   };
-  const app = await createProdServer(prodServerOptions);
 
-  return app.getRequestListener();
+  return handler;
 }
 
-async function createHandler() {
-  if (!handlerCreationPromise) {
-    handlerCreationPromise = (async () => {
-      try {
-        requestHandler = await initServer();
-      } catch (error) {
-        console.error('Error creating server:', error);
-        process.exit(1);
-      }
-    })();
-  }
-  await handlerCreationPromise;
-  return requestHandler;
-}
-
-createHandler();
-
-const handler = async (req, res) => {
-  if (!requestHandler) {
-    await createHandler();
-  }
-  return requestHandler(req, res);
-};
-
-module.exports = handler;
+module.exports = createServerlessHandler;

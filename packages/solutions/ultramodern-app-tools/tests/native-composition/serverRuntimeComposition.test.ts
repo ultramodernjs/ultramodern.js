@@ -23,6 +23,18 @@ import { generateHandler } from '../../../app-tools/src/plugins/deploy/utils/gen
 import { initAppContext as initAppToolsContext } from '../../../app-tools/src/utils/initAppContext';
 import { getServerPlugins } from '../../../app-tools/src/utils/loadPlugins';
 
+function pluginTemplate(isESM: boolean) {
+  const imports = isESM
+    ? `import path from 'node:path'; const __dirname = import.meta.dirname;`
+    : `const path = require('node:path');`;
+  return `${imports}
+function createServerlessHandler(routeFile, createOptions) {
+  return createOptions([]).plugins;
+}
+${isESM ? 'export default' : 'module.exports ='} createServerlessHandler;
+`;
+}
+
 const descriptorName = '@modern-js/ultramodern-app-tools/server-plugin';
 const packageDirectory = path.resolve(__dirname, '../..');
 const mappedPackageName = '@bleedingdev/modern-js-ultramodern-app-tools';
@@ -451,10 +463,8 @@ assert.throws(() => requireFromApp.resolve('@modern-js/renderer-core/server'), {
         const descriptor = { name: resolution.stdout };
         expect(descriptor.name).toBe(`${dependencyKey}/server-plugin`);
         for (const isESM of [false, true]) {
-          const code = await generateHandler({
-            template: isESM
-              ? 'p_genPluginImportsCode; export default p_plugins;'
-              : 'p_genPluginImportsCode; module.exports = p_plugins;',
+          const code = generateHandler({
+            template: pluginTemplate(isESM),
             appContext: {
               ...appContext,
               ...(ip === undefined ? {} : { ip }),
@@ -633,8 +643,8 @@ const { resolveReactServerPlugin } = requireFromApp('@modern-js/ultramodern-app-
         plugin => plugin.name === descriptorName,
       )!;
       expect(descriptor).toEqual({ name: descriptorName });
-      const code = await generateHandler({
-        template: 'p_genPluginImportsCode; module.exports = p_plugins;',
+      const code = generateHandler({
+        template: pluginTemplate(false),
         appContext: {
           ...api.getAppContext(),
           appDirectory: originalDirectory,

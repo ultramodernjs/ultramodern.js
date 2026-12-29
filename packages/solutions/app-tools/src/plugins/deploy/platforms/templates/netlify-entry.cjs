@@ -2,15 +2,13 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createNetlifyFunction } = require('@modern-js/prod-server/netlify');
 
-p_genPluginImportsCode;
+/** @typedef {import('@modern-js/prod-server').ProdServerOptions} ProdServerOptions */
+/** @typedef {NonNullable<ProdServerOptions['routes']>} Routes */
 
-if (!process.env.NODE_ENV) {
-  process.env.NODE_ENV = 'production';
-}
-
-let requestHandler = null;
-let handlerCreationPromise = null;
-
+/**
+ * @param {string} routeFilepath
+ * @returns {Promise<Routes>}
+ */
 async function loadRoutes(routeFilepath) {
   try {
     await fs.access(routeFilepath);
@@ -25,54 +23,47 @@ async function loadRoutes(routeFilepath) {
   }
 }
 
-async function initServer() {
-  const routeFilepath = path.join(__dirname, p_ROUTE_SPEC_FILE);
-  const routes = await loadRoutes(routeFilepath);
+/**
+ * @param {string} routeFile
+ * @param {(routes: Routes) => ProdServerOptions} createOptions
+ */
+function createServerlessHandler(routeFile, createOptions) {
+  if (!Boolean(process.env['NODE_ENV'])) {
+    process.env['NODE_ENV'] = 'production';
+  }
 
-  const dynamicProdOptions = p_dynamicProdOptions;
+  /** @typedef {Awaited<ReturnType<typeof createNetlifyFunction>>} NetlifyHandler */
+  /** @type {NetlifyHandler | null} */
+  let requestHandler = null;
 
-  const prodServerOptions = {
-    pwd: __dirname,
-    routes,
-    disableCustomHook: true,
-    appContext: {
-      sharedDirectory: p_sharedDirectory,
-      apiDirectory: p_apiDirectory,
-      lambdaDirectory: p_lambdaDirectory,
-      bffRuntimeFramework: p_bffRuntimeFramework,
-    },
-    plugins: p_plugins,
-    serverConfigPath: p_serverDirectory,
-    ...dynamicProdOptions,
+  async function initServer() {
+    const routeFilepath = path.join(__dirname, routeFile);
+    const routes = await loadRoutes(routeFilepath);
+
+    const prodServerOptions = createOptions(routes);
+
+    return createNetlifyFunction(prodServerOptions);
+  }
+
+  async function createHandler() {
+    try {
+      requestHandler = await initServer();
+      return requestHandler;
+    } catch (error) {
+      console.error('Error creating server:', error);
+      process.exit(1);
+    }
+  }
+
+  const handlerCreationPromise = createHandler();
+
+  /** @type {NetlifyHandler} */
+  const handler = async (request, context) => {
+    const readyHandler = requestHandler ?? (await handlerCreationPromise);
+    return readyHandler(request, context);
   };
 
-  const requestHandler = await createNetlifyFunction(prodServerOptions);
-
-  return requestHandler;
+  return handler;
 }
 
-async function createHandler() {
-  if (!handlerCreationPromise) {
-    handlerCreationPromise = (async () => {
-      try {
-        requestHandler = await initServer();
-      } catch (error) {
-        console.error('Error creating server:', error);
-        process.exit(1);
-      }
-    })();
-  }
-  await handlerCreationPromise;
-  return requestHandler;
-}
-
-createHandler();
-
-const handler = async (request, context) => {
-  if (!requestHandler) {
-    await createHandler();
-  }
-  return requestHandler(request, context);
-};
-
-module.exports.default = handler;
+module.exports.default = createServerlessHandler;

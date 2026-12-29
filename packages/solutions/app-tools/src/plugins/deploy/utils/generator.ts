@@ -46,8 +46,8 @@ export const genPluginImportsCode = (plugins: PluginItem[], isESM = false) =>
   plugins
     .map(([name], index) => {
       const im = isESM
-        ? `import * as plugin_${index}_ns from '${name}'`
-        : `const plugin_${index}_ns = require('${name}')`;
+        ? `import * as plugin_${index}_ns from ${JSON.stringify(name)}`
+        : `const plugin_${index}_ns = require(${JSON.stringify(name)})`;
       return `${im};const plugin_${index} = typeof plugin_${index}_ns === 'function' ? plugin_${index}_ns : typeof plugin_${index}_ns.default === 'function' ? plugin_${index}_ns.default : plugin_${index}_ns.default?.default`;
     })
     .join(';\n');
@@ -61,18 +61,18 @@ export const getPluginsCode = (plugins: PluginItem[]) =>
     .join(',')}]`;
 
 export const getServerConfigPath = (meta: string) =>
-  `path.join(__dirname, "${SERVER_DIR}", "${meta}.server")`;
+  `path.join(__dirname, ${JSON.stringify(SERVER_DIR)}, ${JSON.stringify(`${meta}.server`)})`;
 
 export interface GenerateHandlerOptions {
   template: string;
   appContext: AppToolsContext;
   config: AppToolsNormalizedConfig;
-  serverConfig?: Partial<ProdServerOptions>;
+  serverConfig?: Partial<ProdServerOptions['config']>;
   genAppContextTemplate?: typeof serverAppContextTemplate;
   genPluginImports?: typeof genPluginImportsCode;
   isESM?: boolean;
 }
-export const generateHandler = async ({
+export const generateHandler = ({
   template,
   appContext,
   config,
@@ -88,44 +88,60 @@ export const generateHandler = async ({
     plugin.options,
   ]);
 
+  const prefix = config?.bff?.prefix;
   const serverConfig = merge(
     {
-      bff: {
-        prefix: config?.bff?.prefix,
-      },
-      output: {
-        distPath: {
-          root: '.',
-        },
-      },
-    },
-    modifyServerConfig || {},
+      source: {},
+      tools: {},
+      server: {},
+      html: {},
+      dev: {},
+      security: {},
+      bff: prefix === undefined ? {} : { prefix },
+      output: { distPath: { root: '.' } },
+    } satisfies ProdServerOptions['config'],
+    modifyServerConfig ?? {},
   );
 
-  const meta = getMeta(metaName);
+  const pluginImports = genPluginImports(plugins, Boolean(isESM));
+  const context = genAppContextTemplate(appContext);
+  const serverConfigPath = getServerConfigPath(getMeta(metaName));
 
-  const pluginImportCode = genPluginImports(plugins || [], Boolean(isESM));
-  const dynamicProdOptions = {
-    config: serverConfig,
+  // Each template exports a checked startup function. Bind its deployment
+  // inputs once, leaving plugin construction until the route file is loaded.
+  const entry =
+    /(?:^|\n)(export default |module\.exports(?:\.default)? = )(startServer|createServerlessHandler);\s*$/u.exec(
+      template,
+    );
+  if (entry === null) {
+    throw new Error(
+      'Expected the deployment template to end with its startup export',
+    );
+  }
+  const [, exportPrefix, start] = entry;
+  const invocation =
+    start === 'startServer' ? start : `${exportPrefix}${start}`;
+  const imports = pluginImports === '' ? '' : `${pluginImports};\n`;
+  return `${template.slice(0, entry.index)}
+${imports}
+
+${invocation}(${JSON.stringify(ROUTE_SPEC_FILE)}, routes => {
+  const dynamicProdOptions = ${JSON.stringify({ config: serverConfig })};
+  /** @type {ProdServerOptions} */
+  const prodServerOptions = {
+    pwd: __dirname,
+    routes,
+    appContext: {
+      sharedDirectory: ${context.sharedDirectory},
+      apiDirectory: ${context.apiDirectory},
+      lambdaDirectory: ${context.lambdaDirectory},
+      bffRuntimeFramework: ${JSON.stringify(context.bffRuntimeFramework)},
+    },
+    plugins: ${getPluginsCode(plugins)},
+    serverConfigPath: ${serverConfigPath},
+    ...dynamicProdOptions,
   };
-
-  const serverConfigPath = getServerConfigPath(meta);
-
-  const pluginsCode = getPluginsCode(plugins);
-
-  const serverAppContext = genAppContextTemplate(appContext);
-
-  return template
-    .replace('p_genPluginImportsCode', pluginImportCode)
-    .replace('p_ROUTE_SPEC_FILE', `"${ROUTE_SPEC_FILE}"`)
-    .replace('p_dynamicProdOptions', JSON.stringify(dynamicProdOptions))
-    .replace('p_plugins', pluginsCode)
-    .replace(
-      'p_bffRuntimeFramework',
-      `"${serverAppContext.bffRuntimeFramework}"`,
-    )
-    .replace('p_serverDirectory', serverConfigPath)
-    .replace('p_sharedDirectory', serverAppContext.sharedDirectory)
-    .replace('p_apiDirectory', serverAppContext.apiDirectory)
-    .replace('p_lambdaDirectory', serverAppContext.lambdaDirectory);
+  return prodServerOptions;
+});
+`;
 };
