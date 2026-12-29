@@ -94,7 +94,7 @@ describe('HonoAdapter.registerMiddleware (dev/prod unified path)', () => {
 
   it('prepares a route binder once for each fresh handler set and preserves native route order', async () => {
     const middlewares: any[] = [];
-    const beforeHandler: MiddlewareHandler = async (_context, next) => next();
+    const beforeHandler: MiddlewareHandler = (_context, next) => next();
     const infos = [
       {
         handler: () => ({ ok: true }),

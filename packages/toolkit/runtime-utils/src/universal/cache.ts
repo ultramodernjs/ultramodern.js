@@ -144,11 +144,9 @@ interface CacheOptions<T extends (...args: any[]) => any> {
 interface CacheConfig {
   maxSize?: number;
   container?: Container | undefined;
-  unstable_shouldDisable?: ({
-    request,
-  }: {
-    request: Request;
-  }) => boolean | Promise<boolean>;
+  unstable_shouldDisable?:
+    | ((context: { request: Request }) => boolean | Promise<boolean>)
+    | undefined;
 }
 
 interface CacheItem<T> {

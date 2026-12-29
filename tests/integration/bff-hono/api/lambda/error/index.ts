@@ -5,6 +5,6 @@ export default async () => {
   throw new Error('Intentional error in get');
 };
 
-export const exception = Api(Get('/exception'), async () => {
+export const exception = Api(Get('/exception'), () => {
   throw new HTTPException(401, { message: 'exception with 401' });
 });
