@@ -11,6 +11,8 @@ import {
   isUltramodernBuildArtifact,
   stampUltramodernBuildArtifactIdentity,
 } from '@modern-js/backend-federation-contracts';
+import { fs as files } from '@modern-js/utils';
+import { Effect } from 'effect';
 import { resolveTopologyDeliveryUnit } from '../src/cloudflare/delivery-unit';
 import { createWorkerManifest } from '../src/cloudflare/worker-manifest';
 import { createWranglerConfig } from '../src/cloudflare/wrangler-config';
@@ -31,30 +33,26 @@ const roots: string[] = [];
 const client = 'static/js/index.js';
 const ssr = 'bundles/main.js';
 const wrangler = createWranglerConfig('/site', {});
-async function writeWorkerFile(root: string, name: string) {
-  let value: unknown = name === 'wrangler.json' ? wrangler : {};
-  if (name === 'server/modern-worker-manifest.json') {
-    const artifact: unknown = JSON.parse(
-      await fs.readFile(
-        path.join(root, 'public/ultramodern-build.json'),
-        'utf8',
-      ),
-    );
-    if (!isUltramodernBuildArtifact(artifact))
-      throw new Error('Invalid fixture build artifact');
-    value = await createWorkerManifest(
-      root,
-      {},
-      {
-        apiOnly: artifact.surfaces.ui === undefined,
-        appDirectory: root,
-        distDirectory: path.join(root, 'server'),
-        serverPlugins: [],
-      },
-      { ...artifact.deliveryUnit, surfaces: artifact.surfaces },
-    );
-  }
-  await fs.writeFile(path.join(root, name), JSON.stringify(value));
+function writeWorkerFile(root: string, name: string) {
+  const file = path.join(root, name);
+  if (name !== 'server/modern-worker-manifest.json')
+    return files.writeJSON(file, name === 'wrangler.json' ? wrangler : {});
+  const artifact: unknown = files.readJSONSync(
+    path.join(root, 'public/ultramodern-build.json'),
+  );
+  if (!isUltramodernBuildArtifact(artifact))
+    throw new Error('Invalid fixture build artifact');
+  return createWorkerManifest(
+    root,
+    {},
+    {
+      apiOnly: artifact.surfaces.ui === undefined,
+      appDirectory: root,
+      distDirectory: path.join(root, 'server'),
+      serverPlugins: [],
+    },
+    { ...artifact.deliveryUnit, surfaces: artifact.surfaces },
+  ).then(manifest => files.writeJSON(file, manifest));
 }
 const api = 'api/index.js';
 const publicPath = 'https://assets.example.test/app/';
@@ -686,132 +684,187 @@ describe('empty MF producer', () => {
     ).rejects.toThrow(/digest|hash|size/iu);
   });
 
-  test('requires every live SSR route reference even when another route has a valid renderer', async () => {
-    const f = await fixture(framework);
-    for (const badRoute of [
-      { isSSR: true, bundle: 'bundles/missing.js' },
-      { isSSR: true, bundle: 'index.js' },
-      { isSSR: true, bundle: api },
-      { isSSR: true },
-    ]) {
-      await f.json('route.json', {
-        routes: [{ isSSR: true, bundle: ssr }, badRoute],
-      });
-      await expect(f.emit()).rejects.toThrow(
-        /no emitted Node SSR execution module/u,
-      );
-    }
-  });
+  test('requires every live SSR route reference even when another route has a valid renderer', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const f = yield* Effect.promise(() => fixture(framework));
+        for (const badRoute of [
+          { isSSR: true, bundle: 'bundles/missing.js' },
+          { isSSR: true, bundle: 'index.js' },
+          { isSSR: true, bundle: api },
+          { isSSR: true },
+        ]) {
+          yield* Effect.promise(() =>
+            f.json('route.json', {
+              routes: [{ isSSR: true, bundle: ssr }, badRoute],
+            }),
+          );
+          yield* Effect.promise(() =>
+            expect(f.emit()).rejects.toThrow(
+              /no emitted Node SSR execution module/u,
+            ),
+          );
+        }
+      }),
+    ));
 
-  test('refuses empty runtime inputs instead of signing a placeholder as execution evidence', async () => {
-    for (const empty of [ssr, api, 'backendRemoteEntry.cjs']) {
-      const f = await fixture(framework);
-      await f.put(empty, '');
-      await expect(f.emit()).rejects.toThrow(/Empty release identity carrier/u);
-      await expect(
-        fs.lstat(path.join(f.root, 'release')),
-      ).rejects.toMatchObject({ code: 'ENOENT' });
-    }
-  });
+  test('refuses empty runtime inputs instead of signing a placeholder as execution evidence', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        for (const empty of [ssr, api, 'backendRemoteEntry.cjs']) {
+          const f = yield* Effect.promise(() => fixture(framework));
+          yield* Effect.promise(() => f.put(empty, ''));
+          yield* Effect.promise(() =>
+            expect(f.emit()).rejects.toThrow(/Empty release identity carrier/u),
+          );
+          yield* Effect.promise(() =>
+            expect(
+              fs.lstat(path.join(f.root, 'release')),
+            ).rejects.toMatchObject({ code: 'ENOENT' }),
+          );
+        }
+      }),
+    ));
 
-  test('binds a non-federated live browser from its private route assets, not an unrelated JS file', async () => {
-    const f = await fixture(framework);
-    await fs.rm(path.join(f.root, 'mf-manifest.json'));
-    await f.put('static/js/not-used.js', 'console.log("decoy");');
-    await f.routes([client]);
-    expect((await f.emit())?.surfaces.uiClient).toContain(client);
-    await framework.verifyBuildOutputReleaseEnvelope(f.root, 'node');
-    await f.routes(['static/js/missing.js']);
-    await expect(f.emit()).rejects.toThrow(/missing.*static\/js\/missing\.js/u);
-  });
+  test('binds a non-federated live browser from its private route assets, not an unrelated JS file', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const f = yield* Effect.promise(() => fixture(framework));
+        yield* Effect.promise(() =>
+          fs.rm(path.join(f.root, 'mf-manifest.json')),
+        );
+        yield* Effect.promise(() =>
+          f.put('static/js/not-used.js', 'console.log("decoy");'),
+        );
+        yield* Effect.promise(() => f.routes([client]));
+        expect(
+          (yield* Effect.promise(() => f.emit()))?.surfaces.uiClient,
+        ).toContain(client);
+        yield* Effect.promise(() =>
+          framework.verifyBuildOutputReleaseEnvelope(f.root, 'node'),
+        );
+        yield* Effect.promise(() => f.routes(['static/js/missing.js']));
+        yield* Effect.promise(() =>
+          expect(f.emit()).rejects.toThrow(/missing.*static\/js\/missing\.js/u),
+        );
+      }),
+    ));
 
-  test('does not re-sign substituted Node client, API, backend, SSR or manifest bytes', async () => {
-    const f = await fixture(framework);
-    await f.emit();
-    const outputDirectory = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'node-release-proof-'),
-    );
-    roots.push(outputDirectory);
-    await fs.cp(f.root, outputDirectory, {
-      recursive: true,
-      filter: file => path.basename(file) !== 'release',
-    });
-    const emit = () =>
-      framework.emitNodeStagedReleaseEnvelope({
-        distDirectory: f.root,
-        outputDirectory,
-      });
-    for (const file of [
-      client,
-      api,
-      ssr,
-      'backendRemoteEntry.cjs',
-      'backend-mf-manifest.json',
-      'route.json',
-      'routes-manifest.json',
-      'mf-manifest.json',
-      'ultramodern-build.json',
-    ]) {
-      const target = path.join(outputDirectory, file);
-      // A byte change to valid JSON must also fail; parsing the same data is not proof of origin.
-      await fs.appendFile(target, ' ');
-      await expect(emit()).rejects.toThrow(
-        /digest does not match build input/u,
-      );
-      await expect(
-        fs.lstat(path.join(outputDirectory, 'release')),
-      ).rejects.toMatchObject({ code: 'ENOENT' });
-      await fs.copyFile(path.join(f.root, file), target);
-    }
-    await emit();
-    await framework.verifyNodeReleaseEnvelopeStaging({ outputDirectory });
-  });
+  test('does not re-sign substituted Node client, API, backend, SSR or manifest bytes', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const f = yield* Effect.promise(() => fixture(framework));
+        yield* Effect.promise(() => f.emit());
+        const outputDirectory = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), 'node-release-proof-')),
+        );
+        roots.push(outputDirectory);
+        yield* Effect.promise(() =>
+          fs.cp(f.root, outputDirectory, {
+            recursive: true,
+            filter: file => path.basename(file) !== 'release',
+          }),
+        );
+        const emit = () =>
+          framework.emitNodeStagedReleaseEnvelope({
+            distDirectory: f.root,
+            outputDirectory,
+          });
+        for (const file of [
+          client,
+          api,
+          ssr,
+          'backendRemoteEntry.cjs',
+          'backend-mf-manifest.json',
+          'route.json',
+          'routes-manifest.json',
+          'mf-manifest.json',
+          'ultramodern-build.json',
+        ]) {
+          const target = path.join(outputDirectory, file);
+          // A byte change to valid JSON must also fail; parsing the same data is not proof of origin.
+          yield* Effect.promise(() => fs.appendFile(target, ' '));
+          yield* Effect.promise(() =>
+            expect(emit()).rejects.toThrow(
+              /digest does not match build input/u,
+            ),
+          );
+          yield* Effect.promise(() =>
+            expect(
+              fs.lstat(path.join(outputDirectory, 'release')),
+            ).rejects.toMatchObject({ code: 'ENOENT' }),
+          );
+          yield* Effect.promise(() =>
+            fs.copyFile(path.join(f.root, file), target),
+          );
+        }
+        yield* Effect.promise(() => emit());
+        yield* Effect.promise(() =>
+          framework.verifyNodeReleaseEnvelopeStaging({ outputDirectory }),
+        );
+      }),
+    ));
 
-  test('requires an exact build inventory but permits declared staged data and a crawler policy replacement', async () => {
-    const f = await fixture(framework);
-    await f.put('public/robots.txt', 'Disallow: /');
-    await f.emit();
-    await f.put('public/site.webmanifest', '{}');
-    await expect(
-      framework.verifyBuildOutputReleaseEnvelope(f.root, 'node'),
-    ).rejects.toThrow(/inventory|surfaces/u);
-    await f.emit();
-    const outputDirectory = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'node-release-assets-'),
-    );
-    roots.push(outputDirectory);
-    await fs.cp(f.root, outputDirectory, { recursive: true });
-    await fs.writeFile(
-      path.join(outputDirectory, 'public/robots.txt'),
-      'Allow: /',
-    );
-    await fs.writeFile(
-      path.join(outputDirectory, 'public/docs.html'),
-      '<main>App-owned guide</main>',
-    );
-    const staged = await framework.emitNodeStagedReleaseEnvelope({
-      distDirectory: f.root,
-      outputDirectory,
-      declaredPublicAssets: ['public/docs.html'],
-    });
-    expect(staged?.artifacts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          logicalPath: 'public/robots.txt',
-          runtime: 'crawler-policy',
-        }),
-        expect.objectContaining({
-          logicalPath: 'public/site.webmanifest',
-          runtime: 'public-metadata',
-        }),
-        expect.objectContaining({
-          logicalPath: 'public/docs.html',
-          runtime: 'public-asset',
-        }),
-      ]),
-    );
-    await framework.verifyNodeReleaseEnvelopeStaging({ outputDirectory });
-  });
+  test('requires an exact build inventory but permits declared staged data and a crawler policy replacement', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const f = yield* Effect.promise(() => fixture(framework));
+        yield* Effect.promise(() => f.put('public/robots.txt', 'Disallow: /'));
+        yield* Effect.promise(() => f.emit());
+        yield* Effect.promise(() => f.put('public/site.webmanifest', '{}'));
+        yield* Effect.promise(() =>
+          expect(
+            framework.verifyBuildOutputReleaseEnvelope(f.root, 'node'),
+          ).rejects.toThrow(/inventory|surfaces/u),
+        );
+        yield* Effect.promise(() => f.emit());
+        const outputDirectory = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), 'node-release-assets-')),
+        );
+        roots.push(outputDirectory);
+        yield* Effect.promise(() =>
+          fs.cp(f.root, outputDirectory, { recursive: true }),
+        );
+        yield* Effect.promise(() =>
+          fs.writeFile(
+            path.join(outputDirectory, 'public/robots.txt'),
+            'Allow: /',
+          ),
+        );
+        yield* Effect.promise(() =>
+          fs.writeFile(
+            path.join(outputDirectory, 'public/docs.html'),
+            '<main>App-owned guide</main>',
+          ),
+        );
+        const staged = yield* Effect.promise(() =>
+          framework.emitNodeStagedReleaseEnvelope({
+            distDirectory: f.root,
+            outputDirectory,
+            declaredPublicAssets: ['public/docs.html'],
+          }),
+        );
+        expect(staged?.artifacts).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              logicalPath: 'public/robots.txt',
+              runtime: 'crawler-policy',
+            }),
+            expect.objectContaining({
+              logicalPath: 'public/site.webmanifest',
+              runtime: 'public-metadata',
+            }),
+            expect.objectContaining({
+              logicalPath: 'public/docs.html',
+              runtime: 'public-asset',
+            }),
+          ]),
+        );
+        yield* Effect.promise(() =>
+          framework.verifyNodeReleaseEnvelopeStaging({ outputDirectory }),
+        );
+      }),
+    ));
 
   test('binds auto and root-relative publicPath route assets', async () => {
     for (const [base, reference] of [
@@ -1357,142 +1410,186 @@ describe('UI-only Cloudflare worker support', () => {
     ).rejects.toThrow(/digest/u);
   });
 
-  test('rejects a stale UI-only build revision before creating release metadata', async () => {
-    const f = await uiOnlyFixture();
-    await f.json(
-      'ultramodern-build.json',
-      createUltramodernBuildArtifact(
-        { ...deliveryUnit, sourceRevision: 'b'.repeat(40) },
-        uiBuildArtifactOptions(deliveryUnit.buildMarker, deliveryUnit.appId),
-      ),
-    );
-    await expect(f.emit()).rejects.toThrow(
-      /sourceRevision.*declared delivery unit/u,
-    );
-    await expect(fs.lstat(path.join(f.root, 'release'))).rejects.toMatchObject({
-      code: 'ENOENT',
-    });
-  });
+  test('rejects a stale UI-only build revision before creating release metadata', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const f = yield* Effect.promise(() => uiOnlyFixture());
+        yield* Effect.promise(() =>
+          f.json(
+            'ultramodern-build.json',
+            createUltramodernBuildArtifact(
+              { ...deliveryUnit, sourceRevision: 'b'.repeat(40) },
+              uiBuildArtifactOptions(
+                deliveryUnit.buildMarker,
+                deliveryUnit.appId,
+              ),
+            ),
+          ),
+        );
+        yield* Effect.promise(() =>
+          expect(f.emit()).rejects.toThrow(
+            /sourceRevision.*declared delivery unit/u,
+          ),
+        );
+        yield* Effect.promise(() =>
+          expect(fs.lstat(path.join(f.root, 'release'))).rejects.toMatchObject({
+            code: 'ENOENT',
+          }),
+        );
+      }),
+    ));
 
-  test('rejects a Worker with stale embedded rendering data even when staged private files match the build', async () => {
-    const f = await uiOnlyFixture();
-    await f.emit();
-    const outputDirectory = await f.stage();
-    const file = path.join(
-      outputDirectory,
-      'server/modern-worker-manifest.json',
-    );
-    const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
-    for (const [changed, diagnostic] of [
-      [
-        {
-          ...manifest,
-          deliveryUnit: {
-            ...manifest.deliveryUnit,
-            sourceRevision: 'b'.repeat(40),
+  test('rejects a Worker with stale embedded rendering data even when staged private files match the build', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const f = yield* Effect.promise(() => uiOnlyFixture());
+        yield* Effect.promise(() => f.emit());
+        const outputDirectory = yield* Effect.promise(() => f.stage());
+        const file = path.join(
+          outputDirectory,
+          'server/modern-worker-manifest.json',
+        );
+        const manifest = files.readJSONSync(file);
+        for (const [changed, diagnostic] of [
+          [
+            {
+              ...manifest,
+              deliveryUnit: {
+                ...manifest.deliveryUnit,
+                sourceRevision: 'b'.repeat(40),
+              },
+            },
+            /deliveryUnit/u,
+          ],
+          [
+            { ...manifest, routeSpec: { ...manifest.routeSpec, routes: [] } },
+            /routeSpec/u,
+          ],
+          [
+            {
+              ...manifest,
+              resources: { ...manifest.resources, routeManifest: '{}' },
+            },
+            /Worker resources/u,
+          ],
+        ] as const) {
+          yield* Effect.promise(() => files.writeJSON(file, changed));
+          yield* Effect.promise(() =>
+            expect(
+              framework.emitCloudflareStagedReleaseEnvelope({
+                distDirectory: f.root,
+                outputDirectory,
+              }),
+            ).rejects.toThrow(diagnostic),
+          );
+          yield* Effect.promise(() =>
+            expect(
+              fs.lstat(path.join(outputDirectory, 'release')),
+            ).rejects.toMatchObject({ code: 'ENOENT' }),
+          );
+        }
+      }),
+    ));
+
+  test('requires immutable private manifests and rejects public leakage or links before Worker sealing', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const f = yield* Effect.promise(() => uiOnlyFixture());
+        yield* Effect.promise(() => f.emit());
+        const outputDirectory = yield* Effect.promise(() => f.stage());
+        const emit = () =>
+          framework.emitCloudflareStagedReleaseEnvelope({
+            distDirectory: f.root,
+            outputDirectory,
+          });
+        for (const file of [
+          'server/route.json',
+          'server/routes-manifest.json',
+          'server/mf-manifest.json',
+          `public/${client}`,
+          'worker/main.js',
+          ...supportPaths,
+        ]) {
+          const target = path.join(outputDirectory, file);
+          const bytes = yield* Effect.promise(() => fs.readFile(target));
+          yield* Effect.promise(() => fs.appendFile(target, ' '));
+          yield* Effect.promise(() =>
+            expect(emit()).rejects.toThrow(
+              /digest does not match build input/u,
+            ),
+          );
+          yield* Effect.promise(() => fs.writeFile(target, bytes));
+        }
+        for (const file of [
+          'public/route.json',
+          'public/renderer-build.json',
+          'public/mf-stats.json.gz',
+          'public/release/proof.json',
+          'public/server/route.json',
+        ]) {
+          const target = path.join(outputDirectory, file);
+          yield* Effect.promise(() =>
+            fs.mkdir(path.dirname(target), { recursive: true }),
+          );
+          yield* Effect.promise(() => fs.writeFile(target, '{}'));
+          yield* Effect.promise(() =>
+            expect(emit()).rejects.toThrow(/Private release input/u),
+          );
+          yield* Effect.promise(() => fs.rm(target));
+        }
+        const manifest = path.join(outputDirectory, 'server/route.json');
+        yield* Effect.promise(() => fs.rename(manifest, `${manifest}.copy`));
+        yield* Effect.promise(() => fs.symlink('route.json.copy', manifest));
+        yield* Effect.promise(() =>
+          expect(emit()).rejects.toThrow(/symbolic link.*server\/route\.json/u),
+        );
+        yield* Effect.promise(() =>
+          expect(
+            fs.lstat(path.join(outputDirectory, 'release')),
+          ).rejects.toMatchObject({ code: 'ENOENT' }),
+        );
+      }),
+    ));
+
+  test('does not downgrade a live Worker without main or honor an environment that redirects static assets', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const f = yield* Effect.promise(() => uiOnlyFixture());
+        yield* Effect.promise(() => f.emit());
+        const outputDirectory = yield* Effect.promise(() => f.stage());
+        for (const config of [
+          { assets: wrangler.assets },
+          { ...wrangler, main: 'worker/main.js' },
+          {
+            ...wrangler,
+            assets: { ...wrangler.assets, run_worker_first: false },
           },
-        },
-        /deliveryUnit/u,
-      ],
-      [
-        { ...manifest, routeSpec: { ...manifest.routeSpec, routes: [] } },
-        /routeSpec/u,
-      ],
-      [
-        {
-          ...manifest,
-          resources: { ...manifest.resources, routeManifest: '{}' },
-        },
-        /Worker resources/u,
-      ],
-    ] as const) {
-      await fs.writeFile(file, JSON.stringify(changed));
-      await expect(
-        framework.emitCloudflareStagedReleaseEnvelope({
-          distDirectory: f.root,
-          outputDirectory,
-        }),
-      ).rejects.toThrow(diagnostic);
-      await expect(
-        fs.lstat(path.join(outputDirectory, 'release')),
-      ).rejects.toMatchObject({ code: 'ENOENT' });
-    }
-  });
-
-  test('requires immutable private manifests and rejects public leakage or links before Worker sealing', async () => {
-    const f = await uiOnlyFixture();
-    await f.emit();
-    const outputDirectory = await f.stage();
-    const emit = () =>
-      framework.emitCloudflareStagedReleaseEnvelope({
-        distDirectory: f.root,
-        outputDirectory,
-      });
-    for (const file of [
-      'server/route.json',
-      'server/routes-manifest.json',
-      'server/mf-manifest.json',
-      `public/${client}`,
-      'worker/main.js',
-      ...supportPaths,
-    ]) {
-      const target = path.join(outputDirectory, file);
-      const bytes = await fs.readFile(target);
-      await fs.appendFile(target, ' ');
-      await expect(emit()).rejects.toThrow(
-        /digest does not match build input/u,
-      );
-      await fs.writeFile(target, bytes);
-    }
-    for (const file of [
-      'public/route.json',
-      'public/renderer-build.json',
-      'public/mf-stats.json.gz',
-      'public/release/proof.json',
-      'public/server/route.json',
-    ]) {
-      const target = path.join(outputDirectory, file);
-      await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.writeFile(target, '{}');
-      await expect(emit()).rejects.toThrow(/Private release input/u);
-      await fs.rm(target);
-    }
-    const manifest = path.join(outputDirectory, 'server/route.json');
-    await fs.rename(manifest, `${manifest}.copy`);
-    await fs.symlink('route.json.copy', manifest);
-    await expect(emit()).rejects.toThrow(/symbolic link.*server\/route\.json/u);
-    await expect(
-      fs.lstat(path.join(outputDirectory, 'release')),
-    ).rejects.toMatchObject({ code: 'ENOENT' });
-  });
-
-  test('does not downgrade a live Worker without main or honor an environment that redirects static assets', async () => {
-    const f = await uiOnlyFixture();
-    await f.emit();
-    const outputDirectory = await f.stage();
-    for (const config of [
-      { assets: wrangler.assets },
-      { ...wrangler, main: 'worker/main.js' },
-      { ...wrangler, assets: { ...wrangler.assets, run_worker_first: false } },
-      {
-        ...wrangler,
-        env: {
-          preview: { assets: { ...wrangler.assets, directory: './server' } },
-        },
-      },
-    ]) {
-      await fs.writeFile(
-        path.join(outputDirectory, 'wrangler.json'),
-        JSON.stringify(config),
-      );
-      await expect(
-        framework.emitCloudflareStagedReleaseEnvelope({
-          distDirectory: f.root,
-          outputDirectory,
-        }),
-      ).rejects.toThrow(/wrangler.json/u);
-    }
-  });
+          {
+            ...wrangler,
+            env: {
+              preview: {
+                assets: { ...wrangler.assets, directory: './server' },
+              },
+            },
+          },
+        ]) {
+          yield* Effect.promise(() =>
+            files.writeJSON(
+              path.join(outputDirectory, 'wrangler.json'),
+              config,
+            ),
+          );
+          yield* Effect.promise(() =>
+            expect(
+              framework.emitCloudflareStagedReleaseEnvelope({
+                distDirectory: f.root,
+                outputDirectory,
+              }),
+            ).rejects.toThrow(/wrangler.json/u),
+          );
+        }
+      }),
+    ));
 
   test('rejects actual BFF entries, API code and backend federation output at build and staging', async () => {
     for (const backendPaths of [

@@ -10,6 +10,7 @@ import {
   verifyCloudflareReleaseEnvelopeStaging,
 } from '@modern-js/app-tools-extensions/release-envelope/framework-output';
 import { createUltramodernBuildArtifact } from '@modern-js/backend-federation-contracts';
+import { Effect } from 'effect';
 import { uiBuildArtifactOptions } from '../renderer-release-fixture';
 
 const roots: string[] = [];
@@ -187,24 +188,42 @@ describe('Cloudflare source maps', () => {
     ).resolves.toEqual({ ok: true, issues: [] });
   });
 
-  it('refuses to re-sign modified build bytes during a fresh Cloudflare deploy', async () => {
-    const build = await createShellBuild();
-    const envelope = path.join(
-      build.distDirectory,
-      MICROVERTICAL_RELEASE_ENVELOPE_PATH,
-    );
-    const original = await fs.readFile(envelope, 'utf8');
-    await build.put(`dist/${client}`, 'substitute();');
-    await expect(deployCloudflare(build)).rejects.toThrow(
-      /digest|byteLength|sha256/u,
-    );
-    expect(await fs.readFile(envelope, 'utf8')).toBe(original);
-    await expect(
-      fs.access(
-        path.join(build.appDirectory, '.output', '.cloudflare-test', 'public'),
-      ),
-    ).rejects.toThrow(/ENOENT/u);
-  });
+  it('refuses to re-sign modified build bytes during a fresh Cloudflare deploy', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const build = yield* Effect.promise(() => createShellBuild());
+        const envelope = path.join(
+          build.distDirectory,
+          MICROVERTICAL_RELEASE_ENVELOPE_PATH,
+        );
+        const original = yield* Effect.promise(() =>
+          fs.readFile(envelope, 'utf8'),
+        );
+        yield* Effect.promise(() =>
+          build.put(`dist/${client}`, 'substitute();'),
+        );
+        yield* Effect.promise(() =>
+          expect(deployCloudflare(build)).rejects.toThrow(
+            /digest|byteLength|sha256/u,
+          ),
+        );
+        expect(yield* Effect.promise(() => fs.readFile(envelope, 'utf8'))).toBe(
+          original,
+        );
+        yield* Effect.promise(() =>
+          expect(
+            fs.access(
+              path.join(
+                build.appDirectory,
+                '.output',
+                '.cloudflare-test',
+                'public',
+              ),
+            ),
+          ).rejects.toThrow(/ENOENT/u),
+        );
+      }),
+    ));
 
   it('publishes the source maps an app references from its public assets', async () => {
     const cdnClient = 'static/js/cdn.js';

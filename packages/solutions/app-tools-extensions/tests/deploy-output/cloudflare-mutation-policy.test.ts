@@ -237,7 +237,7 @@ describe('Cloudflare output mutation policy', () => {
     expect(result.issues).toHaveLength(1);
   });
 
-  test('does not treat other targets or unscoped paths as Cloudflare output', async () => {
+  test('does not treat other targets or unscoped paths as Cloudflare output', () => {
     const root = fixture({
       'scripts/other.mjs': [
         `readFileSync('.output/node/server/index.mjs')`,
@@ -249,9 +249,11 @@ describe('Cloudflare output mutation policy', () => {
         `const parts = ['.output', 'cloudflare', 'server', 'index.mjs'];`,
       ].join('\n'),
     });
-    expect(
-      await verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
-    ).toEqual({ issues: [], ok: true });
+    return verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }).then(
+      value => {
+        expect(value).toEqual({ issues: [], ok: true });
+      },
+    );
   });
 
   test('honors an exact excluded path and still checks its sibling', async () => {

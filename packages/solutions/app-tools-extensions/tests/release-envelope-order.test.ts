@@ -1,7 +1,6 @@
-import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 import { createAsyncHook, createPluginManager } from '@modern-js/plugin';
+import { fs, upath } from '@modern-js/utils';
 import { ssgPlugin } from '../../../cli/plugin-ssg/src';
 import {
   readJSONSpec,
@@ -14,6 +13,8 @@ import {
   createUltramodernReleaseEnvelopePlugin,
   type ReleaseEnvelopePluginApi,
 } from '../src/release-envelope/plugin';
+
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 
 rstest.mock('../../../cli/plugin-ssg/src/server', () => ({
   createServer: rstest.fn(),
@@ -33,7 +34,7 @@ it.each([
   { ssg: true, bff: true, order: ['bff', 'ssg', 'envelope'] },
 ])(
   'awaits finalized route.json before envelope emission (SSG: $ssg, BFF: $bff)',
-  async ({ ssg, bff, order }) => {
+  ({ ssg, bff, order }) => {
     const distDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'modern-ssg-order-'),
     );
@@ -48,10 +49,11 @@ it.each([
       bff && {
         name: '@modern-js/plugin-bff',
         setup(api) {
-          api.onAfterBuild(async () => {
-            await Promise.resolve();
-            events.push('bff');
-          });
+          api.onAfterBuild(() =>
+            Promise.resolve().then(() => {
+              events.push('bff');
+            }),
+          );
         },
       },
       ssg && ssgPlugin(),
@@ -69,43 +71,50 @@ it.each([
       onAfterDeploy: () => {},
       onAfterBuild: onAfterBuild.tap,
     } as unknown as PluginApi;
-    rstest.mocked(createServer).mockImplementation(async () => {
-      await Promise.resolve();
-      events.push('ssg');
-      return ['<h1>Ready</h1>'];
-    });
+    rstest.mocked(createServer).mockImplementation(() =>
+      Promise.resolve().then(() => {
+        events.push('ssg');
+        return ['<h1>Ready</h1>'];
+      }),
+    );
     rstest
       .mocked(emitFrameworkMicroVerticalReleaseEnvelope)
-      .mockImplementation(async () => {
+      .mockImplementation(() => {
         const spec = readJSONSpec(distDirectory);
-        const evidence = await readStaticDocuments(distDirectory);
-        if (ssg) {
-          expect(evidence?.complete).toBe(true);
-          expect(evidence?.documents).toEqual([
-            {
-              entryName: 'main',
-              urlPath: '/',
-              entryPath: 'index.html',
-              hydrate: true,
-            },
-          ]);
-          expect(
-            fs.readFileSync(path.join(distDirectory, 'index.html'), 'utf8'),
-          ).toBe('<h1>Ready</h1>');
-        } else {
-          expect(evidence).toBeUndefined();
-          expect(spec).toEqual({ routes });
-        }
-        events.push('envelope');
-        return undefined;
+        return readStaticDocuments(distDirectory).then(evidence => {
+          if (ssg) {
+            expect(evidence?.complete).toBe(true);
+            expect(evidence?.documents).toEqual([
+              {
+                entryName: 'main',
+                urlPath: '/',
+                entryPath: 'index.html',
+                hydrate: true,
+              },
+            ]);
+            expect(
+              fs.readFileSync(path.join(distDirectory, 'index.html'), 'utf8'),
+            ).toBe('<h1>Ready</h1>');
+          } else {
+            expect(evidence).toBeUndefined();
+            expect(spec).toEqual({ routes });
+          }
+          events.push('envelope');
+          return undefined;
+        });
       });
-    try {
+    return Promise.try(() => {
       writeJSONSpec(distDirectory, { routes });
-      for (const plugin of manager.getPlugins()) await plugin.setup?.(api);
-      await onAfterBuild.call();
-      expect(events).toEqual(order);
-    } finally {
-      fs.rmSync(distDirectory, { recursive: true, force: true });
-    }
+      return Array.fromAsync(manager.getPlugins(), plugin =>
+        plugin.setup?.(api),
+      );
+    })
+      .then(() => onAfterBuild.call())
+      .then(() => {
+        expect(events).toEqual(order);
+      })
+      .finally(() => {
+        fs.rmSync(distDirectory, { recursive: true, force: true });
+      });
   },
 );

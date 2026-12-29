@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createCloudflarePreset } from '@modern-js/app-tools-extensions/cloudflare';
 import { verifyCloudflareOutput } from '@modern-js/app-tools-extensions/cloudflare-output-verifier';
+import { Effect } from 'effect';
 
 const tempDirectories: string[] = [];
 
@@ -155,41 +156,57 @@ afterEach(async () => {
   );
 });
 
-it('embeds Worker inputs privately while keeping the plain document public', async () => {
-  const outputDirectory = await createOutput({
-    'loadable-stats.json': '{\n  "name": "stats"\n}',
-  });
-  const resources = await readResources(outputDirectory);
+const embeddedRouteManifest = JSON.stringify(routesManifest);
+const embeddedRemotes = JSON.stringify(remotes);
 
-  expect(resources).toEqual({
-    html: {
-      'html/main/index.html': mainHtml,
-      'html/admin/index.html': adminHtml,
-    },
-    routeManifest: JSON.stringify(routesManifest),
-    loadableStats: '{"name":"stats"}',
-    federationRemotes: JSON.stringify(remotes),
-  });
-  const { get } = await loadWorker(outputDirectory);
-  for (const file of [
-    'html/main/index.html',
-    'html/admin/index.html',
-    'routes-manifest.json',
-    'loadable-stats.json',
-    'mf-manifest.json',
-    'route.json',
-  ]) {
-    await expect(
-      fs.stat(path.join(outputDirectory, 'server', file)),
-    ).resolves.toBeDefined();
-    expect((await get(`/${file}`)).status).toBe(404);
-    expect((await get(`/server/${file}`)).status).toBe(404);
-  }
-  expect((await get('/mf-route-css.json')).status).toBe(404);
-});
+it('embeds Worker inputs privately while keeping the plain document public', () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const outputDirectory = yield* Effect.promise(() =>
+        createOutput({
+          'loadable-stats.json': '{\n  "name": "stats"\n}',
+        }),
+      );
+      const resources = yield* Effect.promise(() =>
+        readResources(outputDirectory),
+      );
 
-it('serves a producer’s route CSS with asset CORS, never the private route graph', async () => {
-  const outputDirectory = await createOutput({
+      expect(resources).toEqual({
+        html: {
+          'html/main/index.html': mainHtml,
+          'html/admin/index.html': adminHtml,
+        },
+        routeManifest: embeddedRouteManifest,
+        loadableStats: '{"name":"stats"}',
+        federationRemotes: embeddedRemotes,
+      });
+      const { get } = yield* Effect.promise(() => loadWorker(outputDirectory));
+      for (const file of [
+        'html/main/index.html',
+        'html/admin/index.html',
+        'routes-manifest.json',
+        'loadable-stats.json',
+        'mf-manifest.json',
+        'route.json',
+      ]) {
+        yield* Effect.promise(() =>
+          expect(
+            fs.stat(path.join(outputDirectory, 'server', file)),
+          ).resolves.toBeDefined(),
+        );
+        expect((yield* Effect.promise(() => get(`/${file}`))).status).toBe(404);
+        expect(
+          (yield* Effect.promise(() => get(`/server/${file}`))).status,
+        ).toBe(404);
+      }
+      expect(
+        (yield* Effect.promise(() => get('/mf-route-css.json'))).status,
+      ).toBe(404);
+    }),
+  ));
+
+it('serves a producer’s route CSS with asset CORS, never the private route graph', () =>
+  createOutput({
     'mf-manifest.json': JSON.stringify({
       name: 'catalog',
       exposes: [{ path: './Route' }, { path: './Widget' }],
@@ -207,21 +224,29 @@ it('serves a producer’s route CSS with asset CORS, never the private route gra
         },
       },
     }),
-  });
-  const { get } = await loadWorker(outputDirectory);
-  const projection = await get('/mf-route-css.json', {
-    origin: 'https://shell.example',
-  });
-  expect(projection.status).toBe(200);
-  expect(projection.headers.get('access-control-allow-origin')).toBe('*');
-  await expect(projection.json()).resolves.toEqual({
-    css: ['static/main.css'],
-  });
-  expect((await get('/routes-manifest.json')).status).toBe(404);
-  expect((await get('/mf-manifest.json')).status).toBe(200);
-  expect((await get('/remoteEntry.js')).status).toBe(200);
-  await expect((await get('/static/main.css')).text()).resolves.toBe('body {}');
-});
+  })
+    .then(loadWorker)
+    .then(({ get }) =>
+      Promise.all([
+        get('/mf-route-css.json', { origin: 'https://shell.example' }),
+        get('/routes-manifest.json'),
+        get('/mf-manifest.json'),
+        get('/remoteEntry.js'),
+        get('/static/main.css'),
+      ]),
+    )
+    .then(([projection, graph, manifest, container, css]) => {
+      expect(projection.status).toBe(200);
+      expect(projection.headers.get('access-control-allow-origin')).toBe('*');
+      expect(graph.status).toBe(404);
+      expect(manifest.status).toBe(200);
+      expect(container.status).toBe(200);
+      return Promise.all([projection.json(), css.text()]);
+    })
+    .then(([projection, css]) => {
+      expect(projection).toEqual({ css: ['static/main.css'] });
+      expect(css).toBe('body {}');
+    }));
 
 it('renders every entry without reading assets, keeping requests apart', async () => {
   const worker = await loadWorker(

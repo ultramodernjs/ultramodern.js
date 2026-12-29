@@ -1,26 +1,22 @@
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { fs, upath } from '@modern-js/utils';
 import { createRsbuild, type RsbuildPlugin, type Rspack } from '@rsbuild/core';
 import { expect, it, rs } from '@rstest/core';
-import { createBuilder } from '../../../../../cli/builder/src';
-import { builderPluginAdapterHtml } from '../../../../app-tools/src/builder/shared/builderPlugins/adapterHtml';
-import { builderPluginAdapterSSR } from '../../../../app-tools/src/builder/shared/builderPlugins/adapterSSR';
-import { ResourceStagesPlugin } from '../../../../app-tools/src/builder/shared/bundlerPlugins/ResourceStagesPlugin';
-import type { BuilderOptions } from '../../../../app-tools/src/builder/shared/types';
-import { html } from '../../../../app-tools/src/plugins/analyze/templates';
+import { createBuilder } from '../../../cli/builder/src';
+import { builderPluginAdapterHtml } from '../../app-tools/src/builder/shared/builderPlugins/adapterHtml';
+import { builderPluginAdapterSSR } from '../../app-tools/src/builder/shared/builderPlugins/adapterSSR';
+import { ResourceStagesPlugin } from '../../app-tools/src/builder/shared/bundlerPlugins/ResourceStagesPlugin';
+import type { BuilderOptions } from '../../app-tools/src/builder/shared/types';
+import { html } from '../../app-tools/src/plugins/analyze/templates';
+
+const { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = fs;
+const { join } = process.platform === 'win32' ? upath.win32 : upath.posix;
 
 it.each(['js', 'native'] as const)(
   'builds a private SSG document alongside hydrated HTML with the %s HTML plugin',
-  async implementation => {
+  implementation => {
     const cwd = mkdtempSync(join(tmpdir(), 'modern-ssg-template-'));
-    try {
+    return Promise.try(() => {
       const write = (file: string, value: string) =>
         writeFileSync(join(cwd, file), value);
       write(
@@ -74,7 +70,7 @@ it.each(['js', 'native'] as const)(
           html: {},
         },
       } as unknown as BuilderOptions;
-      const builder = await createBuilder({
+      return createBuilder({
         cwd,
         bundlerType: 'rspack',
         config: {
@@ -171,76 +167,80 @@ it.each(['js', 'native'] as const)(
             builderPluginAdapterHtml(options),
           ],
         },
-      });
-      await builder.build();
-      expect(factory).not.toHaveBeenCalled();
-      const dist = join(cwd, 'dist');
-      const read = (file: string) => readFileSync(join(dist, file), 'utf8');
-      const normal = read('html/index/index.html');
-      const privateTemplate = read(
-        'server/ssg-templates/html/index/index.html',
-      );
-      for (const value of [normal, privateTemplate]) {
-        for (const content of [
-          'Page title',
-          'name="author"',
-          'rel="canonical"',
-          '{"name":"Page"}',
-          '{"name":"Tag"}',
-          'href="/live/"',
-          'Authored bottom',
-          'id="app"',
-          '<!--<?- html ?>-->',
-          '<!--<?- SSRDataScript ?>-->',
-        ])
-          expect(value).toContain(content);
-        expect(value).toContain(
-          implementation === 'native' ? '.index' : '/static/css/index.css',
-        );
-      }
-      for (const marker of [
-        'data-rsbuild-assets-retry',
-        'ultramodern-renderer-identity',
-        '__MODERN_RS__',
-        implementation === 'js'
-          ? '_MODERNJS_ROUTE_MANIFEST'
-          : '/static/js/route-manifest-',
-        '/mf-runtime.js',
-        '/static/js/index.js',
-        'rel="preload"',
-        'rel="prefetch"',
-      ]) {
-        expect(normal).toContain(marker);
-        expect(privateTemplate).not.toContain(marker);
-      }
-      if (implementation === 'native') {
-        const manifest = normal.match(
-          /src="\/(static\/js\/route-manifest-[^"]+)"/u,
-        );
-        expect(read(manifest![1]!)).toContain('_MODERNJS_ROUTE_MANIFEST');
-      }
-      expect(privateTemplate.match(/<script\b/gu)).toHaveLength(2);
-      expect(privateTemplate).not.toContain('rel="modulepreload"');
-      expect(privateTemplate).toContain('/static/css/async/lazy.css');
-      expect(privateTemplate).not.toContain('live.css');
-      expect(existsSync(join(dist, 'static/css/async/lazy.css'))).toBe(true);
-      expect(existsSync(join(dist, 'static/js/async/lazy.js'))).toBe(true);
-      expect(read('html/live/index.html')).toContain('/static/js/live.js');
-      expect(
-        existsSync(join(dist, 'server/ssg-templates/html/live/index.html')),
-      ).toBe(false);
-      expect(
-        read('server/ssg-templates/html/generated/index.html'),
-      ).not.toContain('lazy.css');
-    } finally {
+      })
+        .then(builder => builder.build())
+        .then(() => {
+          expect(factory).not.toHaveBeenCalled();
+          const dist = join(cwd, 'dist');
+          const read = (file: string) => readFileSync(join(dist, file), 'utf8');
+          const normal = read('html/index/index.html');
+          const privateTemplate = read(
+            'server/ssg-templates/html/index/index.html',
+          );
+          for (const value of [normal, privateTemplate]) {
+            for (const content of [
+              'Page title',
+              'name="author"',
+              'rel="canonical"',
+              '{"name":"Page"}',
+              '{"name":"Tag"}',
+              'href="/live/"',
+              'Authored bottom',
+              'id="app"',
+              '<!--<?- html ?>-->',
+              '<!--<?- SSRDataScript ?>-->',
+            ])
+              expect(value).toContain(content);
+            expect(value).toContain(
+              implementation === 'native' ? '.index' : '/static/css/index.css',
+            );
+          }
+          for (const marker of [
+            'data-rsbuild-assets-retry',
+            'ultramodern-renderer-identity',
+            '__MODERN_RS__',
+            implementation === 'js'
+              ? '_MODERNJS_ROUTE_MANIFEST'
+              : '/static/js/route-manifest-',
+            '/mf-runtime.js',
+            '/static/js/index.js',
+            'rel="preload"',
+            'rel="prefetch"',
+          ]) {
+            expect(normal).toContain(marker);
+            expect(privateTemplate).not.toContain(marker);
+          }
+          if (implementation === 'native') {
+            const manifest = normal.match(
+              /src="\/(static\/js\/route-manifest-[^"]+)"/u,
+            );
+            expect(read(manifest![1]!)).toContain('_MODERNJS_ROUTE_MANIFEST');
+          }
+          expect(privateTemplate.match(/<script\b/gu)).toHaveLength(2);
+          expect(privateTemplate).not.toContain('rel="modulepreload"');
+          expect(privateTemplate).toContain('/static/css/async/lazy.css');
+          expect(privateTemplate).not.toContain('live.css');
+          expect(existsSync(join(dist, 'static/css/async/lazy.css'))).toBe(
+            true,
+          );
+          expect(existsSync(join(dist, 'static/js/async/lazy.js'))).toBe(true);
+          expect(read('html/live/index.html')).toContain('/static/js/live.js');
+          expect(
+            existsSync(join(dist, 'server/ssg-templates/html/live/index.html')),
+          ).toBe(false);
+          expect(
+            read('server/ssg-templates/html/generated/index.html'),
+          ).not.toContain('lazy.css');
+        });
+    }).finally(() => {
       rmSync(cwd, { force: true, recursive: true });
-    }
+    });
   },
 );
 
-it('emits a private flat template for a static-only entry without request SSR or router injection', async () => {
+it('emits a private flat template for a static-only entry without request SSR or router injection', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'modern-static-template-'));
-  try {
+  return Promise.try(() => {
     writeFileSync(
       join(cwd, 'app.js'),
       "import './app.css'; globalThis.client = true;",
@@ -259,7 +259,7 @@ it('emits a private flat template for a static-only entry without request SSR or
         deploy: {},
       },
     } as unknown as BuilderOptions;
-    const builder = await createRsbuild({
+    return createRsbuild({
       cwd,
       config: {
         mode: 'production',
@@ -278,16 +278,18 @@ it('emits a private flat template for a static-only entry without request SSR or
           },
         },
       },
-    });
-    await builder.build();
-    const read = (file: string) =>
-      readFileSync(join(cwd, 'dist', file), 'utf8');
-    const normal = read('pages/site.html');
-    const privateTemplate = read('server/ssg-templates/pages/site.html');
-    expect(normal).toContain('/static/js/site.js');
-    expect(privateTemplate).not.toContain('<script');
-    expect(privateTemplate).toContain('href="/static/css/site.css"');
-  } finally {
+    }).then(builder =>
+      builder.build().then(() => {
+        const read = (file: string) =>
+          readFileSync(join(cwd, 'dist', file), 'utf8');
+        const normal = read('pages/site.html');
+        const privateTemplate = read('server/ssg-templates/pages/site.html');
+        expect(normal).toContain('/static/js/site.js');
+        expect(privateTemplate).not.toContain('<script');
+        expect(privateTemplate).toContain('href="/static/css/site.css"');
+      }),
+    );
+  }).finally(() => {
     rmSync(cwd, { force: true, recursive: true });
-  }
+  });
 });

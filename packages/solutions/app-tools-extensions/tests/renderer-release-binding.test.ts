@@ -8,6 +8,8 @@ import {
   DELIVERY_UNIT_SCHEMA_VERSION,
   type RendererProfile,
 } from '@modern-js/backend-federation-contracts';
+import { fs as files } from '@modern-js/utils';
+import { Effect } from 'effect';
 import {
   digestMicroVerticalReleaseEnvelopePayload,
   releaseEnvelopePayload,
@@ -347,101 +349,139 @@ describe('immutable renderer release binding', () => {
     ).rejects.toThrow(/entryName.*differs|primary/);
   });
 
-  it('does not trust a re-digested carrier list omitting a producer module', async () => {
-    const { root } = await fixture(nativeUi('react'));
-    const original = await emitFrameworkMicroVerticalReleaseEnvelope({
-      apiOnly: false,
-      distDirectory: root,
-      target: 'node',
-    });
-    if (original?.ui === undefined) throw new Error('Missing fixture UI');
-    const metadataFile = path.join(
-      root,
-      MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH,
-    );
-    const metadata = JSON.parse(await fs.readFile(metadataFile, 'utf8'));
-    expect(metadata.carriers).toContainEqual(
-      expect.objectContaining({
-        logicalPath: 'remoteEntry.js',
-        surfaces: ['uiClient'],
+  it('does not trust a re-digested carrier list omitting a producer module', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { root } = yield* Effect.promise(() =>
+          fixture(nativeUi('react')),
+        );
+        const original = yield* Effect.promise(() =>
+          emitFrameworkMicroVerticalReleaseEnvelope({
+            apiOnly: false,
+            distDirectory: root,
+            target: 'node',
+          }),
+        );
+        if (original?.ui === undefined) throw new Error('Missing fixture UI');
+        const { ui } = original;
+        const metadataFile = path.join(
+          root,
+          MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH,
+        );
+        const metadata = files.readJSONSync(metadataFile);
+        expect(metadata.carriers).toContainEqual(
+          expect.objectContaining({
+            logicalPath: 'remoteEntry.js',
+            surfaces: ['uiClient'],
+          }),
+        );
+        metadata.carriers = metadata.carriers.filter(
+          (carrier: { logicalPath: string }) =>
+            carrier.logicalPath !== 'remoteEntry.js',
+        );
+        yield* Effect.promise(() => files.writeJSON(metadataFile, metadata));
+        const forged = yield* Effect.promise(() =>
+          createMicroVerticalReleaseEnvelope({
+            artifactRoot: root,
+            target: 'node',
+            identity: original.identity,
+            ui,
+            surfaces: original.surfaces,
+            artifacts: original.artifacts.map(({ logicalPath, runtime }) => ({
+              logicalPath,
+              runtime,
+            })),
+          }),
+        );
+        yield* Effect.promise(() =>
+          files.writeJSON(
+            path.join(root, MICROVERTICAL_RELEASE_ENVELOPE_PATH),
+            forged,
+          ),
+        );
+        yield* Effect.promise(() =>
+          expect(
+            verifyBuildOutputReleaseEnvelope(root, 'node'),
+          ).rejects.toThrow(/carrier metadata differs/u),
+        );
       }),
-    );
-    metadata.carriers = metadata.carriers.filter(
-      (carrier: { logicalPath: string }) =>
-        carrier.logicalPath !== 'remoteEntry.js',
-    );
-    await fs.writeFile(metadataFile, JSON.stringify(metadata));
-    const forged = await createMicroVerticalReleaseEnvelope({
-      artifactRoot: root,
-      target: 'node',
-      identity: original.identity,
-      ui: original.ui,
-      surfaces: original.surfaces,
-      artifacts: original.artifacts.map(({ logicalPath, runtime }) => ({
-        logicalPath,
-        runtime,
-      })),
-    });
-    await fs.writeFile(
-      path.join(root, MICROVERTICAL_RELEASE_ENVELOPE_PATH),
-      JSON.stringify(forged),
-    );
-    await expect(
-      verifyBuildOutputReleaseEnvelope(root, 'node'),
-    ).rejects.toThrow(/carrier metadata differs/u);
-  });
+    ));
 
-  it('checks the exact federation CSS projection against private route assets before sealing', async () => {
-    const { root } = await fixture(nativeUi('react'));
-    await fs.writeFile(
-      path.join(root, 'static/site.css'),
-      'body { color: blue }',
-    );
-    await fs.writeFile(
-      path.join(root, 'routes-manifest.json'),
-      JSON.stringify({
-        routeAssets: {
-          main: {
-            assets: ['static/main.js'],
-            referenceCssAssets: ['static/site.css'],
-          },
-        },
+  it('checks the exact federation CSS projection against private route assets before sealing', () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { root } = yield* Effect.promise(() =>
+          fixture(nativeUi('react')),
+        );
+        yield* Effect.promise(() =>
+          fs.writeFile(
+            path.join(root, 'static/site.css'),
+            'body { color: blue }',
+          ),
+        );
+        yield* Effect.promise(() =>
+          files.writeJSON(path.join(root, 'routes-manifest.json'), {
+            routeAssets: {
+              main: {
+                assets: ['static/main.js'],
+                referenceCssAssets: ['static/site.css'],
+              },
+            },
+          }),
+        );
+        const source = yield* Effect.promise(() =>
+          emitFrameworkMicroVerticalReleaseEnvelope({
+            apiOnly: false,
+            distDirectory: root,
+            target: 'node',
+          }),
+        );
+        expect(source?.surfaces.uiClient).toContain('static/site.css');
+        const outputDirectory = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), 'renderer-release-css-')),
+        );
+        roots.push(outputDirectory);
+        yield* Effect.promise(() =>
+          fs.cp(root, outputDirectory, {
+            recursive: true,
+            filter: file => path.basename(file) !== 'release',
+          }),
+        );
+        yield* Effect.promise(() =>
+          fs.writeFile(path.join(outputDirectory, 'index.js'), 'start();'),
+        );
+        yield* Effect.promise(() =>
+          fs.writeFile(path.join(outputDirectory, 'package.json'), '{}'),
+        );
+        const stagedCss = path.join(outputDirectory, 'mf-route-css.json');
+        const emit = () =>
+          emitNodeStagedReleaseEnvelope({
+            distDirectory: root,
+            outputDirectory,
+          });
+        yield* Effect.promise(() =>
+          expect(emit()).rejects.toThrow(/CSS projection/u),
+        );
+        yield* Effect.promise(() =>
+          fs.writeFile(stagedCss, '{"css":["static/another.css"]}'),
+        );
+        yield* Effect.promise(() =>
+          expect(emit()).rejects.toThrow(/CSS projection/u),
+        );
+        yield* Effect.promise(() =>
+          expect(
+            fs.lstat(path.join(outputDirectory, 'release')),
+          ).rejects.toMatchObject({ code: 'ENOENT' }),
+        );
+        yield* Effect.promise(() =>
+          fs.writeFile(stagedCss, '{"css":["static/site.css"]}'),
+        );
+        const staged = yield* Effect.promise(() => emit());
+        expect(staged?.artifacts).toContainEqual(
+          expect.objectContaining({ logicalPath: 'mf-route-css.json' }),
+        );
       }),
-    );
-    const source = await emitFrameworkMicroVerticalReleaseEnvelope({
-      apiOnly: false,
-      distDirectory: root,
-      target: 'node',
-    });
-    expect(source?.surfaces.uiClient).toContain('static/site.css');
-    const outputDirectory = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'renderer-release-css-'),
-    );
-    roots.push(outputDirectory);
-    await fs.cp(root, outputDirectory, {
-      recursive: true,
-      filter: file => path.basename(file) !== 'release',
-    });
-    await fs.writeFile(path.join(outputDirectory, 'index.js'), 'start();');
-    await fs.writeFile(path.join(outputDirectory, 'package.json'), '{}');
-    const stagedCss = path.join(outputDirectory, 'mf-route-css.json');
-    const emit = () =>
-      emitNodeStagedReleaseEnvelope({ distDirectory: root, outputDirectory });
-    await expect(emit()).rejects.toThrow(/CSS projection/u);
-    await fs.writeFile(
-      stagedCss,
-      JSON.stringify({ css: ['static/another.css'] }),
-    );
-    await expect(emit()).rejects.toThrow(/CSS projection/u);
-    await expect(
-      fs.lstat(path.join(outputDirectory, 'release')),
-    ).rejects.toMatchObject({ code: 'ENOENT' });
-    await fs.writeFile(stagedCss, JSON.stringify({ css: ['static/site.css'] }));
-    const staged = await emit();
-    expect(staged?.artifacts).toContainEqual(
-      expect.objectContaining({ logicalPath: 'mf-route-css.json' }),
-    );
-  });
+    ));
 
   it('requires native UI evidence and rejects legacy envelopes', async () => {
     const { root, input } = await fixture(nativeUi('octane'));

@@ -1,22 +1,21 @@
-import fs from 'node:fs/promises';
 import os from 'node:os';
-import path from 'node:path';
+import { fs, upath } from '@modern-js/utils';
 import { createDeployOutputPublicAssetsPlugin } from '../../src/deploy-output/plugin';
 
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
+
 const roots: string[] = [];
-afterEach(async () => {
-  await Promise.all(
-    roots.splice(0).map(root => fs.rm(root, { recursive: true })),
-  );
+afterEach(() => {
+  for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true });
 });
 
-async function producer({ exposes, css }: { exposes: boolean; css: boolean }) {
-  const appDirectory = await fs.mkdtemp(
+function producer({ exposes, css }: { exposes: boolean; css: boolean }) {
+  const appDirectory = fs.mkdtempSync(
     path.join(os.tmpdir(), 'node-federation-'),
   );
   roots.push(appDirectory);
   const stagingDirectory = path.join(appDirectory, '.output', '.node-test');
-  await fs.mkdir(stagingDirectory, { recursive: true });
+  fs.mkdirSync(stagingDirectory, { recursive: true });
   const file = (name: string) => path.join(stagingDirectory, name);
   const routeManifest = JSON.stringify({
     routeAssets: {
@@ -26,8 +25,8 @@ async function producer({ exposes, css }: { exposes: boolean; css: boolean }) {
       },
     },
   });
-  await fs.writeFile(file('routes-manifest.json'), routeManifest);
-  await fs.writeFile(
+  fs.writeFileSync(file('routes-manifest.json'), routeManifest);
+  fs.writeFileSync(
     file('mf-manifest.json'),
     JSON.stringify({
       exposes: exposes ? [{ path: './Widget' }] : [],
@@ -45,27 +44,31 @@ async function producer({ exposes, css }: { exposes: boolean; css: boolean }) {
     getNormalizedConfig: () => ({}),
     onAfterDeploy: hook => hooks.push(hook),
   });
-  for (const hook of hooks) await hook();
-  expect(await fs.readFile(file('routes-manifest.json'), 'utf8')).toBe(
-    routeManifest,
-  );
-  return file('mf-route-css.json');
+  return Array.fromAsync(hooks, hook => hook()).then(() => {
+    expect(fs.readFileSync(file('routes-manifest.json'), 'utf8')).toBe(
+      routeManifest,
+    );
+    return file('mf-route-css.json');
+  });
 }
 
-it('projects only deduplicated route styles from a producer, without exposing its route graph', async () => {
-  const projection = await producer({ exposes: true, css: true });
-  expect(await fs.readFile(projection, 'utf8')).toBe(
-    '{"css":["global.css","widget.css"]}',
-  );
-});
+it('projects only deduplicated route styles from a producer, without exposing its route graph', () =>
+  producer({ exposes: true, css: true }).then(projection => {
+    expect(fs.readFileSync(projection, 'utf8')).toBe(
+      '{"css":["global.css","widget.css"]}',
+    );
+  }));
 
-it('omits the projection for a consumer and a producer with no styles', async () => {
-  for (const options of [
-    { exposes: false, css: true },
-    { exposes: true, css: false },
-  ]) {
-    await expect(fs.stat(await producer(options))).rejects.toMatchObject({
-      code: 'ENOENT',
-    });
-  }
-});
+it('omits the projection for a consumer and a producer with no styles', () =>
+  Array.fromAsync(
+    [
+      { exposes: false, css: true },
+      { exposes: true, css: false },
+    ],
+    options =>
+      producer(options).then(file =>
+        expect(fs.promises.stat(file)).rejects.toMatchObject({
+          code: 'ENOENT',
+        }),
+      ),
+  ).then(() => undefined));

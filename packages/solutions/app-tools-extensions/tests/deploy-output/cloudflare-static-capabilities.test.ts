@@ -1,6 +1,6 @@
-import fs from 'node:fs/promises';
 import os from 'node:os';
-import path from 'node:path';
+import { fs, upath } from '@modern-js/utils';
+import { Effect } from 'effect';
 import {
   assertStaticCapabilities,
   assertStaticDocumentUrls,
@@ -10,6 +10,8 @@ import type {
   CloudflareModernConfig,
 } from '../../src/cloudflare/types';
 import { reactReleaseUi } from '../renderer-release-fixture';
+
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 
 let context: CloudflareAppContext;
 const home = { entryName: 'main', urlPath: '/', entryPath: 'index.html' };
@@ -22,23 +24,22 @@ const logo = {
 };
 const check = (config: CloudflareModernConfig = {}) =>
   assertStaticCapabilities(context, config);
-async function write(file: string, value: unknown) {
+function write(file: string, value: unknown) {
   const target = path.join(context.distDirectory, file);
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  await fs.writeFile(
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(
     target,
     typeof value === 'string' ? value : JSON.stringify(value),
   );
 }
-async function build(
+function build(
   expected = [home],
   extraRoutes: object[] = [],
   change: object = {},
   finalization: object = {},
 ) {
-  for (const doc of expected)
-    await write(doc.entryPath, `<h1>${doc.urlPath}</h1>`);
-  await write('route.json', {
+  for (const doc of expected) write(doc.entryPath, `<h1>${doc.urlPath}</h1>`);
+  write('route.json', {
     routes: [
       ...expected.map(doc => ({ ...doc, ...page, ...change })),
       ...extraRoutes,
@@ -62,24 +63,22 @@ const renderer = (nativeDocuments: boolean) => ({
   entries: { main: ui.rendererIdentity },
 });
 
-beforeEach(async () => {
-  const appDirectory = await fs.mkdtemp(
-    path.join(os.tmpdir(), 'modern-static-'),
-  );
+beforeEach(() => {
+  const appDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-static-'));
   context = {
     apiOnly: false,
     appDirectory,
     distDirectory: path.join(appDirectory, 'dist'),
     serverPlugins: [],
   };
-  await build();
+  build();
 });
-afterEach(async () =>
-  fs.rm(context.appDirectory, { recursive: true, force: true }),
+afterEach(() =>
+  fs.rmSync(context.appDirectory, { recursive: true, force: true }),
 );
 
-it('allows a standalone hydrated SSG and literal, nested, dotted and encoded directory URLs', async () => {
-  await build([
+it('allows a standalone hydrated SSG and literal, nested, dotted and encoded directory URLs', () => {
+  build([
     home,
     { ...home, urlPath: '/en/v1.2', entryPath: 'editions/version.html' },
     { ...home, urlPath: '/post.html', entryPath: 'articles/post.html' },
@@ -87,18 +86,18 @@ it('allows a standalone hydrated SSG and literal, nested, dotted and encoded dir
     { ...home, urlPath: '/a%20b', entryPath: 'space.htm' },
   ]);
   context.serverPlugins = [{ name: '@modern-js/app-tools/server-plugin' }];
-  await expect(check()).resolves.toBeUndefined();
+  return expect(check()).resolves.toBeUndefined();
 });
 
-it('keeps React prerender inputs, generated UI-only defaults, browser exposes and public files legal', async () => {
+it('keeps React prerender inputs, generated UI-only defaults, browser exposes and public files legal', () => {
   const post = { ...home, urlPath: '/en/blog/hello', entryPath: 'post.html' };
-  await build([home, post], [logo], { hydrate: false });
-  await write(logo.entryPath, '<svg/>');
-  await write('bundles/main.js', 'prerender()');
-  await write('bundles/main-server-loaders.js', 'export const routes = []');
-  await write('server/ssg-templates/index.html', '<div id="root"></div>');
-  await write('renderer-build.json', renderer(false));
-  await write('mf-manifest.json', {
+  build([home, post], [logo], { hydrate: false });
+  write(logo.entryPath, '<svg/>');
+  write('bundles/main.js', 'prerender()');
+  write('bundles/main-server-loaders.js', 'export const routes = []');
+  write('server/ssg-templates/index.html', '<div id="root"></div>');
+  write('renderer-build.json', renderer(false));
+  write('mf-manifest.json', {
     exposes: [{ path: './Route' }, { path: './Widget' }],
     remotes: [],
   });
@@ -121,7 +120,7 @@ it('keeps React prerender inputs, generated UI-only defaults, browser exposes an
     },
     i18n({ localePathRedirect: false }),
   ];
-  await expect(
+  return expect(
     check({
       bff: { requestId: 'website' },
       server: {
@@ -146,37 +145,46 @@ it('keeps React prerender inputs, generated UI-only defaults, browser exposes an
   ).resolves.toBeUndefined();
 });
 
-it('requires finalized evidence and all of the actual document bytes', async () => {
-  await write('route.json', { routes: [{ ...home, ...page }] });
-  await expect(check()).rejects.toThrow('route.json.ssg');
-  await build(
-    [],
-    [],
-    {},
-    { unresolved: [{ entryName: 'main', urlPath: '/:id' }] },
-  );
-  await expect(check()).rejects.toThrow('unresolved');
-  await build();
-  await fs.unlink(path.join(context.distDirectory, home.entryPath));
-  await expect(check()).rejects.toThrow('index.html');
-});
+it('requires finalized evidence and all of the actual document bytes', () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      write('route.json', { routes: [{ ...home, ...page }] });
+      yield* Effect.promise(() =>
+        expect(check()).rejects.toThrow('route.json.ssg'),
+      );
+      build(
+        [],
+        [],
+        {},
+        { unresolved: [{ entryName: 'main', urlPath: '/:id' }] },
+      );
+      yield* Effect.promise(() =>
+        expect(check()).rejects.toThrow('unresolved'),
+      );
+      build();
+      fs.unlinkSync(path.join(context.distDirectory, home.entryPath));
+      yield* Effect.promise(() =>
+        expect(check()).rejects.toThrow('index.html'),
+      );
+    }),
+  ));
 
 it.each([
   { isSSR: true, entryName: 'live', bundle: 'bundles/live.js' },
   { isApi: true },
   { isSPA: true, entryName: 'fallback' },
-])('refuses mixed live routes: %j', async live => {
-  await build([home], [{ ...live, urlPath: '/live', entryPath: '' }]);
-  await expect(check()).rejects.toThrow('live routes');
+])('refuses mixed live routes: %j', live => {
+  build([home], [{ ...live, urlPath: '/live', entryPath: '' }]);
+  return expect(check()).rejects.toThrow('live routes');
 });
 
 it.each([
   ['routeDataWorker', 'worker/main-server-loaders.js'],
   ['loader', 'loadProduct'],
   ['responseHeaders', { 'X-Region': 'eu' }],
-] as const)('does not drop a finalized route’s %s', async (field, value) => {
-  await build([home], [], { [field]: value });
-  await expect(check()).rejects.toThrow(field);
+] as const)('does not drop a finalized route’s %s', (field, value) => {
+  build([home], [], { [field]: value });
+  return expect(check()).rejects.toThrow(field);
 });
 
 it.each([
@@ -188,21 +196,24 @@ it.each([
   ['/items/:id', '/'],
 ])(
   'refuses an ambiguous or non-literal document at %s with %s',
-  async (urlPath, other) => {
-    await build([
+  (urlPath, other) => {
+    build([
       { ...home, urlPath },
       { ...home, urlPath: other, entryPath: 'other.html' },
     ]);
-    await expect(check()).rejects.toThrow(/URL|unsafe path/);
+    return expect(check()).rejects.toThrow(/URL|unsafe path/);
   },
 );
 
-it('does not claim static hosting for a missing or remapped public file', async () => {
-  await build([home], [logo]);
-  await expect(check()).rejects.toThrow('public route');
-  await write(logo.entryPath, '<svg/>');
-  await build([home], [{ ...logo, urlPath: '/alias.svg' }]);
-  await expect(check()).rejects.toThrow('/alias.svg');
+it('does not claim static hosting for a missing or remapped public file', () => {
+  build([home], [logo]);
+  return expect(check())
+    .rejects.toThrow('public route')
+    .then(() => {
+      write(logo.entryPath, '<svg/>');
+      build([home], [{ ...logo, urlPath: '/alias.svg' }]);
+      return expect(check()).rejects.toThrow('/alias.svg');
+    });
 });
 
 it('checks the actual staged paths, not the original HTML names', () => {
@@ -230,64 +241,72 @@ it.each([
   expect(() => assertStaticDocumentUrls([document], paths)).toThrow(shadow);
 });
 
-it('compares the current deploy mounts against the finalized application', async () => {
-  context.serverRoutes = [{ ...home, urlPath: '/renamed' }];
-  await expect(check()).rejects.toThrow('/renamed');
-  context.serverRoutes = [{ ...home, isApi: true }];
-  await expect(check()).rejects.toThrow('live');
-  context.serverRoutes = [
-    { ...home, responseHeaders: { Vary: 'Accept-Language' } },
-  ];
-  await expect(check()).rejects.toThrow('responseHeaders');
-  context.serverRoutes = [{ ...home, bundle: 'bundles/main.js' }];
-  await expect(check()).rejects.toThrow('bundle');
-});
+it('compares the current deploy mounts against the finalized application', () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      context.serverRoutes = [{ ...home, urlPath: '/renamed' }];
+      yield* Effect.promise(() => expect(check()).rejects.toThrow('/renamed'));
+      context.serverRoutes = [{ ...home, isApi: true }];
+      yield* Effect.promise(() => expect(check()).rejects.toThrow('live'));
+      context.serverRoutes = [
+        { ...home, responseHeaders: { Vary: 'Accept-Language' } },
+      ];
+      yield* Effect.promise(() =>
+        expect(check()).rejects.toThrow('responseHeaders'),
+      );
+      context.serverRoutes = [{ ...home, bundle: 'bundles/main.js' }];
+      yield* Effect.promise(() => expect(check()).rejects.toThrow('bundle'));
+    }),
+  ));
 
-it('uses entry-specific locale redirect policy, including every registered detector', async () => {
+it('uses entry-specific locale redirect policy, including every registered detector', () => {
   context.serverPlugins = [
     i18n({
       localePathRedirect: true,
       localeDetectionByEntry: { main: { localePathRedirect: false } },
     }),
   ];
-  await expect(check()).resolves.toBeUndefined();
-  context.serverPlugins.push(
-    i18n({
-      localePathRedirect: false,
-      localeDetectionByEntry: { main: { localePathRedirect: true } },
-    }),
-  );
-  await expect(check()).rejects.toThrow('localePathRedirect');
+  return expect(check())
+    .resolves.toBeUndefined()
+    .then(() => {
+      context.serverPlugins.push(
+        i18n({
+          localePathRedirect: false,
+          localeDetectionByEntry: { main: { localePathRedirect: true } },
+        }),
+      );
+      return expect(check()).rejects.toThrow('localePathRedirect');
+    });
 });
 
 it.each([
   { name: '@module-federation/modern-js-v3/data-fetch-server-plugin' },
   { name: '@module-federation/modern-js-v3/server', options: { api: true } },
   { name: '@module-federation/modern-js-v3/server', includeEntries: ['api'] },
-])(
-  'rejects request-time federation plugins and extensions: %j',
-  async plugin => {
-    context.serverPlugins = [plugin];
-    await expect(check()).rejects.toThrow(`server plugin ${plugin.name}`);
-  },
-);
+])('rejects request-time federation plugins and extensions: %j', plugin => {
+  context.serverPlugins = [plugin];
+  return expect(check()).rejects.toThrow(`server plugin ${plugin.name}`);
+});
 
-it('rejects custom server effects without executing their implementation', async () => {
+it('rejects custom server effects without executing their implementation', () => {
   context.serverPlugins = [{ name: '/app/server/middleware.js' }];
-  await expect(check()).rejects.toThrow('middleware.js');
-  context.serverPlugins = [];
-  context.resolveServerCompileSourceDirs = () => ['/app/server'];
-  await expect(check()).rejects.toThrow('middleware');
+  return expect(check())
+    .rejects.toThrow('middleware.js')
+    .then(() => {
+      context.serverPlugins = [];
+      context.resolveServerCompileSourceDirs = () => ['/app/server'];
+      return expect(check()).rejects.toThrow('middleware');
+    });
 });
 
-it('requires a Worker for a native document renderer, not merely an RSC-capable adapter', async () => {
-  await write('renderer-build.json', renderer(true));
-  await expect(check()).rejects.toThrow('native renderer');
+it('requires a Worker for a native document renderer, not merely an RSC-capable adapter', () => {
+  write('renderer-build.json', renderer(true));
+  return expect(check()).rejects.toThrow('native renderer');
 });
 
-it('rejects an API-only context even with a complete stale site', async () => {
+it('rejects an API-only context even with a complete stale site', () => {
   context.apiOnly = true;
-  await expect(check()).rejects.toThrow('API-only');
+  return expect(check()).rejects.toThrow('API-only');
 });
 
 const settings: [string, CloudflareModernConfig][] = [
@@ -377,9 +396,9 @@ const settings: [string, CloudflareModernConfig][] = [
     { deploy: { worker: { federation: { contextProfiles: ['./profile'] } } } },
   ],
 ];
-it.each(settings)('rejects request-time setting %s', async (field, config) => {
-  await expect(check(config)).rejects.toThrow(field);
-});
+it.each(settings)('rejects request-time setting %s', (field, config) =>
+  expect(check(config)).rejects.toThrow(field),
+);
 
 it.each([
   'worker/main.js',
@@ -391,7 +410,7 @@ it.each([
   'api/handlers/orders.js',
   'backend-mf-manifest.json',
   'backendRemoteEntry.cjs',
-])('rejects live build output %s even with no live route left', async file => {
-  await write(file, 'server-only');
-  await expect(check()).rejects.toThrow(file);
+])('rejects live build output %s even with no live route left', file => {
+  write(file, 'server-only');
+  return expect(check()).rejects.toThrow(file);
 });
