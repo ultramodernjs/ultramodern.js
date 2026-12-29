@@ -163,7 +163,6 @@ export function withDeployOutput(
   const root = path.dirname(output);
   const lock = path.join(root, `.${target}.deploy`);
   const previous = path.join(lock, 'previous');
-  const stagingDirectory = path.join(root, `.${target}-${crypto.randomUUID()}`);
   const remove = { recursive: true, force: true };
   let needsRestore = false;
 
@@ -201,7 +200,7 @@ export function withDeployOutput(
     );
   };
 
-  const stage = () =>
+  const stage = (stagingDirectory: string) =>
     Promise.try(() => {
       api.updateAppContext({ deployOutput: { target, stagingDirectory } });
       return runHooks();
@@ -221,7 +220,7 @@ export function withDeployOutput(
     .then(acquire)
     .then(() =>
       fs.promises
-        .mkdir(stagingDirectory)
+        .mkdtemp(path.join(root, `.${target}-`))
         .then(stage)
         .finally(() =>
           needsRestore ? undefined : fs.promises.rm(lock, remove),

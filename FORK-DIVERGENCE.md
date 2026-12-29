@@ -1140,6 +1140,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/solutions/app-tools/tests/commands/deploy.test.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Use actual server plugin collection and verify that a plugin rejection stops the target's deploy transaction before any publication hook.","dispositions":["inline-patch"]},
     {"path":"packages/document/docs/en/configure/app/output/ssg.mdx","owner":"bleedingdev","reason":"2026-12-29 (#217): In the English reference, document the hydration default, route overrides and behavior of finite static paths.","dispositions":["inline-patch"]},
     {"path":"packages/document/docs/en/configure/app/output/ssgByEntries.mdx","owner":"bleedingdev","reason":"2026-12-29 (#217): In the English reference, explain per-entry hydration and base URL selection for static and server-rendered siblings.","dispositions":["inline-patch"]},
     {"path":"packages/document/docs/en/guides/basic-features/deploy.mdx","owner":"bleedingdev","reason":"2026-12-29 (#217): In the English reference, point Node, Worker and GitHub Pages deployments at their independent published directories.","dispositions":["inline-patch"]},
@@ -4655,6 +4656,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/solutions/app-tools/tests/commands/deploy.test.ts` | bleedingdev | 2026-12-29 (#217): Use actual server plugin collection and verify that a plugin rejection stops the target's deploy transaction before any publication hook. | `inline-patch` |
 | `packages/document/docs/en/configure/app/output/ssg.mdx` | bleedingdev | 2026-12-29 (#217): In the English reference, document the hydration default, route overrides and behavior of finite static paths. | `inline-patch` |
 | `packages/document/docs/en/configure/app/output/ssgByEntries.mdx` | bleedingdev | 2026-12-29 (#217): In the English reference, explain per-entry hydration and base URL selection for static and server-rendered siblings. | `inline-patch` |
 | `packages/document/docs/en/guides/basic-features/deploy.mdx` | bleedingdev | 2026-12-29 (#217): In the English reference, point Node, Worker and GitHub Pages deployments at their independent published directories. | `inline-patch` |
