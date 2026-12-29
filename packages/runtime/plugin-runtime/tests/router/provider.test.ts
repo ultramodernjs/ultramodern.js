@@ -13,13 +13,13 @@ const reportUnsupportedProviderRegistryHooks = (
   provider: Parameters<typeof reportProviderHooks>[0],
 ) => reportProviderHooks(provider, routerProviderRegistryHooks);
 
-const createFactory = (name: string): RouterProviderFactory => {
-  return () =>
+const createFactory =
+  (name: string): RouterProviderFactory =>
+  () =>
     ({
       name,
       setup: () => undefined,
     }) as RuntimePlugin<{ extendHooks: RouterExtendsHooks }>;
-};
 
 describe('reportUnsupportedProviderRegistryHooks', () => {
   it('warns about provider hooks outside the router hook contract instead of dropping them silently', () => {

@@ -10,7 +10,7 @@ export { wait } from '../universal/wait';
 export const createDebugger = (scope: string) => debug(`modern-js:${scope}`);
 
 export const clearConsole = () => {
-  if (process.stdout.isTTY && !process.env.DEBUG) {
+  if (process.stdout.isTTY && !Boolean(process.env['DEBUG'])) {
     process.stdout.write('\x1B[H\x1B[2J');
   }
 };

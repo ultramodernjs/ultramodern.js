@@ -70,7 +70,7 @@ describe('router helper route module handling', () => {
     expect(
       (window as unknown as Record<string, Record<string, unknown>>)[
         ROUTE_MODULES
-      ]['about/page'],
+      ]?.['about/page'],
     ).toBe(routeModule);
     expect(
       createShouldRevalidate('about/page')({

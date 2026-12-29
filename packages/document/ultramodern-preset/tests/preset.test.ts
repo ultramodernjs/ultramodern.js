@@ -25,7 +25,8 @@ test('normalizes the deployment base and preserves upstream builder configuratio
 
   assert.equal(config.base, '/ultramodern.js/');
   const plugins = config.builderConfig?.plugins;
-  assert.ok(plugins?.includes(retainedBuilderPlugin));
+  assert.ok(plugins);
+  assert.ok(plugins.includes(retainedBuilderPlugin));
   assert.ok(!plugins.includes(upstreamOpenGraph));
   const publicDir = config.builderConfig?.server?.publicDir;
   assert.ok(Array.isArray(publicDir));
@@ -46,9 +47,13 @@ test('emits coherent Open Graph and Twitter metadata without an identity claim',
     },
   );
   const plugin = config.builderConfig?.plugins?.find(
-    candidate => candidate.name === 'rsbuild-plugin-open-graph',
+    candidate =>
+      candidate != null &&
+      candidate !== false &&
+      'name' in candidate &&
+      candidate.name === 'rsbuild-plugin-open-graph',
   );
-  assert.ok(plugin);
+  assert.ok(plugin && 'setup' in plugin);
 
   let modifyConfig:
     | ((
@@ -62,7 +67,7 @@ test('emits coherent Open Graph and Twitter metadata without an identity claim',
       ) => Record<string, unknown>)
     | undefined;
   plugin.setup({
-    modifyRsbuildConfig(callback) {
+    modifyRsbuildConfig(callback: NonNullable<typeof modifyConfig>) {
       modifyConfig = callback;
     },
   } as never);

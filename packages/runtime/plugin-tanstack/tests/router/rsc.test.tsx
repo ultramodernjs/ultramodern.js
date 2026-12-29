@@ -23,12 +23,12 @@ async function readAll(stream: ReadableStream<Uint8Array>) {
 }
 
 function withNodeEnv<T>(value: string, callback: () => T): T {
-  const original = process.env.NODE_ENV;
-  process.env.NODE_ENV = value;
+  const original = process.env['NODE_ENV'];
+  process.env['NODE_ENV'] = value;
   try {
     return callback();
   } finally {
-    process.env.NODE_ENV = original;
+    process.env['NODE_ENV'] = original;
   }
 }
 

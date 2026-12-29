@@ -20,7 +20,7 @@ const readBoundedBody = async (
   req: Request,
 ): Promise<Uint8Array<ArrayBuffer> | null> => {
   const reader = req.body?.getReader();
-  if (!reader) {
+  if (reader === undefined) {
     return new Uint8Array();
   }
 
@@ -56,7 +56,7 @@ export const createHandleAction =
 
     try {
       const serverReference = req.headers.get('x-rsc-action');
-      if (!serverReference) {
+      if (serverReference === null || serverReference === '') {
         return new Response('Cannot find server reference', { status: 404 });
       }
 
@@ -95,7 +95,7 @@ export const createHandleAction =
             status: 413,
           });
         }
-        if (contentType?.includes('multipart/form-data')) {
+        if (contentType?.includes('multipart/form-data') === true) {
           const formData = await new Response(body, {
             headers: { 'Content-Type': contentType },
           }).formData();
@@ -137,7 +137,7 @@ export const createHandleAction =
       console.error(
         '[RSC] Error handling server action, error:',
         errorMessage,
-        errorStack ? `\n${errorStack}` : '',
+        Boolean(errorStack) ? `\n${errorStack}` : '',
       );
       return new Response('Internal server error', { status: 500 });
     }

@@ -1,7 +1,7 @@
 import { ServerStyleSheet } from 'styled-components';
 
 export class StreamStyledExtender {
-  private sheet: any | null = null;
+  private sheet: ServerStyleSheet | null = null;
   private rootElement: React.ReactElement | null = null;
   private forceStream2String = false;
 
@@ -19,12 +19,14 @@ export class StreamStyledExtender {
   }
 
   getStyleTags() {
-    return this.forceStream2String && this.sheet
+    return this.forceStream2String && this.sheet !== null
       ? this.sheet.getStyleTags()
       : '';
   }
 
   processStream(stream: NodeJS.ReadWriteStream) {
-    return this.sheet ? this.sheet.interleaveWithNodeStream(stream) : stream;
+    return this.sheet !== null
+      ? this.sheet.interleaveWithNodeStream(stream)
+      : stream;
   }
 }

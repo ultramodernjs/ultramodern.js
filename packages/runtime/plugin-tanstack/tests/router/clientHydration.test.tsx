@@ -37,16 +37,6 @@ rstest.mock('@modern-js/runtime/rsc/client', () => {
   };
 });
 
-function createDeferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
-}
-
 function createRouter(label: string): AnyRouter {
   return {
     label,
@@ -96,7 +86,7 @@ class FlightErrorBoundary extends React.Component<
 
 describe('TanStack SSR client hydration', () => {
   it('keeps the router behind Suspense until late SSR hydration completes', async () => {
-    const hydration = createDeferred<void>();
+    const hydration = Promise.withResolvers<void>();
     hydrateImpl = () => hydration.promise;
 
     render(
@@ -117,7 +107,7 @@ describe('TanStack SSR client hydration', () => {
   });
 
   it('reuses one Flight decode while suspended and returns the resolved tree synchronously', async () => {
-    const flight = createDeferred<unknown>();
+    const flight = Promise.withResolvers<unknown>();
     const decodeFlight = rstest.fn(() => flight.promise);
     createFromReadableStreamImpl = decodeFlight;
     registeredCallServer = undefined;
@@ -155,7 +145,7 @@ describe('TanStack SSR client hydration', () => {
   });
 
   it('preserves the original Flight decode rejection for the error boundary', async () => {
-    const flight = createDeferred<unknown>();
+    const flight = Promise.withResolvers<unknown>();
     const failure = new Error('Flight decode failed');
     const decodeFlight = rstest.fn(() => flight.promise);
     createFromReadableStreamImpl = decodeFlight;

@@ -19,13 +19,13 @@ interface EntryPoint {
 export const isSSR = (config: any): boolean => {
   const { server } = config;
 
-  if (server?.ssr) {
+  if (Boolean(server?.ssr)) {
     return true;
   }
 
-  if (server?.ssrByEntries && !isEmpty(server.ssrByEntries)) {
+  if (Boolean(server?.ssrByEntries) && !isEmpty(server.ssrByEntries)) {
     for (const name of Object.keys(server.ssrByEntries)) {
-      if (server.ssrByEntries[name]) {
+      if (Boolean(server.ssrByEntries[name])) {
         return true;
       }
     }
@@ -37,8 +37,9 @@ export const isSSR = (config: any): boolean => {
 export const isUseSSRBundle = (config: any): boolean => {
   const { output } = config;
   if (
-    output?.ssg ||
-    (output?.ssgByEntries && Object.keys(output?.ssgByEntries).length > 0)
+    Boolean(output?.ssg) ||
+    (Boolean(output?.ssgByEntries) &&
+      Object.keys(output?.ssgByEntries).length > 0)
   ) {
     return true;
   }
@@ -56,7 +57,7 @@ export const isUseSSRBundle = (config: any): boolean => {
 export const isStreamSSRConfig = (
   ssr?: boolean | { mode?: SSRMode },
 ): boolean => {
-  if (!ssr) {
+  if (ssr == null) {
     return false;
   }
   if (typeof ssr === 'boolean') {
@@ -65,9 +66,7 @@ export const isStreamSSRConfig = (
   return ssr.mode !== 'string';
 };
 
-export const isUseRsc = (config: any): boolean => {
-  return Boolean(config?.server?.rsc);
-};
+export const isUseRsc = (config: any): boolean => Boolean(config?.server?.rsc);
 
 /**
  * Is Worker project
@@ -78,7 +77,7 @@ export const isUseRsc = (config: any): boolean => {
 export const isServiceWorker = (config: any): boolean => {
   const { output, deploy } = config;
 
-  if (deploy?.worker?.ssr && (output?.ssg || isSSR(config))) {
+  if (Boolean(deploy?.worker?.ssr) && (Boolean(output?.ssg) || isSSR(config))) {
     return true;
   }
 
@@ -90,7 +89,7 @@ export const getSSGEntryOptions = (
   ssg: SSGConfig | SSGConfig[] | undefined,
   ssgByEntries?: SSGMultiEntryOptions,
 ): SSGConfig | undefined => {
-  if (ssgByEntries && !isEmpty(ssgByEntries)) {
+  if (ssgByEntries != null && !isEmpty(ssgByEntries)) {
     return ssgByEntries[entryName];
   }
   return Array.isArray(ssg) ? ssg.at(-1) : ssg;

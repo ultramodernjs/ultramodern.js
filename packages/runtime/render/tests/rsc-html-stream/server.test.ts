@@ -108,6 +108,7 @@ function createByteStream(chunks: Uint8Array[]) {
 function recoverFlightBytes(html: string) {
   const self: { __FLIGHT_DATA?: (string | Uint8Array)[] } = {};
   for (const [, script] of html.matchAll(/<script>(.*?)<\/script>/gs)) {
+    if (script === undefined) throw new Error('Missing Flight script capture');
     runInNewContext(script, { self, atob, Uint8Array });
   }
   return Buffer.concat(
@@ -311,7 +312,9 @@ describe('injectCSS', () => {
         );
         expect(html).toBe(
           '<body>🦊' +
-            (files.length ? '<link href="app.css" rel="stylesheet" />' : '') +
+            (Boolean(files.length)
+              ? '<link href="app.css" rel="stylesheet" />'
+              : '') +
             (injectClosingTags ? '</body></html>' : ''),
         );
       }

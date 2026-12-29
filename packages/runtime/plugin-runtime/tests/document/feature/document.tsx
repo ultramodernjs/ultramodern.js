@@ -1,4 +1,2 @@
-const Document = () => {
-  return '<div></div>';
-};
+const Document = () => '<div></div>';
 export default Document;

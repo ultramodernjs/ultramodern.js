@@ -68,7 +68,10 @@ test('late navigation installation preserves the mounted router and native fallb
     });
     expect(container.textContent).toBe('/cs/produkty/bota');
     await act(async () => {
-      applyRouterRuntimeState(context, { navigation: undefined });
+      applyRouterRuntimeState(context, {
+        framework: 'tanstack',
+        navigation: undefined,
+      });
     });
     expect(container.textContent).toBe('native fallback');
     expect(mounted).toHaveBeenCalledTimes(1);

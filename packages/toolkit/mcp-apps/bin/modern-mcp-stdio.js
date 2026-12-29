@@ -4,9 +4,13 @@
 import('../dist/esm-node/stdio.mjs').then(
   m => m.runStdioBridgeCli(),
   err => {
-    process.stderr.write(
-      `[modern-mcp-stdio] ${err instanceof Error ? err.stack || err.message : String(err)}\n`,
-    );
+    const stack = err instanceof Error ? err.stack : undefined;
+    const detail = Boolean(stack)
+      ? stack
+      : err instanceof Error
+        ? err.message
+        : String(err);
+    process.stderr.write(`[modern-mcp-stdio] ${detail}\n`);
     process.exitCode = 1;
   },
 );

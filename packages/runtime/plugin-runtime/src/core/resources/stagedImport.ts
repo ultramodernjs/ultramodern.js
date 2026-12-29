@@ -52,13 +52,13 @@ const isBrowser = () =>
  * scheduler and it is not bundled: a declaration is the `import()` it wraps.
  */
 const getScheduler = () =>
-  process.env.MODERN_RESOURCE_STAGES === 'true'
+  process.env['MODERN_RESOURCE_STAGES'] === 'true'
     ? getResourceStageScheduler(getBundleId())
     : undefined;
 
 let warned = false;
 const warnNotEnabled = () => {
-  if (!warned && process.env.NODE_ENV === 'development') {
+  if (!warned && process.env['NODE_ENV'] === 'development') {
     warned = true;
     getMonitors().warn(
       '[Modern.js] stagedImport is used without `performance.resourceStages`: the declarations are loaded like a plain import(). Set `performance: { resourceStages: true }` to load them by stage.',
@@ -159,7 +159,7 @@ const createTrigger = (stage: ElementStage, start: () => void) => {
 
 const createStage = (stage: string): StageDeclaration => {
   const declare = <T>(loader: Loader<T>, key?: string): StagedLoader<T> => {
-    if (process.env.MODERN_RESOURCE_STAGES !== 'true') {
+    if (process.env['MODERN_RESOURCE_STAGES'] !== 'true') {
       warnNotEnabled();
     }
     // Loadable descriptors stay objects: loadable only renders an object on
@@ -171,7 +171,7 @@ const createStage = (stage: string): StageDeclaration => {
         : loader;
     const staged = (descriptor ?? (() => loader())) as StagedLoader<T>;
     staged.trigger =
-      process.env.MODERN_RESOURCE_STAGES === 'true' &&
+      process.env['MODERN_RESOURCE_STAGES'] === 'true' &&
       ELEMENT_STAGES.includes(stage as ElementStage)
         ? createTrigger(stage as ElementStage, () => {
             const scheduler = getScheduler();

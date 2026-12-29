@@ -39,7 +39,7 @@ export function createRouterPrefetchPolicy() {
       navigator?.mozConnection ||
       navigator?.webkitConnection;
     return (
-      !connection?.saveData &&
+      connection?.saveData !== true &&
       connection?.effectiveType !== 'slow-2g' &&
       connection?.effectiveType !== '2g'
     );
@@ -108,7 +108,7 @@ export function createRouterPrefetchPolicy() {
       notify(state);
 
       if (
-        element &&
+        element !== null &&
         (prefetch === 'viewport' || preload === 'viewport') &&
         typeof IntersectionObserver !== 'undefined'
       ) {

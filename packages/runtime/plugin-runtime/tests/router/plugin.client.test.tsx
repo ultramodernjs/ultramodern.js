@@ -131,10 +131,7 @@ describe('router runtime root', () => {
 
   it('reuses the router when hydration recovery restarts an initial render', async () => {
     let ready = false;
-    let resume!: () => void;
-    const pending = new Promise<void>(resolve => {
-      resume = resolve;
-    });
+    const { promise: pending, resolve: resume } = Promise.withResolvers<void>();
     const Shell = ({ children }: React.PropsWithChildren) => {
       if (!ready) {
         throw pending;

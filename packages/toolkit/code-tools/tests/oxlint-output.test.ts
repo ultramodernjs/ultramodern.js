@@ -49,7 +49,7 @@ for (const fixture of [
         },
       });
       const output = stripVTControlCharacters(result.stdout + result.stderr);
-      if (fixture.diagnostic) {
+      if (fixture.diagnostic !== undefined) {
         expect(result.exitCode).toBe(1);
         expect(output).toMatch(fixture.diagnostic);
         expect(output).toMatch(/fixture\.tsx:1:\d+/u);

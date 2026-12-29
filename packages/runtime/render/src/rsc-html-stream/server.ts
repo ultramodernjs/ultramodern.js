@@ -24,7 +24,7 @@ export function injectRSCPayload(
   function startFlight(
     controller: TransformStreamDefaultController<Uint8Array>,
   ) {
-    if (!flightPromise) {
+    if (flightPromise === undefined) {
       flightReader = rscStream.getReader();
       flightPromise = writeRSCStream(flightReader, controller).finally(() => {
         flightReader = undefined;
@@ -66,7 +66,7 @@ export function injectRSCPayload(
         html = html.slice(0, tagIndex);
       }
     }
-    if (html) {
+    if (html.length > 0) {
       controller.enqueue(encoder.encode(html));
       void startFlight(controller);
     }
@@ -85,7 +85,7 @@ export function injectRSCPayload(
       const tail = injectClosingTags
         ? pendingHtml
         : pendingHtml.replace(closingTagsPattern, '');
-      if (tail) {
+      if (tail.length > 0) {
         controller.enqueue(encoder.encode(tail));
       }
       if (injectClosingTags && !closingHtml) {
@@ -95,7 +95,7 @@ export function injectRSCPayload(
       }
     },
     cancel(reason) {
-      return flightReader
+      return flightReader !== undefined
         ? flightReader.cancel(reason)
         : rscStream.cancel(reason);
     },
@@ -200,7 +200,7 @@ export function injectCSS(
         // Only a suffix shorter than </head> can be part of a split closing tag.
         let retain = Math.min(headTrailer.length - 1, html.length);
         while (
-          retain &&
+          retain > 0 &&
           !html.toLowerCase().endsWith(headTrailer.slice(0, retain))
         ) {
           retain--;
@@ -209,7 +209,7 @@ export function injectCSS(
         html = html.slice(0, html.length - retain);
       }
     }
-    if (html) {
+    if (html.length > 0) {
       controller.enqueue(encoder.encode(html));
     }
   }

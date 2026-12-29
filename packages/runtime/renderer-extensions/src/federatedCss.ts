@@ -29,8 +29,8 @@ export const createFederatedCssLinks = (
     if (
       asset === '' ||
       seen.has(asset) ||
-      hasStylesheetLink(options.template, asset) ||
-      hasStylesheetLink(options.template, href)
+      hasStylesheetLink(options.template, asset) === true ||
+      hasStylesheetLink(options.template, href) === true
     ) {
       continue;
     }

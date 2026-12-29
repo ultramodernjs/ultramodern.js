@@ -39,13 +39,14 @@ const pathsInsideApp = (
     if (!Array.isArray(targets)) {
       continue;
     }
-    const inside = targets.filter(
-      target =>
-        !path
-          .relative(appDirectory, path.resolve(baseUrl, target.split('*')[0]))
-          .startsWith('..'),
-    );
-    if (inside.length) {
+    const inside = targets.filter(target => {
+      const wildcard = target.indexOf('*');
+      const prefix = wildcard === -1 ? target : target.slice(0, wildcard);
+      return !path
+        .relative(appDirectory, path.resolve(baseUrl, prefix))
+        .startsWith('..');
+    });
+    if (inside.length > 0) {
       result[key] = inside;
     }
   }
@@ -57,7 +58,7 @@ const pathsInsideApp = (
 // through `extends`: a `baseUrl` inherited from a monorepo root config must
 // not move them.
 const aliasBaseDir = (raw: Record<string, any>, appDirectory: string) => {
-  const ownBaseUrl = raw.compilerOptions?.baseUrl;
+  const ownBaseUrl = raw['compilerOptions']?.baseUrl;
   return typeof ownBaseUrl === 'string'
     ? path.join(appDirectory, ownBaseUrl)
     : appDirectory;
@@ -112,9 +113,9 @@ export const getAliasConfig = (
       ),
       ...(tsconfig.pathsDir === undefined ||
       !path.relative(option.appDirectory, tsconfig.pathsDir).startsWith('..')
-        ? tsconfig.compilerOptions.paths
+        ? tsconfig.compilerOptions['paths']
         : pathsInsideApp(
-            tsconfig.compilerOptions.paths,
+            tsconfig.compilerOptions['paths'],
             absoluteBaseUrl,
             option.appDirectory,
           )),

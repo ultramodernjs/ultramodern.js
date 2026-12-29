@@ -1,1 +1,2 @@
-module.exports = null;
+const empty = null;
+module.exports = empty;

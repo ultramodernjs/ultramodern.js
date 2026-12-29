@@ -32,7 +32,7 @@ class I18n implements TI18n {
   private format(msg: string, vars: { [key: string]: string }) {
     return msg.replace(/\{(\w+)\}/g, (_match, capture: string) =>
       Object.prototype.hasOwnProperty.call(vars, capture)
-        ? vars[capture]
+        ? `${vars[capture]}`
         : capture,
     );
   }
@@ -46,12 +46,11 @@ class I18n implements TI18n {
     // 判断语言当前语料库是否存在，不存在使用 en 作为默认语言
     const languages = Object.keys(this.languageMap);
     const resultLang = languages.find(l => l === lang);
-    if (!resultLang && languages.length === 0) {
+    if (languages.length === 0) {
       return fallbackText || key;
     }
-    const model: LanguageModel =
-      this.languageMap[resultLang || 'en' || languages[0]];
-    if (!model) {
+    const model = this.languageMap[resultLang || 'en'];
+    if (model == null) {
       return fallbackText || key;
     }
     const message = get(model, key);
@@ -67,10 +66,14 @@ class I18n implements TI18n {
     languageMap?: Record<Language, T>,
   ) {
     this.language = language || 'en';
-    if (languageMap) {
+    if (languageMap != null) {
       this.languageMap = languageMap;
     }
-    return getObjKeyMap(this.languageMap[this.language]) as T;
+    const model = this.languageMap[this.language];
+    if (model == null) {
+      throw new TypeError(`No language resources for ${this.language}`);
+    }
+    return getObjKeyMap(model) as T;
   }
 
   public changeLanguage(config: ChangeLanguageConfig) {

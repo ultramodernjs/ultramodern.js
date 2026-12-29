@@ -54,10 +54,10 @@ const ShikiPreWithCode: React.FC<{
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (containerRef.current) {
+    if (containerRef.current != null) {
       // Find the pre element inside
       const preElement = containerRef.current.querySelector('pre');
-      if (preElement) {
+      if (preElement != null) {
         // Get the code element (usually inside pre)
         const codeElement = preElement.querySelector('code') || preElement;
 
@@ -73,11 +73,15 @@ const ShikiPreWithCode: React.FC<{
         );
 
         let node;
-        while ((node = walker.nextNode())) {
-          if (node.nodeType === Node.TEXT_NODE && node.textContent) {
+        while ((node = walker.nextNode()) !== null) {
+          if (node.nodeType === Node.TEXT_NODE) {
             const originalText = node.textContent;
             // Only replace if the text contains the source path
-            if (originalText.includes(sourcePath)) {
+            if (
+              originalText !== null &&
+              originalText !== '' &&
+              originalText.includes(sourcePath)
+            ) {
               node.textContent = originalText.replace(regex, targetPath);
             }
           }
@@ -141,16 +145,28 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
       originalElement?: React.ReactElement;
     }> = [];
 
+    const codeChildContent = (
+      child:
+        | string
+        | { props?: { children?: React.ReactNode } }
+        | null
+        | undefined,
+    ) => {
+      if (typeof child === 'string') return child;
+      return child?.props?.children || '';
+    };
+
     const traverse = (node: any, depth = 0): void => {
-      if (!node) return;
+      if (!Boolean(node)) return;
 
       // Handle Fragment (React.Fragment or <>...</>)
+      const elementType: unknown = node.type;
       if (
-        node.type === React.Fragment ||
-        (typeof node.type === 'symbol' &&
-          node.type.toString().includes('Fragment'))
+        elementType === React.Fragment ||
+        (typeof elementType === 'symbol' &&
+          elementType.toString().includes('Fragment'))
       ) {
-        if (node.props?.children) {
+        if (Boolean(node.props?.children)) {
           React.Children.forEach(node.props.children, child =>
             traverse(child, depth + 1),
           );
@@ -159,7 +175,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
       }
 
       // Handle pre > code structure (rspress parsed code blocks)
-      if (node.props) {
+      if (Boolean(node.props)) {
         // Check if this is ShikiPre component (rspress code block component)
         const nodeType = node.type;
         const isShikiPre =
@@ -174,7 +190,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
           (typeof nodeType === 'function' && nodeType.name === 'pre');
 
         // Handle ShikiPre component (rspress code blocks)
-        if (isShikiPre) {
+        if (Boolean(isShikiPre)) {
           const lang = node.props.lang || 'ts';
           const title = node.props.title;
 
@@ -182,9 +198,9 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
           let codeContent = '';
           const children = node.props.children;
 
-          if (children) {
+          if (Boolean(children)) {
             // ShikiPre's children is usually a <pre> element
-            if (typeof children === 'object' && children.props) {
+            if (typeof children === 'object' && Boolean(children.props)) {
               // Try to get code from pre element's children
               const preChildren = children.props.children;
 
@@ -196,7 +212,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
                 if (Array.isArray(node)) {
                   return node.map(extractText).join('');
                 }
-                if (node?.props?.children) {
+                if (Boolean(node?.props?.children)) {
                   return extractText(node.props.children);
                 }
                 return '';
@@ -208,9 +224,9 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
             }
           }
 
-          if (codeContent.trim()) {
+          if (codeContent.trim() !== '') {
             blocks.push({
-              meta: title ? `title="${title}"` : '',
+              meta: Boolean(title) ? `title="${title}"` : '',
               code: codeContent,
               language: lang,
               title,
@@ -228,7 +244,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
           (typeof nodeType === 'function' && nodeType.name === 'code') ||
           node.props?.className?.includes('language-');
 
-        if (isPre && node.props.children) {
+        if (isPre && Boolean(node.props.children)) {
           const codeElement = React.Children.toArray(node.props.children).find(
             (child: any) => {
               const childType = child?.type;
@@ -240,7 +256,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
             },
           ) as any;
 
-          if (codeElement) {
+          if (Boolean(codeElement)) {
             let codeContent = '';
 
             if (typeof codeElement === 'string') {
@@ -251,11 +267,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
               if (typeof children === 'string') {
                 codeContent = children;
               } else if (Array.isArray(children)) {
-                codeContent = children
-                  .map((c: any) =>
-                    typeof c === 'string' ? c : c?.props?.children || '',
-                  )
-                  .join('');
+                codeContent = children.map(codeChildContent).join('');
               } else if (children != null) {
                 codeContent = String(children);
               }
@@ -272,7 +284,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
             const titleMatch = meta.match(/title="([^"]+)"/);
             const title = titleMatch?.[1] || codeElement.props?.['data-title'];
 
-            if (codeContent) {
+            if (Boolean(codeContent)) {
               blocks.push({
                 meta,
                 code: codeContent,
@@ -285,23 +297,23 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
         }
 
         // Handle direct code element with className containing language- (rspress structure)
-        if (isCode && !isPre && node.props?.className?.includes('language-')) {
+        if (
+          Boolean(isCode) &&
+          !isPre &&
+          Boolean(node.props?.className?.includes('language-'))
+        ) {
           let codeContent = '';
           const children = node.props?.children;
 
           if (typeof children === 'string') {
             codeContent = children;
           } else if (Array.isArray(children)) {
-            codeContent = children
-              .map((c: any) =>
-                typeof c === 'string' ? c : c?.props?.children || '',
-              )
-              .join('');
+            codeContent = children.map(codeChildContent).join('');
           } else if (children != null) {
             codeContent = String(children);
           }
 
-          if (codeContent) {
+          if (Boolean(codeContent)) {
             const className = node.props.className || '';
             const languageMatch = className.match(/language-(\w+)/);
             const language = languageMatch?.[1] || 'ts';
@@ -320,7 +332,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
         }
 
         // Handle direct code element with meta prop (alternative MDX structure)
-        if (node.props.meta && node.props.children) {
+        if (Boolean(node.props.meta) && Boolean(node.props.children)) {
           const metaMatch = node.props.meta.match(
             /(\w+)(?:\s+title="([^"]+)")?/,
           );
@@ -328,7 +340,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
           const title = metaMatch?.[2];
           const codeContent = node.props.children;
 
-          if (codeContent) {
+          if (Boolean(codeContent)) {
             blocks.push({
               meta: node.props.meta,
               code:
@@ -343,11 +355,8 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
         }
 
         // Generic check: any element with language- className (rspress might use custom components)
-        if (
-          node.props?.className &&
-          typeof node.props.className === 'string' &&
-          node.props.className.includes('language-')
-        ) {
+        const className: unknown = node.props.className;
+        if (typeof className === 'string' && className.includes('language-')) {
           let codeContent = '';
           const children = node.props?.children;
 
@@ -358,7 +367,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
               .map((c: any) => {
                 if (typeof c === 'string') return c;
                 // Try to extract text from nested elements
-                if (c?.props?.children) {
+                if (Boolean(c?.props?.children)) {
                   return typeof c.props.children === 'string'
                     ? c.props.children
                     : String(c.props.children);
@@ -370,8 +379,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
             codeContent = String(children);
           }
 
-          if (codeContent.trim()) {
-            const className = node.props.className;
+          if (codeContent.trim() !== '') {
             const languageMatch = className.match(/language-(\w+)/);
             const language = languageMatch?.[1] || 'ts';
             const meta = node.props?.meta || '';
@@ -389,7 +397,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
         }
 
         // Recursively traverse children
-        if (node.props.children) {
+        if (Boolean(node.props.children)) {
           React.Children.forEach(node.props.children, child =>
             traverse(child, depth + 1),
           );
@@ -411,8 +419,8 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
   }
 
   // If frameworks is empty but defaultImportPath is provided, use it for replacement
-  if (!frameworks || frameworks.length === 0) {
-    if (defaultImportPath) {
+  if (frameworks == null || frameworks.length === 0) {
+    if (defaultImportPath != null && defaultImportPath !== '') {
       return (
         <>
           {codeBlocks.map((block, index) => {
@@ -439,6 +447,7 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
   // Single framework: render transformed code directly without Tabs
   if (frameworks.length === 1) {
     const framework = frameworks[0];
+    if (framework == null) throw new TypeError('Missing framework');
     return (
       <>
         {codeBlocks.map((block, index) => {
@@ -448,12 +457,12 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
             sourcePath,
             framework.importPath,
           );
-          if (framework.transform) {
+          if (framework.transform != null) {
             transformedCode = framework.transform(transformedCode);
           }
 
           // If we have the original ShikiPre element, clone it with new code
-          if (block.originalElement) {
+          if (block.originalElement != null) {
             return (
               <ShikiPreWithCode
                 key={block.title || block.meta || `block-${index}`}
@@ -486,9 +495,8 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
     '';
   const frameworkValues = frameworks.map(f => f.label);
 
-  if (codeBlocks.length === 1) {
-    const block = codeBlocks[0];
-
+  const block = codeBlocks[0];
+  if (codeBlocks.length === 1 && block !== undefined) {
     return (
       <div>
         <Tabs
@@ -503,24 +511,25 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
               sourcePath,
               framework.importPath,
             );
-            if (framework.transform) {
+            if (framework.transform != null) {
               transformedCode = framework.transform(transformedCode);
             }
 
             // If we have the original ShikiPre element, clone it with new code
-            const codeElement = block.originalElement ? (
-              <ShikiPreWithCode
-                originalElement={block.originalElement}
-                sourcePath={sourcePath}
-                targetPath={framework.importPath}
-              />
-            ) : (
-              <pre>
-                <code className={`language-${block.language}`}>
-                  {transformedCode}
-                </code>
-              </pre>
-            );
+            const codeElement =
+              block.originalElement != null ? (
+                <ShikiPreWithCode
+                  originalElement={block.originalElement}
+                  sourcePath={sourcePath}
+                  targetPath={framework.importPath}
+                />
+              ) : (
+                <pre>
+                  <code className={`language-${block.language}`}>
+                    {transformedCode}
+                  </code>
+                </pre>
+              );
 
             return (
               <Tab
@@ -555,24 +564,25 @@ const FrameworkCode: React.FC<PropsWithChildren<FrameworkCodeProps>> = ({
                 sourcePath,
                 framework.importPath,
               );
-              if (framework.transform) {
+              if (framework.transform != null) {
                 transformedCode = framework.transform(transformedCode);
               }
 
               // If we have the original ShikiPre element, clone it with new code
-              const codeElement = block.originalElement ? (
-                <ShikiPreWithCode
-                  originalElement={block.originalElement}
-                  sourcePath={sourcePath}
-                  targetPath={framework.importPath}
-                />
-              ) : (
-                <pre>
-                  <code className={`language-${block.language}`}>
-                    {transformedCode}
-                  </code>
-                </pre>
-              );
+              const codeElement =
+                block.originalElement != null ? (
+                  <ShikiPreWithCode
+                    originalElement={block.originalElement}
+                    sourcePath={sourcePath}
+                    targetPath={framework.importPath}
+                  />
+                ) : (
+                  <pre>
+                    <code className={`language-${block.language}`}>
+                      {transformedCode}
+                    </code>
+                  </pre>
+                );
 
               return (
                 <Tab

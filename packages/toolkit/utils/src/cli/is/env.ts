@@ -1,7 +1,8 @@
 /**
  * Get the current NODE_ENV, or default to 'development' if not set.
  */
-export const getNodeEnv = (): string => process.env.NODE_ENV || 'development';
+export const getNodeEnv = (): string =>
+  process.env['NODE_ENV'] || 'development';
 
 export const isDev = (): boolean => getNodeEnv() === 'development';
 

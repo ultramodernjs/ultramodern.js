@@ -11,15 +11,13 @@ export const ServerElementsProvider = ({
 }: {
   elements: Elements;
   children: ReactNode;
-}) => {
-  return (
-    <>
-      <ElementsContext.Provider value={elements}>
-        {children}
-      </ElementsContext.Provider>
-    </>
-  );
-};
+}) => (
+  <>
+    <ElementsContext.Provider value={elements}>
+      {children}
+    </ElementsContext.Provider>
+  </>
+);
 
 export const RSCServerSlot = () => {
   const elements = React.use(ElementsContext);

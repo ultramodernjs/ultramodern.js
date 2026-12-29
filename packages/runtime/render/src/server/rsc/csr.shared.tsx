@@ -1,3 +1,4 @@
+/// <reference path="../../../bundler-globals.d.ts" />
 import type { ReactElement } from 'react';
 import { injectCSS, injectRSCPayload } from '../../rsc-html-stream/server';
 
@@ -14,7 +15,8 @@ export const createRenderCSRWithRSC =
   }): Promise<Response> => {
     // Collect CSS files from entryCssFiles
     const entryCssFiles = RSPACK_RSC_MANIFEST?.entryCssFiles;
-    const cssFiles = entryCssFiles ? Object.values(entryCssFiles).flat() : [];
+    const cssFiles =
+      entryCssFiles == null ? [] : Object.values(entryCssFiles).flat();
 
     // Render RSC stream
     const rscPayloadStream = renderRsc({ element: options.rscRoot });

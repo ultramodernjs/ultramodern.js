@@ -11,7 +11,7 @@ function createSource(signal: AbortSignal, onCancel?: () => void) {
       if (onCancel === undefined)
         signal.addEventListener('abort', () => controller.error(signal.reason));
     },
-    cancel: onCancel,
+    ...(onCancel === undefined ? {} : { cancel: onCancel }),
   });
 }
 

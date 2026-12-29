@@ -69,8 +69,8 @@ describe('server route tree', () => {
       }),
     };
 
-    expect(getServerRouteTree(options).routeObjects[0].id).toBe('route-1');
-    expect(getServerRouteTree(options).routeObjects[0].id).toBe('route-2');
+    expect(getServerRouteTree(options).routeObjects[0]?.id).toBe('route-1');
+    expect(getServerRouteTree(options).routeObjects[0]?.id).toBe('route-2');
   });
 
   test('loads a lazy component again after a failed attempt', async () => {

@@ -1,5 +1,4 @@
 import type { CSSProperties, PropsWithChildren } from 'react';
-import React from 'react';
 import './style.scss';
 
 import mermaid, { type MermaidConfig } from 'mermaid';
@@ -53,7 +52,7 @@ export default function Mermaid({
   }, [children]);
   return (
     <>
-      {renderError || !svg ? null : (
+      {renderError || svg === '' ? null : (
         <div style={style} className="modern-mermaid">
           <h3>{title}</h3>
           <div dangerouslySetInnerHTML={{ __html: svg }} />

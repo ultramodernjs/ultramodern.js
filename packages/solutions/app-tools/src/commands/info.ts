@@ -120,46 +120,47 @@ export const info = async (
 };
 
 function printProjectInfo(projectInfo: ProjectInfo, jsonOnly?: boolean): void {
+  const json = JSON.stringify(projectInfo, null, 2);
   if (Boolean(jsonOnly)) {
-    // Output pure JSON for machine reading
-    console.log(JSON.stringify(projectInfo, null, 2));
+    process.stdout.write(`${json}\n`);
     return;
   }
 
-  // Output as JSON for easy parsing by agents
-  console.log('');
-  console.log('===== Modern.js Project Info =====');
-  console.log('');
-  console.log(JSON.stringify(projectInfo, null, 2));
-  console.log('');
-  console.log('===== Entry Details =====');
-  console.log('');
+  const lines = [
+    '',
+    '===== Modern.js Project Info =====',
+    '',
+    json,
+    '',
+    '===== Entry Details =====',
+    '',
+  ];
 
   if (projectInfo.apiOnly) {
-    console.log('This is an API-only project (no page entries).');
-    return;
-  }
-
-  if (projectInfo.entries.length === 0) {
-    console.log('No entries found.');
-    return;
-  }
-
-  for (const entry of projectInfo.entries) {
-    console.log(`Entry: ${entry.entryName}`);
-    console.log(`  - Path: ${entry.entry}`);
-    console.log(`  - Main Entry: ${entry.isMainEntry}`);
-    console.log(`  - Auto Mount: ${entry.isAutoMount}`);
-    console.log(`  - Custom Entry: ${entry.customEntry}`);
-    console.log(`  - Custom Source Entry: ${entry.isCustomSourceEntry}`);
-    console.log(`  - Rendering Mode:`);
-    if (entry.ssg) {
-      console.log(`    - SSG: enabled`);
-    } else if (Boolean(entry.ssr)) {
-      console.log(`    - SSR: ${entry.ssr} mode`);
-    } else {
-      console.log(`    - CSR: enabled (default)`);
+    lines.push('This is an API-only project (no page entries).');
+  } else if (projectInfo.entries.length === 0) {
+    lines.push('No entries found.');
+  } else {
+    for (const entry of projectInfo.entries) {
+      lines.push(
+        `Entry: ${entry.entryName}`,
+        `  - Path: ${entry.entry}`,
+        `  - Main Entry: ${entry.isMainEntry}`,
+        `  - Auto Mount: ${entry.isAutoMount}`,
+        `  - Custom Entry: ${entry.customEntry}`,
+        `  - Custom Source Entry: ${entry.isCustomSourceEntry}`,
+        '  - Rendering Mode:',
+      );
+      if (entry.ssg) {
+        lines.push('    - SSG: enabled');
+      } else if (Boolean(entry.ssr)) {
+        lines.push(`    - SSR: ${entry.ssr} mode`);
+      } else {
+        lines.push('    - CSR: enabled (default)');
+      }
+      lines.push('');
     }
-    console.log('');
   }
+
+  process.stdout.write(`${lines.join('\n')}\n`);
 }

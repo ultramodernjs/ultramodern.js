@@ -239,13 +239,18 @@ describe('nested routes', () => {
         isMainEntry: true,
       });
 
-      const findRouteWithSearchContract = (routes: any[]): any => {
+      if (!Array.isArray(route)) {
+        throw new Error('Expected an array of nested routes');
+      }
+      const findRouteWithSearchContract = (
+        routes: NestedRouteForCli[],
+      ): NestedRouteForCli | undefined => {
         for (const candidate of routes) {
-          if (candidate.validateSearch) {
+          if (Boolean(candidate.validateSearch)) {
             return candidate;
           }
           const child = findRouteWithSearchContract(candidate.children ?? []);
-          if (child) {
+          if (child !== undefined) {
             return child;
           }
         }

@@ -51,7 +51,7 @@ export function getServerRouteTree(options: {
   const { hooks, routeConfig } = options;
   const { routes, globalApp } = routeConfig.finalRouteConfig;
   if (
-    process.env.NODE_ENV === 'development' ||
+    process.env['NODE_ENV'] === 'development' ||
     routes === undefined ||
     routeConfig.mergedConfig.createRoutes !== undefined ||
     hooks.onBeforeCreateRoutes.hasTaps() ||

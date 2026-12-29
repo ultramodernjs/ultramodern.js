@@ -1,5 +1,4 @@
 import { useLang } from '@rspress/core/runtime';
-import React from 'react';
 
 const RsbuildLink = ({ configName }: { configName: string }) => {
   const lang = useLang();

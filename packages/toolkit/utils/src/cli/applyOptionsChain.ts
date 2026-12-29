@@ -29,15 +29,15 @@ export function applyOptionsChain<T extends Record<string, unknown>>(
   utils?: unknown,
   mergeFn = Object.assign,
 ) {
-  if (!options) {
+  if (!Boolean(options)) {
     return defaults;
   }
 
-  if (isPlainObject(options) as any) {
+  if (isPlainObject(options)) {
     return mergeFn(defaults, options);
   } else if (isFunction(options)) {
     const ret = options(defaults, utils);
-    if (ret) {
+    if (Boolean(ret)) {
       if (!isPlainObject(ret)) {
         logger.warn(
           `${options.name}: Function should mutate the config and return nothing, Or return a cloned or merged version of config object.`,

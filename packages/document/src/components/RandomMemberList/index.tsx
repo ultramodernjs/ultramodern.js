@@ -100,10 +100,10 @@ export const RandomMemberList = () => {
 
   return (
     <NoSSR>
-      <div className={style.wrapper}>
+      <div className={style['wrapper']}>
         {randomList.map(item => (
           <a
-            className={style.link}
+            className={style['link']}
             href={`https://github.com/${item.id}`}
             target="_blank"
             rel="nofollow"
@@ -112,8 +112,8 @@ export const RandomMemberList = () => {
               border: 'none',
             }}
           >
-            <img className={style.avatar} src={item.avatar} />
-            <span className={style.name}>{item.name || item.id}</span>
+            <img className={style['avatar']} src={item.avatar} />
+            <span className={style['name']}>{item.name || item.id}</span>
           </a>
         ))}
       </div>

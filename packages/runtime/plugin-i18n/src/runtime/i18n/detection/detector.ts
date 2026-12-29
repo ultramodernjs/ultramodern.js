@@ -16,7 +16,7 @@ import { detectLanguage, useI18nextLanguageDetector } from './middleware';
 
 import type {
   BaseLanguageDetectionOptions,
-  LanguageDetectionSsrContext,
+  LanguageDetectionOptions,
 } from './types';
 
 /**
@@ -88,9 +88,8 @@ const initializeI18nForDetector = async (
  */
 export const detectLanguageFromI18nextDetector = async (
   i18nInstance: I18nRuntimeInstance,
-  options: BaseLanguageDetectionOptions & {
-    ssrContext?: LanguageDetectionSsrContext;
-  },
+  options: BaseLanguageDetectionOptions &
+    Pick<LanguageDetectionOptions, 'ssrContext'>,
 ): Promise<string | undefined> => {
   if (!options.i18nextDetector) {
     return undefined;

@@ -36,7 +36,7 @@ function buildRouter(options: {
   // sitting at "/" while linking to "/settings" - actually mounts it.
   const rootRoute = createRootRoute({
     component: () => {
-      const Component = options.useNavLink ? NavLink : Link;
+      const Component = options.useNavLink === true ? NavLink : Link;
       return (
         <Component to="/settings" {...(options.linkProps ?? {})}>
           {options.children ?? 'Settings'}
@@ -69,7 +69,7 @@ async function renderLink(options: Parameters<typeof buildRouter>[0]) {
 
   const anchor = await waitFor(() => {
     const found = utils.container.querySelector('a[href="/settings"]');
-    if (!found) {
+    if (found === null) {
       throw new Error('anchor not rendered yet');
     }
     return found as HTMLAnchorElement;

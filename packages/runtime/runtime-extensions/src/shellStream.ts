@@ -29,7 +29,7 @@ export const createConservingWebShellStream = (
       const decoded = decoder.decode(chunk, { stream: true });
       observeMarker(decoded);
       const output = headProcessor.push(decoded);
-      if (output) {
+      if (output !== '') {
         controller.enqueue(encoder.encode(output));
       }
     },
@@ -43,7 +43,7 @@ export const createConservingWebShellStream = (
         throw error;
       }
       const output = headProcessor.finish(decoded);
-      if (output) {
+      if (output !== '') {
         controller.enqueue(encoder.encode(output));
       }
     },

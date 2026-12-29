@@ -43,13 +43,17 @@ describe('i18n runtime utils', () => {
         {},
       );
       const resources = await new Promise<unknown>((resolve, reject) => {
-        backend.read('cs', 'common', (error: Error | null, data: unknown) => {
-          if (error) {
-            reject(error);
-          } else {
-            resolve(data);
-          }
-        });
+        backend['read'](
+          'cs',
+          'common',
+          (error: Error | null, data: unknown) => {
+            if (Boolean(error)) {
+              reject(error);
+            } else {
+              resolve(data);
+            }
+          },
+        );
       });
 
       expect(resources).toEqual({ title: 'Ahoj' });

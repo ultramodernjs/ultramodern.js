@@ -7,11 +7,16 @@ export const getEntryOptions = <T>(
   optionsByEntries?: Record<string, T>,
   packageName?: string,
 ) => {
-  if (optionsByEntries) {
+  if (optionsByEntries != null) {
     let optionsByEntry = getOptionsByEntryName(name, optionsByEntries);
 
     // compatible with main entry using packageName as the key
-    if (optionsByEntry === undefined && isMainEntry && packageName) {
+    if (
+      optionsByEntry === undefined &&
+      isMainEntry &&
+      packageName != null &&
+      packageName !== ''
+    ) {
       optionsByEntry = getOptionsByEntryName(packageName, optionsByEntries);
     }
 

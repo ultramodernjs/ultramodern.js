@@ -13,10 +13,10 @@ const ContentCard: React.FC<ContentCardProps> = ({ title, desc, href }) => (
     href={withBase(href)}
     target="_blank"
     style={{ textDecoration: 'none' }}
-    className={styles.card}
+    className={styles['card']}
   >
-    <span className={styles.title}>{title}</span>
-    <span className={styles.desc}>{desc}</span>
+    <span className={styles['title']}>{title}</span>
+    <span className={styles['desc']}>{desc}</span>
   </a>
 );
 

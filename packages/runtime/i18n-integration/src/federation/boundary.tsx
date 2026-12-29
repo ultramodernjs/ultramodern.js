@@ -23,7 +23,7 @@ export const FederatedI18nBoundary: FC<FederatedI18nBoundaryProps> = ({
 }) => {
   const parent = useContext(ModernI18nContext);
   const I18nextProvider = useContext(ReactI18nextProviderContext);
-  if (!parent) {
+  if (parent == null) {
     throw new Error(
       'FederatedI18nBoundary must be used within ModernI18nProvider',
     );
@@ -43,7 +43,7 @@ export const FederatedI18nBoundary: FC<FederatedI18nBoundaryProps> = ({
       resources,
       supportedLngs: languages,
     });
-    if (!clone) {
+    if (clone == null) {
       throw new Error(
         'FederatedI18nBoundary requires an i18n instance with cloneInstance support',
       );
@@ -75,9 +75,9 @@ export const FederatedI18nBoundary: FC<FederatedI18nBoundaryProps> = ({
       );
     }
     if (
-      !resourceStore?.addResourceBundle ||
-      !clone.removeResourceBundle ||
-      !resourceStore.data
+      resourceStore?.addResourceBundle == null ||
+      clone.removeResourceBundle == null ||
+      resourceStore.data == null
     ) {
       throw new Error(
         'FederatedI18nBoundary requires an isolated mutable i18n resource store',
@@ -121,7 +121,7 @@ export const FederatedI18nBoundary: FC<FederatedI18nBoundaryProps> = ({
   const scopedContent = (
     <ModernI18nProvider value={value}>{children}</ModernI18nProvider>
   );
-  return I18nextProvider ? (
+  return I18nextProvider !== null ? (
     <I18nextProvider i18n={scopedInstance}>{scopedContent}</I18nextProvider>
   ) : (
     scopedContent

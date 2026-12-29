@@ -16,7 +16,11 @@ const bootServerPlugin = (options: Parameters<typeof i18nServerPlugin>[0]) => {
   const routes = [{ entryName: 'main', entryPath: '', urlPath: '/' }];
   let prepare: (() => void) | undefined;
 
-  i18nServerPlugin(options).setup({
+  const plugin = i18nServerPlugin(options);
+  if (plugin.setup === undefined) {
+    throw new Error('Missing i18n server plugin setup');
+  }
+  plugin.setup({
     getServerConfig: () => ({}),
     getServerContext: () => ({ middlewares, routes }),
     onPrepare: (fn: () => void) => {

@@ -128,7 +128,7 @@ const isConventionServerTsconfig = (
         const parent =
           typeof spec === 'string' &&
           resolveTsConfigExtends(spec, path.dirname(real));
-        if (parent) {
+        if (typeof parent === 'string' && parent !== '') {
           visit(parent);
         }
       }
@@ -161,7 +161,7 @@ const resolveServerTsconfigPath = (
   appDirectory: string,
   configuredPath?: string,
 ): { path: string; source: ServerTsconfigSource } => {
-  if (configuredPath) {
+  if (configuredPath != null && configuredPath !== '') {
     return {
       path: path.isAbsolute(configuredPath)
         ? configuredPath
@@ -235,7 +235,7 @@ export const resolveServerTsconfigInfo = (
   let declaringFile: string | undefined;
   try {
     const { files, compilerOptions } = readTsConfigWithExtends(resolved.path);
-    module = compilerOptions.module;
+    module = compilerOptions['module'];
     // `files` lists parents first, so the last one setting `module` wins.
     declaringFile = [...files]
       .reverse()
@@ -246,7 +246,8 @@ export const resolveServerTsconfigInfo = (
 
   if (
     !isEsmModuleKind(module) ||
-    !declaringFile ||
+    declaringFile === undefined ||
+    declaringFile === '' ||
     !isFrameworkPreset(declaringFile, options.metaName)
   ) {
     return resolved;

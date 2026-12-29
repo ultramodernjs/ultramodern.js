@@ -13,9 +13,10 @@ export const convertToHonoLanguageDetectorOptions = (
   detectionOptions?: LanguageDetectorOptions,
 ) => {
   // Merge user detection options with defaults
-  const mergedDetection = detectionOptions
-    ? mergeDetectionOptions(detectionOptions)
-    : DEFAULT_I18NEXT_DETECTION_OPTIONS;
+  const mergedDetection =
+    detectionOptions != null
+      ? mergeDetectionOptions(detectionOptions)
+      : DEFAULT_I18NEXT_DETECTION_OPTIONS;
 
   // Get detection order, excluding 'path' and browser-only detectors
   const order = (mergedDetection.order || []).filter(
@@ -39,21 +40,31 @@ export const convertToHonoLanguageDetectorOptions = (
         ? false
         : (['cookie'] as ['cookie']);
 
-  const cookieMinutes = (mergedDetection as Record<string, unknown>)
-    .cookieMinutes;
+  const cookieMinutes =
+    'cookieMinutes' in mergedDetection
+      ? mergedDetection.cookieMinutes
+      : undefined;
   const cookieMaxAge =
     typeof cookieMinutes === 'number' && Number.isFinite(cookieMinutes)
       ? Math.max(0, Math.floor(cookieMinutes * 60))
       : DEFAULT_I18NEXT_DETECTION_OPTIONS.cookieMinutes * 60;
 
-  const cookieDomain = (mergedDetection as Record<string, unknown>)
-    .cookieDomain;
-  const cookieSecure = (mergedDetection as Record<string, unknown>)
-    .cookieSecure;
-  const cookieHttpOnly = (mergedDetection as Record<string, unknown>)
-    .cookieHttpOnly;
-  const cookieSameSite = (mergedDetection as Record<string, unknown>)
-    .cookieSameSite;
+  const cookieDomain =
+    'cookieDomain' in mergedDetection
+      ? mergedDetection.cookieDomain
+      : undefined;
+  const cookieSecure =
+    'cookieSecure' in mergedDetection
+      ? mergedDetection.cookieSecure
+      : undefined;
+  const cookieHttpOnly =
+    'cookieHttpOnly' in mergedDetection
+      ? mergedDetection.cookieHttpOnly
+      : undefined;
+  const cookieSameSite =
+    'cookieSameSite' in mergedDetection
+      ? mergedDetection.cookieSameSite
+      : undefined;
 
   const normalizedCookieDomain =
     typeof cookieDomain === 'string' ? cookieDomain : undefined;
@@ -70,7 +81,9 @@ export const convertToHonoLanguageDetectorOptions = (
           : ('Strict' as const),
     secure: typeof cookieSecure === 'boolean' ? cookieSecure : false,
     httpOnly: typeof cookieHttpOnly === 'boolean' ? cookieHttpOnly : false,
-    ...(normalizedCookieDomain ? { domain: normalizedCookieDomain } : {}),
+    ...(normalizedCookieDomain !== undefined && normalizedCookieDomain !== ''
+      ? { domain: normalizedCookieDomain }
+      : {}),
   };
 
   return {

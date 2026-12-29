@@ -17,7 +17,7 @@ export const ultramodernI18nIntegrationPlugin = (): CliPlugin<AppTools> => ({
       entrypoint,
       plugins: plugins.map(plugin => {
         const path = runtimePaths.get(plugin.path);
-        return path ? { ...plugin, path } : plugin;
+        return path !== undefined && path !== '' ? { ...plugin, path } : plugin;
       }),
     }));
 

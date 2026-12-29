@@ -216,7 +216,11 @@ describe('createLoaderRedirectResponse', () => {
 });
 
 describe('finalizeRenderResponse', () => {
-  it.each([
+  it.each<{
+    label: string;
+    proxy: ResponseProxy;
+    context: RedirectContext;
+  }>([
     {
       label: '204 null-body status',
       proxy: { status: 204, headers: {} },
@@ -306,7 +310,11 @@ describe('finalizeRenderResponse', () => {
     },
   );
 
-  it.each([
+  it.each<{
+    label: string;
+    proxy: ResponseProxy;
+    cancellationRejects: boolean;
+  }>([
     {
       label: 'invalid response header',
       proxy: { status: -1, headers: { 'bad header': 'value' } },

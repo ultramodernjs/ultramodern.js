@@ -9,6 +9,7 @@ import React from 'react';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 
+/** @param {unknown} value */
 function checkExportTargets(value) {
   if (typeof value === 'string') {
     assert.ok(
@@ -17,6 +18,7 @@ function checkExportTargets(value) {
     );
     return;
   }
+  assert.ok(value !== null && typeof value === 'object');
   for (const target of Object.values(value)) checkExportTargets(target);
 }
 
@@ -27,6 +29,7 @@ test('preserves every public JavaScript, conditional and declaration entry', () 
 test('built router CSS entry renders stylesheets without a Flight manifest', async () => {
   const { CSSLinks } = await import('@modern-js/render/css-links');
   const { renderToStaticMarkup } = await import('react-dom/server');
+  /** @param {string[]} cssFiles */
   const render = cssFiles =>
     renderToStaticMarkup(React.createElement(CSSLinks, { cssFiles }));
 

@@ -17,20 +17,6 @@ rstest.mock('@tanstack/react-router', () => ({
   useRouter: () => currentRouter,
 }));
 
-function createDeferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return {
-    promise,
-    resolve,
-    reject,
-  };
-}
-
 function createRouter(handler: {
   action?: RouteHandler;
   loader?: RouteHandler;
@@ -58,8 +44,8 @@ function createRouter(handler: {
         },
       },
     ],
-    navigate: rstest.fn(async () => undefined),
-    invalidate: rstest.fn(handler.invalidate || (async () => undefined)),
+    navigate: rstest.fn(() => Promise.resolve()),
+    invalidate: rstest.fn(handler.invalidate || (() => Promise.resolve())),
   };
 }
 
@@ -112,10 +98,10 @@ describe('tanstack data mutation fetcher', () => {
   ])(
     'tracks submitting/loading phases with the $name',
     async ({ amount, count, method }) => {
-      const actionResult = createDeferred<Response>();
-      const invalidateResult = createDeferred<void>();
+      const actionResult = Promise.withResolvers<Response>();
+      const invalidateResult = Promise.withResolvers<void>();
       const action = rstest.fn(async () => actionResult.promise);
-      const loader = rstest.fn(async () => ({ count: 0 }));
+      const loader = rstest.fn(() => Promise.resolve({ count: 0 }));
 
       currentRouter = createRouter({
         action,
@@ -321,7 +307,7 @@ describe('tanstack data mutation fetcher', () => {
   });
 
   test('surfaces non-2xx action responses as fetcher errors', async () => {
-    const actionResult = createDeferred<Response>();
+    const actionResult = Promise.withResolvers<Response>();
     currentRouter = createRouter({
       action: async () => actionResult.promise,
     });
@@ -366,7 +352,7 @@ describe('tanstack data mutation fetcher', () => {
   });
 
   test('uses loading state for loader fetches', async () => {
-    const loaderResult = createDeferred<{ count: number }>();
+    const loaderResult = Promise.withResolvers<{ count: number }>();
 
     currentRouter = createRouter({
       loader: async () => loaderResult.promise,
@@ -422,12 +408,12 @@ describe('tanstack data mutation fetcher', () => {
 
   test('keeps non-idle state while overlapping mutation submits are still active', async () => {
     const actionResults = [
-      createDeferred<Response>(),
-      createDeferred<Response>(),
+      Promise.withResolvers<Response>(),
+      Promise.withResolvers<Response>(),
     ] as const;
     const invalidateResults = [
-      createDeferred<void>(),
-      createDeferred<void>(),
+      Promise.withResolvers<void>(),
+      Promise.withResolvers<void>(),
     ] as const;
     let actionCallIndex = 0;
     let invalidateCallIndex = 0;

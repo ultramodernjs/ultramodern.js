@@ -29,7 +29,7 @@ export interface InternalRouterRuntimeState {
   framework: RouterFramework;
   basename?: string;
   instance?: unknown;
-  navigation?: RouterNavigationCapability;
+  navigation?: RouterNavigationCapability | undefined;
   cleanup?: () => void | Promise<void>;
 }
 

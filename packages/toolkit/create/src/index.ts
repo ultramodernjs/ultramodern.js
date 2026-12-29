@@ -32,38 +32,41 @@ function showVersion() {
   const createPackageJson = path.resolve(__dirname, '..', 'package.json');
   const createPackage = JSON.parse(fs.readFileSync(createPackageJson, 'utf-8'));
   const version = createPackage.version || 'unknown';
-  console.log(i18n.t(localeKeys.version.message, { version }));
-  process.exit(0);
+  const message = i18n.t(localeKeys.version.message, { version });
+  process.stdout.write(`${message}\n`);
+  process.exitCode = 0;
 }
 
 function showHelp() {
-  console.log(i18n.t(localeKeys.help.title));
-  console.log(i18n.t(localeKeys.help.description));
-  console.log('');
-  console.log(i18n.t(localeKeys.help.usage));
-  console.log(i18n.t(localeKeys.help.usageExample));
-  console.log('');
-  console.log(i18n.t(localeKeys.help.options));
-  console.log(i18n.t(localeKeys.help.optionHelp));
-  console.log(i18n.t(localeKeys.help.optionVersion));
-  console.log(i18n.t(localeKeys.help.optionLang));
-  console.log(i18n.t(localeKeys.help.optionSub));
-  console.log(i18n.t(localeKeys.help.optionNoAgentsMd));
-  console.log(i18n.t(localeKeys.help.optionAgentsMdOnly));
-  console.log(i18n.t(localeKeys.help.optionTemplate));
-  console.log(
+  const { help } = localeKeys;
+  const text = [
+    i18n.t(help.title),
+    i18n.t(help.description),
+    '',
+    i18n.t(help.usage),
+    i18n.t(help.usageExample),
+    '',
+    i18n.t(help.options),
+    i18n.t(help.optionHelp),
+    i18n.t(help.optionVersion),
+    i18n.t(help.optionLang),
+    i18n.t(help.optionSub),
+    i18n.t(help.optionNoAgentsMd),
+    i18n.t(help.optionAgentsMdOnly),
+    i18n.t(help.optionTemplate),
     '  --mf                 Enable Module Federation for --template mcp-apps',
-  );
-  console.log('');
-  console.log(i18n.t(localeKeys.help.examples));
-  console.log(i18n.t(localeKeys.help.example1));
-  console.log(i18n.t(localeKeys.help.example2));
-  console.log(i18n.t(localeKeys.help.example3));
-  console.log(i18n.t(localeKeys.help.example4));
-  console.log('');
-  console.log(i18n.t(localeKeys.help.moreInfo));
-  console.log('');
-  process.exit(0);
+    '',
+    i18n.t(help.examples),
+    i18n.t(help.example1),
+    i18n.t(help.example2),
+    i18n.t(help.example3),
+    i18n.t(help.example4),
+    '',
+    i18n.t(help.moreInfo),
+    '',
+  ].join('\n');
+  process.stdout.write(`${text}\n`);
+  process.exitCode = 0;
 }
 
 function promptInput(question: string): Promise<string> {

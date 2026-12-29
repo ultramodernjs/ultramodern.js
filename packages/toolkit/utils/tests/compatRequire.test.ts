@@ -37,7 +37,7 @@ describe('compat require', () => {
     const directory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'modern-RUNNER~1 % # č-'),
     );
-    const previousFormat = process.env.MODERN_LIB_FORMAT;
+    const previousFormat = process.env['MODERN_LIB_FORMAT'];
     try {
       const packageDirectory = path.join(directory, 'node_modules/example');
       fs.mkdirSync(packageDirectory, { recursive: true });
@@ -47,7 +47,7 @@ describe('compat require', () => {
       );
       const modulePath = path.join(packageDirectory, 'index.mjs');
       fs.writeFileSync(modulePath, 'export default "resolved";');
-      process.env.MODERN_LIB_FORMAT = 'esm';
+      process.env['MODERN_LIB_FORMAT'] = 'esm';
 
       const resolved = tryResolve('example', directory);
       expect(resolved).toBe(fs.realpathSync(modulePath));
@@ -56,9 +56,9 @@ describe('compat require', () => {
       );
     } finally {
       if (previousFormat === undefined) {
-        delete process.env.MODERN_LIB_FORMAT;
+        delete process.env['MODERN_LIB_FORMAT'];
       } else {
-        process.env.MODERN_LIB_FORMAT = previousFormat;
+        process.env['MODERN_LIB_FORMAT'] = previousFormat;
       }
       fs.rmSync(directory, { recursive: true, force: true });
     }
@@ -80,7 +80,7 @@ describe('compat require', () => {
 
     cleanRequireCache([requirePath]);
 
-    const shouldClean = process.env.MODERN_LIB_FORMAT !== 'esm';
+    const shouldClean = process.env['MODERN_LIB_FORMAT'] !== 'esm';
     expect(Boolean(require.cache[requirePath])).toBe(!shouldClean);
 
     delete require.cache[requirePath];
@@ -100,11 +100,11 @@ function watchEvent(watcher: FSWatcher, event: 'ready' | 'change') {
       watcher.off('error', fail);
     };
     cancel = cleanup;
-    const done = (filename?: string) => {
+    const done = (filename?: string, _stats?: fs.Stats) => {
       cleanup();
       resolve(filename);
     };
-    const fail = (error: Error) => {
+    const fail = (error: unknown) => {
       cleanup();
       reject(error);
     };
@@ -160,7 +160,7 @@ async function writeFromNode(
       writerError = error;
     });
     writer.once('close', (code, signal) => {
-      if (writerError) reject(writerError);
+      if (writerError !== undefined) reject(writerError);
       else if (code === 0) resolve();
       else reject(new Error(`Writer failed (${signal ?? code})`));
     });
@@ -186,7 +186,7 @@ describe('lazy compiled watcher imports', () => {
     expect(owningRequire.cache[compiledFilename]).toBeUndefined();
     const directory = fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         'modern-lazy-source-watcher-',
       ),
     );
@@ -240,7 +240,7 @@ describe('lazy compiled watcher imports', () => {
     async format => {
       const directory = fs.mkdtempSync(
         path.join(
-          process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+          process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
           'modern-lazy-public-watcher-',
         ),
       );
@@ -301,7 +301,7 @@ const writeFromNode = async (filename, changed) => {
     let writerError;
     writer.once('error', error => { writerError = error; });
     writer.once('close', (code, signal) => {
-      if (writerError) reject(writerError);
+      if (writerError !== undefined) reject(writerError);
       else if (code === 0) resolve();
       else reject(new Error('Writer failed (' + (signal ?? code) + ')'));
     });

@@ -58,10 +58,11 @@ describe('ultramodern boundary debugger browser overlay', () => {
     });
     Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
       configurable: true,
-      value() {
+      value(this: HTMLElement) {
         const testId = this.getAttribute('data-testid');
         return (
-          (testId ? rects.get(testId) : undefined) ?? new DOMRect(0, 0, 0, 0)
+          (testId !== null && testId !== '' ? rects.get(testId) : undefined) ??
+          new DOMRect(0, 0, 0, 0)
         );
       },
     });
@@ -260,8 +261,8 @@ describe('ultramodern boundary debugger browser overlay', () => {
     render(<App />);
 
     const boundary = document.createElement('section');
-    boundary.dataset.modernBoundaryId = 'verticalCheckout';
-    boundary.dataset.modernMfExpose = './LateCheckout';
+    boundary.dataset['modernBoundaryId'] = 'verticalCheckout';
+    boundary.dataset['modernMfExpose'] = './LateCheckout';
     boundary.setAttribute('data-testid', 'late-checkout');
     rects.set('late-checkout', new DOMRect(24, 48, 160, 40));
 

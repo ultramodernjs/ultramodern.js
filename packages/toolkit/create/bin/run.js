@@ -17,8 +17,9 @@ let env = 'production';
 if (fs.existsSync(project)) {
   env = 'development';
 }
-if (process.env.CODESMITH_ENV) {
-  env = process.env.CODESMITH_ENV;
+const override = process.env['CODESMITH_ENV'];
+if (override !== undefined && override !== '') {
+  env = override;
 }
 
 const entry = path.join(

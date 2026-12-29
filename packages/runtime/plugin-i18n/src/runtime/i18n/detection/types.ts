@@ -15,7 +15,7 @@ export interface BaseLanguageDetectionOptions {
 
 export interface LanguageDetectionOptions extends BaseLanguageDetectionOptions {
   pathname: string;
-  ssrContext?: LanguageDetectionSsrContext;
+  ssrContext?: LanguageDetectionSsrContext | undefined;
 }
 
 export interface LanguageDetectionResult {

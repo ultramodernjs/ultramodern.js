@@ -4,7 +4,10 @@ import path from 'node:path';
 // Writes the AGENTS.md / CLAUDE.md pair that points AI coding agents at the
 // version-matched bundled docs.
 
-type FileOutcome = 'created' | 'updated' | 'added' | 'linked' | 'unchanged';
+type AgentFilesResult = {
+  agents: 'created' | 'updated' | 'added' | 'unchanged';
+  claude: 'created' | 'linked' | 'unchanged';
+};
 
 const CLAUDE_IMPORT = '@AGENTS.md';
 
@@ -20,7 +23,7 @@ function applyAgentsMd(
   targetDir: string,
   block: string,
   markerName: string,
-): FileOutcome {
+): AgentFilesResult['agents'] {
   const { begin, end } = markers(markerName);
   const file = path.join(targetDir, 'AGENTS.md');
 
@@ -53,7 +56,7 @@ function applyAgentsMd(
 
 // Claude Code reads CLAUDE.md, not AGENTS.md, so the import is what makes both
 // tools share a single set of instructions.
-function applyClaudeMd(targetDir: string): FileOutcome {
+function applyClaudeMd(targetDir: string): AgentFilesResult['claude'] {
   const file = path.join(targetDir, 'CLAUDE.md');
 
   if (!fs.existsSync(file)) {
@@ -78,7 +81,7 @@ export function applyAgentFiles(options: {
   targetDir: string;
   block: string;
   markerName: string;
-}): { agents: FileOutcome; claude: FileOutcome } {
+}): AgentFilesResult {
   const { targetDir, block, markerName } = options;
   if (!fs.existsSync(targetDir)) {
     throw new Error(`target directory does not exist: ${targetDir}`);

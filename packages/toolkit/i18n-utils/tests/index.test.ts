@@ -104,10 +104,10 @@ describe('i18n test', () => {
 
       language = getLocaleLanguage();
     } finally {
-      if (processDescriptor) {
+      if (processDescriptor !== undefined) {
         Object.defineProperty(globalThis, 'process', processDescriptor);
       }
-      if (dateTimeFormatDescriptor) {
+      if (dateTimeFormatDescriptor !== undefined) {
         Object.defineProperty(Intl, 'DateTimeFormat', dateTimeFormatDescriptor);
       }
     }

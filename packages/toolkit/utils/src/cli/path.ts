@@ -25,9 +25,7 @@ export const normalizeToPosixPath = (p: string | undefined) =>
 export const getServerCombinedModuleFile = (
   internalDirectory: string,
   entryName: string,
-) => {
-  return path.join(internalDirectory, entryName, 'server-loader-combined.js');
-};
+) => path.join(internalDirectory, entryName, 'server-loader-combined.js');
 
 export const getTemplatePath = (prefix?: string) => {
   const tmpRoot = fs.realpathSync(os.tmpdir());

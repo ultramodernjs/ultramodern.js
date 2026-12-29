@@ -8,7 +8,9 @@ beforeEach(() => {
 });
 test('ordinary HTML root callback wraps the real React render', async () => {
   const root = <p>body</p>;
-  const wrapHtmlRoot = rstest.fn(value => <section>{value}</section>);
+  const wrapHtmlRoot = rstest.fn((value: React.ReactNode) => (
+    <section>{value}</section>
+  ));
   const stream = await renderSSRStream(root, {
     request: new Request('http://localhost/'),
     rscRoot: root,
@@ -21,7 +23,9 @@ test('ordinary HTML root callback wraps the real React render', async () => {
 test('RSC keeps the original Flight input and wraps only the real HTML render', async () => {
   const root = <p>body</p>;
   const flightRoot = <p>flight</p>;
-  const wrapHtmlRoot = rstest.fn(value => <section>{value}</section>);
+  const wrapHtmlRoot = rstest.fn((value: React.ReactNode) => (
+    <section>{value}</section>
+  ));
   const stream = await renderSSRStream(root, {
     request: new Request('http://localhost/'),
     rscRoot: flightRoot,

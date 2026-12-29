@@ -7,13 +7,14 @@ import { createStrictEffectApiBoundariesRule } from '../src/oxlint-plugin/rules/
 
 const messages = (filename: string, source: string): string[] => {
   const output: string[] = [];
-  createStrictEffectApiBoundariesRule()
-    .create({
-      filename,
-      getSourceCode: () => ({ text: source }),
-      report: descriptor => output.push(descriptor.message),
-    })
-    .Program({ type: 'Program' });
+  const visitors = createStrictEffectApiBoundariesRule().create({
+    filename,
+    getSourceCode: () => ({ text: source }),
+    report: descriptor => output.push(descriptor.message),
+  });
+  const program = visitors['Program'];
+  if (program === undefined) throw new Error('Missing Program visitor');
+  program({ type: 'Program' });
   return output;
 };
 

@@ -1,8 +1,11 @@
 type ApiPrefixInput = string | string[] | undefined;
 
+const hasPrefix = (prefix: string | null | undefined): prefix is string =>
+  Boolean(prefix);
+
 const normalizeApiPrefix = (prefix: string): string | null => {
   const trimmedPrefix = prefix.trim();
-  if (!trimmedPrefix) {
+  if (trimmedPrefix === '') {
     return null;
   }
 
@@ -25,25 +28,25 @@ export const collectApiPrefixes = (
   const prefixes = new Set<string>();
 
   for (const route of routes) {
-    if (!route.isApi || !route.urlPath) {
+    if (!Boolean(route.isApi) || !hasPrefix(route.urlPath)) {
       continue;
     }
 
     const normalizedPrefix = normalizeApiPrefix(route.urlPath);
-    if (normalizedPrefix) {
+    if (hasPrefix(normalizedPrefix)) {
       prefixes.add(normalizedPrefix);
     }
   }
 
   const bffPrefixes = Array.isArray(bffPrefix)
     ? bffPrefix
-    : bffPrefix
+    : hasPrefix(bffPrefix)
       ? [bffPrefix]
       : [];
 
   for (const prefix of bffPrefixes) {
     const normalizedPrefix = normalizeApiPrefix(prefix);
-    if (normalizedPrefix) {
+    if (hasPrefix(normalizedPrefix)) {
       prefixes.add(normalizedPrefix);
     }
   }

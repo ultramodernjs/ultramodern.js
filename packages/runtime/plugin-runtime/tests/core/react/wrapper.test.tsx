@@ -187,10 +187,8 @@ describe('wrapRuntimeContextProvider', () => {
         return <p>{`${String(requestId)}:${String(label)}`}</p>;
       };
       const createRequest = (requestId: string) => {
-        let release = () => {};
-        const ready = new Promise<void>(resolve => {
-          release = resolve;
-        });
+        const { promise: ready, resolve: release } =
+          Promise.withResolvers<void>();
         const context = Object.assign(getInitialContext(false), { requestId });
         return { context, ready, release };
       };

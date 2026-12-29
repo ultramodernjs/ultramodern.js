@@ -1,4 +1,26 @@
 import { createNativeI18n } from '../src/native';
+import {
+  readI18nSsrHandoff,
+  serializeI18nSsrHandoff,
+} from '../src/ssrLanguageHandoff';
+
+describe('SSR language handoff', () => {
+  it('round-trips through a document-like reader', () => {
+    const doc = document.implementation.createHTMLDocument();
+    doc.body.innerHTML = serializeI18nSsrHandoff(
+      { language: 'en' },
+      { id: 'custom' },
+    );
+    expect(readI18nSsrHandoff({ id: 'custom', doc })).toEqual({
+      language: 'en',
+    });
+  });
+
+  it('a missing element reads as undefined, not a throw', () => {
+    const doc = document.implementation.createHTMLDocument();
+    expect(readI18nSsrHandoff({ doc })).toBeUndefined();
+  });
+});
 
 type BeforeLoad = (event: {
   toLocation: { publicHref: string; maskedLocation?: { publicHref: string } };
@@ -96,7 +118,9 @@ describe('native router language synchronization', () => {
       },
       {},
     ).persist!(instance as never);
-    const [event, persist] = instance.on.mock.calls[0];
+    const [subscription] = instance.on.mock.calls;
+    if (subscription === undefined) throw new Error('Expected a subscription');
+    const [event, persist] = subscription;
     expect(event).toBe('languageChanged');
     persist('cs');
     expect(document.documentElement.lang).toBe('cs');

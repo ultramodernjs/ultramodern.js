@@ -7,8 +7,8 @@ interface ITitleProps {
 }
 
 const SecondaryTitle: React.FC<ITitleProps> = ({ children }) => (
-  <div className={styles.titleWrap}>
-    <h2 className={styles.title}>{children}</h2>
+  <div className={styles['titleWrap']}>
+    <h2 className={styles['title']}>{children}</h2>
   </div>
 );
 

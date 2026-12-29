@@ -15,14 +15,14 @@ export function resolveLocalisedLoaderRouteId(
   const visit = (nodes: RouteNode[]): string | undefined => {
     for (const route of nodes) {
       if (
-        route.id &&
+        Boolean(route.id) &&
         matched.has(route.id) &&
         route.modernLocalisedRoute?.id === requestedId
       ) {
         return route.id;
       }
       const child = route.children && visit(route.children);
-      if (child) return child;
+      if (child !== undefined && child !== '') return child;
     }
     return undefined;
   };

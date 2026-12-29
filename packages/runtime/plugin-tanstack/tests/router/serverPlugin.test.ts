@@ -526,10 +526,7 @@ describe('TanStack preparation resource lifetime', () => {
 
 test('incoming abort reaches an active Modern loader and disposes its router', async () => {
   const incoming = new AbortController();
-  let started!: () => void;
-  const loading = new Promise<void>(resolve => {
-    started = resolve;
-  });
+  const { promise: loading, resolve: started } = Promise.withResolvers<void>();
   const { context } = createServerContext('/');
   context.ssrContext.request.raw = new Request('http://localhost/', {
     signal: incoming.signal,
@@ -633,10 +630,8 @@ describe('TanStack provider with the native request handler', () => {
       let state: ReturnType<typeof getRouterRuntimeState>;
       let cleanup: ReturnType<typeof rstest.fn> | undefined;
       let serverCleanup: ReturnType<typeof rstest.spyOn> | undefined;
-      let releaseTail = () => {};
-      const tailReleased = new Promise<void>(resolve => {
-        releaseTail = resolve;
-      });
+      const { promise: tailReleased, resolve: releaseTail } =
+        Promise.withResolvers<void>();
       const encoder = new TextEncoder();
       const { createRequestHandler } = await import(
         '../../../plugin-runtime/src/core/server/requestHandler'
@@ -746,10 +741,7 @@ describe('TanStack provider with the native request handler', () => {
 
 describe('native TanStack response serialization', () => {
   async function prepare() {
-    let release!: (value: string) => void;
-    const late = new Promise<string>(resolve => {
-      release = resolve;
-    });
+    const { promise: late, resolve: release } = Promise.withResolvers<string>();
     const beforeRender = collectBeforeRender(() => [
       {
         id: 'root',

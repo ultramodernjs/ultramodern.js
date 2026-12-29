@@ -6,6 +6,7 @@ import {
   setGlobalInternalRuntimeContext,
   type TInternalRuntimeContext,
 } from '../../../src/core/context';
+import { getMonitors } from '../../../src/core/context/monitors';
 import { SSRErrors } from '../../../src/core/server/tracer';
 
 (
@@ -43,9 +44,9 @@ const requestOptions = (
   config: { ssr: true } as any,
   params: {},
   reporter: undefined,
-  monitors: undefined,
+  monitors: { ...getMonitors(), push: rstest.fn() },
   locals: {},
-  loaderContext: {},
+  loaderContext: new Map(),
   onTiming: () => {},
   onError,
 });

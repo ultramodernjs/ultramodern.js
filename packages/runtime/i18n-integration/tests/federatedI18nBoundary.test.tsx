@@ -42,7 +42,7 @@ describe('FederatedI18nBoundary', () => {
     const hostI18n = i18next.createInstance();
     await hostI18n.init({
       defaultNS: 'inventory',
-      initImmediate: false,
+      initAsync: false,
       lng: 'en',
       resources: {
         en: {

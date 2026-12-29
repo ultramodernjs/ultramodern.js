@@ -1,3 +1,1 @@
-export const cutNameByHyphen = (s: string) => {
-  return s.split(/[-_]/)[0];
-};
+export const cutNameByHyphen = (s: string) => s.split(/[-_]/)[0];

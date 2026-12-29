@@ -1,13 +1,10 @@
 import type { Command } from '../../compiled/commander/index.mjs';
 import { logger } from './logger';
 
-export const getFullArgv = () => {
-  return process.env.MODERN_ARGV?.split(' ') || process.argv;
-};
+export const getFullArgv = () =>
+  process.env['MODERN_ARGV']?.split(' ') ?? process.argv;
 
-export const getArgv = () => {
-  return getFullArgv().slice(2);
-};
+export const getArgv = () => getFullArgv().slice(2);
 
 export const getCommand = () => {
   const args = getArgv();
@@ -26,7 +23,7 @@ export const deprecatedCommands = (
   program: Command & { commandsMap?: Map<string, Command> },
 ) => {
   const lintCommand = program.commandsMap?.get('lint');
-  if (!lintCommand) {
+  if (lintCommand === undefined) {
     program
       .command('lint [...files]')
       .allowUnknownOption()
@@ -38,7 +35,7 @@ export const deprecatedCommands = (
       });
   }
   const preCommitCommand = program.commandsMap?.get('pre-commit');
-  if (!preCommitCommand) {
+  if (preCommitCommand === undefined) {
     program
       .command('pre-commit')
       .description('Deprecated')

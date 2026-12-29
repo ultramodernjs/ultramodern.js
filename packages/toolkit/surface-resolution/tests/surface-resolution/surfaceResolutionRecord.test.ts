@@ -6,6 +6,33 @@ import {
   validateResolvedDeliveryUnit,
 } from '../../src/surface-resolution';
 
+function createCartSurface(): ResolvedDeliveryUnit['surfaces'][number] {
+  return {
+    surfaceId: 'cart',
+    kind: 'component',
+    locations: [
+      {
+        platform: 'browser-mf-manifest',
+        manifestUrl: 'https://checkout.example.test/mf-manifest.json',
+      },
+      {
+        platform: 'node-mf-manifest',
+        manifestRef: 'https://checkout.example.test/backend-mf-manifest.json',
+      },
+      {
+        platform: 'http-api',
+        baseUrl: 'https://checkout.example.test',
+        prefix: '/checkout',
+      },
+      {
+        platform: 'cloudflare-service-binding',
+        serviceBinding: 'CHECKOUT',
+        dispatchNamespace: 'super-app',
+      },
+    ],
+  };
+}
+
 function createRecord(
   overrides: Partial<ResolvedDeliveryUnit> = {},
 ): ResolvedDeliveryUnit {
@@ -14,33 +41,7 @@ function createRecord(
     buildMarker: 'checkout-build-1',
     sourceRevision: 'rev-1',
     baselineCohortId: 'cohort-2026-07',
-    surfaces: [
-      {
-        surfaceId: 'cart',
-        kind: 'component',
-        locations: [
-          {
-            platform: 'browser-mf-manifest',
-            manifestUrl: 'https://checkout.example.test/mf-manifest.json',
-          },
-          {
-            platform: 'node-mf-manifest',
-            manifestRef:
-              'https://checkout.example.test/backend-mf-manifest.json',
-          },
-          {
-            platform: 'http-api',
-            baseUrl: 'https://checkout.example.test',
-            prefix: '/checkout',
-          },
-          {
-            platform: 'cloudflare-service-binding',
-            serviceBinding: 'CHECKOUT',
-            dispatchNamespace: 'super-app',
-          },
-        ],
-      },
-    ],
+    surfaces: [createCartSurface()],
     compatibility: {
       status: 'compatible',
       baselineCohortId: 'cohort-2026-07',
@@ -59,8 +60,9 @@ function parseRef(input: string) {
 
 describe('validateResolvedDeliveryUnit', () => {
   it('accepts a complete record with all four location kinds', () => {
-    const record = createRecord();
-    record.surfaces[0].servedMajor = 2;
+    const record = createRecord({
+      surfaces: [{ ...createCartSurface(), servedMajor: 2 }],
+    });
     expect(validateResolvedDeliveryUnit(record)).toEqual({
       ok: true,
       issues: [],
@@ -116,10 +118,7 @@ describe('validateResolvedDeliveryUnit', () => {
   it('rejects duplicate surface ids and duplicate platforms per surface', () => {
     const duplicateSurfaces = validateResolvedDeliveryUnit(
       createRecord({
-        surfaces: [
-          createRecord().surfaces[0],
-          { ...createRecord().surfaces[0] },
-        ],
+        surfaces: [createCartSurface(), createCartSurface()],
       }),
     );
     expect(duplicateSurfaces.issues.map(issue => issue.path)).toEqual([

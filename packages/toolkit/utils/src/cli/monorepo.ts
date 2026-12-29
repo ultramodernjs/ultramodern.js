@@ -72,7 +72,7 @@ export const getMonorepoPackages = (
     });
   }
 
-  if (packages) {
+  if (Boolean(packages)) {
     return packages
       .map(name =>
         // The trailing / ensures only dirs are picked up

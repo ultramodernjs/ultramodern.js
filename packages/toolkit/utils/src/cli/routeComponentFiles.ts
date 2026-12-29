@@ -86,7 +86,7 @@ function resolveRouteComponentFile(
     return undefined;
   }
 
-  if (path.extname(candidate) && fs.existsSync(candidate)) {
+  if (path.extname(candidate) !== '' && fs.existsSync(candidate)) {
     return normalizeModulePath(candidate);
   }
   for (const ext of RESOLVE_EXTENSIONS) {
@@ -120,13 +120,13 @@ export function collectRouteComponentFiles(
       return;
     }
     for (const route of list as RouteLike[]) {
-      if (route._component) {
+      if (route._component != null && route._component !== '') {
         const file = resolveRouteComponentFile(
           route._component,
           srcDirectory,
           srcAlias,
         );
-        if (file) {
+        if (file !== undefined && file !== '') {
           resolvedFiles.add(file);
         } else {
           unresolvedSpecifiers.push(route._component);
