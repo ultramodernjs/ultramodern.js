@@ -266,6 +266,8 @@ To preview just the site with Wrangler, run
 The app's `.output/node`, `.output/cloudflare` and `.output/ghPages`
 directories are independent. Publish only the selected target, never their
 parent. Only `.output/cloudflare/public` is public on Cloudflare.
+For the local workerd proof, keep `.dev.vars` at the app root, not in the
+sealed deployment directory.
 
 For a workspace with APIs, generate the Node federation configuration with
 `pnpm node:backend-federation:generate`, start the built units, then run

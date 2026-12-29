@@ -362,10 +362,10 @@ For branch deployment, follow these steps:
 :::info
 
 1. Running `modern deploy --deploy-target ghPages` will build the production output for GitHub in the `.output/ghPages` directory.
-2. You can refer to the [project](https://github.com/web-infra-dev/modern.js/tree/main/examples/modern-js-deploy-csr)
+2. You can refer to the [project](https://github.com/ultramodernjs/ultramodern.js/tree/main-ultramodern/examples/modern-js-deploy-csr)
    :::
 
-For GitHub Actions deployment, select Settings > Pages > Source > GitHub Actions, and add a workflow file to the project. You can refer to the [example](https://github.com/web-infra-dev/modern.js/tree/main/examples/modern-js-deploy-csr).
+For GitHub Actions deployment, select Settings > Pages > Source > GitHub Actions, and add a workflow file to the project. You can refer to the [example](https://github.com/ultramodernjs/ultramodern.js/tree/main-ultramodern/examples/modern-js-deploy-csr).
 
 ## Using Self-Built Node.js Server
 
@@ -417,7 +417,7 @@ app.use(async (ctx, next) => {
   } else if (ctx.path === '/') {
     ctx.type = 'html';
     ctx.body = fs.createReadStream(
-      path.resolve(__dirname, '.output/node/html/main/index.html'),
+      path.resolve(__dirname, '.output/node/html/index/index.html'),
     );
   }
 });
@@ -458,7 +458,7 @@ http {
         server_name localhost;
 
         location / {
-            # root [projectPath]/.output/node/html/main;
+            # root [projectPath]/.output/node/html/index;
             index index.html;
             try_files $uri $uri/ =404;
         }

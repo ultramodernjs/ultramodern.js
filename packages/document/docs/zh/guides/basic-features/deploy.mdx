@@ -345,11 +345,11 @@ Github Pages 支持两种部署方式，通过分支部署或通过 Github Actio
 :::info
 
 1. 执行 `modern deploy --deploy-target ghPages`，UltraModern.js 会把可用于 GitHub Pages 部署的产物构建到 `.output/ghPages` 目录。
-2. 可以参考仓库内的[示例](https://github.com/web-infra-dev/modern.js/tree/main/examples/modern-js-deploy-csr)。
+2. 可以参考仓库内的[示例](https://github.com/ultramodernjs/ultramodern.js/tree/main-ultramodern/examples/modern-js-deploy-csr)。
 
 :::
 
-如果通过 Github Actions 部署，可以选择 Settings > Pages > Source > GitHub Actions，并在项目中添加 workflow 文件，可参考[示例](https://github.com/web-infra-dev/modern-js-examples/tree/main/examples/modern-js-deploy-csr)。
+如果通过 Github Actions 部署，可以选择 Settings > Pages > Source > GitHub Actions，并在项目中添加 workflow 文件，可参考[示例](https://github.com/ultramodernjs/ultramodern.js/tree/main-ultramodern/examples/modern-js-deploy-csr)。
 
 ## 自建 Node.js 服务器
 
@@ -401,7 +401,7 @@ app.use(async (ctx, next) => {
   } else if (ctx.path === '/') {
     ctx.type = 'html';
     ctx.body = fs.createReadStream(
-      path.resolve(__dirname, '.output/node/html/main/index.html'),
+      path.resolve(__dirname, '.output/node/html/index/index.html'),
     );
   }
 });
@@ -443,7 +443,7 @@ http {
         server_name localhost;
 
         location / {
-            # root [projectPath]/.output/node/html/main;
+            # root [projectPath]/.output/node/html/index;
             index index.html;
             try_files $uri $uri/ =404;
         }

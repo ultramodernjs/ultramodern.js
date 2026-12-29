@@ -10,4 +10,4 @@ Renderers now plug in through a build-side adapter. `@modern-js/renderer-core/ad
 
 `renderer-build.json` now records the adapter's worker support as `worker: { nativeDocuments, rsc }`.
 
-Each native renderer's runtime `./manifest` module exports its `compilerArtifacts`. The production Node server loads that module, which node deploy traces into `.output`, and never the build-only `./plugin`, so a standalone deployment starts without the renderer's compiler sources.
+Each native renderer's runtime `./manifest` module exports its `compilerArtifacts`. The production Node server loads that module, which node deploy traces into `.output/node`, and never the build-only `./plugin`, so a standalone deployment starts without the renderer's compiler sources.
