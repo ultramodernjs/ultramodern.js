@@ -17,6 +17,7 @@ import { documentReferences, stylesheetReferences } from './browser-documents';
 import {
   check,
   createBrowserResolver,
+  isBrowserContainerType,
   isScript,
   publicBase,
 } from './browser-references';
@@ -103,10 +104,7 @@ function federation(
         !name.includes(':') &&
         !path.startsWith('/') &&
         !path.includes(':') &&
-        (type === undefined ||
-          type === 'global' ||
-          type === 'module' ||
-          type === 'var'),
+        (type === undefined || isBrowserContainerType(type)),
       'invalid browser remoteEntry',
     );
     const entry = resolve(
@@ -135,7 +133,7 @@ function federation(
     }
   } else {
     check(
-      name === '' && path === '' && type === 'global',
+      name === '' && path === '' && isBrowserContainerType(type),
       'invalid empty remoteEntry',
     );
   }

@@ -285,6 +285,28 @@ it.each([
           clientExecutionPaths: [web + client],
           clientAssetPaths: [web + client, web + css],
         });
+        // Solid and Octane containers are ES modules, also when nothing is
+        // exposed and the manifest names no container.
+        const federated = (remoteEntry: object) => ({
+          ...consumer,
+          metaData: { ...consumer.metaData, remoteEntry },
+        });
+        const manifestPath = `${layout === 'worker' ? 'server/' : ''}mf-manifest.json`;
+        write(manifestPath, federated({ name: '', path: '', type: 'module' }));
+        expect(yield* Effect.promise(() => resolve(layout))).toMatchObject({
+          producer: false,
+          consumer: true,
+        });
+        for (const remoteEntry of [
+          { name: 'remoteEntry.js', path: '', type: 'module' },
+          { name: '', path: '', type: 'commonjs-module' },
+        ]) {
+          write(manifestPath, federated(remoteEntry));
+          yield* Effect.promise(() =>
+            expect(resolve(layout)).rejects.toThrow(/empty remoteEntry/),
+          );
+        }
+        files.delete(manifestPath);
         for (const invalidManifest of [
           { ...manifest(`/${client}`), schema: 'unknown' },
           manifest(`/${css}`),
