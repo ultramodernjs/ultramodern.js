@@ -48,15 +48,19 @@ test('registry preflight cannot treat a rejected lookup as an absent tag or pack
   }
 });
 
-test('a rejected verifier with a falsey reason still fails the published cohort', () => {
+test('a rejected verifier with a falsey reason still fails the published cohort', t => {
   const version = '1.0.1';
+  const verifyRegistryDistTag = t.mock.fn(() =>
+    assert.fail('unverified member'),
+  );
+  t.after(() => assert.strictEqual(verifyRegistryDistTag.mock.callCount(), 0));
   return assert.rejects(
     validateRegistryCohort(
       { packages: [{ targetName: pkg, version }], release: { version } },
       { tag: 'latest', provenanceExpectation },
       {
         verifyRegistryPackage: () => Promise.reject(null),
-        verifyRegistryDistTag: async () => assert.fail('unverified member'),
+        verifyRegistryDistTag,
       },
     ),
     /Registry cohort validation failed for 1\.0\.1/u,
@@ -86,7 +90,7 @@ test('a version published after 14 minutes is detected within 20 seconds', async
 test('a settled probe ends propagation immediately', async () => {
   const outcome = await pollRegistryPropagation(
     async () => ({ settled: true, value: 'ready' }),
-    { wait: async () => assert.fail('unexpected delay after settlement') },
+    { wait: () => assert.fail('unexpected delay after settlement') },
   );
   assert.equal(outcome.attempts, 1);
   assert.equal(outcome.value, 'ready');
@@ -100,7 +104,7 @@ test('a terminal propagation failure never waits or retries', async () => {
         probes += 1;
         throw new Error('integrity drift');
       },
-      { wait: async () => assert.fail('unexpected retry delay') },
+      { wait: () => assert.fail('unexpected retry delay') },
     ),
     /integrity drift/u,
   );

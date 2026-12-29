@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -172,12 +173,8 @@ async function main() {
     process.on('SIGINT', interrupt);
     process.on('SIGTERM', terminate);
     try {
-      process.exitCode = await new Promise((resolve, reject) => {
-        child.once('error', reject);
-        child.once('exit', (code, signal) =>
-          resolve(code ?? (signal !== null ? 1 : 0)),
-        );
-      });
+      const [code, signal] = await once(child, 'exit');
+      process.exitCode = code ?? (signal !== null ? 1 : 0);
     } finally {
       process.off('SIGINT', interrupt);
       process.off('SIGTERM', terminate);

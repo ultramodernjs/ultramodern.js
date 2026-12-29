@@ -264,7 +264,7 @@ test('unsupported future project shapes fail instead of silently losing coverage
     windowsUnitConfig(
       root,
       { projects: [{ name: 'inline' }] },
-      async () => assert.fail('unexpected config load'),
+      () => assert.fail('unexpected config load'),
       firstLane,
       baseline,
     ),

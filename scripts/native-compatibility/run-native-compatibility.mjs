@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -69,12 +70,8 @@ async function main() {
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', terminate);
   try {
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('exit', (code, signal) =>
-        resolve(code ?? (signal !== null ? 1 : 0)),
-      );
-    });
+    const [code, signal] = await once(child, 'exit');
+    process.exitCode = code ?? (signal !== null ? 1 : 0);
   } finally {
     process.off('SIGINT', interrupt);
     process.off('SIGTERM', terminate);

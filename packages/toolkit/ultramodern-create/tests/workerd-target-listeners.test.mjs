@@ -179,7 +179,7 @@ test('occupied target fails without stealing it and releases earlier reservation
   await listen(foreign, ports[1]);
   try {
     await assert.rejects(
-      withTargets(appsFor(ports), async () =>
+      withTargets(appsFor(ports), () =>
         assert.fail('runtime creation must not run'),
       ),
       { code: 'EADDRINUSE' },

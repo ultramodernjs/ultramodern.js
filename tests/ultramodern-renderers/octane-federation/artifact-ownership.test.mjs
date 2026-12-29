@@ -337,7 +337,7 @@ test('restart and release reject an output replaced after registration', async t
 
 test('local registration rejects path escape and intermediate symlink before creating output', async t => {
   const { artifacts, root, workRoot } = localFixture(t, {
-    guardianCommand: async () => assert.fail('must not invoke guardian'),
+    guardianCommand: () => assert.fail('must not invoke guardian'),
   });
   await assert.rejects(
     artifacts.register(path.join(root, 'escape'), 'build'),

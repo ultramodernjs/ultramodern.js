@@ -1,5 +1,3 @@
-export default () => {
-  return {
-    message: 'host-layout',
-  };
-};
+export default () => ({
+  message: 'host-layout',
+});
