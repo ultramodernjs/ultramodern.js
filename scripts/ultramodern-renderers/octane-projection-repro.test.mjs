@@ -508,35 +508,33 @@ test('project references remain capture-only with an explicit proof gap', async 
   assert.match(required(result.replay.proofGap), /reference\/config closure/u);
 });
 
-test('sensitive source names are rejected before reading their contents', async t => {
-  const f = fixture(t);
-  f.sourceOrder.unshift(path.join(f.root, '.env.private.ts'));
-  const result = await probeOctaneProjection(f.root, f.load);
-  f.checkCleanup();
-  assert.equal(result.replay.status, 'capture-only');
-  assert.match(
-    required(item(result.captures, 0).error).message,
+/** @type {[string, (f: ReturnType<typeof fixture>) => void, RegExp][]} */
+const rejectedGraphs = [
+  [
+    'sensitive source names are rejected before reading their contents',
+    f => f.sourceOrder.unshift(path.join(f.root, '.env.private.ts')),
     /Excluded source input/u,
-  );
-  assert.equal(item(result.captures, 0).graph, undefined);
-  assert.deepEqual(
-    item(result.captures, 0).rawDiagnosticsByPhase.getSemanticDiagnostics,
-    [f.nativeDiagnostic],
-  );
-});
-
-test('over-budget graphs are capture-only, never truncated replay inputs', async t => {
-  const f = fixture(t);
-  f.sourceOrder.push(...Array(4096).fill('/extra.ts'));
-  const result = await probeOctaneProjection(f.root, f.load);
-  f.checkCleanup();
-  assert.equal(result.replay.status, 'capture-only');
-  assert.match(
-    required(item(result.captures, 0).error).message,
+  ],
+  [
+    'over-budget graphs are capture-only, never truncated replay inputs',
+    f => f.sourceOrder.push(...Array(4096).fill('/extra.ts')),
     /exceeds 4096 files/u,
-  );
-  assert.equal(item(result.captures, 0).graph, undefined);
-});
+  ],
+];
+for (const [name, change, error] of rejectedGraphs)
+  test(name, async t => {
+    const f = fixture(t);
+    change(f);
+    const result = await probeOctaneProjection(f.root, f.load);
+    f.checkCleanup();
+    assert.equal(result.replay.status, 'capture-only');
+    const capture = item(result.captures, 0);
+    assert.match(required(capture.error).message, error);
+    assert.equal(capture.graph, undefined);
+    assert.deepEqual(capture.rawDiagnosticsByPhase.getSemanticDiagnostics, [
+      f.nativeDiagnostic,
+    ]);
+  });
 
 /** @type {[string,FixtureOptions][]} */
 const skipCases = [
@@ -869,38 +867,39 @@ test('a close error is inconclusive and retains the trial diagnostics', async t 
   );
 });
 
-test('a trial outside the frozen options closure is inconclusive', async t => {
-  const f = fixture(t, { targetPair: true, escapeTrial: true });
-  const result = await probeOctaneProjection(f.root, f.load);
-  f.checkCleanup();
-  assert.equal(result.rootReduction.status, 'inconclusive');
-  const attempt = item(result.rootReduction.attempts, 0);
-  assert.equal(attempt.phase, 'observe-graph');
-  assert.match(
-    required(attempt.error).message,
+/** @type {[string, FixtureOptions, RegExp][]} */
+const rejectedTrials = [
+  [
+    'a trial outside the frozen options closure is inconclusive',
+    { escapeTrial: true },
     /frozen inputs\/options closure/u,
-  );
-  assert.equal(result.rootReduction.witness, undefined);
-  assert.equal(
-    required(item(result.captures, 0).graph).compilerOptions.noCheck,
-    false,
-  );
-});
-
-test('changed source contents cannot become a reduced witness', async t => {
-  const f = fixture(t, {
-    targetPair: true,
-    trialSourceText: () => '// not the captured bytes\n',
+  ],
+  [
+    'changed source contents cannot become a reduced witness',
+    { trialSourceText: () => '// not the captured bytes\n' },
+    /frozen inputs\/options closure/u,
+  ],
+  [
+    'sensitive trial source names are rejected before source observation',
+    { trialSourceOrder: () => ['/.env.private.ts'] },
+    /Excluded source input/u,
+  ],
+];
+for (const [name, options, error] of rejectedTrials)
+  test(name, async t => {
+    const f = fixture(t, { targetPair: true, ...options });
+    const result = await probeOctaneProjection(f.root, f.load);
+    f.checkCleanup();
+    assert.equal(result.rootReduction.status, 'inconclusive');
+    const attempt = item(result.rootReduction.attempts, 0);
+    assert.equal(attempt.phase, 'observe-graph');
+    assert.match(required(attempt.error).message, error);
+    assert.equal(result.rootReduction.witness, undefined);
+    assert.equal(
+      required(item(result.captures, 0).graph).compilerOptions.noCheck,
+      false,
+    );
   });
-  const result = await probeOctaneProjection(f.root, f.load);
-  f.checkCleanup();
-  assert.equal(result.rootReduction.status, 'inconclusive');
-  assert.match(
-    required(item(result.rootReduction.attempts, 0).error).message,
-    /frozen inputs\/options closure/u,
-  );
-  assert.equal(result.rootReduction.witness, undefined);
-});
 
 test('native trial mutation cannot change the original graph or options', async t => {
   const f = fixture(t, {
@@ -925,21 +924,6 @@ test('native trial mutation cannot change the original graph or options', async 
   assert.deepEqual(result.replay.compilerOptions, originalOptions);
   assert.deepEqual(f.roots, originalRoots);
   assert.deepEqual(f.compilerOptions, originalOptions);
-});
-
-test('sensitive trial source names are rejected before source observation', async t => {
-  const f = fixture(t, {
-    targetPair: true,
-    trialSourceOrder: () => ['/.env.private.ts'],
-  });
-  const result = await probeOctaneProjection(f.root, f.load);
-  f.checkCleanup();
-  assert.equal(result.rootReduction.status, 'inconclusive');
-  assert.match(
-    required(item(result.rootReduction.attempts, 0).error).message,
-    /Excluded source input/u,
-  );
-  assert.equal(result.rootReduction.witness, undefined);
 });
 
 test('fresh confirmation must reproduce the same reduced source graph', async t => {

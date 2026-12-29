@@ -156,6 +156,7 @@ function fixture(
       return stream.response;
     },
   });
+  const loads = new Map<AbortSignal, ReturnType<typeof client.loader>>();
   const router = createApplicationRouter({
     routeTree: createFileSystemRouteTree(
       routeIR,
@@ -228,7 +229,11 @@ function fixture(
         // A real request supplies the same absolute native URL in this DOM
         // realm and in an SSR request; no synthetic localhost production base.
         request: new Request('http://localhost/items/42'),
-        loadRoute: (_route, input) => client.loader(input),
+        loadRoute: (_route, input) => {
+          const load = client.loader(input);
+          loads.set(input.request.signal, load);
+          return load;
+        },
       },
     ),
     history: createMemoryHistory({
@@ -264,6 +269,17 @@ function fixture(
     streams,
     errors,
     mount,
+    completionFor(generation: number) {
+      const signal = signals[generation - 1];
+      const load = signal === undefined ? undefined : loads.get(signal);
+      if (load === undefined)
+        throw new Error(`Missing load for generation ${generation}`);
+      return load.then(outcome => {
+        if (!('completion' in outcome) || outcome.completion === undefined)
+          throw new Error(`Missing completion for generation ${generation}`);
+        return outcome.completion;
+      });
+    },
     resetBoundary: () => resetBoundary?.(),
     action: () => currentAction,
   };
@@ -407,7 +423,7 @@ describe('native Solid progressive route completion', () => {
     expect(app.signals[2]?.aborted).toBe(false);
     expect(deferred.cancellations()).toBe(0);
     deferred.close();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await app.completionFor(3);
     flush();
     expect(app.signals[2]?.aborted).toBe(false);
     expect(deferred.cancellations()).toBe(0);
@@ -471,7 +487,7 @@ describe('native Solid progressive route completion', () => {
     expect(app.requests).toHaveLength(2);
     expect(app.errors).toEqual([]);
     stream.close();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await app.completionFor(2);
     flush();
     expect(app.signals[1]?.aborted).toBe(false);
     expect(stream.cancellations()).toBe(0);
@@ -530,7 +546,7 @@ describe('native Solid progressive route completion', () => {
     ).toBeNull();
     expect(app.errors).toEqual([]);
     stream.close();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await app.completionFor(1);
     flush();
     expect(app.signals[0]?.aborted).toBe(false);
     expect(stream.cancellations()).toBe(0);
@@ -577,7 +593,7 @@ describe('native Solid progressive route completion', () => {
     );
     expect(app.errors).toEqual([]);
     stream.close();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await app.completionFor(1);
     flush();
     expect(app.signals[0]?.aborted).toBe(false);
     expect(stream.cancellations()).toBe(0);
@@ -726,7 +742,7 @@ describe('native Solid progressive route completion', () => {
     expect(second).not.toBe(first);
     expect(app.signals[1]?.aborted).toBe(false);
     streams[1]?.complete();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await app.completionFor(2);
     flush();
     expect(app.element.querySelector('[data-testid="error"]')).toBeNull();
   });
@@ -750,7 +766,7 @@ describe('native Solid progressive route completion', () => {
     expect(second).toEqual(first);
     expect(second).not.toBe(first);
     streams[1]?.complete();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await app.completionFor(2);
     flush();
     expect(app.signals[1]?.aborted).toBe(false);
     expect(app.element.textContent).toBe('empty');

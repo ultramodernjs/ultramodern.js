@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { API, formatDiagnostics } from 'tsrs/sync';
 import { type Project, semanticOptions } from './projects.mts';
 
 export type Finding = {
@@ -171,6 +172,51 @@ export async function compile(
   };
 }
 
+// A missing explicit input stops the CLI after it lists the other files.
+// Ask the same compiler for their diagnostics without dropping the missing
+// input, changing the project options or replacing the original failure.
+function checkListedFiles(
+  result: ReturnType<typeof parseOutput>,
+  executable: string,
+  overlay: string,
+  name: string,
+) {
+  const api = new API({ tsserverPath: executable, cwd: root });
+  try {
+    const snapshot = api.createSnapshot({ openProjects: [overlay] });
+    const program = snapshot.getConfiguredProject(overlay)?.program;
+    if (program === undefined) throw new Error(`Missing program for ${name}`);
+    const files = new Set(
+      program.getSourceFileNames().map(file => resolve(file)),
+    );
+    for (const file of result.files)
+      if (!files.delete(resolve(file)))
+        throw new Error(`${name} did not check ${file}`);
+    for (const file of files) result.files.add(local(file));
+    const phases = [
+      program.getSyntacticDiagnostics(),
+      program.getBindDiagnostics(),
+      program.getSemanticDiagnostics(),
+    ];
+    const findings = [result.diagnostics];
+    for (const phase of phases) {
+      if (phase.length === 0) continue;
+      const text = formatDiagnostics(phase, {
+        getCurrentDirectory: () => root,
+        getCanonicalFileName: file => file,
+        getNewLine: () => '\n',
+      });
+      const { diagnostics } = parseOutput(text, 0, overlay, name);
+      if (diagnostics.length !== phase.length)
+        throw new Error(`Unparsed source diagnostics for ${name}`);
+      findings.push(diagnostics.map(d => ({ ...d, supplemental: true })));
+    }
+    result.diagnostics = mergeFindings(findings);
+  } finally {
+    api.close();
+  }
+}
+
 async function runCompiler(
   project: Project,
   executable: string,
@@ -226,6 +272,8 @@ async function runCompiler(
       overlay,
       name,
     );
+    if (result.diagnostics.some(d => d.code === 6053))
+      checkListedFiles(result, executable, overlay, name);
     const skipped = project.roots?.filter(file => !result.files.has(file));
     if (skipped !== undefined && skipped.length > 0)
       throw new Error(

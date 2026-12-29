@@ -336,59 +336,123 @@ test('continuation rejects a workerd browser marker from another native build', 
   );
 });
 
-test('continuation rejects a Cloudflare native output from another application commit', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-  const output = record.runtimeOutputs.workerd.find(
-    output => output.appId === 'inventory',
-  );
-  assert.ok(output);
-  output.identity.sourceRevision = 'd'.repeat(40);
-  output.rendererManifest.sourceRevision = output.identity.sourceRevision;
-  output.releaseEnvelope.identity.sourceRevision =
-    output.identity.sourceRevision;
+const crossTargetConflict =
+  /Node and Cloudflare release\/renderer coherence differs/u;
+const retainedNodeConflict =
+  /retained Node output conflicts with finalized native identity/u;
 
-  assert.throws(
-    () => assertAcceptanceContinuation(record, { release, runIdentity }),
-    /retained Cloudflare output conflicts/u,
-  );
-});
+/** @type {{scenario:string, platform:'workerd'|'node', change:(output:FixtureRecord['runtimeOutputs']['workerd'][number])=>void, expected:RegExp}[]} */
+const nativeOutputConflicts = [
+  {
+    scenario: 'a Cloudflare native output from another application commit',
+    platform: 'workerd',
+    change(output) {
+      output.identity.sourceRevision = 'd'.repeat(40);
+      output.rendererManifest.sourceRevision = output.identity.sourceRevision;
+      output.releaseEnvelope.identity.sourceRevision =
+        output.identity.sourceRevision;
+    },
+    expected: /retained Cloudflare output conflicts/u,
+  },
+  {
+    scenario: 'different native delivery units between targets',
+    platform: 'workerd',
+    change(output) {
+      output.identity.unitId = 'acceptance/foreign-inventory';
+      output.releaseEnvelope.identity.unitId = output.identity.unitId;
+    },
+    expected: crossTargetConflict,
+  },
+  {
+    scenario: 'different native application release versions between targets',
+    platform: 'workerd',
+    change(output) {
+      output.identity.releaseVersion = '0.2.0';
+      output.releaseEnvelope.identity.releaseVersion =
+        output.identity.releaseVersion;
+    },
+    expected: crossTargetConflict,
+  },
+  {
+    scenario: 'different native renderer identity tuples between targets',
+    platform: 'workerd',
+    change(output) {
+      output.rendererManifest.entries.main.protocolVersion = 2;
+      output.releaseEnvelope.ui.rendererIdentity.protocolVersion = 2;
+      output.rendererManifest.profile.protocolVersion = 2;
+      output.releaseEnvelope.ui.rendererProfile.protocolVersion = 2;
+    },
+    expected: crossTargetConflict,
+  },
+  {
+    scenario: 'different native compiler profiles between targets',
+    platform: 'workerd',
+    change(output) {
+      output.rendererManifest.profile.compiler.version = '2.2.0';
+      output.releaseEnvelope.ui.rendererProfile.compiler.version = '2.2.0';
+    },
+    expected: crossTargetConflict,
+  },
+  {
+    scenario: 'different native router providers between targets',
+    platform: 'workerd',
+    change(output) {
+      for (const bindings of [
+        output.rendererManifest.routerBindings,
+        output.releaseEnvelope.ui.routerBindings,
+      ]) {
+        bindings.main.defaultProvider.version = '1.170.40';
+        assert.ok(bindings.main.providers[0]);
+        bindings.main.providers[0].version = '1.170.40';
+      }
+    },
+    expected: crossTargetConflict,
+  },
+  {
+    scenario: 'a retained envelope for a different target',
+    platform: 'node',
+    change(output) {
+      output.releaseEnvelope.target = 'cloudflare';
+    },
+    expected: retainedNodeConflict,
+  },
+  {
+    scenario: 'a renderer marker that differs from the retained envelope',
+    platform: 'node',
+    change(output) {
+      output.rendererManifest.buildId = 'e'.repeat(64);
+    },
+    expected: retainedNodeConflict,
+  },
+  {
+    scenario: 'a retained native output from another application commit',
+    platform: 'node',
+    change(output) {
+      output.rendererManifest.sourceRevision = 'd'.repeat(40);
+    },
+    expected: retainedNodeConflict,
+  },
+];
 
-test('continuation rejects different native delivery units between targets', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-  const output = record.runtimeOutputs.workerd.find(
-    output => output.appId === 'inventory',
-  );
-  assert.ok(output);
-  output.identity.unitId = 'acceptance/foreign-inventory';
-  output.releaseEnvelope.identity.unitId = output.identity.unitId;
-
-  assert.throws(
-    () => assertAcceptanceContinuation(record, { release, runIdentity }),
-    /Node and Cloudflare release\/renderer coherence differs/u,
-  );
-});
-
-test('continuation rejects different native application release versions between targets', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-  const output = record.runtimeOutputs.workerd.find(
-    output => output.appId === 'inventory',
-  );
-  assert.ok(output);
-  output.identity.releaseVersion = '0.2.0';
-  output.releaseEnvelope.identity.releaseVersion =
-    output.identity.releaseVersion;
-
-  assert.throws(
-    () => assertAcceptanceContinuation(record, { release, runIdentity }),
-    /Node and Cloudflare release\/renderer coherence differs/u,
-  );
-});
+for (const { scenario, platform, change, expected } of nativeOutputConflicts) {
+  test(`continuation rejects ${scenario}`, async () => {
+    const { assertAcceptanceContinuation } = await import(continuationModule);
+    const { record, release, runIdentity } =
+      await createAcceptanceContinuationFixture();
+    const output =
+      platform === 'node'
+        ? record.reusedEvidence.nodeOutputs[1]
+        : record.runtimeOutputs.workerd.find(
+            output => output.appId === 'inventory',
+          );
+    assert.ok(output);
+    change(output);
+    assert.throws(
+      () => assertAcceptanceContinuation(record, { release, runIdentity }),
+      expected,
+    );
+  });
+}
 
 test('continuation rejects workerd runtime evidence outside the native release cohort', async () => {
   const { assertAcceptanceContinuation } = await import(continuationModule);
@@ -409,65 +473,6 @@ test('continuation rejects workerd runtime evidence outside the native release c
   assert.throws(
     () => assertAcceptanceContinuation(record, { release, runIdentity }),
     /Module Federation cohort differs from the exact release cohort/u,
-  );
-});
-
-test('continuation rejects different native renderer identity tuples between targets', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-  const output = record.runtimeOutputs.workerd.find(
-    output => output.appId === 'inventory',
-  );
-  assert.ok(output);
-  output.rendererManifest.entries.main.protocolVersion = 2;
-  output.releaseEnvelope.ui.rendererIdentity.protocolVersion = 2;
-  output.rendererManifest.profile.protocolVersion = 2;
-  output.releaseEnvelope.ui.rendererProfile.protocolVersion = 2;
-
-  assert.throws(
-    () => assertAcceptanceContinuation(record, { release, runIdentity }),
-    /Node and Cloudflare release\/renderer coherence differs/u,
-  );
-});
-
-test('continuation rejects different native compiler profiles between targets', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-  const output = record.runtimeOutputs.workerd.find(
-    output => output.appId === 'inventory',
-  );
-  assert.ok(output);
-  output.rendererManifest.profile.compiler.version = '2.2.0';
-  output.releaseEnvelope.ui.rendererProfile.compiler.version = '2.2.0';
-
-  assert.throws(
-    () => assertAcceptanceContinuation(record, { release, runIdentity }),
-    /Node and Cloudflare release\/renderer coherence differs/u,
-  );
-});
-
-test('continuation rejects different native router providers between targets', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-  const output = record.runtimeOutputs.workerd.find(
-    output => output.appId === 'inventory',
-  );
-  assert.ok(output);
-  for (const bindings of [
-    output.rendererManifest.routerBindings,
-    output.releaseEnvelope.ui.routerBindings,
-  ]) {
-    bindings.main.defaultProvider.version = '1.170.40';
-    assert.ok(bindings.main.providers[0]);
-    bindings.main.providers[0].version = '1.170.40';
-  }
-
-  assert.throws(
-    () => assertAcceptanceContinuation(record, { release, runIdentity }),
-    /Node and Cloudflare release\/renderer coherence differs/u,
   );
 });
 
@@ -698,48 +703,6 @@ test('continuation rejects changed report bytes before consuming the report', as
   assert.throws(
     () => assertAcceptanceContinuation(record, { release, runIdentity }),
     /runtime report reference is invalid/u,
-  );
-});
-
-test('continuation rejects a retained envelope for a different target', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-  assert.ok(record.reusedEvidence.nodeOutputs[1]);
-  record.reusedEvidence.nodeOutputs[1].releaseEnvelope.target = 'cloudflare';
-
-  assert.throws(
-    () => assertAcceptanceContinuation(record, { release, runIdentity }),
-    /retained Node output conflicts with finalized native identity/u,
-  );
-});
-
-test('continuation rejects a renderer marker that differs from the retained envelope', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-  assert.ok(record.reusedEvidence.nodeOutputs[1]);
-  record.reusedEvidence.nodeOutputs[1].rendererManifest.buildId = 'e'.repeat(
-    64,
-  );
-
-  assert.throws(
-    () => assertAcceptanceContinuation(record, { release, runIdentity }),
-    /retained Node output conflicts with finalized native identity/u,
-  );
-});
-
-test('continuation rejects a retained native output from another application commit', async () => {
-  const { assertAcceptanceContinuation } = await import(continuationModule);
-  const { record, release, runIdentity } =
-    await createAcceptanceContinuationFixture();
-  assert.ok(record.reusedEvidence.nodeOutputs[1]);
-  record.reusedEvidence.nodeOutputs[1].rendererManifest.sourceRevision =
-    'd'.repeat(40);
-
-  assert.throws(
-    () => assertAcceptanceContinuation(record, { release, runIdentity }),
-    /retained Node output conflicts with finalized native identity/u,
   );
 });
 
