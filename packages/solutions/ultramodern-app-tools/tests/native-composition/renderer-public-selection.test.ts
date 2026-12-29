@@ -231,18 +231,17 @@ describe('public native selection through owning metadata and builder APIs', () 
         const resolve = request.resolve;
         rstest
           .spyOn(request, 'resolve')
-          .mockImplementation(
-            (...[specifier, options]: Parameters<typeof resolve>) => {
-              if (requests.has(specifier)) {
-                attempted.push(specifier);
-                throw Object.assign(
-                  new Error(`Cannot find module '${specifier}'`),
-                  { code: 'MODULE_NOT_FOUND' },
-                );
-              }
-              return resolve(specifier, options);
-            },
-          );
+          .mockImplementation((...args: Parameters<typeof resolve>) => {
+            const [specifier] = args;
+            if (requests.has(specifier)) {
+              attempted.push(specifier);
+              throw Object.assign(
+                new Error(`Cannot find module '${specifier}'`),
+                { code: 'MODULE_NOT_FOUND' },
+              );
+            }
+            return resolve(...args);
+          });
         return request;
       });
       try {
