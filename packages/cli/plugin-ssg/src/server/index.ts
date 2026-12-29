@@ -13,6 +13,7 @@ import type {
   ServerPlugin,
 } from '@modern-js/types';
 import { createLogger, getMeta, logger, SERVER_DIR } from '@modern-js/utils';
+import { cutNameByHyphen } from '@modern-js/utils/universal';
 import path from 'path';
 import { chunkArray, openRouteSSR } from '../libs/util';
 import type { SsgRoute } from '../types';
@@ -78,61 +79,44 @@ export const createServer = async (
   apiRoutes: ModernRoute[],
   options: AppNormalizedConfig,
 ): Promise<(string | undefined)[]> => {
-  // this side of the shallow copy of a route for subsequent render processing, to prevent the modification of the current field
-  // manually enable the server-side rendering configuration for all routes that require SSG
   const entries = ssgRoutes.map(route => route.entryName!);
-  const backup: ModernRoute[] = openRouteSSR(pageRoutes, entries);
-  const total = backup.concat(apiRoutes);
-  try {
-    const meta = getMeta(appContext.metaName);
-
-    const distDirectory = appContext.distDirectory;
-    const serverConfigPath = path.resolve(
+  const { distDirectory, metaName = 'modern-js' } = appContext;
+  const fallbackHeader = `x-${cutNameByHyphen(metaName)}-ssr-fallback`;
+  const plugins: ServerPlugin[] = appContext.serverPlugins;
+  const serverOptions: ProdServerOptions = {
+    pwd: distDirectory,
+    metaName,
+    config: options as any,
+    appContext,
+    serverConfigPath: path.resolve(
       distDirectory,
       SERVER_DIR,
-      `${meta}.server`,
-    );
+      `${getMeta(metaName)}.server`,
+    ),
+    routes: [...openRouteSSR(pageRoutes, entries), ...apiRoutes],
+    plugins: await loadServerPlugins(
+      plugins,
+      appContext.appDirectory || distDirectory,
+    ),
+    staticGenerate: true,
+    logger: getLogger(),
+  };
 
-    const plugins: ServerPlugin[] = appContext.serverPlugins;
-
-    const serverOptions: ProdServerOptions = {
-      pwd: distDirectory,
-      config: options as any,
-      appContext,
-      serverConfigPath,
-      routes: total,
-      plugins: await loadServerPlugins(
-        plugins,
-        appContext.appDirectory || distDirectory,
-      ),
-      staticGenerate: true,
-      logger: getLogger(),
-    };
-
-    const nodeServer = await createProdServer(serverOptions);
-    const requestHandler = nodeServer.getRequestHandler();
-
-    const chunkedRoutes = chunkArray(ssgRoutes, MAX_CONCURRENT_REQUESTS);
-    const results: (string | undefined)[] = [];
-
-    for (const routes of chunkedRoutes) {
-      const promises = routes.map(async route => {
+  const nodeServer = await createProdServer(serverOptions);
+  const requestHandler = nodeServer.getRequestHandler();
+  const results: (string | undefined)[] = [];
+  for (const routes of chunkArray(ssgRoutes, MAX_CONCURRENT_REQUESTS)) {
+    const promises = routes.map(async route => {
+      try {
         const url = `http://localhost${route.urlPath}`;
         const headers = new Headers(route.headers);
-        if (!headers.has('host')) {
-          headers.set('host', 'localhost');
-        }
+        if (!headers.has('host')) headers.set('host', 'localhost');
         headers.set('x-modern-ssg-render', 'true');
         const request = new Request(url, { method: 'GET', headers });
-
-        const mockReq = createMockIncomingMessage(url, headers);
-        const mockRes = createMockServerResponse();
-
         const response = await requestHandler(request, {
-          // It is mainly for the enableHandleWeb scenario; the req is useless for other scenarios.
           node: {
-            req: mockReq,
-            res: mockRes,
+            req: createMockIncomingMessage(url, headers),
+            res: createMockServerResponse(),
           },
         });
 
@@ -144,16 +128,33 @@ export const createServer = async (
           return undefined;
         }
 
+        const render = response.headers.get('x-modernjs-render');
+        const fallback = response.headers.get(fallbackHeader);
+        const type = response.headers
+          .get('content-type')
+          ?.split(';')[0]
+          ?.trim()
+          .toLowerCase();
+        if (
+          render !== 'server' ||
+          fallback !== null ||
+          type !== 'text/html' ||
+          !response.body
+        ) {
+          await response.body?.cancel();
+          throw new Error(
+            `Expected server-rendered HTML, received ${render ?? 'no render result'} (${type ?? 'no content type'})${fallback === null ? '' : `; SSR fallback: ${fallback}`}`,
+          );
+        }
         return await response.text();
-      });
-
-      const batch = await Promise.all(promises);
-      results.push(...batch);
-    }
-
-    return results;
-  } catch (e) {
-    logger.error(e instanceof Error ? e.stack : (e as any).toString());
-    throw new Error('ssg render failed');
+      } catch (cause) {
+        throw new Error(
+          `SSG render failed for ${route.urlPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
+          { cause },
+        );
+      }
+    });
+    results.push(...(await Promise.all(promises)));
   }
+  return results;
 };

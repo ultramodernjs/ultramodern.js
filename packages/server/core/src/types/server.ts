@@ -49,8 +49,11 @@ export type RscPayloadHandlerOptions = Omit<
   resource: Omit<Resource, 'htmlTemplate'>;
 };
 
+type RenderHandlerExport = BundleRequestHandler | Promise<BundleRequestHandler>;
+
 type ServerRenderBundle = {
-  requestHandler?: Promise<BundleRequestHandler>;
+  requestHandler?: RenderHandlerExport;
+  default?: { requestHandler?: RenderHandlerExport };
   handleAction?: (req: Request) => Promise<Response>;
   rscPayloadHandler?: (
     req: Request,

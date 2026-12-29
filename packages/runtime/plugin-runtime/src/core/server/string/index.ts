@@ -10,6 +10,7 @@ import { nanoid } from '@modern-js/utils';
 import { SSR_HYDRATION_ID_PREFIX } from '@modern-js/utils/universal/constants';
 import type React from 'react';
 import ReactDomServer from 'react-dom/server';
+import { prerender } from 'react-dom/static';
 import { RenderLevel } from '../../constants';
 import { getMonitors } from '../../context/monitors';
 import {
@@ -32,10 +33,11 @@ import {
   type BuildHtmlCb,
   buildHtml,
   createSSRRenderLifecycle,
+  type RenderOptions,
   type RenderString,
   replaceSSRTemplateChunk,
 } from '../shared';
-import { SSRErrors, SSRTimings, type Tracer } from '../tracer';
+import { SSRErrors, SSRTimings } from '../tracer';
 import { getSSRConfigByEntry, getStageContext, safeReplace } from '../utils';
 import { LoadableCollector } from './loadable';
 import { SSRDataCollector } from './ssrData';
@@ -46,9 +48,7 @@ export const renderString: RenderString = async (
   serverRoot,
   options,
 ) => {
-  const { resource, runtimeContext, config, onError, onTiming } = options;
-
-  const tracer: Tracer = { onError, onTiming };
+  const { resource, runtimeContext, config } = options;
 
   const { routerContext } = runtimeContext;
 
@@ -138,7 +138,7 @@ export const renderString: RenderString = async (
     chunkSet,
     collectors,
     runtimeContext.ssrContext?.['htmlModifiers'] || [],
-    tracer,
+    options,
     request.signal,
     lifecycle,
     loadableCollector.stylesheetInfo,
@@ -170,7 +170,7 @@ async function generateHtml(
   chunkSet: ChunkSet,
   collectors: Collector[],
   htmlModifiers: BuildHtmlCb[],
-  { onError, onTiming }: Tracer,
+  { onError, onTiming, staticGenerate }: RenderOptions,
   signal: AbortSignal,
   lifecycle: ReturnType<typeof createSSRRenderLifecycle>,
   stylesheetInfo: LoadableCollector['stylesheetInfo'],
@@ -188,9 +188,29 @@ async function generateHtml(
       );
       lifecycle.beforeReact();
       const end = time();
-      html = ReactDomServer.renderToString(finalApp, {
-        identifierPrefix: SSR_HYDRATION_ID_PREFIX,
-      });
+      if (staticGenerate) {
+        // renderToString silently substitutes a Suspense fallback, including
+        // when the component throws. Prerender waits and exposes both cases.
+        const failure = new AbortController();
+        const fail = (error: unknown) => failure.abort(error);
+        const renderSignal = AbortSignal.any([signal, failure.signal]);
+        const { prelude, postponed } = await prerender(finalApp, {
+          identifierPrefix: SSR_HYDRATION_ID_PREFIX,
+          signal: renderSignal,
+          onError: fail,
+          onBrowserBailout: fail,
+        });
+        if (renderSignal.aborted || postponed !== null) {
+          await prelude.cancel();
+          renderSignal.throwIfAborted();
+          throw new Error('Static React render returned postponed content');
+        }
+        html = await new Response(prelude).text();
+      } else {
+        html = ReactDomServer.renderToString(finalApp, {
+          identifierPrefix: SSR_HYDRATION_ID_PREFIX,
+        });
+      }
       html = lifecycle.completedBody(html, 'complete');
       chunkSet.renderLevel = RenderLevel.SERVER_RENDER;
       helmetData = getHelmetData(collectors);
@@ -198,6 +218,7 @@ async function generateHtml(
       const cost = end();
       onTiming(SSRTimings.RENDER_HTML, cost);
     } catch (error) {
+      if (staticGenerate) throw error;
       lifecycle.finish({ status: 'fallback', error });
       html = '';
       chunkSet.renderLevel = RenderLevel.CLIENT_RENDER;

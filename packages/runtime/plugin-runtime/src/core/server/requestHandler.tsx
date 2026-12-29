@@ -387,10 +387,7 @@ async function handleRSCRequest(
 
 export type { RequestHandlerConfig as HandleRequestConfig } from '@modern-js/server-core';
 
-export type HandleRequestOptions = Exclude<
-  RequestHandlerOptions,
-  'staticGenerate'
-> & {
+export type HandleRequestOptions = RequestHandlerOptions & {
   runtimeContext: TInternalRuntimeContext;
 };
 
@@ -483,8 +480,7 @@ function createSSRContext(
   );
   let ssrMode = getSSRMode(ssrConfig);
 
-  const isSsgRender = headers.get('x-modern-ssg-render') === 'true';
-  if (isSsgRender) {
+  if (options.staticGenerate) {
     const reactMajor = Number((React.version || '0').split('.')[0]);
     ssrMode = reactMajor >= 18 ? 'stream' : 'string';
   }

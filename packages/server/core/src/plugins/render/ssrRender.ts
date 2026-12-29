@@ -52,8 +52,6 @@ export interface SSRRenderOptions {
   reporter?: Reporter | undefined;
 }
 
-const SERVER_RUNTIME_ENTRY = 'requestHandler';
-
 export async function ssrRender(
   request: Request,
   {
@@ -89,7 +87,18 @@ export async function ssrRender(
     throw new Error(`Can't find renderBundle ${entryName || MAIN_ENTRY_NAME}`);
   }
 
-  const requestHandler = await renderBundle[SERVER_RUNTIME_ENTRY];
+  // Node's ESM namespace for a compiled CommonJS entry may only expose
+  // module.exports as default. Do not unwrap loaders or other bundle exports.
+  const named = await renderBundle.requestHandler;
+  const requestHandler =
+    typeof named === 'function'
+      ? named
+      : await renderBundle.default?.requestHandler;
+  if (typeof requestHandler !== 'function') {
+    throw new TypeError(
+      `Render bundle ${entryName || MAIN_ENTRY_NAME} has no callable requestHandler`,
+    );
+  }
 
   const config = createRequestHandlerConfig(userConfig);
 
@@ -118,10 +127,13 @@ export async function ssrRender(
     reporter,
   };
 
-  const cacheControl = await matchCacheControl(
-    cacheConfig?.strategy,
-    nodeReq || (new IncomingMessgeProxy(request) as unknown as NodeRequest),
-  );
+  // Only a render of this build can establish a static document.
+  const cacheControl = staticGenerate
+    ? false
+    : await matchCacheControl(
+        cacheConfig?.strategy,
+        nodeReq || (new IncomingMessgeProxy(request) as unknown as NodeRequest),
+      );
 
   let response: Response;
 
@@ -133,16 +145,21 @@ export async function ssrRender(
     response = await getCacheResult(request, {
       cacheControl,
       container: cacheConfig?.container,
-      requestHandler: requestHandler!,
+      requestHandler,
       requestHandlerOptions,
     });
   } else {
-    response = await requestHandler!(request, requestHandlerOptions);
+    response = await requestHandler(request, requestHandlerOptions);
   }
 
-  response.headers.set(X_MODERNJS_RENDER, 'server');
+  if (staticGenerate && !response.ok) return response;
 
-  response.headers.set('content-type', 'text/html; charset=UTF-8');
+  if (!staticGenerate || !response.headers.has(X_MODERNJS_RENDER)) {
+    response.headers.set(X_MODERNJS_RENDER, 'server');
+  }
+  if (!staticGenerate || !response.headers.has('content-type')) {
+    response.headers.set('content-type', 'text/html; charset=UTF-8');
+  }
 
   return response;
 }

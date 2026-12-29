@@ -28,9 +28,11 @@ describe('native error response extension', () => {
   const initialize = async (
     plugins: ServerPlugin[] = [],
     onError?: NonNullable<ProdServerOptions['serverConfig']>['onError'],
+    staticGenerate = false,
   ) => {
     const options: ProdServerOptions = {
       pwd: directory,
+      staticGenerate,
       serverConfigPath: path.join(directory, 'modern.server.js'),
       appContext: {
         appDirectory: directory,
@@ -90,6 +92,15 @@ describe('native error response extension', () => {
     const html = await response.text();
     expect(html).toContain('Internal Server Error');
     expect(html).not.toContain('private database detail');
+  });
+
+  test('does not convert a thrown prerender failure into a skippable HTTP response', async () => {
+    const onError = rstest.fn(() => new Response('fallback'));
+    const instance = await initialize([], onError, true);
+    await expect(instance.request('/page', {}, {})).rejects.toThrow(
+      'private database detail',
+    );
+    expect(onError).not.toHaveBeenCalled();
   });
 
   test('runs the user handler before plugin response handlers', async () => {

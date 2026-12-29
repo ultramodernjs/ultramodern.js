@@ -40,6 +40,40 @@ const render = (
 ) =>
   storage.run({}, () => createReadableStreamFromElement(request, root, opts));
 
+test.each(['shell', 'suspense'])(
+  'worker static rendering fails on a React %s error instead of returning client markup',
+  async stage => {
+    const hooks = install();
+    const terminal = rs.fn();
+    hooks.extendStreamSSR.tap(() => ({ onTerminal: terminal }));
+    const error = new Error('worker article failed');
+    const Article = (): never => {
+      throw error;
+    };
+    const opts = { ...options(), staticGenerate: true };
+    await expect(
+      render(
+        <>
+          {stage === 'shell' ? (
+            <Article />
+          ) : (
+            <React.Suspense fallback="client-only">
+              <Article />
+            </React.Suspense>
+          )}
+          {JSX_SHELL_STREAM_END_MARK}
+        </>,
+        opts,
+      ),
+    ).rejects.toBe(error);
+    expect(terminal).toHaveBeenCalledExactlyOnceWith({
+      status: 'error',
+      error,
+    });
+    expect(opts.onError).toHaveBeenCalledTimes(1);
+  },
+);
+
 test('worker orders transforms and preserves split UTF-8 shell/tail until delivered EOF', async () => {
   const hooks = install();
   const terminal = rs.fn();

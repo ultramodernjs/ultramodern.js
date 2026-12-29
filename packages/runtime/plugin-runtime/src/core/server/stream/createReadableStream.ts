@@ -63,7 +63,11 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
     const forceStream2String = Boolean(
       process.env['MODERN_JS_STREAM_TO_STRING'],
     );
-    const { onReady } = resolveStreamingMode(request, forceStream2String);
+    const { onReady } = resolveStreamingMode(
+      request,
+      forceStream2String,
+      options.staticGenerate,
+    );
     let renderLevel: RenderLevel = RenderLevel.SERVER_RENDER;
     let hasStartedPipe = false;
     let failed = false;
@@ -143,8 +147,10 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
           lifecycle,
           signal: request.signal,
           async onError(error) {
-            failed = true;
-            abortReact(error);
+            if (!failed) {
+              failed = true;
+              abortReact(error);
+            }
             await destroyOwnedStreams(error).catch(() => {});
             reportError(error);
           },
@@ -315,6 +321,7 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
             coordinator.markNoResolvers();
           }
         } catch (error) {
+          if (options.staticGenerate) throw error;
           getMonitors().error('cannot inject router data script', error);
         }
         reactStream!.pipe(passThrough);
@@ -355,13 +362,16 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
           nonce: config.nonce,
           identifierPrefix: SSR_HYDRATION_ID_PREFIX,
           progressiveChunkSize: SHELL_PROGRESSIVE_CHUNK_SIZE,
+          onBrowserBailout: options.staticGenerate ? fail : undefined,
           [onReady]() {
             startOutput().catch(fail);
           },
           onShellError(error: unknown) {
+            if (options.staticGenerate) return fail(error);
             renderFallback(error).catch(fail);
           },
           onError(error: unknown) {
+            if (options.staticGenerate) return fail(error);
             renderLevel = RenderLevel.CLIENT_RENDER;
             if (!request.signal.aborted && !failed) reportError(error);
           },

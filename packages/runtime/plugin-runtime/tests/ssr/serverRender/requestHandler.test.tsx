@@ -52,6 +52,29 @@ const requestOptions = (
 });
 
 describe('createRequestHandler native request hooks', () => {
+  it.each([false, true])(
+    'uses the server option, not the SSG header, for render mode (staticGenerate=%s)',
+    async staticGenerate => {
+      installRuntime();
+      const { createRequestHandler } = await import(
+        '../../../src/core/server/requestHandler'
+      );
+      const handler = await createRequestHandler(async (_, __, options) => {
+        expect(options.staticGenerate).toBe(staticGenerate);
+        return new Response(String(options.runtimeContext.ssrContext?.mode));
+      });
+      const request = new Request('http://localhost/', {
+        headers: staticGenerate ? {} : { 'x-modern-ssg-render': 'true' },
+      });
+      const response = await handler(request, {
+        ...requestOptions(),
+        config: { ssr: { mode: 'string' } },
+        staticGenerate,
+      });
+      expect(await response.text()).toBe(staticGenerate ? 'stream' : 'string');
+    },
+  );
+
   it('preserves native routerContext loader status and errors', async () => {
     const failure = new Error('loader failed');
     const errors: unknown[][] = [];

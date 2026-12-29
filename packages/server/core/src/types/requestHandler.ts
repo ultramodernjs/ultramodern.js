@@ -63,7 +63,7 @@ export type RequestHandlerOptions = {
   /** @deprecated  */
   locals?: Record<string, any> | undefined;
 
-  /** @deprecated  */
+  /** Set by the prerender server, never by a request header. */
   staticGenerate?: boolean;
 
   /** @deprecated ssr runtime code need reporter instance */
