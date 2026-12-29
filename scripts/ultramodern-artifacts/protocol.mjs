@@ -5,13 +5,18 @@ import { createHash } from 'node:crypto';
  * @typedef {import('./transport.mjs').Producer} Producer
  * @typedef {import('./transport.mjs').Manifest} Manifest
  * @typedef {import('./transport.mjs').Descriptor} Descriptor
+ * @typedef {{integrity:string,request?:string,licenseSha256?:string,sourceArchiveIntegrity?:string}} Upstream
+ * @typedef {{upstream:Upstream,patchPath:string,patchSha256:string}} Input
+ * @typedef {{producer:Producer,workDirectory:string|undefined}} Work
+ * @typedef {{packages:Record<string,Input>,qualifySource:(work:Work)=>unknown,qualifyPacked:(work:Work & {directory:string,manifest:import('./transport.mjs').Manifest})=>unknown}} Recipe
+ * @typedef {{packageJson:{name:string, version:string}, files:readonly {path:string,mode:number}[], fileContents:ReadonlyMap<string,Buffer>}} ArchiveInspection
  * @typedef {{protocol:string,repository:string,repositoryId:number,workflow:string,
  * cohort:Readonly<Record<string,string>>,manifestFilename:string,tagPrefix:string,
  * releaseTitle:string,reconstructionPrefix:string,
  * validateUpstream:(value:unknown,name:string,version:string)=>void,
- * verifySourceQualification?:(recipe:import('./reconstruct.mjs').Recipe,evidence:unknown)=>Promise<void>|void,
- * inspectNpmTarball?:(bytes:Buffer)=>ReturnType<typeof import('../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs').inspectNpmTarball>,
- * validateNpmLicense?:(options:{name:string,upstream:import('./reconstruct.mjs').Upstream,files:ReadonlyMap<string,Buffer>})=>void}} Policy
+ * verifySourceQualification?:(recipe:Recipe,evidence:unknown)=>Promise<void>|void,
+ * inspectNpmTarball?:(bytes:Buffer)=>ArchiveInspection,
+ * validateNpmLicense?:(options:{name:string,upstream:Upstream,files:ReadonlyMap<string,Buffer>})=>void}} Policy
  */
 /** @param {unknown} bytes @returns {asserts bytes is string|NodeJS.ArrayBufferView} */
 function assertHashInput(bytes) {
@@ -87,7 +92,8 @@ export function artifactPolicy(protocol) {
   assert(policy);
   return policy;
 }
-/** @param {Policy} input */
+/** @template {Policy['cohort']} Cohort
+ * @param {Policy & {cohort:Cohort}} input */
 export function bindArtifactProtocol(input) {
   const policy = Object.freeze({
     ...input,

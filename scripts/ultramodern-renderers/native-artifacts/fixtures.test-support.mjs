@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { releaseBody } from '../../ultramodern-artifacts/transport.mjs';
 import * as nativeProtocol from './protocol.mjs';
 import { packFiles } from './reconstruct.mjs';
+
+/** @param {import('../../ultramodern-artifacts/transport.mjs').Protocol} [artifactProtocol] */
 export function fixture(artifactProtocol = nativeProtocol) {
   const {
     assetFilename,

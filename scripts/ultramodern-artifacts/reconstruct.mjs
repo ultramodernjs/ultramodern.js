@@ -12,10 +12,10 @@ import { readBytes } from './transport.mjs';
 /**
  * @typedef {import('./transport.mjs').Protocol} Protocol
  * @typedef {import('./transport.mjs').Producer} Producer
- * @typedef {{integrity:string,request?:string,licenseSha256?:string,sourceArchiveIntegrity?:string}} Upstream
- * @typedef {{upstream:Upstream,patchPath:string,patchSha256:string}} Input
- * @typedef {{producer:Producer,workDirectory:string|undefined}} Work
- * @typedef {{packages:Record<string,Input>,qualifySource:(work:Work)=>unknown,qualifyPacked:(work:Work & {directory:string,manifest:import('./transport.mjs').Manifest})=>unknown}} Recipe
+ * @typedef {import('./protocol.mjs').Upstream} Upstream
+ * @typedef {import('./protocol.mjs').Input} Input
+ * @typedef {import('./protocol.mjs').Work} Work
+ * @typedef {import('./protocol.mjs').Recipe} Recipe
  * @typedef {Map<string,{mode:number,bytes:Buffer}>} Files
  */
 

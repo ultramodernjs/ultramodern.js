@@ -13,21 +13,26 @@
  *   CPU-bound ones (three production builds each), so each lane pairs one of
  *   them with a row that mostly waits on servers and a browser.
  */
-export const rendererFeatureRowLanes = [
+export const rendererFeatureRowLanes = /** @type {const} */ ([
   { after: 'octane installed', rows: ['prebuilt-worker', 'dev-refresh'] },
   {
     after: 'octane installed',
     rows: ['localized-navigation', 'generated-worker'],
   },
   { after: 'solid specs', rows: ['generated-solid'] },
-];
+]);
 
 /**
  * Run `lanes` side by side. A lane waits for `gates[lane.after]`, then hands
  * each of its rows to `run` in order. A failed row does not stop its lane:
  * `run` records the failure, exactly as the serial loop did.
  */
-/** @param {typeof rendererFeatureRowLanes} lanes @param {Record<string, Promise<void>>} gates @param {(row:string) => unknown} run */
+/**
+ * @template {string} Row
+ * @param {readonly {after: string, rows: readonly Row[]}[]} lanes
+ * @param {Record<string, Promise<void>>} gates
+ * @param {(row: Row) => unknown} run
+ */
 export async function runLanes(lanes, gates, run) {
   const rows = lanes.flatMap(lane => lane.rows);
   if (new Set(rows).size !== rows.length)

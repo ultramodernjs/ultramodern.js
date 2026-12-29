@@ -141,7 +141,7 @@ function resolveCatalog(appRoot, name, spec) {
  * Checks the app's direct cohort dependencies and every cohort copy in the
  * pnpm virtual store above it. Returns the number of installed copies checked.
  */
-/** @param {{appRoot:string, cohort:{artifacts:InstalledArtifact[]}}} options */
+/** @param {{appRoot:string, cohort:{artifacts:readonly InstalledArtifact[]}}} options */
 export function checkInstalledCohort({ appRoot, cohort }) {
   const byTarget = new Map(
     cohort.artifacts.map(artifact => [artifact.targetName, artifact]),

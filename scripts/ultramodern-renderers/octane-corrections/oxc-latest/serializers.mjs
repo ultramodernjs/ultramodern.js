@@ -5,6 +5,14 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { assetFilename } from '../../native-artifacts/protocol.mjs';
 
+/**
+ * @param {{root: string, modules: string, installed: string, work: string,
+ * here: string, directory: string, run: (command: string, args: string[], cwd?: string) => void,
+ * receipt: {gates: string[], serializers?: Record<string, {version: string, integrity: string}>,
+ * installedPackages?: Record<string, {files: number}>,
+ * owningSerializerTests?: {commit: string, files: Record<string, string>},
+ * payloadEvidence?: object}}} options
+ */
 export async function qualifySerializers({
   root,
   modules,
@@ -31,10 +39,10 @@ export async function qualifySerializers({
     fs.realpathSync(request.resolve('@tanstack/router-core')),
   );
   receipt.serializers = {};
-  for (const [name, version] of [
+  for (const [name, version] of /** @type {const} */ ([
     ['seroval', '1.8.1'],
     ['seroval-plugins', '1.8.0'],
-  ]) {
+  ])) {
     const metadata = await (
       await fetch(`https://registry.npmjs.org/${name}/${version}`)
     ).json();
@@ -53,7 +61,7 @@ export async function qualifySerializers({
       .readdirSync(path.join(modules, '.pnpm'))
       .filter(entry => entry.startsWith(`${name}@`));
     assert.equal(entries.length, 1, `Duplicate ${name}: ${entries}`);
-    assert(entries[0].startsWith(`${name}@${version}`));
+    assert(entries[0]?.startsWith(`${name}@${version}`));
     assert(
       fs
         .readFileSync(path.join(installed, 'pnpm-lock.yaml'), 'utf8')
@@ -64,11 +72,11 @@ export async function qualifySerializers({
   }
   // Bind all three installed owning payloads, not just the root dependency names.
   receipt.installedPackages = {};
-  for (const [name, version] of [
+  for (const [name, version] of /** @type {const} */ ([
     ['octane', '0.18.0'],
     ['@tanstack/router-core', '1.171.39'],
     ['@octanejs/tanstack-router', '0.3.4'],
-  ]) {
+  ])) {
     const target =
       name === 'octane'
         ? fs.realpathSync(path.join(modules, 'octane'))
@@ -85,7 +93,7 @@ export async function qualifySerializers({
       unpacked,
     ]);
     const files = fs
-      .readdirSync(unpacked, { recursive: true })
+      .readdirSync(unpacked, { recursive: true, encoding: 'utf8' })
       .filter(f => fs.lstatSync(path.join(unpacked, f)).isFile());
     for (const f of files)
       assert.deepEqual(
@@ -99,6 +107,7 @@ export async function qualifySerializers({
     'normal+clean frozen graph: one physical corrected core, one exact seroval1.8.1 and plugins1.8.0; all supplied Octane/core/adapter files match',
   );
   const commit = '6b9fe6d29552270836c511bc9b343d73541f4424';
+  /** @type {{tree: {path: string, sha: string}[]}} */
   const tree = await (
     await fetch(
       `https://api.github.com/repos/TanStack/router/git/trees/${commit}?recursive=1`,
@@ -110,6 +119,7 @@ export async function qualifySerializers({
     'hydrate.test.ts',
     'hydration-boundary-chunks.test.ts',
   ];
+  /** @type {Map<string, Buffer>} */
   const bytes = new Map();
   for (const name of names) {
     const relative = `packages/router-core/tests/${name}`;
@@ -178,7 +188,14 @@ export async function qualifySerializers({
     },
   );
   receipt.payloadEvidence = JSON.parse(
-    fs.readFileSync(path.join(root, 'serializer-payload-evidence.json')),
+    fs.readFileSync(
+      path.join(root, 'serializer-payload-evidence.json'),
+      'utf8',
+    ),
+  );
+  assert(
+    receipt.payloadEvidence !== null &&
+      typeof receipt.payloadEvidence === 'object',
   );
   assert.deepEqual(Object.keys(receipt.payloadEvidence).sort(), [
     'routerBootstrap',

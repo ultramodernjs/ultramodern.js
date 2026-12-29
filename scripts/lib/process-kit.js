@@ -4,6 +4,7 @@
 const { spawnSync } = require('node:child_process');
 
 /**
+ * @typedef {Readonly<Record<string, string | undefined>>} EnvOverrides
  * @typedef {{ command: string, args?: string[], cwd?: string, env?: NodeJS.ProcessEnv, id?: string }} CommandEntry
  * @typedef {CommandEntry & { args: string[], cwd: string }} NormalizedCommand
  * @typedef {NormalizedCommand & { status: 'planned' | 'passed' | 'failed', exitCode: number, durationMs: number, signal?: NodeJS.Signals | null, processStatus?: number | null, error?: Error }} CommandResult
@@ -12,7 +13,7 @@ const completeProcessEnvs = new WeakSet();
 
 /**
  * @param {NodeJS.ProcessEnv} env
- * @param {NodeJS.ProcessEnv} overrides
+ * @param {EnvOverrides} overrides
  */
 function applyProcessEnvOverrides(env, overrides) {
   for (const [name, value] of Object.entries(overrides)) {
@@ -31,7 +32,7 @@ function applyProcessEnvOverrides(env, overrides) {
   return env;
 }
 
-/** @param {NodeJS.ProcessEnv} overrides */
+/** @param {EnvOverrides} overrides */
 function createProcessEnv(overrides = {}) {
   const env = applyProcessEnvOverrides({ ...process.env }, {
     FORCE_COLOR: '0',
@@ -44,7 +45,7 @@ function createProcessEnv(overrides = {}) {
 // Env for git commands that must operate on the repository at their `cwd`.
 // Inherited GIT_* variables (git hooks export GIT_DIR and GIT_INDEX_FILE,
 // callers may export GIT_CONFIG_*) would redirect or reconfigure them.
-/** @param {NodeJS.ProcessEnv} overrides */
+/** @param {EnvOverrides} overrides */
 function createRepositoryGitEnv(overrides = {}) {
   return createProcessEnv({
     ...Object.fromEntries(
@@ -81,14 +82,18 @@ function runCommand(command, args = [], options = {}) {
   }
 
   const startedAt = Date.now();
+  // Complete environments may contain deliberate removals. Normalize their
+  // current entries without inheriting the scrubbed names a second time.
+  let env;
+  if (options.env !== undefined && completeProcessEnvs.has(options.env)) {
+    env = { ...options.env };
+    applyProcessEnvOverrides(env, env);
+  } else {
+    env = createProcessEnv(options.env ?? {});
+  }
   const result = spawnSync(command, args, {
     cwd: options.cwd,
-    // A complete env may contain deliberate removals; merging the parent a
-    // second time would restore the variables createProcessEnv scrubbed.
-    env:
-      options.env !== undefined && completeProcessEnvs.has(options.env)
-        ? applyProcessEnvOverrides({}, options.env)
-        : createProcessEnv(options.env || {}),
+    env,
     encoding: options.encoding || 'utf8',
     stdio: options.stdio || 'inherit',
     ...(options.maxBuffer === undefined

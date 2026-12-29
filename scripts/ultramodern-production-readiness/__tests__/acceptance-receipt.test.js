@@ -170,6 +170,7 @@ async function createReceiptFixture(root, mode = 'source') {
     receipt,
     receiptApi,
   });
+  assert.ok(operationalEvidence.evidencePath !== undefined);
   assert.ok(operationalEvidence.evidenceSource !== undefined);
   const runtimeModuleFederation =
     receipt.binding.artifacts.moduleFederation.filter(
