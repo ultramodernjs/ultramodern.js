@@ -4220,6 +4220,137 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/plugin-data-loader/src/cli/createRequest.ts` | bleedingdev | 2026-12-29: Build loader URLs from real optional router parameters and a usable browser origin. | `inline-patch` |
+| `packages/cli/plugin-data-loader/src/cli/data.ts` | bleedingdev | 2026-12-29: Distinguish empty deferred sections from available data and omit an unavailable remote error stack. | `inline-patch` |
+| `packages/cli/plugin-data-loader/src/cli/generateClient.ts` | bleedingdev | 2026-12-29: Keep action generation conditional on a supplied action export. | `inline-patch` |
+| `packages/cli/plugin-data-loader/src/cli/loader.ts` | bleedingdev | 2026-12-29: Preserve target filtering and reject incomplete loader query pairs. | `inline-patch` |
+| `packages/cli/plugin-data-loader/src/runtime/errors.ts` | bleedingdev | 2026-12-29: Remove the production stack before serializing sanitized loader errors. | `inline-patch` |
+| `packages/cli/plugin-data-loader/src/runtime/index.ts` | bleedingdev | 2026-12-29: Check the requested route, action and loader explicitly before dispatch and prefetch. | `inline-patch` |
+| `packages/cli/plugin-data-loader/src/runtime/response.ts` | bleedingdev | 2026-12-29: Only emit deferred keys when a named value has settled. | `inline-patch` |
+| `packages/cli/plugin-data-loader/tests/action.test.ts` | bleedingdev | 2026-12-29: Exercise actions against configured nested routes and check that a response was returned. | `inline-patch` |
+| `packages/cli/plugin-data-loader/tests/fixtures/loader/loader.ts` | bleedingdev | 2026-12-29: Provide the four asynchronous profile loader results without changing their messages. | `inline-patch` |
+| `packages/cli/plugin-data-loader/tests/fixtures/server/bundles/three-server-loaders/index.js` | bleedingdev | 2026-12-29: Preserve asynchronous success and not-found responses and read the matched user identifier. | `inline-patch` |
+| `packages/cli/plugin-data-loader/tests/prefetch.test.ts` | bleedingdev | 2026-12-29: Send real prefetch headers and verify loader and action routing against configured routes. | `inline-patch` |
+| `packages/cli/plugin-data-loader/tests/request.test.ts` | bleedingdev | 2026-12-29: Prove an absent optional parameter does not alter required path encoding. | `inline-patch` |
+| `packages/cli/plugin-data-loader/tests/routeIdResolver.test.ts` | bleedingdev | 2026-12-29: Run loader identity checks with configured routes and the complete monitor interface. | `inline-patch` |
+| `packages/cli/plugin-data-loader/tests/staticHandler.test.ts` | bleedingdev | 2026-12-29: Check nested route origins and the static handler response at the loader boundary. | `inline-patch` |
+| `packages/server/bff-core/src/client/generateClient.ts` | bleedingdev | 2026-12-29: Accept the client generation options passed by the CLI and omit an absent method selector. | `inline-patch` |
+| `packages/server/bff-core/src/operators/http.ts` | bleedingdev | 2026-12-29: Distinguish schema validation issues from successful inputs while retaining HTTP trigger metadata. | `inline-patch` |
+| `packages/server/bff-core/src/router/index.ts` | bleedingdev | 2026-12-29: Keep only valid handler and module records and model the router options supplied by BFF generation. | `inline-patch` |
+| `packages/server/bff-core/src/router/utils.ts` | bleedingdev | 2026-12-29: Keep route sorting based on the existing route specificity score. | `inline-patch` |
+| `packages/server/bff-core/src/utils/meta.ts` | bleedingdev | 2026-12-29: Return handler metadata directly after checking the value is callable. | `inline-patch` |
+| `packages/server/bff-core/src/utils/storage.ts` | bleedingdev | 2026-12-29: Distinguish unavailable async storage from an out-of-scope BFF request. | `inline-patch` |
+| `packages/server/bff-core/src/utils/validate.ts` | bleedingdev | 2026-12-29: Use available function and constructor names for argument validation errors. | `inline-patch` |
+| `packages/server/bff-core/tests/client/fixtures/neutral-codegen.cjs` | bleedingdev | 2026-12-29: Check the neutral code generator against its actual option and output contract. | `inline-patch` |
+| `packages/server/bff-core/tests/fixtures/function/lambda/normal/origin/index.ts` | bleedingdev | 2026-12-29: Return the asynchronous PUT result through the real HTTP operator fixture. | `inline-patch` |
+| `packages/server/bff-core/tests/fixtures/with-errors/lambda/broken/index.ts` | bleedingdev | 2026-12-29: Keep the load-time failure reachable while still exporting a discoverable handler. | `inline-patch` |
+| `packages/server/bff-core/tests/router.test.ts` | bleedingdev | 2026-12-29: Assert the failing and surviving modules and restore production mode after the rejection test. | `inline-patch` |
+| `packages/server/bff-runtime/src/match.ts` | bleedingdev | 2026-12-29: Populate validators from the request fields actually present in the BFF schema. | `inline-patch` |
+| `packages/server/core/src/adapters/node/helper/loadCache.ts` | bleedingdev | 2026-12-29: Separate disabled cache strategies from modules with a custom storage provider. | `inline-patch` |
+| `packages/server/core/src/adapters/node/helper/loadConfig.ts` | bleedingdev | 2026-12-29: Normalize an absent runtime server module to no configuration. | `inline-patch` |
+| `packages/server/core/src/adapters/node/helper/loadEnv.ts` | bleedingdev | 2026-12-29: Read the selected server environment and apply only parsed environment values. | `inline-patch` |
+| `packages/server/core/src/adapters/node/helper/utils.ts` | bleedingdev | 2026-12-29: Model explicitly cleared RSC manifests during server resource replacement. | `inline-patch` |
+| `packages/server/core/src/adapters/node/hono.ts` | bleedingdev | 2026-12-29: Read Hono response state before finalizing Node responses and preserve Connect error completion. | `inline-patch` |
+| `packages/server/core/src/adapters/node/plugins/resource.ts` | bleedingdev | 2026-12-29: Pass lazy prerender resources and optional bundle observers through the native injector. | `inline-patch` |
+| `packages/server/core/src/adapters/node/plugins/static.ts` | bleedingdev | 2026-12-29: Distinguish resolved static roots, statistics and cache control before serving an asset. | `inline-patch` |
+| `packages/server/core/src/adapters/node/plugins/staticCache.ts` | bleedingdev | 2026-12-29: Separate empty cache validators from supplied tags and retain production-only caching. | `inline-patch` |
+| `packages/server/core/src/adapters/node/plugins/staticRange.ts` | bleedingdev | 2026-12-29: Handle absent and suffix byte ranges without treating zero as a missing position. | `inline-patch` |
+| `packages/server/core/src/helper.ts` | bleedingdev | 2026-12-29: Only propagate a supplied loader context into the request helper. | `inline-patch` |
+| `packages/server/core/src/plugins/compat/hooks.ts` | bleedingdev | 2026-12-29: Return the native lifecycle hook results directly to the plugin bridge. | `inline-patch` |
+| `packages/server/core/src/plugins/compat/index.ts` | bleedingdev | 2026-12-29: Expose config and hook runners from the current internal server context. | `inline-patch` |
+| `packages/server/core/src/plugins/default.ts` | bleedingdev | 2026-12-29: Keep the silent logger selected when request logging is disabled. | `inline-patch` |
+| `packages/server/core/src/plugins/favicon.ts` | bleedingdev | 2026-12-29: Return the favicon fallback response and preserve synchronous handler failures as rejections. | `inline-patch` |
+| `packages/server/core/src/plugins/log.ts` | bleedingdev | 2026-12-29: Report the committed Node status after headers have been sent. | `inline-patch` |
+| `packages/server/core/src/plugins/monitors.ts` | bleedingdev | 2026-12-29: Check the monitor installation and optional timing descriptions before formatting timing events. | `inline-patch` |
+| `packages/server/core/src/plugins/render/csrRscRender.ts` | bleedingdev | 2026-12-29: Detect missing RSC bundles and stream handlers before client rendering. | `inline-patch` |
+| `packages/server/core/src/plugins/render/dataHandler.ts` | bleedingdev | 2026-12-29: Run the selected data loader in the available server request context. | `inline-patch` |
+| `packages/server/core/src/plugins/render/index.ts` | bleedingdev | 2026-12-29: Register render routes only from available non-API entries and retain prerender slash handling. | `inline-patch` |
+| `packages/server/core/src/plugins/render/inject.ts` | bleedingdev | 2026-12-29: Pass prerender and cache inputs from the resource injector to the render pipeline. | `inline-patch` |
+| `packages/server/core/src/plugins/render/render.ts` | bleedingdev | 2026-12-29: Check route matches, render results and optional request flags before choosing a renderer. | `inline-patch` |
+| `packages/server/core/src/plugins/render/renderRscHandler.ts` | bleedingdev | 2026-12-29: Validate the RSC payload handler on the selected server bundle. | `inline-patch` |
+| `packages/server/core/src/plugins/render/serverActionHandler.ts` | bleedingdev | 2026-12-29: Check server action bundle availability before invoking the action. | `inline-patch` |
+| `packages/server/core/src/plugins/render/ssrCache.ts` | bleedingdev | 2026-12-29: Keep authentication, cache opt-out, custom keys and body availability distinct in SSR caching. | `inline-patch` |
+| `packages/server/core/src/plugins/render/ssrRender.ts` | bleedingdev | 2026-12-29: Model SSR request options and the three optional RSC manifest inputs present at render time. | `inline-patch` |
+| `packages/server/core/src/plugins/route.ts` | bleedingdev | 2026-12-29: Match only when no previous route has been resolved and routes are available. | `inline-patch` |
+| `packages/server/core/src/serverBase.ts` | bleedingdev | 2026-12-29: Track disposal, middleware ordering and selected server run mode without ambiguous presence checks. | `inline-patch` |
+| `packages/server/core/src/types/config/html.ts` | bleedingdev | 2026-12-29: Represent the optional favicon discovery result passed through the server HTML config. | `inline-patch` |
+| `packages/server/core/src/types/config/server.ts` | bleedingdev | 2026-12-29: Accept the static cache policy produced by the server config merger. | `inline-patch` |
+| `packages/server/core/src/types/plugins/base.ts` | bleedingdev | 2026-12-29: Align plugin preparation, cache and error callback inputs with actual server payloads. | `inline-patch` |
+| `packages/server/core/src/types/render.ts` | bleedingdev | 2026-12-29: Represent optional route, reporting and RSC inputs forwarded by server renderers. | `inline-patch` |
+| `packages/server/core/src/types/requestHandler.ts` | bleedingdev | 2026-12-29: Model the request options passed through SSR and asset injection even when unset. | `inline-patch` |
+| `packages/server/core/src/types/server.ts` | bleedingdev | 2026-12-29: Represent the optional reporter installed by the server context producer. | `inline-patch` |
+| `packages/server/core/src/utils/entry.ts` | bleedingdev | 2026-12-29: Sort longest routes first and use the exact matched path for prerendered pages. | `inline-patch` |
+| `packages/server/core/src/utils/env.ts` | bleedingdev | 2026-12-29: Read the production environment key from the process environment map. | `inline-patch` |
+| `packages/server/core/src/utils/error.ts` | bleedingdev | 2026-12-29: Use the error message when no stack is available and distinguish request-bound reports. | `inline-patch` |
+| `packages/server/core/src/utils/publicDir.ts` | bleedingdev | 2026-12-29: Treat absent and empty public and application directories consistently. | `inline-patch` |
+| `packages/server/core/src/utils/serverConfig.ts` | bleedingdev | 2026-12-29: Return the native server configuration merge result directly. | `inline-patch` |
+| `packages/server/core/src/utils/storage.ts` | bleedingdev | 2026-12-29: Distinguish keyed storage from request-local storage and reject missing contexts. | `inline-patch` |
+| `packages/server/core/src/utils/transformStream.ts` | bleedingdev | 2026-12-29: Sequence response transforms through their returned promises and skip absent response bodies. | `inline-patch` |
+| `packages/server/core/tests/adapters/loadEnv.test.ts` | bleedingdev | 2026-12-29: Verify environment file precedence using the actual process environment keys. | `inline-patch` |
+| `packages/server/core/tests/fixtures/mock/disable-runtime/config/mock/index.ts` | bleedingdev | 2026-12-29: Type the delayed mock response when runtime configuration disables the mock handler. | `inline-patch` |
+| `packages/server/core/tests/fixtures/mock/disable/config/mock/index.ts` | bleedingdev | 2026-12-29: Type the delayed mock response when static configuration disables the mock handler. | `inline-patch` |
+| `packages/server/core/tests/fixtures/mock/exist/config/mock/index.ts` | bleedingdev | 2026-12-29: Describe the enabled delayed mock endpoint using only the response method it calls. | `inline-patch` |
+| `packages/server/core/tests/fixtures/render/ssr/bundles/main.js` | bleedingdev | 2026-12-29: Read the SSR fixture error switch from the native request header. | `inline-patch` |
+| `packages/server/core/tests/plugins/render.test.ts` | bleedingdev | 2026-12-29: Use Hono context and continuation types to capture render monitor events. | `inline-patch` |
+| `packages/server/core/tests/plugins/ssrCache.test.ts` | bleedingdev | 2026-12-29: Keep the cache policy table literal so the selected cases retain their intended types. | `inline-patch` |
+| `packages/server/core/tests/serverBase.test.ts` | bleedingdev | 2026-12-29: Return fulfilled setup and cleanup promises from server lifecycle fixtures. | `inline-patch` |
+| `packages/server/core/tests/utils/error.test.ts` | bleedingdev | 2026-12-29: Check the status and message actually rendered by the error page. | `inline-patch` |
+| `packages/server/core/tests/utils/storage.test.ts` | bleedingdev | 2026-12-29: Require the request identifier before verifying scoped Hono storage. | `inline-patch` |
+| `packages/server/create-request/src/browser.ts` | bleedingdev | 2026-12-29: Clear a supplied GET body at the native browser fetch boundary. | `inline-patch` |
+| `packages/server/create-request/src/handleRes.ts` | bleedingdev | 2026-12-29: Preserve failed response identity and choose the response decoder from the available content type. | `inline-patch` |
+| `packages/server/create-request/src/node.ts` | bleedingdev | 2026-12-29: Clear GET bodies before server fetch and pass native input arguments without casting. | `inline-patch` |
+| `packages/server/create-request/src/requestFactory.ts` | bleedingdev | 2026-12-29: Model both request creator call shapes and keep resolved path parameters and dispatch hooks intact. | `inline-patch` |
+| `packages/server/create-request/src/utiles.ts` | bleedingdev | 2026-12-29: Require upload files and retain multipart order while ignoring empty FileList positions. | `inline-patch` |
+| `packages/server/create-request/tests/node.test.ts` | bleedingdev | 2026-12-29: Remove an unused storage helper from the server request configuration tests. | `inline-patch` |
+| `packages/server/create-request/tests/requestHooks.test.ts` | bleedingdev | 2026-12-29: Write forwarded authorization through the request header map in the dispatch check. | `inline-patch` |
+| `packages/server/plugin-polyfill/src/index.ts` | bleedingdev | 2026-12-29: Use the polyfill package globals and distinguish a cached feature match from a miss. | `inline-patch` |
+| `packages/server/plugin-polyfill/src/libs/cache.ts` | bleedingdev | 2026-12-29: Reject missing and empty polyfill cache matches. | `inline-patch` |
+| `packages/server/prod-server/src/apply.ts` | bleedingdev | 2026-12-29: Preserve production plugin order, logger selection and optional server error handling. | `inline-patch` |
+| `packages/server/prod-server/src/index.ts` | bleedingdev | 2026-12-29: Guard the loaded CLI and runtime configuration before creating the production server. | `inline-patch` |
+| `packages/server/prod-server/src/netlify.ts` | bleedingdev | 2026-12-29: Forward Netlify requests through the configured server with the real request and event context. | `inline-patch` |
+| `packages/server/prod-server/tests/logger.test.ts` | bleedingdev | 2026-12-29: Declare the fall-through outcome of the logger test middleware after continuation. | `inline-patch` |
+| `packages/server/server/src/createDevServer.ts` | bleedingdev | 2026-12-29: Resolve development compilation and HTTPS settings before server startup. | `inline-patch` |
+| `packages/server/server/src/dev-tools/https/index.ts` | bleedingdev | 2026-12-29: Check that both certificate and key are provided for development HTTPS. | `inline-patch` |
+| `packages/server/server/src/dev-tools/reloadManager.ts` | bleedingdev | 2026-12-29: Keep reload callbacks optional and cancel every scheduled timer, including handle zero. | `inline-patch` |
+| `packages/server/server/src/dev-tools/runtimeOptions.ts` | bleedingdev | 2026-12-29: Copy the configured plugin and middleware arrays per runtime without sharing reload state. | `inline-patch` |
+| `packages/server/server/src/dev-tools/watcher/dependencyTree.ts` | bleedingdev | 2026-12-29: Check dependency nodes before linking or removing watched module edges. | `inline-patch` |
+| `packages/server/server/src/dev-tools/watcher/index.ts` | bleedingdev | 2026-12-29: Guard missing watch records and preserve ignored-path matching for scalar and list options. | `inline-patch` |
+| `packages/server/server/src/dev-tools/watcher/statsCache.ts` | bleedingdev | 2026-12-29: Track file content and size without passing unused stat records to the hash operation. | `inline-patch` |
+| `packages/server/server/src/dev.ts` | bleedingdev | 2026-12-29: Guard development templates, extensions and middleware installation using actual builder inputs. | `inline-patch` |
+| `packages/server/server/src/helpers/devOptions.ts` | bleedingdev | 2026-12-29: Resolve the web compiler public path from single and multi-compiler configurations. | `inline-patch` |
+| `packages/server/server/src/helpers/fileReader.ts` | bleedingdev | 2026-12-29: Reset the file reader from the active compiler filesystem once before forwarding requests. | `inline-patch` |
+| `packages/server/server/src/helpers/index.ts` | bleedingdev | 2026-12-29: Represent optional watcher settings and compose ignored paths without inserting empty entries. | `inline-patch` |
+| `packages/server/server/src/helpers/mock.ts` | bleedingdev | 2026-12-29: Skip missing mock files and invoke only handlers selected by the mock matcher. | `inline-patch` |
+| `packages/server/server/src/types.ts` | bleedingdev | 2026-12-29: Allow the development server options produced when there is no builder instance. | `inline-patch` |
+| `packages/server/server/src/types/dev.ts` | bleedingdev | 2026-12-29: Match optional setup callbacks to the server middleware configuration producers. | `inline-patch` |
+| `packages/server/server/tests/createDevServer.lifecycle.test.ts` | bleedingdev | 2026-12-29: Check the lifecycle of the shared builder server and its reloadable runtime handles. | `inline-patch` |
+| `packages/server/server/tests/fixtures/federated-ssr/bundles/index.js` | bleedingdev | 2026-12-29: Expose the federated SSR fixture generation on the host global at initialization. | `inline-patch` |
+| `packages/server/server/tests/fixtures/mock/disable-runtime/config/mock/index.ts` | bleedingdev | 2026-12-29: Describe the delayed dev mock response disabled by runtime configuration. | `inline-patch` |
+| `packages/server/server/tests/fixtures/mock/disable/config/mock/index.ts` | bleedingdev | 2026-12-29: Describe the delayed dev mock response disabled by static configuration. | `inline-patch` |
+| `packages/server/server/tests/fixtures/mock/exist/config/mock/index.ts` | bleedingdev | 2026-12-29: Type the response used by the enabled development mock fixture. | `inline-patch` |
+| `packages/server/server/tests/fixtures/pure/config/mock/index.ts` | bleedingdev | 2026-12-29: Type the delayed response used by the standalone development fixture. | `inline-patch` |
+| `packages/server/server/tests/reloadManager.test.ts` | bleedingdev | 2026-12-29: Control pending requests and cleanup failures with native deferreds in reload tests. | `inline-patch` |
+| `packages/server/server/tests/watcher.test.ts` | bleedingdev | 2026-12-29: Exercise real initial-watch settings and conditional cleanup for both module formats. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/browser/deferreds.ts` | bleedingdev | 2026-12-29: Narrow deferred errors and pending keys without changing response initialization. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/browser/nestedRoutes.tsx` | bleedingdev | 2026-12-29: Check nested route handles, error boundaries, components and index flags before rendering. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/merge.ts` | bleedingdev | 2026-12-29: Preserve i18n instances and empty-source behavior when merging runtime options. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/node/fileReader.ts` | bleedingdev | 2026-12-29: Read from Node and compiler filesystems through their shared callback contract and cache bytes. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/node/loaderContext/createLoaderCtx.ts` | bleedingdev | 2026-12-29: Check the loader context default before returning it to the request owner. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/node/serialize.ts` | bleedingdev | 2026-12-29: Escape each script-sensitive JSON character from its UTF-16 code unit without unchecked lookup. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/node/storer/storage.ts` | bleedingdev | 2026-12-29: Await the complete batch of namespace deletions including asynchronous failures. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/parsed.ts` | bleedingdev | 2026-12-29: Distinguish a missing parsed entry from an available element. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/router.ts` | bleedingdev | 2026-12-29: Apply optional response initialization consistently to router JSON and deferred data. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/server/nestedRoutes.ts` | bleedingdev | 2026-12-29: Select the longest server route without assuming an earlier match. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/time.ts` | bleedingdev | 2026-12-29: Compute latency from an available previous timestamp and retain the original clock source. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/universal/async_storage.server.ts` | bleedingdev | 2026-12-29: Check request storage and context availability before reading server-only state. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/universal/async_storage.ts` | bleedingdev | 2026-12-29: Declare the browser target flag provided to the universal storage entry by the bundler. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/universal/cache.ts` | bleedingdev | 2026-12-29: Omit nonpositive lifetimes from custom storage writes while preserving tag expiry and request isolation. | `inline-patch` |
+| `packages/toolkit/runtime-utils/src/universal/request.ts` | bleedingdev | 2026-12-29: Handle empty host and query values and fall back to the root when path matching returns no capture. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/browser/nestedRoutes.test.tsx` | bleedingdev | 2026-12-29: Track real promise rejection handlers and use configured origins for the nested route tests. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/merge.test.ts` | bleedingdev | 2026-12-29: Model the self-reference in the cyclic runtime option merge fixture. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts` | bleedingdev | 2026-12-29: Assert that custom storage receives no ttl property for an entry without a positive lifetime. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts` | bleedingdev | 2026-12-29: Check pending cache operations before controlling resolution and rejection order. | `inline-patch` |
+| `packages/toolkit/types/server/monitor.d.ts` | bleedingdev | 2026-12-29: Represent optional descriptions and tags supplied by the monitor event producers. | `inline-patch` |
 | `packages/server/core/tests/adapters/connectMiddleware.test.ts` | bleedingdev | 2026-12-29: Exercise completion of the native Connect continuation after compilation resumes outside request scope. | `inline-patch` |
 | `packages/server/core/tests/adapters/lazyTemplates.test.ts` | bleedingdev | 2026-12-29: Isolate the production environment of deferred prerender template reads and restore absent environment values. | `inline-patch` |
 | `packages/server/core/tests/adapters/loadPlugins.test.ts` | bleedingdev | 2026-12-29: Require the named first server plugin to be present in module resolution tests. | `inline-patch` |
