@@ -3,7 +3,7 @@ import type { LoaderFunctionArgs } from '@modern-js/runtime/router';
 export default async ({ request }: LoaderFunctionArgs) => {
   const id = new URL(request.url).searchParams.get('id');
 
-  if (id) {
+  if (id !== null && id !== '') {
     await new Promise<void>(resolve => {
       const onAbort = () => {
         clearTimeout(timer);

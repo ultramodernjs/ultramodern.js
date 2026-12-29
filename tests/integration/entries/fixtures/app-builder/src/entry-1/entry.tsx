@@ -3,6 +3,6 @@ import { App } from './App';
 
 const rootDOM = document.getElementById('root');
 
-if (rootDOM) {
+if (rootDOM !== null) {
   ReactDOM.createRoot(rootDOM).render(<App />);
 }

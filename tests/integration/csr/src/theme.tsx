@@ -20,7 +20,7 @@ export const accountTheme: RuntimePlugin = {
     api.onBeforeRender(async context => {
       const response = await fetch('/account-preferences.json');
       const { theme } = await response.json();
-      context.theme = theme;
+      context['theme'] = theme;
     });
     api.wrapRoot(App => props => (
       <ThemeProvider>

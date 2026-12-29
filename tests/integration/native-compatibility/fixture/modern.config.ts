@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [appTools(), bffPlugin()],
   server: {
     ssr: {
-      mode: process.env.NATIVE_SSR_MODE === 'stream' ? 'stream' : 'string',
+      mode: process.env['NATIVE_SSR_MODE'] === 'stream' ? 'stream' : 'string',
     },
   },
   output: { polyfill: 'off', disableTsChecker: true },

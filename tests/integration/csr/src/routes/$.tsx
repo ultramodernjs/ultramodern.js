@@ -1,3 +1,1 @@
-export default () => {
-  return <div>catch all</div>;
-};
+export default () => <div>catch all</div>;

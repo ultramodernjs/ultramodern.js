@@ -5,7 +5,7 @@ export default applyBaseConfig({
     template: './src/index.html',
     meta: ({ value }) => ({
       ...value,
-      viewport: `${value.viewport}, viewport-fit=cover`,
+      viewport: `${value['viewport']}, viewport-fit=cover`,
       'format-detection': 'telephone=no',
     }),
   },

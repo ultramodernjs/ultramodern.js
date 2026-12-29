@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { withTestPreset } from '../../scripts/rstest-config/src/index';
 
+const distPath = process.env['OWNED_TEMP_DIR'];
+
 export default withTestPreset({
   root: path.resolve(
     import.meta.dirname,
@@ -33,7 +35,7 @@ export default withTestPreset({
     },
   },
   output: {
-    distPath: process.env.OWNED_TEMP_DIR,
+    ...(distPath === undefined ? {} : { distPath }),
     bundleDependencies: [/^@modern-js\//],
   },
 });

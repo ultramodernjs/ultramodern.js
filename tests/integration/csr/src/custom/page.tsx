@@ -13,10 +13,10 @@ export default function AccountPage() {
           <option value="dark">Dark</option>
         </select>
       </label>
-      {process.env.NODE_ENV === 'development' && (
+      {process.env['NODE_ENV'] === 'development' && (
         <a
           id="account-help"
-          href={`${process.env.ASSET_PREFIX}/static/account-help.txt`}
+          href={`${process.env['ASSET_PREFIX']}/static/account-help.txt`}
         >
           Account help
         </a>

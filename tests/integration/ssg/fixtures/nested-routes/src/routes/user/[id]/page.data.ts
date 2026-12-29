@@ -8,7 +8,7 @@ export const loader = ({ params }: { params: { id: string } }) => {
   }
 
   // Simulate data fetching based on user ID
-  const userData = {
+  const userData: Record<string, string> = {
     1: 'User 1: John Doe',
     2: 'User 2: Jane Smith',
     3: 'User 3: Bob Johnson',

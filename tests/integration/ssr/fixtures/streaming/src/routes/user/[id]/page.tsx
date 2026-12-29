@@ -18,13 +18,11 @@ const Page = () => {
       user info:
       <Suspense fallback={<div id="loading">loading user data ...</div>}>
         <Await resolve={data.data}>
-          {(user: User) => {
-            return (
-              <div id="data">
-                {user.name}-{user.age}
-              </div>
-            );
-          }}
+          {(user: User) => (
+            <div id="data">
+              {user.name}-{user.age}
+            </div>
+          )}
         </Await>
       </Suspense>
     </div>

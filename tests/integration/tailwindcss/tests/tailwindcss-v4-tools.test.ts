@@ -10,8 +10,10 @@ describe('use tailwindcss v4', () => {
     try {
       const primaryColorElement = await page.waitForSelector('.bg-primary');
       const backgroundColor = await page.evaluate(element => {
-        const style = window.getComputedStyle(element);
-        return style.backgroundColor;
+        if (element === null) {
+          throw new Error('Missing .bg-primary');
+        }
+        return window.getComputedStyle(element).backgroundColor;
       }, primaryColorElement);
 
       expect(backgroundColor).toMatch(/rgb\(0, 0, 255\)|#0000ff|blue/i);

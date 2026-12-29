@@ -1,9 +1,7 @@
-const Page = () => {
-  return (
-    <div>
-      <div>page</div>
-    </div>
-  );
-};
+const Page = () => (
+  <div>
+    <div>page</div>
+  </div>
+);
 
 export default Page;

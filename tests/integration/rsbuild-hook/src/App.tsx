@@ -11,7 +11,7 @@ const App = () => {
         <Route index element={<div>index</div>} />
         <Route
           path="about"
-          element={<div>about {initialData?.data as string}</div>}
+          element={<div>about {initialData?.['data'] as string}</div>}
         />
       </Routes>
     </BrowserRouter>

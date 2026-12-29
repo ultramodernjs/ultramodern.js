@@ -1,4 +1,4 @@
-if (process.env.MCP_BUILD_ONLY)
+if (Boolean(process.env['MCP_BUILD_ONLY']))
   throw new Error('UI builds must not execute business code');
 export interface Todo {
   id: string;

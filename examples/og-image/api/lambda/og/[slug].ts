@@ -3,7 +3,7 @@ import { getPost } from '../../../shared/posts';
 
 export default async (slug: string) => {
   const post = getPost(slug);
-  if (!post) {
+  if (post === undefined) {
     return new Response('Article not found', {
       status: 404,
       headers: { 'Cache-Control': 'no-store' },

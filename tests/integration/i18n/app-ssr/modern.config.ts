@@ -1,8 +1,8 @@
 import { appTools, defineConfig } from '@modern-js/app-tools';
-import { i18nPlugin } from '@modern-js/plugin-i18n';
+import { i18nPlugin } from '@modern-js/plugin-i18n/cli';
 
 // Exercise request detection without a locale redirect selecting the language first.
-const requestDetection = process.env.I18N_REQUEST_DETECTION === 'true';
+const requestDetection = process.env['I18N_REQUEST_DETECTION'] === 'true';
 
 export default defineConfig({
   source: {

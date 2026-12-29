@@ -11,26 +11,36 @@ assert.ok(
   'Usage: node scripts/verify.mjs [--bff] [origin] [output-directory]',
 );
 const baseUrl = new URL(args[0] || 'http://localhost:8080');
-const outputDirectory = args[1] ? path.resolve(args[1]) : undefined;
+const outputDirectory =
+  args[1] !== undefined && args[1] !== '' ? path.resolve(args[1]) : undefined;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
+/**
+ * @param {string} value
+ */
 function decodeEntities(value) {
+  /** @type {Record<string, string>} */
   const named = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
   return value.replace(
     /&(#x[\da-f]+|#\d+|amp|quot|apos|lt|gt);/gi,
-    (_, entity) => {
+    (_, /** @type {string} */ entity) => {
       if (entity[0] === '#') {
         return String.fromCodePoint(
-          entity[1].toLowerCase() === 'x'
+          entity.charAt(1).toLowerCase() === 'x'
             ? Number.parseInt(entity.slice(2), 16)
             : Number.parseInt(entity.slice(1), 10),
         );
       }
-      return named[entity.toLowerCase()];
+      const decoded = named[entity.toLowerCase()];
+      assert.ok(decoded !== undefined);
+      return decoded;
     },
   );
 }
 
+/**
+ * @param {string} html
+ */
 function readHead(html) {
   const head = html.match(/<head\b[^>]*>([\s\S]*?)<\/head\s*>/i)?.[1];
   assert.ok(head, 'The HTTP response must include an HTML head');
@@ -46,23 +56,29 @@ function readHead(html) {
         ...tag[0].matchAll(
           /([^\s=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g,
         ),
-      ].map(([, name, doubleQuoted, singleQuoted, unquoted]) => [
-        name.toLowerCase(),
-        decodeEntities(doubleQuoted ?? singleQuoted ?? unquoted),
-      ]),
+      ].map(([, name, doubleQuoted, singleQuoted, unquoted]) => {
+        const value = doubleQuoted ?? singleQuoted ?? unquoted;
+        assert.ok(name);
+        assert.ok(value !== undefined);
+        return [name.toLowerCase(), decodeEntities(value)];
+      }),
     );
+    assert.ok(tag[1]);
     if (tag[1].toLowerCase() === 'meta') {
-      const name = attributes.property || attributes.name;
-      if (!name) continue;
+      const name = attributes['property'] || attributes['name'];
+      if (name === undefined || name === '') continue;
       assert.ok(!meta.has(name), `Duplicate metadata: ${name}`);
-      meta.set(name, attributes.content);
-    } else if (attributes.rel?.toLowerCase() === 'canonical') {
-      canonical.push(attributes.href);
+      meta.set(name, attributes['content']);
+    } else if (attributes['rel']?.toLowerCase() === 'canonical') {
+      canonical.push(attributes['href']);
     }
   }
   return { meta, canonical };
 }
 
+/**
+ * @param {URL} url
+ */
 async function request(url) {
   return fetch(url, {
     headers: { 'Cache-Control': 'no-cache' },
@@ -71,6 +87,10 @@ async function request(url) {
   });
 }
 
+/**
+ * @param {string|undefined} value
+ * @param {string} name
+ */
 function absoluteUrl(value, name) {
   assert.ok(value, `Missing ${name}`);
   const url = new URL(value);
@@ -86,6 +106,9 @@ function absoluteUrl(value, name) {
   return url;
 }
 
+/**
+ * @param {string} slug
+ */
 async function verifyArticle(slug) {
   const pageUrl = new URL(`/posts/${slug}`, baseUrl);
   const response = await request(pageUrl);
@@ -154,7 +177,7 @@ async function verifyArticle(slug) {
     assert.equal(imageUrl.pathname, `/static/og/${slug}.${hash}.png`);
   }
 
-  if (outputDirectory) {
+  if (outputDirectory !== undefined) {
     await Promise.all([
       writeFile(path.join(outputDirectory, `${slug}.png`), png),
       writeFile(path.join(outputDirectory, `${slug}.html`), html),
@@ -167,7 +190,8 @@ async function verifyArticle(slug) {
 }
 
 async function main() {
-  if (outputDirectory) await mkdir(outputDirectory, { recursive: true });
+  if (outputDirectory !== undefined)
+    await mkdir(outputDirectory, { recursive: true });
   const first = await verifyArticle('hello-modern');
   const second = await verifyArticle('long-title');
   assert.ok(
@@ -211,7 +235,7 @@ async function main() {
     console.log('PASS build-time mode: no BFF image API');
   }
   console.log(
-    `Verified ${baseUrl.origin}${outputDirectory ? ` • saved previews and HTML to ${outputDirectory}` : ''}`,
+    `Verified ${baseUrl.origin}${outputDirectory !== undefined ? ` • saved previews and HTML to ${outputDirectory}` : ''}`,
   );
 }
 

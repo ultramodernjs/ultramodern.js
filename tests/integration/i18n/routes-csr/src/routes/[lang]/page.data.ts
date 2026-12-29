@@ -6,7 +6,8 @@ export interface ProfileData {
 }
 
 export const loader = async ({ params }: any): Promise<ProfileData> => {
-  return { data: i18next.t('key_1', { lng: params.lang || i18next.language }) };
+  const data = i18next.t('key_1', { lng: params.lang || i18next.language });
+  return { data };
 };
 
 export const action: ActionFunction = async ({ request }) => {

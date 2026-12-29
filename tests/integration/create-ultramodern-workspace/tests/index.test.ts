@@ -43,7 +43,7 @@ function captureCreateFailure(
     runCreate(projectDir, args, bin);
   } catch (error) {
     const stderr = (error as ExecSyncError).stderr;
-    return typeof stderr === 'string' ? stderr : stderr?.toString() || '';
+    return typeof stderr === 'string' ? stderr : (stderr?.toString() ?? '');
   }
   throw new Error(`Expected create to reject: ${args.join(' ')}`);
 }
@@ -81,7 +81,7 @@ describe('create-ultramodern-workspace', () => {
   });
 
   afterAll(() => {
-    if (tempRoot) {
+    if (tempRoot !== '') {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   });
@@ -119,7 +119,7 @@ describe('create-ultramodern-workspace', () => {
       workspaceDir,
       'topology/reference-topology.json',
     );
-    const shellApp = topology.shell;
+    const shellApp = topology['shell'];
     expect(shellApp.id).toBe('shell-super-app');
     shellApp.routes = {
       ...(shellApp.routes ?? {}),

@@ -7,7 +7,7 @@ const UserDetail = () => {
   return (
     <div className="text-center">
       <div id="data">{data}</div>
-      <div id="params">User ID: {params.id}</div>
+      <div id="params">User ID: {params['id']}</div>
     </div>
   );
 };

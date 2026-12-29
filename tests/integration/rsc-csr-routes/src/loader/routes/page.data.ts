@@ -1,3 +1,1 @@
-export const loader = async () => {
-  return 'root page from server';
-};
+export const loader = () => Promise.resolve('root page from server');

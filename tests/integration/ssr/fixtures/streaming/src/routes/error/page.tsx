@@ -9,9 +9,7 @@ export default function Page() {
       Error page
       <Suspense fallback={<div>loading ...</div>}>
         <Await resolve={data.data} errorElement={<ErrorElement />}>
-          {_ => {
-            return <div>never shown</div>;
-          }}
+          {_ => <div>never shown</div>}
         </Await>
       </Suspense>
     </div>

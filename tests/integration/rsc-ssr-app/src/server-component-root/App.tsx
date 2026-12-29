@@ -44,13 +44,13 @@ const App = ({ name }: { name: string }) => {
   const request = getRequest();
   const url = new URL(request.url);
   const responseType = url.searchParams.get('type');
-  if (responseType) {
+  if (responseType !== null && responseType !== '') {
     handleResponse(responseType);
   }
 
   const countStateFromServer = getCountState();
   return (
-    <div className={styles.root}>
+    <div className={styles['root']}>
       <h1 data-testid="app-name">{name}</h1>
       <Suspense fallback={<div>Loading...</div>}>
         <Suspended />

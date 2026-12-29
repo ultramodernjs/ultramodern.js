@@ -98,7 +98,7 @@ export async function waitForHydration(
   await page.waitForFunction(
     (target: string) => {
       const element = document.querySelector(target);
-      if (!element) {
+      if (element === null) {
         return false;
       }
       return Object.keys(element).some(
@@ -126,7 +126,7 @@ export async function waitForText(
   await page.waitForFunction(
     (sel: string, expected: string) =>
       document.querySelector(sel)?.textContent?.trim() === expected,
-    { timeout: timeoutMs },
+    timeoutMs === undefined ? {} : { timeout: timeoutMs },
     selector,
     text,
   );

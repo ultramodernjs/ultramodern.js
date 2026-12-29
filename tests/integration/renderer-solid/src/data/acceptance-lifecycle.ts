@@ -1,9 +1,18 @@
+function observerSettings(request: Request) {
+  const origin = process.env['SOLID_CONSUMER_OBSERVER_URL'];
+  const nonce = process.env['SOLID_CONSUMER_OBSERVER_NONCE'];
+  const id = request.headers.get('x-solid-acceptance-request');
+  if (origin === undefined || origin === '') return;
+  if (nonce === undefined || nonce === '') return;
+  if (id === null || id === '') return;
+  return { origin, nonce, id };
+}
+
 /** Test fixture observability. It does not participate in application routing. */
 export async function observe(request: Request, event: string): Promise<void> {
-  const origin = process.env.SOLID_CONSUMER_OBSERVER_URL;
-  const nonce = process.env.SOLID_CONSUMER_OBSERVER_NONCE;
-  const id = request.headers.get('x-solid-acceptance-request');
-  if (!origin || !nonce || !id) return;
+  const observer = observerSettings(request);
+  if (observer === undefined) return;
+  const { origin, nonce, id } = observer;
   const response = await fetch(new URL('/event', origin), {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: nonce },
@@ -14,10 +23,9 @@ export async function observe(request: Request, event: string): Promise<void> {
 }
 
 export async function barrier(request: Request): Promise<void> {
-  const origin = process.env.SOLID_CONSUMER_OBSERVER_URL;
-  const nonce = process.env.SOLID_CONSUMER_OBSERVER_NONCE;
-  const id = request.headers.get('x-solid-acceptance-request');
-  if (!origin || !nonce || !id) return;
+  const observer = observerSettings(request);
+  if (observer === undefined) return;
+  const { origin, nonce, id } = observer;
   const response = await fetch(
     new URL(`/barrier/${encodeURIComponent(id)}`, origin),
     {

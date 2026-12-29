@@ -1,3 +1,1 @@
-export const App = () => {
-  return <div>Modern APP 2</div>;
-};
+export const App = () => <div>Modern APP 2</div>;

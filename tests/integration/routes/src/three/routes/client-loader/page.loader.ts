@@ -1,3 +1,1 @@
-export default () => {
-  return 'page from server loader';
-};
+export default () => 'page from server loader';

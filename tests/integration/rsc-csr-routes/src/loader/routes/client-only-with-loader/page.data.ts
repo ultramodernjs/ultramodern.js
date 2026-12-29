@@ -1,3 +1,2 @@
-export const loader = async () => {
-  return { message: 'Loaded by server loader' };
-};
+export const loader = () =>
+  Promise.resolve({ message: 'Loaded by server loader' });

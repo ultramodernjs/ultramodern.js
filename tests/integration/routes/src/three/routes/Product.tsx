@@ -6,7 +6,7 @@ export default function Product() {
 
   return (
     <div className="product-page">
-      <div className="product-id">product id: {params.id}</div>
+      <div className="product-id">product id: {params['id']}</div>
       <div className="product-name">product name: {data?.productName}</div>
       <div className="product-data-id">data id: {data?.productId}</div>
     </div>

@@ -34,7 +34,8 @@ class CustomI18nInstance {
     const initCallback = typeof options === 'function' ? options : callback;
     const t = await instance.init(config, initCallback);
     this.i18nInstance.init = true;
-    return { err: null, t };
+    const err: null = null;
+    return { err, t };
   }
 
   get language() {

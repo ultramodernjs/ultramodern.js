@@ -1,3 +1,4 @@
+import type { ModifyRspackConfigFn, Rspack } from '@rsbuild/core';
 import { applyBaseConfig } from '../../../../utils/applyBaseConfig';
 
 export default applyBaseConfig({
@@ -5,19 +6,20 @@ export default applyBaseConfig({
     {
       name: 'test:chunk-loading-global',
       setup(api) {
-        api.modifyRspackConfig((config, { target }) => {
+        const setChunkGlobal: ModifyRspackConfigFn = (config, { target }) => {
           if (target !== 'web') {
             return;
           }
 
           config.plugins ??= [];
           config.plugins.push({
-            apply(compiler) {
+            apply(compiler: Rspack.Compiler) {
               compiler.options.output.chunkLoadingGlobal =
                 'modernJsLoadableChunks';
             },
           });
-        });
+        };
+        api.modifyRspackConfig(setChunkGlobal);
       },
     },
   ],

@@ -10,7 +10,8 @@ const moduleInventory: RsbuildPlugin = {
   name: 'redact-acceptance-module-inventory',
   setup(api) {
     api.onAfterBuild(async ({ stats }) => {
-      if (!stats) throw new Error('Redact compilation stats are missing');
+      if (stats === undefined)
+        throw new Error('Redact compilation stats are missing');
       const compilations = 'stats' in stats ? stats.stats : [stats];
       await fs.writeFile(
         path.join(api.context.distPath, 'redact-modules.json'),
@@ -34,12 +35,14 @@ const moduleInventory: RsbuildPlugin = {
 export default defineConfig({
   renderer: 'react',
   // An explicit control lane; ordinary builds still exercise the default.
-  redact: process.env.REDACT_ACCEPTANCE_OPTOUT === 'true' ? false : undefined,
+  ...(process.env['REDACT_ACCEPTANCE_OPTOUT'] === 'true'
+    ? { redact: false }
+    : {}),
   plugins: [tanstackRouterPlugin()],
   server: { ssr: { mode: 'stream' } },
   html: { favicon: './src/favicon.svg' },
   builderPlugins: [moduleInventory],
-  ...(process.env.MODERNJS_DEPLOY === 'cloudflare'
+  ...(process.env['MODERNJS_DEPLOY'] === 'cloudflare'
     ? {
         deploy: {
           worker: {

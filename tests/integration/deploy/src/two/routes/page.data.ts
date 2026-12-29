@@ -1,3 +1,1 @@
-export const loader = () => {
-  return 'Hello from entry two';
-};
+export const loader = () => 'Hello from entry two';

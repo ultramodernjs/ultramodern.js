@@ -70,7 +70,7 @@ function captureCreateFailure(projectDir: string, args: string[]): string {
     const execError = error as ExecSyncError;
     return typeof execError.stderr === 'string'
       ? execError.stderr
-      : execError.stderr?.toString() || '';
+      : (execError.stderr?.toString() ?? '');
   }
   throw new Error(
     `Expected create to fail for: ${args.join(' ')} (it succeeded)`,
@@ -92,7 +92,7 @@ describe('create-bff-runtime', () => {
   });
 
   afterAll(() => {
-    if (tempRoot) {
+    if (tempRoot !== '') {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   });

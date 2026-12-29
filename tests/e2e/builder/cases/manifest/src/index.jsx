@@ -10,7 +10,7 @@ function App() {
 }
 
 const domNode = document.getElementById('root');
-if (domNode) {
+if (domNode !== null) {
   const root = createRoot(domNode);
   root.render(React.createElement(App));
 }

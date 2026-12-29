@@ -46,5 +46,6 @@ export default defineServerConfig({
         501,
       );
     }
+    return undefined;
   },
 });

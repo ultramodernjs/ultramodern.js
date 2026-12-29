@@ -16,7 +16,7 @@ async function createServer(request: Request) {
     {
       description: 'List todos and open the todo card.',
       inputSchema: z.object({}),
-      _meta: { ui: { resourceUri: ui.todos } },
+      _meta: { ui: { resourceUri: ui['todos'] } },
     },
     async () => ({
       content: [{ type: 'text', text: 'Todo list opened.' }],
@@ -29,7 +29,7 @@ async function createServer(request: Request) {
     {
       description: 'Local todo card.',
       inputSchema: z.object({}),
-      _meta: { ui: { resourceUri: ui.local } },
+      _meta: { ui: { resourceUri: ui['local'] } },
     },
     async () => ({ content: [], structuredContent: { todos: listTodos() } }),
   );

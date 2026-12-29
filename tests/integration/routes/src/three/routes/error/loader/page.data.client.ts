@@ -1,3 +1,1 @@
-export const loader = async () => {
-  return 'render by client loader';
-};
+export const loader = () => Promise.resolve('render by client loader');

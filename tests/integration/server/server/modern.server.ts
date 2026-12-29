@@ -11,7 +11,7 @@ const timing: MiddlewareHandler = async (c, next) => {
   c.set('matchEntryName', c.get('route').entryName);
   const start = Date.now();
   const auth = c.req.query('auth');
-  if (auth) {
+  if (Boolean(auth)) {
     return c.redirect('/login');
   }
   await next();
@@ -19,6 +19,7 @@ const timing: MiddlewareHandler = async (c, next) => {
   const end = Date.now();
 
   c.res.headers.set('server-timing', `render; dur=${end - start}`);
+  return undefined;
 };
 
 const requestTiming: MiddlewareHandler = async (c, next) => {

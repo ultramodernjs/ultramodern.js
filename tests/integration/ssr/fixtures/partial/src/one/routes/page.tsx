@@ -1,3 +1,1 @@
-export default () => {
-  return <div>root page</div>;
-};
+export default () => <div>root page</div>;
