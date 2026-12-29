@@ -9,7 +9,7 @@ import type { ReleaseEnvelopePayload } from './types';
 
 /** Both creation and verification must prove the SSR exemption from the
  * bound route specification, not from a caller's copy of its document list. */
-export async function verifyStaticSurface(
+export function verifyStaticSurface(
   root: string,
   { artifacts, surfaces, target }: ReleaseEnvelopePayload,
 ) {
@@ -34,49 +34,57 @@ export async function verifyStaticSurface(
       `surfaces.staticDocuments requires a bound private file at "${spec}".`,
     );
   }
-  const evidence = await readStaticDocuments(root, layout);
-  if (
-    evidence?.complete !== true ||
-    !isDeepStrictEqual(documents, evidence.documents)
-  ) {
-    throw new Error(
-      'surfaces.staticDocuments must exactly match complete, sorted route.json.ssg evidence without live routes.',
-    );
-  }
   const ui = new Set(surfaces.uiClient);
-  for (const document of evidence.documents) {
-    const file = staticDocumentPath(document, layout);
-    if (!ui.has(file)) {
-      throw new Error(`surfaces.uiClient must bind static document "${file}".`);
-    }
-  }
-  if (
-    (producer || consumer || documents.some(document => document.hydrate)) &&
-    clientExecution.length === 0
-  ) {
-    throw new Error(
-      'surfaces.staticDocuments.clientExecution must include a browser module for hydration or browser federation.',
-    );
-  }
-  // Unlike the framework's inventory of the deployment, only bound files
-  // may prove the declared browser flags and execution references here.
-  const browser = await readBrowserExecution({
-    root,
-    layout,
-    documents,
-    staticOnly: true,
-    files: artifacts.map(file => file.logicalPath),
-  });
-  const execution = new Set(clientExecution);
-  if (
-    producer !== browser.producer ||
-    consumer !== browser.consumer ||
-    execution.size !== browser.clientExecutionPaths.length ||
-    browser.clientExecutionPaths.some(file => !execution.has(file)) ||
-    browser.clientAssetPaths.some(file => !ui.has(file))
-  ) {
-    throw new Error(
-      'surfaces.staticDocuments must match the bound UI/client modules, assets and browser federation flags.',
-    );
-  }
+  return readStaticDocuments(root, layout)
+    .then(evidence => {
+      if (
+        evidence?.complete !== true ||
+        !isDeepStrictEqual(documents, evidence.documents)
+      ) {
+        throw new Error(
+          'surfaces.staticDocuments must exactly match complete, sorted route.json.ssg evidence without live routes.',
+        );
+      }
+      for (const document of evidence.documents) {
+        const file = staticDocumentPath(document, layout);
+        if (!ui.has(file)) {
+          throw new Error(
+            `surfaces.uiClient must bind static document "${file}".`,
+          );
+        }
+      }
+      if (
+        (producer ||
+          consumer ||
+          documents.some(document => document.hydrate)) &&
+        clientExecution.length === 0
+      ) {
+        throw new Error(
+          'surfaces.staticDocuments.clientExecution must include a browser module for hydration or browser federation.',
+        );
+      }
+      // Unlike the framework's inventory of the deployment, only bound files
+      // may prove the declared browser flags and execution references here.
+      return readBrowserExecution({
+        root,
+        layout,
+        documents,
+        staticOnly: true,
+        files: artifacts.map(file => file.logicalPath),
+      });
+    })
+    .then(browser => {
+      const execution = new Set(clientExecution);
+      if (
+        producer !== browser.producer ||
+        consumer !== browser.consumer ||
+        execution.size !== browser.clientExecutionPaths.length ||
+        browser.clientExecutionPaths.some(file => !execution.has(file)) ||
+        browser.clientAssetPaths.some(file => !ui.has(file))
+      ) {
+        throw new Error(
+          'surfaces.staticDocuments must match the bound UI/client modules, assets and browser federation flags.',
+        );
+      }
+    });
 }

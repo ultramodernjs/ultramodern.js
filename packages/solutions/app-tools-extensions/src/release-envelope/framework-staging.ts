@@ -1,6 +1,5 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { fs, upath as path } from '@modern-js/utils';
 import {
   LOADABLE_STATS_FILE,
   MODULE_FEDERATION_MANIFEST_FILE,
@@ -77,7 +76,7 @@ export function assertPrivacy(
   }
 }
 
-async function assertRouteCss(
+function assertRouteCss(
   root: string,
   paths: Set<string>,
   mode: StaticReleaseMode,
@@ -87,24 +86,31 @@ async function assertRouteCss(
   const output = node
     ? FEDERATION_ROUTE_CSS_FILE
     : `public/${FEDERATION_ROUTE_CSS_FILE}`;
-  let expected: string | undefined;
-  if (node) expected = await nodeFederationRouteCss(root);
-  else if (producer && paths.has(`server/${ROUTE_MANIFEST_FILE}`)) {
-    const styles = createFederationRouteCss(
-      await readJson(path.join(root, 'server', ROUTE_MANIFEST_FILE)),
+  const project = () => {
+    if (node) return nodeFederationRouteCss(root);
+    if (!producer || !paths.has(`server/${ROUTE_MANIFEST_FILE}`))
+      return undefined;
+    return readJson(path.join(root, 'server', ROUTE_MANIFEST_FILE)).then(
+      manifest => {
+        const styles = createFederationRouteCss(manifest);
+        return styles.css.length === 0 ? undefined : JSON.stringify(styles);
+      },
     );
-    if (styles.css.length > 0) expected = JSON.stringify(styles);
-  }
-  const actual = paths.has(output)
-    ? await fs.readFile(path.join(root, output), 'utf8')
-    : undefined;
-  check(
-    expected === actual,
-    `${output} does not match the federation CSS projection of the private route manifest.`,
-  );
+  };
+  return Promise.all([
+    project(),
+    paths.has(output)
+      ? fs.promises.readFile(path.join(root, output), 'utf8')
+      : undefined,
+  ]).then(([expected, actual]) => {
+    check(
+      expected === actual,
+      `${output} does not match the federation CSS projection of the private route manifest.`,
+    );
+  });
 }
 
-async function assertWorkerManifest(
+function assertWorkerManifest(
   root: string,
   paths: Set<string>,
   manifest: unknown,
@@ -129,7 +135,7 @@ async function assertWorkerManifest(
       spec['routes'].length === routes.length,
     'Cloudflare Worker manifest routeSpec must match the private route.json.',
   );
-  const html: Record<string, string> = {};
+  const templates = new Set<string>();
   for (const [index, route] of routes.entries()) {
     const actual: unknown = spec['routes'][index];
     check(
@@ -155,49 +161,57 @@ async function assertWorkerManifest(
       typeof template === 'string' &&
       paths.has(`server/${template}`)
     )
-      html[template] = await fs.readFile(
-        path.join(root, 'server', template),
-        'utf8',
-      );
+      templates.add(template);
   }
   // The Worker embeds rendering data in addition to the staged private files.
   // A stale copy would otherwise survive all of the file-to-file checks.
   const resources = manifest['resources'];
   const input = (file: string) =>
     paths.has(file) ? readJson(path.join(root, file)) : undefined;
-  const federation = await input(
-    paths.has(`public/${MODULE_FEDERATION_MANIFEST_FILE}`)
-      ? `public/${MODULE_FEDERATION_MANIFEST_FILE}`
-      : `server/${MODULE_FEDERATION_MANIFEST_FILE}`,
-  );
-  check(
-    isRecord(resources) &&
-      isDeepStrictEqual(resources['html'], html) &&
-      resources['routeManifest'] ===
-        JSON.stringify(await input(`server/${ROUTE_MANIFEST_FILE}`)) &&
-      resources['loadableStats'] ===
-        JSON.stringify(await input(`server/${LOADABLE_STATS_FILE}`)) &&
-      resources['federationRemotes'] ===
-        JSON.stringify(
-          isRecord(federation) ? federation['remotes'] : undefined,
-        ),
-    'Cloudflare Worker resources do not match the staged renderer inputs.',
-  );
-  const renderer = await input(`server/${RENDERER_BUILD_FILE}`);
-  check(
-    isDeepStrictEqual(
-      manifest['rendererIdentities'],
-      isRecord(renderer) ? renderer['entries'] : undefined,
+  return Promise.all([
+    Array.fromAsync(templates, template =>
+      fs.promises
+        .readFile(path.join(root, 'server', template), 'utf8')
+        .then(text => [template, text] as const),
     ),
-    'Cloudflare Worker renderer identities do not match renderer-build.json.',
-  );
-  check(
-    !staticOnly || manifest['bff'] === undefined,
-    'Static Worker manifest must not declare API/BFF dispatch.',
+    input(
+      paths.has(`public/${MODULE_FEDERATION_MANIFEST_FILE}`)
+        ? `public/${MODULE_FEDERATION_MANIFEST_FILE}`
+        : `server/${MODULE_FEDERATION_MANIFEST_FILE}`,
+    ),
+    input(`server/${ROUTE_MANIFEST_FILE}`),
+    input(`server/${LOADABLE_STATS_FILE}`),
+    input(`server/${RENDERER_BUILD_FILE}`),
+  ]).then(
+    ([templatesByPath, federation, routeManifest, loadableStats, renderer]) => {
+      const html = Object.fromEntries(templatesByPath);
+      check(
+        isRecord(resources) &&
+          isDeepStrictEqual(resources['html'], html) &&
+          resources['routeManifest'] === JSON.stringify(routeManifest) &&
+          resources['loadableStats'] === JSON.stringify(loadableStats) &&
+          resources['federationRemotes'] ===
+            JSON.stringify(
+              isRecord(federation) ? federation['remotes'] : undefined,
+            ),
+        'Cloudflare Worker resources do not match the staged renderer inputs.',
+      );
+      check(
+        isDeepStrictEqual(
+          manifest['rendererIdentities'],
+          isRecord(renderer) ? renderer['entries'] : undefined,
+        ),
+        'Cloudflare Worker renderer identities do not match renderer-build.json.',
+      );
+      check(
+        !staticOnly || manifest['bff'] === undefined,
+        'Static Worker manifest must not declare API/BFF dispatch.',
+      );
+    },
   );
 }
 
-export async function assertDeploymentLayout({
+export function assertDeploymentLayout({
   root,
   paths,
   mode,
@@ -221,39 +235,53 @@ export async function assertDeploymentLayout({
     if (!staticOnly && routes.some(route => route['worker']))
       required.push('worker/package.json');
   }
-  for (const file of required)
-    check(
-      paths.has(file) && (await fs.lstat(path.join(root, file))).size > 0,
-      `final ${mode === 'node' ? 'Node' : 'Cloudflare'} staging is missing ${file} or it is empty.`,
-    );
-  await assertRouteCss(root, paths, mode, producer);
-  if (mode === 'node') return;
-  const issues: CloudflareOutputVerifierIssue[] = [];
-  await verifyWranglerOutput(issues, createCloudflareOutputPlan(root, mode));
-  check(issues.length === 0, issues.map(issue => issue.message).join(' '));
-  if (mode === 'assets-only')
-    check(
-      !paths.has('package.json') &&
-        !paths.has(WORKER_ENTRY) &&
-        !paths.has(WORKER_MANIFEST) &&
-        ![...paths].some(file => file.startsWith('worker/')),
-      'Cloudflare assets-only staging must not contain a Worker entry, manifest, package or bundle.',
-    );
-  else
-    await assertWorkerManifest(
-      root,
-      paths,
-      await readJson(path.join(root, WORKER_MANIFEST)),
-      routes,
-      identity,
-      staticOnly,
-    );
+  return Array.fromAsync(required, file => {
+    const message = `final ${mode === 'node' ? 'Node' : 'Cloudflare'} staging is missing ${file} or it is empty.`;
+    check(paths.has(file), message);
+    return fs.promises
+      .lstat(path.join(root, file))
+      .then(stat => check(stat.size > 0, message));
+  })
+    .then(() => assertRouteCss(root, paths, mode, producer))
+    .then(() => {
+      if (mode === 'node') return;
+      const issues: CloudflareOutputVerifierIssue[] = [];
+      return verifyWranglerOutput(
+        issues,
+        createCloudflareOutputPlan(root, mode),
+      ).then(() => {
+        check(
+          issues.length === 0,
+          issues.map(issue => issue.message).join(' '),
+        );
+        if (mode === 'assets-only') {
+          check(
+            !paths.has('package.json') &&
+              !paths.has(WORKER_ENTRY) &&
+              !paths.has(WORKER_MANIFEST) &&
+              ![...paths].some(file => file.startsWith('worker/')),
+            'Cloudflare assets-only staging must not contain a Worker entry, manifest, package or bundle.',
+          );
+          return undefined;
+        }
+        return readJson(path.join(root, WORKER_MANIFEST)).then(manifest =>
+          assertWorkerManifest(
+            root,
+            paths,
+            manifest,
+            routes,
+            identity,
+            staticOnly,
+          ),
+        );
+      });
+    });
 }
 
 /** Before writing even the staged carrier metadata, establish a one-to-one
  * projection of the protected build inputs. Provider-generated entry points
  * and authored public data are not copies of compiled application bytes. */
-export async function assertStagedBindings({
+export function assertStagedBindings({
   root,
   source,
   profile,
@@ -283,8 +311,7 @@ export async function assertStagedBindings({
     );
     for (const [file, input] of published) {
       check(
-        staged.runtimes.has(file) &&
-          (await fileDigest(root, file)).sha256 === input.sha256,
+        staged.runtimes.has(file),
         `Cloudflare publication mismatch: ${file}.`,
       );
       if (
@@ -326,14 +353,6 @@ export async function assertStagedBindings({
   }
   for (const file of staged.bindings.keys())
     check(build.bindings.has(file), `Unexpected staged release input ${file}.`);
-  for (const [file, original] of expected) {
-    const artifact = artifacts.get(original);
-    check(
-      artifact?.kind === 'file' &&
-        (await fileDigest(root, file)).sha256 === artifact.sha256,
-      `Staged artifact "${file}" digest does not match build input "${original}".`,
-    );
-  }
   const compiled = new Set(build.clientExecution);
   const projected = [...build.bindings]
     .filter(([, original]) => compiled.has(original))
@@ -342,4 +361,24 @@ export async function assertStagedBindings({
     isDeepStrictEqual(new Set(projected), new Set(staged.clientExecution)),
     'Staged browser execution does not match the build.',
   );
+  // A file can be both a publication and a build binding. Compare the same
+  // staged bytes with both sources, without hashing the entire site twice.
+  const files = new Set([...published.keys(), ...expected.keys()]);
+  return Array.fromAsync(files, file =>
+    fileDigest(root, file).then(({ sha256 }) => {
+      const input = published.get(file);
+      if (input !== undefined)
+        check(
+          sha256 === input.sha256,
+          `Cloudflare publication mismatch: ${file}.`,
+        );
+      const original = expected.get(file);
+      if (original === undefined) return;
+      const artifact = artifacts.get(original);
+      check(
+        artifact?.kind === 'file' && sha256 === artifact.sha256,
+        `Staged artifact "${file}" digest does not match build input "${original}".`,
+      );
+    }),
+  ).then(() => undefined);
 }

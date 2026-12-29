@@ -155,11 +155,9 @@ function readFile(root: string, relative: string) {
 }
 
 function parseDocuments(
-  source: string,
+  spec: Record<string, unknown>,
   layout: StaticDocumentLayout,
 ): StaticDocumentEvidence | undefined {
-  const spec: unknown = JSON.parse(source);
-  check(isRecord(spec), 'expected a route specification');
   if (spec['ssg'] === undefined) return undefined;
   const { expected, skipped, unresolved } = parseFinalization(spec['ssg']);
   const remaining = new Map<string, IntendedDocument>();
@@ -255,13 +253,18 @@ function parseDocuments(
   };
 }
 
+export type StaticRouteSpec = {
+  spec: Record<string, unknown>;
+  evidence: StaticDocumentEvidence | undefined;
+};
+
 /** No finalization record means no static exemption. A valid partial build
  * keeps its successful documents, but still needs a request-time deployment.
  * Malformed or stale evidence is an error, never a reason to guess a mode. */
-export function readStaticDocuments(
+export function readStaticRouteSpec(
   root: string,
   layout: StaticDocumentLayout = 'dist',
-): Promise<StaticDocumentEvidence | undefined> {
+): Promise<StaticRouteSpec | undefined> {
   const specPath =
     layout === 'worker' || layout === 'assets-only'
       ? ROUTE_SPEC_OUTPUT
@@ -275,14 +278,23 @@ export function readStaticDocuments(
         throw error;
       });
     })
-    .then(source => {
+    .then<StaticRouteSpec | undefined>(source => {
       if (source === undefined) return undefined;
-      const evidence = parseDocuments(source, layout);
-      if (evidence === undefined) return undefined;
+      const spec: unknown = JSON.parse(source);
+      check(isRecord(spec), 'expected a route specification');
+      const evidence = parseDocuments(spec, layout);
+      if (evidence === undefined) return { spec, evidence };
       return Array.fromAsync(evidence.documents, document =>
         readFile(root, staticDocumentPath(document, layout)).then(html => {
           check(/\S/u.test(html), `empty document ${document.urlPath}`);
         }),
-      ).then(() => evidence);
+      ).then(() => ({ spec, evidence }));
     });
+}
+
+export function readStaticDocuments(
+  root: string,
+  layout: StaticDocumentLayout = 'dist',
+) {
+  return readStaticRouteSpec(root, layout).then(input => input?.evidence);
 }

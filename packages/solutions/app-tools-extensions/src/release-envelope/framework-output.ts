@@ -234,7 +234,7 @@ const readBackendManifest = async (
 
 type ReleaseIdentityCarrierPaths = FrameworkClassification['carrierPaths'];
 
-const identityCarrierMetadata = async (
+const identityCarrierMetadata = (
   artifactRoot: string,
   identity: MicroVerticalReleaseIdentity,
   carrierPaths: ReleaseIdentityCarrierPaths,
@@ -247,30 +247,30 @@ const identityCarrierMetadata = async (
       surfacesByPath.set(logicalPath, surfaces);
     }
   }
-  const carriers = await Promise.all(
+  return Promise.all(
     [...surfacesByPath]
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(async ([logicalPath, surfaces]) => {
-        const digest = await fileDigest(artifactRoot, logicalPath);
-        if (digest.byteLength === 0)
-          throw new Error(
-            `[ultramodern-release-envelope] Empty release identity carrier: ${logicalPath}.`,
-          );
-        return {
-          logicalPath,
-          ...digest,
-          surfaces: [...surfaces].sort((left, right) =>
-            left.localeCompare(right),
-          ),
-        };
-      }),
-  );
-  return {
+      .map(([logicalPath, surfaces]) =>
+        fileDigest(artifactRoot, logicalPath).then(digest => {
+          if (digest.byteLength === 0)
+            throw new Error(
+              `[ultramodern-release-envelope] Empty release identity carrier: ${logicalPath}.`,
+            );
+          return {
+            logicalPath,
+            ...digest,
+            surfaces: [...surfaces].sort((left, right) =>
+              left.localeCompare(right),
+            ),
+          };
+        }),
+      ),
+  ).then(carriers => ({
     schemaVersion: MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_SCHEMA_VERSION,
     kind: MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_KIND,
     identity,
     carriers,
-  };
+  }));
 };
 
 const writeReleaseIdentityCarrierMetadata = async (
@@ -537,14 +537,13 @@ export const emitFrameworkMicroVerticalReleaseEnvelope = async ({
   return sealFrameworkOutput(distDirectory, profile, classification);
 };
 
-async function sealFrameworkOutput(
+function sealFrameworkOutput(
   root: string,
   profile: FrameworkProfile,
   classification: FrameworkClassification,
 ) {
   const { target, identity, ui, shellConsumer } = profile;
   const { runtimes, surfaces, carrierPaths } = classification;
-  await writeReleaseIdentityCarrierMetadata(root, identity, carrierPaths);
   const artifacts = [...runtimes].map(([logicalPath, runtime]) => ({
     logicalPath,
     runtime,
@@ -553,17 +552,22 @@ async function sealFrameworkOutput(
     logicalPath: MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH,
     runtime: 'release-identity-metadata',
   });
-  const envelope = await createMicroVerticalReleaseEnvelope({
-    artifactRoot: root,
-    target,
-    identity,
-    ...(ui !== undefined ? { ui } : {}),
-    artifacts,
-    ...releaseEnvelopeSurfaces(surfaces, shellConsumer),
-  });
-  await verifyBuildArtifactCarriers(root, envelope);
-  await writeReleaseEnvelope(root, envelope);
-  return envelope;
+  return writeReleaseIdentityCarrierMetadata(root, identity, carrierPaths)
+    .then(() =>
+      createMicroVerticalReleaseEnvelope({
+        artifactRoot: root,
+        target,
+        identity,
+        ...(ui !== undefined ? { ui } : {}),
+        artifacts,
+        ...releaseEnvelopeSurfaces(surfaces, shellConsumer),
+      }),
+    )
+    .then(envelope =>
+      verifyBuildArtifactCarriers(root, envelope)
+        .then(() => writeReleaseEnvelope(root, envelope))
+        .then(() => envelope),
+    );
 }
 
 export const readFrameworkMicroVerticalReleaseEnvelope = async ({
@@ -709,7 +713,7 @@ function frameworkProfile(
 
 /** A valid digest is necessary but does not prove that all required files
  * were inventoried or that the release describes the requested layout. */
-async function verifyFrameworkOutput(
+function verifyFrameworkOutput(
   root: string,
   envelope: ReleaseEnvelope,
   phase: 'build' | 'staged',
@@ -722,97 +726,108 @@ async function verifyFrameworkOutput(
           .filter(file => file.runtime === DECLARED_PUBLIC_ASSET_RUNTIME)
           .map(file => file.logicalPath)
       : [];
-  const classification = await classifyFrameworkOutput({
+  return classifyFrameworkOutput({
     root,
     profile,
     phase,
     declaredPublicAssets,
+  }).then(classification => {
+    const { surfaces, runtimes, carrierPaths } = classification;
+    if (!isDeepStrictEqual(surfaces, envelope.surfaces))
+      throw new Error(
+        `[ultramodern-release-envelope] Release surfaces do not match the ${phase} ${profile.mode} mode, document or execution evidence.`,
+      );
+    const metadata = envelope.artifacts.find(
+      file => file.logicalPath === MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH,
+    );
+    const invalidCarriers = () =>
+      new Error(
+        '[ultramodern-release-envelope] Release identity carrier metadata differs from the verified surface bytes.',
+      );
+    if (
+      metadata?.kind !== 'file' ||
+      metadata.runtime !== 'release-identity-metadata'
+    )
+      throw invalidCarriers();
+    if (
+      envelope.artifacts.length !== runtimes.size + 1 ||
+      envelope.artifacts.some(
+        file =>
+          file !== metadata && runtimes.get(file.logicalPath) !== file.runtime,
+      )
+    )
+      throw new Error(
+        `[ultramodern-release-envelope] ${phase} release artifacts do not match the required ${profile.mode} file inventory.`,
+      );
+    return Promise.all([
+      readJson(path.join(root, MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH)),
+      identityCarrierMetadata(root, envelope.identity, carrierPaths),
+    ])
+      .then(([recorded, actual]) => {
+        if (!isDeepStrictEqual(recorded, actual)) throw invalidCarriers();
+        if (surfaces.backendFederation !== undefined)
+          return readBackendManifest(
+            path.join(root, path.dirname(surfaces.backendFederation.manifest)),
+            envelope.identity,
+          );
+        return undefined;
+      })
+      .then(() => ({ envelope, profile, classification }));
   });
-  const { surfaces, runtimes, carrierPaths } = classification;
-  if (!isDeepStrictEqual(surfaces, envelope.surfaces))
-    throw new Error(
-      `[ultramodern-release-envelope] Release surfaces do not match the ${phase} ${profile.mode} mode, document or execution evidence.`,
-    );
-  const metadata = envelope.artifacts.find(
-    file => file.logicalPath === MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH,
-  );
-  if (
-    metadata?.kind !== 'file' ||
-    metadata.runtime !== 'release-identity-metadata' ||
-    !isDeepStrictEqual(
-      await readJson(
-        path.join(root, MICROVERTICAL_RELEASE_IDENTITY_CARRIERS_PATH),
-      ),
-      await identityCarrierMetadata(root, envelope.identity, carrierPaths),
-    )
-  )
-    throw new Error(
-      '[ultramodern-release-envelope] Release identity carrier metadata differs from the verified surface bytes.',
-    );
-  if (
-    envelope.artifacts.length !== runtimes.size + 1 ||
-    envelope.artifacts.some(
-      file =>
-        file !== metadata && runtimes.get(file.logicalPath) !== file.runtime,
-    )
-  )
-    throw new Error(
-      `[ultramodern-release-envelope] ${phase} release artifacts do not match the required ${profile.mode} file inventory.`,
-    );
-  if (surfaces.backendFederation !== undefined)
-    await readBackendManifest(
-      path.join(root, path.dirname(surfaces.backendFederation.manifest)),
-      envelope.identity,
-    );
-  return { envelope, profile, classification };
 }
 
-async function verifiedBuild(
+function verifiedBuild(
   distDirectory: string,
   expectedTarget?: MicroVerticalReleaseTarget,
   mode?: StaticReleaseMode,
 ) {
-  const artifact = await pathPresent(
-    path.join(distDirectory, ULTRAMODERN_BUILD_ARTIFACT_FILE),
-  );
-  if (artifact) await readBuildArtifact(distDirectory);
-  const envelope = await readFrameworkMicroVerticalReleaseEnvelope({
-    artifactRoot: distDirectory,
-    ...(expectedTarget !== undefined ? { expectedTarget } : {}),
-    required: artifact,
-  });
-  if (envelope === undefined) return undefined;
-  return verifyFrameworkOutput(distDirectory, envelope, 'build', mode);
+  return pathPresent(path.join(distDirectory, ULTRAMODERN_BUILD_ARTIFACT_FILE))
+    .then(present => (present ? readBuildArtifact(distDirectory) : undefined))
+    .then(artifact =>
+      readFrameworkMicroVerticalReleaseEnvelope({
+        artifactRoot: distDirectory,
+        ...(expectedTarget !== undefined ? { expectedTarget } : {}),
+        required: artifact !== undefined,
+      }),
+    )
+    .then(envelope =>
+      envelope === undefined
+        ? undefined
+        : verifyFrameworkOutput(distDirectory, envelope, 'build', mode),
+    );
 }
 
-export const verifyBuildOutputReleaseEnvelope = async (
+export const verifyBuildOutputReleaseEnvelope = (
   distDirectory: string,
   expectedTarget?: MicroVerticalReleaseTarget,
   mode?: StaticReleaseMode,
-) => (await verifiedBuild(distDirectory, expectedTarget, mode))?.envelope;
+) =>
+  verifiedBuild(distDirectory, expectedTarget, mode).then(
+    verified => verified?.envelope,
+  );
 
-async function verifyStagedOutput(
-  outputDirectory: string,
-  mode: StaticReleaseMode,
-) {
-  const envelope = await readFrameworkMicroVerticalReleaseEnvelope({
+function verifyStagedOutput(outputDirectory: string, mode: StaticReleaseMode) {
+  return readFrameworkMicroVerticalReleaseEnvelope({
     artifactRoot: outputDirectory,
     expectedTarget: mode === 'node' ? 'node' : 'cloudflare',
     required: true,
-  });
-  if (envelope !== undefined)
-    await verifyFrameworkOutput(outputDirectory, envelope, 'staged', mode);
-  return envelope;
+  }).then(envelope =>
+    envelope === undefined
+      ? undefined
+      : verifyFrameworkOutput(outputDirectory, envelope, 'staged', mode).then(
+          verified => verified.envelope,
+        ),
+  );
 }
 
-export const verifyNodeReleaseEnvelopeStaging = async ({
+export const verifyNodeReleaseEnvelopeStaging = ({
   outputDirectory,
 }: {
   distDirectory?: string;
   outputDirectory: string;
 }) => verifyStagedOutput(outputDirectory, 'node');
 
-export const verifyCloudflareReleaseEnvelopeStaging = async (
+export const verifyCloudflareReleaseEnvelopeStaging = (
   outputDirectory: string,
   mode: 'worker' | 'assets-only' = 'worker',
 ) => verifyStagedOutput(outputDirectory, mode);
@@ -824,40 +839,41 @@ type StagingOptions = {
   outputDirectory: string;
 };
 
-async function emitStagedOutput(
+function emitStagedOutput(
   { distDirectory, outputDirectory, declaredPublicAssets }: StagingOptions,
   mode: StaticReleaseMode,
   publication?: CloudflarePublication,
 ) {
-  const verified = await verifiedBuild(
+  return verifiedBuild(
     distDirectory,
     mode === 'node' ? 'node' : 'cloudflare',
     mode,
-  );
-  if (verified === undefined) return undefined;
-  const { profile, classification: build, envelope: source } = verified;
-  const staged = await classifyFrameworkOutput({
-    root: outputDirectory,
-    phase: 'staged',
-    profile,
-    declaredPublicAssets:
-      declaredPublicAssets ?? publication?.declaredPublicAssets ?? [],
+  ).then(verified => {
+    if (verified === undefined) return undefined;
+    const { profile, classification: build, envelope: source } = verified;
+    return classifyFrameworkOutput({
+      root: outputDirectory,
+      phase: 'staged',
+      profile,
+      declaredPublicAssets:
+        declaredPublicAssets ?? publication?.declaredPublicAssets ?? [],
+    }).then(staged =>
+      assertStagedBindings({
+        root: outputDirectory,
+        source,
+        profile,
+        build,
+        staged,
+        ...(publication !== undefined ? { publication } : {}),
+      }).then(() => sealFrameworkOutput(outputDirectory, profile, staged)),
+    );
   });
-  await assertStagedBindings({
-    root: outputDirectory,
-    source,
-    profile,
-    build,
-    staged,
-    ...(publication !== undefined ? { publication } : {}),
-  });
-  return sealFrameworkOutput(outputDirectory, profile, staged);
 }
 
-export const emitNodeStagedReleaseEnvelope = async (options: StagingOptions) =>
+export const emitNodeStagedReleaseEnvelope = (options: StagingOptions) =>
   emitStagedOutput(options, 'node');
 
-export const stageCloudflareReleaseEnvelope = async ({
+export const stageCloudflareReleaseEnvelope = ({
   distDirectory,
   outputDirectory,
   mode = 'worker',
@@ -865,28 +881,30 @@ export const stageCloudflareReleaseEnvelope = async ({
   distDirectory: string;
   outputDirectory: string;
   mode?: 'worker' | 'assets-only';
-}) => {
-  const source = await verifyBuildOutputReleaseEnvelope(
-    distDirectory,
-    'cloudflare',
-    mode,
+}) =>
+  verifyBuildOutputReleaseEnvelope(distDirectory, 'cloudflare', mode).then(
+    source => {
+      if (source === undefined) return undefined;
+      return pathPresent(outputDirectory)
+        .then(present =>
+          present
+            ? resolveSafeReleaseEnvelopePath({
+                artifactRoot: outputDirectory,
+                createDirectory: false,
+              })
+            : undefined,
+        )
+        .then(existing => {
+          if (existing !== undefined)
+            throw new Error(
+              '[ultramodern-release-envelope] Cloudflare staging contains a stale envelope before final output generation.',
+            );
+          return source;
+        });
+    },
   );
-  if (source === undefined) return undefined;
-  if (
-    (await pathPresent(outputDirectory)) &&
-    (await resolveSafeReleaseEnvelopePath({
-      artifactRoot: outputDirectory,
-      createDirectory: false,
-    })) !== undefined
-  ) {
-    throw new Error(
-      '[ultramodern-release-envelope] Cloudflare staging contains a stale envelope before final output generation.',
-    );
-  }
-  return source;
-};
 
-export const emitCloudflareStagedReleaseEnvelope = async (
+export const emitCloudflareStagedReleaseEnvelope = (
   options: StagingOptions & {
     mode?: 'worker' | 'assets-only';
     publication?: CloudflarePublication;
