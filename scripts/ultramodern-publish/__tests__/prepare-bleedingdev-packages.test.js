@@ -727,61 +727,68 @@ test('publishPackage outlasts a slow Rekor that answers 409 for its own retried 
     let calls = 0;
     /** @type {number[]} */
     const waits = [];
+    const transport = {
+      artifactReader: () => bytes,
+      /** @param {number} delay */
+      wait: async delay => {
+        waits.push(delay);
+      },
+    };
     const published = await publishPackage(
       artifact,
       { dryRun: false, tag: 'latest' },
       {
-        artifactReader: () => bytes,
+        ...transport,
         publishAcceptedPackage: async () => {
           calls += 1;
           if (calls < 6) throw tlogConflict();
-        },
-        wait: async delay => {
-          waits.push(delay);
         },
       },
     );
     assert.equal(published, artifact.targetName);
     assert.equal(calls, 6);
-    assert.ok(waits.length > 0 && waits.every(delay => delay > 0));
+    assert.equal(waits.length, calls - 1);
+    assert.ok(waits.every(delay => delay > 0));
 
     calls = 0;
+    waits.length = 0;
     await assert.rejects(
       () =>
         publishPackage(
           artifact,
           { dryRun: false, tag: 'latest' },
           {
-            artifactReader: () => bytes,
+            ...transport,
             publishAcceptedPackage: async () => {
               calls += 1;
               throw tlogConflict();
             },
-            wait: async () => {},
           },
         ),
       /equivalent entry already exists/,
     );
     assert.ok(calls > 1);
+    assert.equal(waits.length, calls - 1);
 
     calls = 0;
+    waits.length = 0;
     await assert.rejects(
       () =>
         publishPackage(
           artifact,
           { dryRun: false, tag: 'latest' },
           {
-            artifactReader: () => bytes,
+            ...transport,
             publishAcceptedPackage: async () => {
               calls += 1;
               throw new Error('E403 forbidden');
             },
-            wait: async () => {},
           },
         ),
       /E403 forbidden/,
     );
     assert.equal(calls, 1);
+    assert.equal(waits.length, 0);
   } finally {
     removeDir(fixture.root);
   }

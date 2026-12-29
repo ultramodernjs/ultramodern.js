@@ -127,21 +127,19 @@ export function registerNativeCompatibilityCases(target: 'upstream' | 'fork') {
                 key => key.startsWith('__reactProps$'),
               ),
             );
-            const documentIdentity = await page.evaluate(() => {
-              const identity = crypto.randomUUID();
-              Object.assign(window, { nativeCompatibilityDocument: identity });
-              return identity;
-            });
-            await page.locator('#greeting-link').click();
-            await page.waitForURL(`${origin}/greeting`);
-            await expect
-              .poll(() => page.locator('#greeting').textContent())
-              .toBe('Hello from native loader');
-            expect(
-              await page.evaluate(() =>
-                Reflect.get(window, 'nativeCompatibilityDocument'),
-              ),
-            ).toBe(documentIdentity);
+            const initialDocument = await page.evaluateHandle(() => document);
+            try {
+              await page.locator('#greeting-link').click();
+              await page.waitForURL(`${origin}/greeting`);
+              await expect
+                .poll(() => page.locator('#greeting').textContent())
+                .toBe('Hello from native loader');
+              expect(
+                await initialDocument.evaluate(current => current === document),
+              ).toBe(true);
+            } finally {
+              await initialDocument.dispose();
+            }
           } finally {
             await page.close();
           }

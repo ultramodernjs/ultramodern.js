@@ -130,6 +130,10 @@ function buildIdentities(
   };
 }
 
+const reactMetadata: ReactBuildMetadataOptions = {
+  resolveBuildIdentities: async () => buildIdentities(),
+};
+
 function builtManifest(
   identities: RendererBuildIdentities = buildIdentities(),
   renderer: 'react' | 'solid' = 'react',
@@ -443,9 +447,9 @@ describe('React metadata in the existing CLI build hooks', () => {
       path.join(root, 'src', 'ssr.js'),
       'globalThis.marker = ULTRAMODERN_BUILD_MARKER;\nglobalThis.revision = ULTRAMODERN_SOURCE_REVISION;\n',
     );
-    const resolveBuildIdentities = rstest.fn<
-      ReactBuildMetadataOptions['resolveBuildIdentities']
-    >(async () => buildIdentities());
+    const resolveBuildIdentities = rstest.fn(
+      reactMetadata.resolveBuildIdentities,
+    );
     const onBuildIdentities =
       rstest.fn<(completed: RendererBuildIdentities) => void>();
     const { api } = await initializeMetadata(root, {
@@ -600,9 +604,7 @@ describe('React metadata in the existing CLI build hooks', () => {
         workspaceRoot: root,
       },
     });
-    const { api } = await initializeMetadata(root, {
-      resolveBuildIdentities: async () => buildIdentities(),
-    });
+    const { api } = await initializeMetadata(root, reactMetadata);
     await analyzeFinalEntries(api, authoredEntries(root));
     // Apply the preset as the builder does: its builder plugins and any
     // `tools.rspack`, which Rsbuild runs after every plugin hook.
@@ -643,9 +645,9 @@ describe('React metadata in the existing CLI build hooks', () => {
 
   it('keeps the first development identity, renders fresh HTML and writes no manifest', async () => {
     const root = createFixture();
-    const resolveBuildIdentities = rstest.fn<
-      ReactBuildMetadataOptions['resolveBuildIdentities']
-    >(async () => buildIdentities());
+    const resolveBuildIdentities = rstest.fn(
+      reactMetadata.resolveBuildIdentities,
+    );
     const { api } = await initializeMetadata(
       root,
       { resolveBuildIdentities },
@@ -688,9 +690,7 @@ describe('React metadata in the existing CLI build hooks', () => {
 
   it('leaves production HTML caching to the native builder', async () => {
     const root = createFixture();
-    const { api } = await initializeMetadata(root, {
-      resolveBuildIdentities: async () => buildIdentities(),
-    });
+    const { api } = await initializeMetadata(root, reactMetadata);
     await analyzeFinalEntries(api, authoredEntries(root));
     expect(
       environmentConfigHook(await metadataBuilderPlugin(api), 'build'),
@@ -816,9 +816,7 @@ describe('React metadata in the existing CLI build hooks', () => {
     'rejects an HTML output with conflicting or absent analyzed identity: $message',
     async ({ htmlPaths, message }) => {
       const root = createFixture();
-      const { api } = await initializeMetadata(root, {
-        resolveBuildIdentities: async () => buildIdentities(),
-      });
+      const { api } = await initializeMetadata(root, reactMetadata);
       await analyzeFinalEntries(api, authoredEntries(root));
       const modifyHTMLTags = await htmlHook(api);
       expect(() =>
@@ -832,9 +830,7 @@ describe('React metadata in the existing CLI build hooks', () => {
 
   it('rejects an existing document marker and leaves non-client HTML untouched', async () => {
     const root = createFixture();
-    const { api } = await initializeMetadata(root, {
-      resolveBuildIdentities: async () => buildIdentities(),
-    });
+    const { api } = await initializeMetadata(root, reactMetadata);
     await analyzeFinalEntries(api, authoredEntries(root));
     const modifyHTMLTags = await htmlHook(api);
     const tags = {
@@ -861,7 +857,9 @@ describe('React metadata in the existing CLI build hooks', () => {
     'rejects invalid saved serve evidence before resolving a server plugin: %s',
     async failure => {
       const root = createFixture();
-      const resolveBuildIdentities = rstest.fn(async () => buildIdentities());
+      const resolveBuildIdentities = rstest.fn(
+        reactMetadata.resolveBuildIdentities,
+      );
       const { api } = await initializeMetadata(root, {
         resolveBuildIdentities,
       });
@@ -1038,12 +1036,9 @@ describe('React metadata in the existing CLI build hooks', () => {
     'resolves no persistent Rspack cache for a top-level %s opt-out',
     async command => {
       const root = createFixture();
-      const { api } = await initializeMetadata(
-        root,
-        { resolveBuildIdentities: async () => buildIdentities() },
-        command,
-        { performance: { buildCache: false } },
-      );
+      const { api } = await initializeMetadata(root, reactMetadata, command, {
+        performance: { buildCache: false },
+      });
       await analyzeFinalEntries(api, authoredEntries(root));
       const { environments } = await api
         .getHooks()
@@ -1075,11 +1070,7 @@ describe('React metadata in the existing CLI build hooks', () => {
     'keeps the build cache for a dirty-tree %s',
     async command => {
       const root = createFixture();
-      const { api } = await initializeMetadata(
-        root,
-        { resolveBuildIdentities: async () => buildIdentities() },
-        command,
-      );
+      const { api } = await initializeMetadata(root, reactMetadata, command);
       await analyzeFinalEntries(api, authoredEntries(root));
       const { environments } = await api
         .getHooks()
@@ -1097,7 +1088,9 @@ describe('React metadata in the existing CLI build hooks', () => {
 
   it('does no build admission or metadata output for API-only apps', async () => {
     const root = createFixture();
-    const resolveBuildIdentities = rstest.fn(async () => buildIdentities());
+    const resolveBuildIdentities = rstest.fn(
+      reactMetadata.resolveBuildIdentities,
+    );
     const { api } = await initializeMetadata(root, { resolveBuildIdentities });
     api.updateAppContext({ apiOnly: true });
     const entries = authoredEntries(root);
@@ -1118,7 +1111,9 @@ describe('React metadata in the existing CLI build hooks', () => {
 
   it('registers no compilation or HTML metadata work during an entry-metadata read', async () => {
     const root = createFixture();
-    const resolveBuildIdentities = rstest.fn(async () => buildIdentities());
+    const resolveBuildIdentities = rstest.fn(
+      reactMetadata.resolveBuildIdentities,
+    );
     const { api } = await withEntryMetadataRead(() =>
       initializeMetadata(root, { resolveBuildIdentities }),
     );
@@ -1139,9 +1134,7 @@ describe('React metadata in the existing CLI build hooks', () => {
 
   it('rejects HTML for an entry outside the resolved identities', async () => {
     const root = createFixture();
-    const { api } = await initializeMetadata(root, {
-      resolveBuildIdentities: async () => buildIdentities(),
-    });
+    const { api } = await initializeMetadata(root, reactMetadata);
     await analyzeFinalEntries(api, authoredEntries(root));
     await expect(
       compileMetadata(api, { entryNames: ['unknown'] }),
@@ -1157,9 +1150,7 @@ describe('React metadata in the existing CLI build hooks', () => {
       path.join(root, 'src', 'ssr.js'),
       'export const broken = ;',
     );
-    const { api } = await initializeMetadata(root, {
-      resolveBuildIdentities: async () => buildIdentities(),
-    });
+    const { api } = await initializeMetadata(root, reactMetadata);
     await analyzeFinalEntries(api, authoredEntries(root));
     await expect(compileMetadata(api)).rejects.toThrow();
     expect(

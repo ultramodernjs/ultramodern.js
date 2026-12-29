@@ -344,24 +344,33 @@ test('early registry failure removes only the newly allocated consumer', async t
   );
 });
 
+/** @param {Awaited<ReturnType<typeof fixture>>} f */
+function registryFixture(f) {
+  let stops = 0;
+  return {
+    startRegistry: async () => ({
+      registryUrl: f.registryUrl,
+      servedTarballs: f.served,
+      stop: async () => {
+        stops++;
+      },
+    }),
+    assertStoppedOnce: () => assert.equal(stops, 1),
+  };
+}
+
 test('parser qualification installs protected Braces and cleans up after success', async t => {
   const f = await fixture(t);
   const { qualifyPackedSidecars } = await load();
   let workspace;
-  let closed = false;
+  const { startRegistry, assertStoppedOnce } = registryFixture(f);
   let checkedTree = false;
   let ranProbe = false;
   const probes = await qualifyPackedSidecars(
     { manifest: { profile: 'parser' }, sidecars: f.sidecars },
     {
       scratchRoot: f.root,
-      startRegistry: async () => ({
-        registryUrl: f.registryUrl,
-        servedTarballs: f.served,
-        stop: async () => {
-          closed = true;
-        },
-      }),
+      startRegistry,
       run: async (command, args, { cwd, env }) => {
         if (command === process.execPath) {
           ranProbe = true;
@@ -409,7 +418,7 @@ test('parser qualification installs protected Braces and cleans up after success
   });
   assert.equal(checkedTree, true);
   assert.equal(ranProbe, true);
-  assert.equal(closed, true);
+  assertStoppedOnce();
   assert.ok(workspace);
   assert.equal(fs.existsSync(workspace), false);
   assert.equal(fs.existsSync(path.join(f.root, 'qualification.json')), false);
@@ -435,19 +444,13 @@ for (const [profile, options, dependencies, failure] of closedProfiles) {
     const f = await fixture(t, options);
     const { qualifyPackedSidecars } = await load();
     let workspace;
-    let closed = false;
+    const { startRegistry, assertStoppedOnce } = registryFixture(f);
     await assert.rejects(
       qualifyPackedSidecars(
         { manifest: { profile }, sidecars: f.sidecars },
         {
           scratchRoot: f.root,
-          startRegistry: async () => ({
-            registryUrl: f.registryUrl,
-            servedTarballs: f.served,
-            stop: async () => {
-              closed = true;
-            },
-          }),
+          startRegistry,
           run: async (command, args, { cwd, env }) => {
             if (command === 'npm') {
               if (args[0] !== 'install') return;
@@ -472,7 +475,7 @@ for (const [profile, options, dependencies, failure] of closedProfiles) {
       ),
       failure,
     );
-    assert.equal(closed, true);
+    assertStoppedOnce();
     assert.ok(workspace);
     assert.equal(fs.existsSync(workspace), false);
   });
@@ -546,7 +549,7 @@ test('workspace lease covers the dependency directory and releases after registr
   const { qualifyPackedSidecars } = await load();
   /** @type {string | undefined} */
   let leased;
-  let closed = false;
+  const { startRegistry, assertStoppedOnce } = registryFixture(f);
   let released = false;
   await assert.rejects(
     () =>
@@ -563,17 +566,11 @@ test('workspace lease covers the dependency directory and releases after registr
             assert.equal(ownerPid, process.pid);
             leased = workspace;
             return () => {
-              assert.equal(closed, true);
+              assertStoppedOnce();
               released = true;
             };
           },
-          startRegistry: async () => ({
-            registryUrl: f.registryUrl,
-            servedTarballs: f.served,
-            stop: async () => {
-              closed = true;
-            },
-          }),
+          startRegistry,
           run: async (command, args, { cwd }) => {
             assert.equal(command, 'npm');
             assert.equal(args[0], 'install');
@@ -586,6 +583,7 @@ test('workspace lease covers the dependency directory and releases after registr
       ),
     /finite install failure/,
   );
+  assertStoppedOnce();
   assert.equal(released, true);
   assert.ok(leased);
   assert.equal(fs.existsSync(leased), false);
@@ -722,26 +720,20 @@ setInterval(() => {}, 1000);
     let childPids;
     let allocated;
     let released = false;
-    let closed = false;
+    const { startRegistry, assertStoppedOnce } = registryFixture(f);
     const task = qualifyPackedSidecars(
       { manifest: { profile: 'parser' }, sidecars: f.sidecars },
       {
         scratchRoot: f.root,
         signal: controller.signal,
-        startRegistry: async () => ({
-          registryUrl: f.registryUrl,
-          servedTarballs: f.served,
-          stop: async () => {
-            closed = true;
-          },
-        }),
+        startRegistry,
         onWorkspace: workspace => {
           allocated = workspace;
           return () => {
             const pids = JSON.parse(fs.readFileSync(readyPath, 'utf8'));
             assert.equal(alive(pids.child), false);
             assert.equal(alive(pids.grandchild), false);
-            assert.equal(closed, true);
+            assertStoppedOnce();
             assert.equal(fs.existsSync(workspace), true);
             assert.deepEqual(
               JSON.parse(fs.readFileSync(terminatedPath, 'utf8')),
@@ -777,6 +769,7 @@ setInterval(() => {}, 1000);
       if (failure === 'cancellation')
         controller.abort(new Error('cancel the owned descendant proof'));
       await rejected;
+      assertStoppedOnce();
       assert.equal(released, true);
       assert.ok(allocated);
       assert.equal(fs.existsSync(allocated), false);

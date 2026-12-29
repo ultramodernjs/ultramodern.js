@@ -26,13 +26,15 @@ test('batch qualification requires all eight checks, never success after a faile
   assert.deepEqual(failedChecks, [1, 2]);
 });
 
-test('successful typechecking does not run a diagnostic retry', () =>
-  diagnoseOctaneTypecheck(
+test('successful typechecking does not run a diagnostic retry', t => {
+  const probe = t.mock.fn(assert.fail);
+  t.after(() => assert.equal(probe.mock.callCount(), 0));
+  return diagnoseOctaneTypecheck(
     async () => {},
-    async () => {
-      throw new Error('Must not run');
-    },
-  ));
+    // Count even speculative calls whose failures are caught.
+    probe,
+  );
+});
 
 test('a passing diagnostic probe cannot turn failed acceptance green', async () => {
   const original = new Error('TS2536');

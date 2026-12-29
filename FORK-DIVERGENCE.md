@@ -1140,6 +1140,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/server/server/tests/reloadManager.test.ts","owner":"bleedingdev","reason":"2026-12-29: Build a fresh manager and next handle for each reload test while sharing the same initial and draining handle setup.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/types/tests/neutralCliTypes.test.ts","owner":"bleedingdev","reason":"2026-12-29: Create the neutral CLI declaration fixture exclusively in its package root and never remove another worker’s file on collision.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-bff/tests/clientGenerator.test.ts","owner":"bleedingdev","reason":"2026-12-29: Assert invalid paths, artifact collisions, extension failures and changed generation identity never reach publication, even if a publisher error would be caught.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-i18n/tests/defaultUrlStrategy.test.ts","owner":"bleedingdev","reason":"2026-12-29: Verify that a localized redirect returns the mapped Location without dispatching downstream middleware.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the original stage readiness assertion to Rstest so each synchronous setup waits for the scheduler without a second async callback.","dispositions":["inline-patch"]},
@@ -4591,6 +4593,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/server/server/tests/reloadManager.test.ts` | bleedingdev | 2026-12-29: Build a fresh manager and next handle for each reload test while sharing the same initial and draining handle setup. | `inline-patch` |
+| `packages/toolkit/types/tests/neutralCliTypes.test.ts` | bleedingdev | 2026-12-29: Create the neutral CLI declaration fixture exclusively in its package root and never remove another worker’s file on collision. | `inline-patch` |
 | `packages/cli/plugin-bff/tests/clientGenerator.test.ts` | bleedingdev | 2026-12-29: Assert invalid paths, artifact collisions, extension failures and changed generation identity never reach publication, even if a publisher error would be caught. | `inline-patch` |
 | `packages/runtime/plugin-i18n/tests/defaultUrlStrategy.test.ts` | bleedingdev | 2026-12-29: Verify that a localized redirect returns the mapped Location without dispatching downstream middleware. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts` | bleedingdev | 2026-12-29: Return the original stage readiness assertion to Rstest so each synchronous setup waits for the scheduler without a second async callback. | `inline-patch` |
