@@ -55,30 +55,30 @@ const invalidRuntimeFlagCases = [
     name: 'rejects an unsupported runtime',
     project: 'bff-invalid-smoke',
     args: ['--bff-runtime', 'unknown-runtime'],
-    error: /Unsupported BFF runtime "unknown-runtime"/u,
+    error:
+      'Unsupported BFF runtime "unknown-runtime". UltraModern workspaces scaffold a strict Effect API runtime for every MicroVertical (supported: effect).',
   },
   {
     name: 'requires a runtime value',
     project: 'bff-missing-smoke',
     args: ['--bff-runtime'],
-    error: /--bff-runtime requires a value \(supported: effect\)/u,
+    error: '--bff-runtime requires a value (supported: effect)',
   },
   {
     name: 'rejects a value for the boolean BFF flag',
     project: 'bff-value-smoke',
     args: ['--bff=hono'],
-    error: /--bff does not accept a value/u,
+    error: '--bff does not accept a value. Use: --bff-runtime <runtime>',
   },
 ] as const;
 
 test.each(invalidRuntimeFlagCases)('$name before writing anything', entry => {
   withTempDir(tmpDir => {
     const result = runCli(tmpDir, [entry.project, ...entry.args]);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, entry.error);
-    if (entry.name === 'rejects an unsupported runtime') {
-      assert.match(result.stderr, /supported: effect/u);
-    }
+    assert.equal(result.status, 1);
+    assert.equal(result.signal, null);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr, `${entry.error}\n`);
     assert.equal(
       fs.existsSync(path.join(tmpDir, entry.project)),
       false,

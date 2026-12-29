@@ -236,18 +236,19 @@ async function main() {
   const dim = '\x1b[2m\x1b[3m';
   const reset = '\x1b[0m';
 
-  console.log(`${i18n.t(localeKeys.message.success)}\n`);
+  const lines = [i18n.t(localeKeys.message.success), ''];
   if (!noAgentsMd && !isSubproject) {
-    console.log(`${i18n.t(localeKeys.message.agentsMd)}\n`);
+    lines.push(i18n.t(localeKeys.message.agentsMd), '');
   }
-  console.log(i18n.t(localeKeys.message.nextSteps));
+  lines.push(i18n.t(localeKeys.message.nextSteps));
   if (!useCurrentDir) {
-    console.log(
+    lines.push(
       `${dim}   ${i18n.t(localeKeys.message.step1, { projectName })}${reset}`,
     );
   }
-  console.log(`${dim}   ${i18n.t(localeKeys.message.step2)}${reset}`);
-  console.log(`${dim}   ${i18n.t(localeKeys.message.step3)}${reset}\n`);
+  lines.push(`${dim}   ${i18n.t(localeKeys.message.step2)}${reset}`);
+  lines.push(`${dim}   ${i18n.t(localeKeys.message.step3)}${reset}`, '', '');
+  process.stdout.write(lines.join('\n'));
 }
 
 main().catch(error => {

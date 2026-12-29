@@ -4,6 +4,7 @@ import { connect, createServer } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 import type { NodeResponse } from '@modern-js/types/server';
+import { wait } from '@modern-js/utils/universal';
 import {
   createNodeServer,
   createWebRequest,
@@ -253,7 +254,7 @@ describe.each(['http', 'http2'] as const)('%s sendResponse', protocol => {
           new ReadableStream({
             async start(controller) {
               for (const chunk of chunks) {
-                await new Promise(resolve => setTimeout(resolve, 1));
+                await wait(1);
                 controller.enqueue(encoder.encode(chunk));
               }
               controller.close();
@@ -467,7 +468,7 @@ describe('sendResponse to a writable', () => {
     });
 
     for (let i = 1; i <= chunks.length; i++) {
-      await new Promise(resolve => setTimeout(resolve, 5));
+      await wait(5);
       // The chunk exceeds the high water mark, so nothing else is read until
       // the buffered data is flushed and the response emits 'drain'.
       expect(pulled()).toBe(i);

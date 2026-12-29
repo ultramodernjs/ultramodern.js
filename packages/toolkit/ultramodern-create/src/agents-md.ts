@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { applyAgentFiles } from './agent-files';
+import { invalidInput } from './cli/failure';
 import {
   BUNDLED_SINCE,
   buildBlock,
@@ -32,37 +33,38 @@ const CLAUDE_MESSAGES: Record<AgentFilesResult['claude'], string> = {
 
 export function runAgentsMd(_templateDir: string, targetDir: string): void {
   if (!fs.existsSync(targetDir)) {
-    console.error(
+    throw invalidInput(
       i18n.t(localeKeys.agentsCmd.targetNotFound, { dir: targetDir }),
     );
-    process.exit(1);
   }
 
   // Writing these into a project that does not use Modern.js would point its
   // agent at documentation for a framework it has nothing to do with.
   if (!isModernProject(targetDir)) {
-    console.error(i18n.t(localeKeys.agentsCmd.notAProject));
-    process.exit(1);
+    throw invalidInput(i18n.t(localeKeys.agentsCmd.notAProject));
   }
 
   // Versions without bundled docs get no files at all: a block written now
   // would name docs that are not there.
   const version = resolveVersion(targetDir);
   if (!supportsBundledDocs(version)) {
-    console.log(
-      i18n.t(localeKeys.agentsCmd.unsupportedVersion, {
-        version: version ?? 'unknown',
-        since: BUNDLED_SINCE,
-      }),
-    );
+    const message = i18n.t(localeKeys.agentsCmd.unsupportedVersion, {
+      version: version ?? 'unknown',
+      since: BUNDLED_SINCE,
+    });
+    process.stdout.write(`${message}\n`);
     return;
   }
 
   const block = buildBlock(MARKER_NAME);
   const result = applyAgentFiles({ targetDir, block, markerName: MARKER_NAME });
 
-  console.log(i18n.t(AGENTS_MESSAGES[result.agents], { file: 'AGENTS.md' }));
-  console.log(i18n.t(CLAUDE_MESSAGES[result.claude], { file: 'CLAUDE.md' }));
-  console.log('');
-  console.log(i18n.t(localeKeys.agentsCmd.done, { location: DOCS_PATH }));
+  const lines = [
+    i18n.t(AGENTS_MESSAGES[result.agents], { file: 'AGENTS.md' }),
+    i18n.t(CLAUDE_MESSAGES[result.claude], { file: 'CLAUDE.md' }),
+    '',
+    i18n.t(localeKeys.agentsCmd.done, { location: DOCS_PATH }),
+    '',
+  ];
+  process.stdout.write(lines.join('\n'));
 }

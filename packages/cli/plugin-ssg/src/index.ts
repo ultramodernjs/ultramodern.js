@@ -33,7 +33,7 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
   setup: api => {
     const agreedRouteMap: AgreedRouteMap = {};
 
-    api.modifyFileSystemRoutes(async ({ entrypoint, routes }) => {
+    api.modifyFileSystemRoutes(({ entrypoint, routes }) => {
       const { entryName } = entrypoint;
       const flattedRoutes = flattenRoutes(
         filterRoutesForServer(routes as (NestedRouteForCli | PageRoute)[]),

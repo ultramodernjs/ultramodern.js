@@ -36,8 +36,8 @@ export async function runMicroVerticalApiCheckCli(
     const value = args[index + 1];
     const argument = args[index];
     if (argument === '--help' || argument === '-h') {
-      console.log(
-        `${filesOnly ? 'modern-api-check-files' : 'modern-api-check'} [--workspace-root <path>] [--baseline-package-directory <path>] [--rules <module>]...\n${filesOnly ? 'Checks consumer files, contracts, package exports and owner identity. Does not analyze runtime topology; run the strict Effect source phase separately.' : 'Checks consumer files, contracts, package exports, owner identity and runtime topology once per API entry.'}\nThe baseline owner defaults to each contract's native package resolver. --baseline-package-directory requires that exact installed owner for every contract.\n--rules loads a module whose default export is an array of source rules; each rule runs once per workspace source file with the shared module graph.\nWorkspace defaults to ULTRAMODERN_WORKSPACE_ROOT then cwd. Exit codes: 0 valid, 1 consumer violation, 2 tool/configuration failure.`,
+      process.stdout.write(
+        `${filesOnly ? 'modern-api-check-files' : 'modern-api-check'} [--workspace-root <path>] [--baseline-package-directory <path>] [--rules <module>]...\n${filesOnly ? 'Checks consumer files, contracts, package exports and owner identity. Does not analyze runtime topology; run the strict Effect source phase separately.' : 'Checks consumer files, contracts, package exports, owner identity and runtime topology once per API entry.'}\nThe baseline owner defaults to each contract's native package resolver. --baseline-package-directory requires that exact installed owner for every contract.\n--rules loads a module whose default export is an array of source rules; each rule runs once per workspace source file with the shared module graph.\nWorkspace defaults to ULTRAMODERN_WORKSPACE_ROOT then cwd. Exit codes: 0 valid, 1 consumer violation, 2 tool/configuration failure.\n`,
       );
       return 0;
     }
@@ -47,7 +47,9 @@ export async function runMicroVerticalApiCheckCli(
       value === '' ||
       value.startsWith('--')
     ) {
-      console.error(`Invalid argument: ${argument ?? ''}. Use --help.`);
+      process.stderr.write(
+        `Invalid argument: ${argument ?? ''}. Use --help.\n`,
+      );
       return 2;
     }
     index += 1;
@@ -60,8 +62,8 @@ export async function runMicroVerticalApiCheckCli(
     try {
       sourceRules.push(...(await loadSourceRules(file)));
     } catch (error) {
-      console.error(
-        `API tool error: --rules ${error instanceof Error ? error.message : String(error)}`,
+      process.stderr.write(
+        `API tool error: --rules ${error instanceof Error ? error.message : String(error)}\n`,
       );
       return 2;
     }
@@ -76,14 +78,16 @@ export async function runMicroVerticalApiCheckCli(
       : { baselinePackageDirectory }),
     sourceRules,
   });
-  for (const diagnostic of result.diagnostics)
-    console.error(`API violation: ${diagnostic}`);
-  for (const error of result.toolErrors)
-    console.error(`API tool error: ${error}`);
-  if (result.toolErrors.length > 0) return 2;
-  if (result.diagnostics.length > 0) return 1;
-  console.log(
-    `UltraModern API ${filesOnly ? 'consumer files' : 'boundary'} check passed.`,
+  const messages = [
+    ...result.diagnostics.map(diagnostic => `API violation: ${diagnostic}`),
+    ...result.toolErrors.map(error => `API tool error: ${error}`),
+  ];
+  if (messages.length > 0) {
+    process.stderr.write(`${messages.join('\n')}\n`);
+    return result.toolErrors.length > 0 ? 2 : 1;
+  }
+  process.stdout.write(
+    `UltraModern API ${filesOnly ? 'consumer files' : 'boundary'} check passed.\n`,
   );
   return 0;
 }

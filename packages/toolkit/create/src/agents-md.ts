@@ -44,19 +44,22 @@ export function runAgentsMd(_templateDir: string, targetDir: string): void {
   // old version would only need migrating again after the upgrade.
   const version = resolveVersion(targetDir);
   if (!supportsBundledDocs(version)) {
-    console.log(
-      i18n.t(localeKeys.agentsCmd.unsupportedVersion, {
-        version: version ?? 'unknown',
-        since: BUNDLED_SINCE,
-      }),
-    );
+    const message = i18n.t(localeKeys.agentsCmd.unsupportedVersion, {
+      version: version ?? 'unknown',
+      since: BUNDLED_SINCE,
+    });
+    process.stdout.write(`${message}\n`);
     return;
   }
 
   const block = buildBlock(MARKER_NAME);
   const result = applyAgentsMd({ targetDir, block, markerName: MARKER_NAME });
 
-  console.log(i18n.t(AGENTS_MESSAGES[result], { file: 'AGENTS.md' }));
-  console.log('');
-  console.log(i18n.t(localeKeys.agentsCmd.done, { location: DOCS_PATH }));
+  const lines = [
+    i18n.t(AGENTS_MESSAGES[result], { file: 'AGENTS.md' }),
+    '',
+    i18n.t(localeKeys.agentsCmd.done, { location: DOCS_PATH }),
+    '',
+  ];
+  process.stdout.write(lines.join('\n'));
 }

@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runAgentsMd } from './agents-md';
+import { CLI_INPUT_ERROR, invalidInput } from './cli/failure';
 import {
   collectPositionalArgs,
   DRY_RUN_FLAG,
   detectApiProtocolFlag,
-  detectBffRuntime,
   detectCodeSmithOverlays,
   detectDryRunFlag,
   detectExplicitTailwindFlag,
@@ -18,6 +18,7 @@ import {
   readBridgeCliOptions,
   resolveVerticalCliInput,
   VERTICAL_FLAG,
+  validateBffRuntime,
 } from './cli/flags';
 import { showHelp, showVersion } from './cli/help';
 import {
@@ -79,14 +80,13 @@ async function main() {
         !arg.startsWith('-') && !valueFlags.includes(args[index - 1] ?? ''),
     );
     if (hasProjectName || args.includes('--no-agents-md')) {
-      console.error(i18n.t(localeKeys.error.agentsMdOnlyConflict));
-      process.exit(1);
+      throw invalidInput(i18n.t(localeKeys.error.agentsMdOnlyConflict));
     }
     runAgentsMd(availableTemplateDir, process.cwd());
     return;
   }
 
-  detectBffRuntime(args);
+  validateBffRuntime(args);
   const dryRun = detectDryRunFlag(args);
   const verticalInput = resolveVerticalCliInput(args);
   const renderer = detectRendererFlag(args);
@@ -99,17 +99,15 @@ async function main() {
   const bridgeRequested = hasUltramodernBridgeCliOptions(args);
 
   if (dryRun && !verticalInput.addVertical) {
-    console.error(
+    throw invalidInput(
       `${DRY_RUN_FLAG} is currently supported only with ${VERTICAL_FLAG}`,
     );
-    process.exit(1);
   }
 
   if (verticalInput.addVertical && bridgeRequested) {
-    console.error(
+    throw invalidInput(
       'Bridge options are supported only when creating a new UltraModern workspace.',
     );
-    process.exit(1);
   }
 
   const bridge = readBridgeCliOptions(args);
@@ -186,8 +184,9 @@ async function main() {
   if (fs.existsSync(targetDir)) {
     const files = fs.readdirSync(targetDir);
     if (files.length > 0) {
-      console.error(i18n.t(localeKeys.error.directoryExists, { projectName }));
-      process.exit(1);
+      throw invalidInput(
+        i18n.t(localeKeys.error.directoryExists, { projectName }),
+      );
     }
   }
 
@@ -242,7 +241,16 @@ async function main() {
   process.stdout.write(lines.join('\n'));
 }
 
-main().catch(error => {
+main().catch((error: unknown) => {
+  if (
+    error instanceof Error &&
+    'code' in error &&
+    error.code === CLI_INPUT_ERROR
+  ) {
+    process.exitCode = 1;
+    process.stderr.write(`${error.message}\n`);
+    return;
+  }
   console.error(i18n.t(localeKeys.error.createFailed), error);
   process.exit(1);
 });

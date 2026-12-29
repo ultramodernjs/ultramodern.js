@@ -5,6 +5,7 @@ import {
   createServerBase,
   type ServerPlugin,
 } from '@modern-js/server-core';
+import { wait } from '@modern-js/utils/universal';
 
 // Replace the real chokidar-backed Watcher with a controllable fake so the
 // tests neither touch the filesystem nor leak watchers. The registry lives
@@ -56,8 +57,6 @@ rstest.useRealTimers();
 
 const getWatchers = (): any[] => (watcherModule as any).__getWatchers();
 const resetWatchers = (): void => (watcherModule as any).__resetWatchers();
-const flush = () => new Promise(resolve => setTimeout(resolve, 0));
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 function getDefaultConfig() {
   return {
@@ -306,7 +305,7 @@ describe('setupDevInfra (process-level singletons)', () => {
 
     // A user server file change schedules a runtime reload.
     watcher.listenCb(path.join('/tmp/app', 'api/foo.ts'), 'change');
-    await flush();
+    await wait(0);
     expect(onFileChange).toHaveBeenCalledTimes(1);
 
     // Server loader bundles only drop the require cache; they never reload.
@@ -314,7 +313,7 @@ describe('setupDevInfra (process-level singletons)', () => {
       path.join('/tmp/app/dist', 'bundles/x-server-loaders.js'),
       'change',
     );
-    await flush();
+    await wait(0);
     expect(onFileChange).toHaveBeenCalledTimes(1);
   });
 
@@ -328,7 +327,7 @@ describe('setupDevInfra (process-level singletons)', () => {
     const clientStats = { stats: { toJson: () => ({ name: 'client' }) } };
 
     onCompileDone(clientStats);
-    await flush();
+    await wait(0);
     expect(first.hooks.onReset.call).toHaveBeenCalledTimes(1);
     expect(first.fileReader.reset).toHaveBeenCalledTimes(1);
 
@@ -336,7 +335,7 @@ describe('setupDevInfra (process-level singletons)', () => {
     const second = makeFakeRuntimeServer();
     current = second;
     onCompileDone(clientStats);
-    await flush();
+    await wait(0);
     expect(second.hooks.onReset.call).toHaveBeenCalledTimes(1);
     expect(second.fileReader.reset).toHaveBeenCalledTimes(1);
     expect(first.fileReader.reset).toHaveBeenCalledTimes(1);
@@ -362,7 +361,7 @@ describe('setupDevInfra (process-level singletons)', () => {
     const onCompileDone = builder.onDevCompileDone.mock.calls[0][0];
 
     onCompileDone({ stats: { toJson: () => ({ name: 'client' }) } });
-    await flush();
+    await wait(0);
     expect(runtimeServer.hooks.onReset.call).toHaveBeenCalledWith({
       event: { type: 'repack' },
     });
@@ -374,7 +373,7 @@ describe('setupDevInfra (process-level singletons)', () => {
       served = true;
       return res;
     });
-    await sleep(20);
+    await wait(20);
     expect(served).toBe(false);
 
     releaseReset();
@@ -417,7 +416,7 @@ describe('setupDevInfra (process-level singletons)', () => {
 
     // After the debounce window, no build ran: close cancelled the pending
     // reload, so nothing rebuilds a runtime after teardown.
-    await sleep(60);
+    await wait(60);
     expect(build).toHaveBeenCalledTimes(0);
   });
 
@@ -430,7 +429,7 @@ describe('setupDevInfra (process-level singletons)', () => {
     const watcher = getWatchers()[getWatchers().length - 1];
     const file = path.join('/tmp/app', 'api/foo.ts');
     watcher.listenCb(file, 'change');
-    await flush();
+    await wait(0);
 
     expect(runtime.hooks.onReset.call).toHaveBeenCalledTimes(1);
     expect(runtime.hooks.onReset.call).toHaveBeenCalledWith({
@@ -451,7 +450,7 @@ describe('setupDevInfra (process-level singletons)', () => {
     // config/mock/** was never part of the onReset file-change signal; it
     // refreshes via the reload (getMockMiddleware re-runs) only.
     watcher.listenCb(path.join('/tmp/app', 'config/mock/index.ts'), 'change');
-    await flush();
+    await wait(0);
 
     expect(runtime.hooks.onReset.call).not.toHaveBeenCalled();
     // but the reload is still scheduled so the mock middleware refreshes
@@ -474,7 +473,7 @@ describe('setupDevInfra (process-level singletons)', () => {
 
     const mockFile = path.join(resolvedMockDir, 'index.ts');
     watcher.listenCb(mockFile, 'change');
-    await flush();
+    await wait(0);
 
     expect(runtime.hooks.onReset.call).not.toHaveBeenCalled();
     expect(onFileChange).toHaveBeenCalledTimes(1);
@@ -483,7 +482,7 @@ describe('setupDevInfra (process-level singletons)', () => {
     // mistaken for a Mock file.
     const siblingFile = path.join(`${resolvedMockDir}-other`, 'index.ts');
     watcher.listenCb(siblingFile, 'change');
-    await flush();
+    await wait(0);
 
     expect(runtime.hooks.onReset.call).toHaveBeenCalledTimes(1);
     expect(onFileChange).toHaveBeenCalledTimes(2);

@@ -32,7 +32,7 @@ export function withModernConfig(
       ...options,
       command: 'rstest',
       disableReactCompiler: true,
-      modifyModernConfig: async config => {
+      modifyModernConfig: config => {
         const { server } = config;
         if (server?.rsc != null && server.rsc !== false) {
           console.warn(

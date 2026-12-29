@@ -1140,6 +1140,23 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/adapter-rstest/src/index.ts","owner":"bleedingdev","reason":"2026-12-29: Return the modified Modern config directly to the awaited Rstest config loader.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/src/plugins/environmentDefaults.ts","owner":"bleedingdev","reason":"2026-12-29: Apply environment-specific bundler defaults in the synchronous portion of chain dispatch.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/src/plugins/runtimeChunk.ts","owner":"bleedingdev","reason":"2026-12-29: Set web runtime chunks in the existing awaited bundler chain hook.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/tests/parseConfig.test.ts","owner":"bleedingdev","reason":"2026-12-29: Test each development, production and explicit CSS source map setting with fresh inputs and restored environment state.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-data-loader/tests/staticHandler.test.ts","owner":"bleedingdev","reason":"2026-12-29: Keep per-request data delays on the shared timer contract across concurrent loader calls.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-ssg/src/index.ts","owner":"bleedingdev","reason":"2026-12-29: Collect static generation routes in the framework-owned file-system route dispatch.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-styled-components/src/index.ts","owner":"bleedingdev","reason":"2026-12-29: Register the styled-components runtime plugin before returning the existing entry and plugin list.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/render/tests/rsc-html-stream/server.test.ts","owner":"bleedingdev","reason":"2026-12-29: Deliver delayed RSC chunks through the shared timer without changing their order or closing tags.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/src/plugins/render/index.ts","owner":"bleedingdev","reason":"2026-12-29: Prepare the render middleware synchronously while leaving request handling asynchronous.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/adapters/sendResponse.test.ts","owner":"bleedingdev","reason":"2026-12-29: Exercise response backpressure and disconnects with the shared timer implementation.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/plugins/ssrCacheSharing.test.ts","owner":"bleedingdev","reason":"2026-12-29: Test concurrent SSR refresh and cancellation using the standard timer with the same delays.","dispositions":["inline-patch"]},
+    {"path":"packages/server/plugin-polyfill/src/cli.ts","owner":"bleedingdev","reason":"2026-12-29: Apply polyfill partials and server plugin registration synchronously within framework dispatch.","dispositions":["inline-patch"]},
+    {"path":"packages/server/server/tests/devRuntimeReload.test.ts","owner":"bleedingdev","reason":"2026-12-29: Exercise hot reload and close timing with the existing timer primitive.","dispositions":["inline-patch"]},
+    {"path":"packages/server/server/tests/reloadManager.test.ts","owner":"bleedingdev","reason":"2026-12-29: Check runtime retirement and debouncing using the shared timer contract.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/builder/missingCopyContext.test.ts","owner":"bleedingdev","reason":"2026-12-29: Watch for newly created copy contexts with the established polling and quiet-period delays.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/src/agents-md.ts","owner":"bleedingdev","reason":"2026-12-29: Send the complete localized agent documentation report in one write.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/src/index.ts","owner":"bleedingdev","reason":"2026-12-29: Print complete scaffold instructions while retaining the optional agent and project directory lines.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-data-loader/tests/compiler.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the compilation fixture promise to the test runner so native loader assertions and teardown finish together.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-i18n/tests/navigation.test.tsx","owner":"bleedingdev","reason":"2026-12-29: Use typed resolved navigation mocks while preserving the original undefined response.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts","owner":"bleedingdev","reason":"2026-12-29: Load redirect and router-result helpers after webpack setup and keep their assertions synchronous.","dispositions":["inline-patch"]},
@@ -4523,6 +4540,23 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/adapter-rstest/src/index.ts` | bleedingdev | 2026-12-29: Return the modified Modern config directly to the awaited Rstest config loader. | `inline-patch` |
+| `packages/cli/builder/src/plugins/environmentDefaults.ts` | bleedingdev | 2026-12-29: Apply environment-specific bundler defaults in the synchronous portion of chain dispatch. | `inline-patch` |
+| `packages/cli/builder/src/plugins/runtimeChunk.ts` | bleedingdev | 2026-12-29: Set web runtime chunks in the existing awaited bundler chain hook. | `inline-patch` |
+| `packages/cli/builder/tests/parseConfig.test.ts` | bleedingdev | 2026-12-29: Test each development, production and explicit CSS source map setting with fresh inputs and restored environment state. | `inline-patch` |
+| `packages/cli/plugin-data-loader/tests/staticHandler.test.ts` | bleedingdev | 2026-12-29: Keep per-request data delays on the shared timer contract across concurrent loader calls. | `inline-patch` |
+| `packages/cli/plugin-ssg/src/index.ts` | bleedingdev | 2026-12-29: Collect static generation routes in the framework-owned file-system route dispatch. | `inline-patch` |
+| `packages/cli/plugin-styled-components/src/index.ts` | bleedingdev | 2026-12-29: Register the styled-components runtime plugin before returning the existing entry and plugin list. | `inline-patch` |
+| `packages/runtime/render/tests/rsc-html-stream/server.test.ts` | bleedingdev | 2026-12-29: Deliver delayed RSC chunks through the shared timer without changing their order or closing tags. | `inline-patch` |
+| `packages/server/core/src/plugins/render/index.ts` | bleedingdev | 2026-12-29: Prepare the render middleware synchronously while leaving request handling asynchronous. | `inline-patch` |
+| `packages/server/core/tests/adapters/sendResponse.test.ts` | bleedingdev | 2026-12-29: Exercise response backpressure and disconnects with the shared timer implementation. | `inline-patch` |
+| `packages/server/core/tests/plugins/ssrCacheSharing.test.ts` | bleedingdev | 2026-12-29: Test concurrent SSR refresh and cancellation using the standard timer with the same delays. | `inline-patch` |
+| `packages/server/plugin-polyfill/src/cli.ts` | bleedingdev | 2026-12-29: Apply polyfill partials and server plugin registration synchronously within framework dispatch. | `inline-patch` |
+| `packages/server/server/tests/devRuntimeReload.test.ts` | bleedingdev | 2026-12-29: Exercise hot reload and close timing with the existing timer primitive. | `inline-patch` |
+| `packages/server/server/tests/reloadManager.test.ts` | bleedingdev | 2026-12-29: Check runtime retirement and debouncing using the shared timer contract. | `inline-patch` |
+| `packages/solutions/app-tools/tests/builder/missingCopyContext.test.ts` | bleedingdev | 2026-12-29: Watch for newly created copy contexts with the established polling and quiet-period delays. | `inline-patch` |
+| `packages/toolkit/create/src/agents-md.ts` | bleedingdev | 2026-12-29: Send the complete localized agent documentation report in one write. | `inline-patch` |
+| `packages/toolkit/create/src/index.ts` | bleedingdev | 2026-12-29: Print complete scaffold instructions while retaining the optional agent and project directory lines. | `inline-patch` |
 | `packages/cli/plugin-data-loader/tests/compiler.test.ts` | bleedingdev | 2026-12-29: Return the compilation fixture promise to the test runner so native loader assertions and teardown finish together. | `inline-patch` |
 | `packages/runtime/plugin-i18n/tests/navigation.test.tsx` | bleedingdev | 2026-12-29: Use typed resolved navigation mocks while preserving the original undefined response. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts` | bleedingdev | 2026-12-29: Load redirect and router-result helpers after webpack setup and keep their assertions synchronous. | `inline-patch` |
