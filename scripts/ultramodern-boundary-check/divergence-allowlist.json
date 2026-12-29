@@ -6,7 +6,7 @@
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1800,
   "totalHunks": 7060,
-  "totalChangedLines": 138590,
+  "totalChangedLines": 138607,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -411,7 +411,7 @@
     {
       "file": "packages/cli/plugin-bff/tests/clientGenerator.test.ts",
       "hunks": 6,
-      "changedLines": 287
+      "changedLines": 293
     },
     {
       "file": "packages/cli/plugin-bff/tests/createHonoRoutes.test.ts",
@@ -4791,7 +4791,7 @@
     {
       "file": "packages/server/core/tests/adapters/resourceWarmup.test.ts",
       "hunks": 1,
-      "changedLines": 335
+      "changedLines": 336
     },
     {
       "file": "packages/server/core/tests/adapters/sendResponse.test.ts",
@@ -4911,7 +4911,7 @@
     {
       "file": "packages/server/core/tests/plugins/staticAssetResponder.test.ts",
       "hunks": 1,
-      "changedLines": 282
+      "changedLines": 285
     },
     {
       "file": "packages/server/core/tests/serverBase.test.ts",
@@ -5121,7 +5121,7 @@
     {
       "file": "packages/server/prod-server/tests/runtimeLifecycle.test.ts",
       "hunks": 1,
-      "changedLines": 91
+      "changedLines": 92
     },
     {
       "file": "packages/server/prod-server/tests/staticCache.test.ts",
@@ -7196,7 +7196,7 @@
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts",
       "hunks": 12,
-      "changedLines": 161
+      "changedLines": 167
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts",
