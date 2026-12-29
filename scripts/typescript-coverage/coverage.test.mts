@@ -391,6 +391,73 @@ test('test projects isolate app registrations without losing shared errors, loos
   }
 });
 
+test('loose JSX fixtures keep independent renderer bindings, but shared imports still collide', async t => {
+  const { executable } = createRequire(import.meta.url)(
+    '../tsrs-dts/compiler.cjs',
+  );
+  const dir = mkdtempSync('.audit-jsx-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = `${dir}/tests`;
+  mkdirSync(root);
+  const config = `${root}/tsconfig.json`;
+  writeFileSync(
+    config,
+    JSON.stringify({
+      compilerOptions: { types: [], module: 'Preserve', jsx: 'preserve' },
+    }),
+  );
+  writeFileSync(`${dir}/core.ts`, 'export interface Route {}');
+  const pages = ['primary', 'alternate'].map(renderer => {
+    const app = `${root}/${renderer}`;
+    mkdirSync(app);
+    const page = `${app}/page.tsx`;
+    writeFileSync(
+      page,
+      [
+        renderer === 'alternate'
+          ? '/** @jsxImportSource alternate */'
+          : `export const text = '/** @jsxImportSource alternate */';`,
+        "import type { Route } from '../../core';",
+        `declare module '../../core' { interface Route { renderer: '${renderer}' } }`,
+        `export const valid: Route = { renderer: '${renderer}' };`,
+        `export const invalid: Route = { renderer: 'wrong' };`,
+      ].join('\n'),
+    );
+    return page;
+  });
+  const tasks = plan(inventory([config, ...pages, 'demo.tsrx']), executable);
+  for (const task of [...tasks.projects, ...tasks.strict, ...tasks.sweeps]) {
+    const result = await compile(task, executable, dir, 0);
+    assert.deepEqual(
+      result.diagnostics
+        .filter(d => d.code < 100000)
+        .map(d => [d.file, d.line, d.code])
+        .sort(),
+      pages.map(file => [file, 5, 2322]).sort(),
+    );
+  }
+  const sweep = tasks.sweeps[0]!;
+  const proofs = await withEffectProbe(helper =>
+    proveSources(sweep, executable, dir, 0, helper),
+  );
+  assert.deepEqual(
+    proofs.map(p => [p.source, p.type, p.effect]).sort(),
+    pages.map(file => [file, true, true]).sort(),
+  );
+  await assert.rejects(
+    compile(
+      { ...sweep, programs: sweep.programs?.slice(1) ?? [] },
+      executable,
+      dir,
+      1,
+    ),
+    /omitted sweep root/,
+  );
+  writeFileSync(pages[0]!, "\nimport '../alternate/page';\n", { flag: 'a' });
+  const mixed = await compile(sweep, executable, dir, 1);
+  assert.ok(mixed.diagnostics.some(d => d.code === 2717));
+});
+
 test('test overlays keep app aliases and loose generated declarations local', t => {
   const { executable } = createRequire(import.meta.url)(
     '../tsrs-dts/compiler.cjs',

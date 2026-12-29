@@ -9,7 +9,7 @@ export default function Deferred() {
     data.late instanceof Promise
       ? data.late
       : undefined;
-  return late ? (
+  return late !== undefined ? (
     <Await
       promise={late}
       fallback={
