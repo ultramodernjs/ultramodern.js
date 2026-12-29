@@ -17,11 +17,13 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const forbidden =
   /^(?:react|react-dom|react-helmet-async|react-i18next|@modern-js\/runtime|@modern-js\/plugin-i18n|@modern-js\/i18n-integration)$/u;
 
+/** @param {string} specifier */
 const packageName = specifier =>
   specifier.startsWith('@')
     ? specifier.split('/').slice(0, 2).join('/')
-    : specifier.split('/')[0];
+    : specifier.split('/', 1).join('');
 
+/** @param {string} name @param {string} fromDirectory */
 function packageDirectory(name, fromDirectory) {
   let current = fs.realpathSync(fromDirectory);
   while (true) {
@@ -34,43 +36,50 @@ function packageDirectory(name, fromDirectory) {
   }
 }
 
+/** @param {string} directory @returns {{ name:string, exports?:string|Record<string,unknown>,module?:string,main?:string,dependencies?:Record<string,string>,peerDependencies?:Record<string,string>,peerDependenciesMeta?:Record<string,{optional?:boolean}> }} */
 const manifest = directory =>
   JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
 
+/** @param {unknown} target @param {string[]} conditions @returns {string|undefined} */
 function pickExport(target, conditions) {
   if (typeof target === 'string') return target;
-  if (!target || typeof target !== 'object') return undefined;
+  if (target === null || typeof target !== 'object') return undefined;
   for (const [key, value] of Object.entries(target)) {
     if (key === 'default' || conditions.includes(key)) {
       const picked = pickExport(value, conditions);
-      if (picked) return picked;
+      if (picked !== undefined && picked.length > 0) return picked;
     }
   }
   return undefined;
 }
 
+/** @param {string} specifier @param {string} fromFile @param {string[]} conditions */
 function resolveBare(specifier, fromFile, conditions) {
   const name = packageName(specifier);
   const directory = packageDirectory(name, path.dirname(fromFile));
-  if (!directory) return { name, file: undefined };
+  if (directory === undefined) return { name, file: undefined };
   const pkg = manifest(directory);
   const subpath = `.${specifier.slice(name.length)}`;
   let target;
-  if (pkg.exports) {
+  if (pkg.exports !== undefined && pkg.exports !== '') {
     const entry =
-      typeof pkg.exports === 'string' || subpath !== '.'
-        ? pkg.exports[subpath]
-        : (pkg.exports['.'] ?? pkg.exports);
-    target = pickExport(
-      subpath === '.' && typeof pkg.exports === 'string' ? pkg.exports : entry,
-      conditions,
-    );
+      typeof pkg.exports === 'string'
+        ? subpath === '.'
+          ? pkg.exports
+          : undefined
+        : subpath === '.'
+          ? (pkg.exports['.'] ?? pkg.exports)
+          : pkg.exports[subpath];
+    target = pickExport(entry, conditions);
   } else {
     target = subpath === '.' ? (pkg.module ?? pkg.main ?? 'index.js') : subpath;
   }
   return {
     name,
-    file: target ? path.join(directory, target) : undefined,
+    file:
+      target !== undefined && target !== ''
+        ? path.join(directory, target)
+        : undefined,
   };
 }
 
@@ -78,17 +87,20 @@ const importPattern =
   /(?:^|[;\s}])(?:import|export)\s*(?:[^'";]*?\sfrom\s*)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|require\(\s*['"]([^'"]+)['"]\s*\)/gu;
 
 /** Every module and bare package reached from `entry` under `conditions`. */
+/** @param {string} entry @param {string[]} conditions */
 function walkImports(entry, conditions) {
   const seen = new Set();
   const packages = new Set();
   const queue = [entry];
-  while (queue.length) {
+  while (queue.length > 0) {
     const file = queue.pop();
+    assert(file !== undefined);
     if (seen.has(file)) continue;
     seen.add(file);
     const source = fs.readFileSync(file, 'utf8');
     for (const match of source.matchAll(importPattern)) {
       const specifier = match[1] ?? match[2] ?? match[3];
+      assert(specifier !== undefined);
       if (specifier.startsWith('node:')) continue;
       if (specifier.startsWith('.')) {
         queue.push(path.resolve(path.dirname(file), specifier));
@@ -101,7 +113,8 @@ function walkImports(entry, conditions) {
         `${path.relative(root, file)} imports ${specifier}`,
       );
       // Walk the fork's own packages; third-party leaves are checked by name.
-      if (resolved && name.startsWith('@modern-js/')) queue.push(resolved);
+      if (resolved !== undefined && name.startsWith('@modern-js/'))
+        queue.push(resolved);
     }
   }
   return { modules: seen.size, packages: [...packages].sort() };
@@ -129,10 +142,10 @@ for (const [renderer, build] of Object.entries(builds)) {
   test(`${renderer}/i18n import graph is React-free`, () => {
     const pkg = manifest(build.directory);
     for (const conditions of build.conditionSets) {
-      const entry = path.join(
-        build.directory,
-        pickExport(pkg.exports['./i18n'], conditions),
-      );
+      assert(typeof pkg.exports === 'object');
+      const target = pickExport(pkg.exports['./i18n'], conditions);
+      assert(target);
+      const entry = path.join(build.directory, target);
       assert.ok(fs.existsSync(entry), `built ${entry}`);
       const graph = walkImports(entry, conditions);
       assert.ok(
@@ -147,6 +160,7 @@ for (const [renderer, build] of Object.entries(builds)) {
 
   test(`${renderer} i18n install closure is React-free`, () => {
     const pkg = manifest(build.directory);
+    assert(pkg.dependencies && pkg.peerDependenciesMeta);
     assert.equal(
       pkg.dependencies['@modern-js/i18n-runtime-extensions'],
       undefined,
@@ -169,8 +183,10 @@ for (const [renderer, build] of Object.entries(builds)) {
     const visited = new Map();
     const absentOptional = new Set();
     const queue = roots.map(directory => ({ directory, via: 'app' }));
-    while (queue.length) {
-      const { directory, via } = queue.shift();
+    while (queue.length > 0) {
+      const next = queue.shift();
+      assert(next);
+      const { directory, via } = next;
       assert.ok(directory, `resolved package via ${via}`);
       if (visited.has(directory)) continue;
       const current = manifest(directory);
@@ -184,12 +200,15 @@ for (const [renderer, build] of Object.entries(builds)) {
         ...current.dependencies,
         ...Object.fromEntries(
           Object.entries(current.peerDependencies ?? {}).filter(
-            ([name]) => !optional[name]?.optional,
+            ([name]) => optional[name]?.optional !== true,
           ),
         ),
       };
       for (const name of Object.keys(optional))
-        if (optional[name]?.optional && current.peerDependencies?.[name])
+        if (
+          optional[name]?.optional === true &&
+          (current.peerDependencies?.[name] ?? '') !== ''
+        )
           absentOptional.add(`${name} (optional peer of ${current.name})`);
       for (const name of Object.keys(required)) {
         assert.ok(!forbidden.test(name), `${current.name} requires ${name}`);
@@ -200,10 +219,10 @@ for (const [renderer, build] of Object.entries(builds)) {
       }
     }
     const reactOptional = [...absentOptional].filter(entry =>
-      forbidden.test(entry.split(' ')[0]),
+      forbidden.test(entry.split(' ', 1).join('')),
     );
     console.log(
-      `${renderer} closure: ${visited.size} packages, React-family only as absent optional peers: ${reactOptional.join(', ') || 'none'}`,
+      `${renderer} closure: ${visited.size} packages, React-family only as absent optional peers: ${reactOptional.length > 0 ? reactOptional.join(', ') : 'none'}`,
     );
   });
 }

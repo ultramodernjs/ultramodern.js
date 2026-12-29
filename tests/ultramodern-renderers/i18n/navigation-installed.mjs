@@ -32,7 +32,12 @@ import {
   installedPackage,
 } from './navigation-tuple.mjs';
 
-const readJson = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
+/** @param {string|undefined} filename */
+const readJson = filename => {
+  assert(filename);
+  return JSON.parse(fs.readFileSync(filename, 'utf8'));
+};
+/** @param {string} filename @param {unknown} value */
 const writeJson = (filename, value) =>
   fs.writeFileSync(filename, `${JSON.stringify(value, null, 2)}\n`);
 const { values } = parseArgs({
@@ -50,10 +55,12 @@ const { values } = parseArgs({
     renderers: { type: 'string', default: 'solid,octane' },
   },
 });
-for (const option of ['cohort-dir', 'store-dir', 'pnpm'])
-  assert(values[option], `Missing --${option}`);
-assert(process.env.OWNED_TEMP_DIR, 'Run through owned-temp-dir');
-const temporary = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+assert(values['cohort-dir'], 'Missing --cohort-dir');
+assert(values['store-dir'], 'Missing --store-dir');
+assert(values.pnpm, 'Missing --pnpm');
+const { OWNED_TEMP_DIR } = process.env;
+assert(OWNED_TEMP_DIR, 'Run through owned-temp-dir');
+const temporary = fs.realpathSync(OWNED_TEMP_DIR);
 const workRoot = path.resolve(
   values['work-dir'] ?? path.join(temporary, 'navigation-installed'),
 );
@@ -73,8 +80,9 @@ const toolRequire = createRequire(path.join(toolchain, 'package.json'));
 const browserRequire = localizedNavigationBrowserRequest(
   values['browser-dependency-root'] ?? path.join(toolchain, 'tests'),
 );
+/** @param {string} relative */
 const harness = relative =>
-  import(pathToFileURL(path.join(toolchain, relative)));
+  import(pathToFileURL(path.join(toolchain, relative)).href);
 const { parse: parseYaml, stringify: stringifyYaml } = toolRequire('yaml');
 const { readReleaseManifest } = await harness(
   'scripts/ultramodern-publish/lib/source-create-proof/release-manifest.mjs',
@@ -111,9 +119,15 @@ const { claimPort } = await harness(
 const renderers = values.renderers.split(',');
 // The integrator derives this input from the exact accepted native cohort.
 // Keep the separate original Solid and Octane router request identities.
-const proofContext = values['proof-context']
-  ? readJson(values['proof-context'])
-  : undefined;
+/** @type {(import('../../../scripts/ultramodern-renderers/native-localized-navigation.mjs').Operation & {
+ * mode:'source'|'published', nativeInputs:import('../../../scripts/ultramodern-renderers/native-federation-inputs.mjs').Inputs,
+ * expectedNativeTuples:import('../../../scripts/ultramodern-renderers/native-localized-navigation.mjs').Tuples,
+ * solidUsesNativeCore:boolean
+ * })|undefined} */
+const proofContext =
+  values['proof-context'] !== undefined && values['proof-context'] !== ''
+    ? readJson(values['proof-context'])
+    : undefined;
 assert(
   proofContext || values['expected-native-tuples'],
   'Missing --expected-native-tuples or --proof-context',
@@ -129,11 +143,12 @@ for (const renderer of renderers)
     `Unknown renderer ${renderer}`,
   );
 const releaseDir = fs.realpathSync(values['cohort-dir']);
+/** @type {ReturnType<typeof import('../../../scripts/ultramodern-publish/lib/source-create-proof/release-manifest.mjs').readReleaseManifest>} */
 const release = readReleaseManifest({
   manifestPath: path.join(releaseDir, 'manifest.json'),
 });
 const cohort = readCohort(release.manifestPath);
-if (proofContext) {
+if (proofContext !== undefined) {
   assert.deepEqual(proofContext.binding, rendererFeatureBinding(cohort));
   assert.match(proofContext.nonce, /^[a-f0-9-]{36}$/u);
   assert(['source', 'published'].includes(proofContext.mode));
@@ -147,6 +162,7 @@ if (proofContext) {
     proofContext.solidUsesNativeCore,
     acceptedInputs.solidUsesNativeCore,
   );
+  assert(values['proof-result']);
   const resultPath = path.resolve(values['proof-result']);
   const relative = path.relative(temporary, resultPath);
   assert(relative && !relative.startsWith('..') && !path.isAbsolute(relative));
@@ -177,11 +193,13 @@ assert(
 const { allowBuilds } = parseYaml(
   fs.readFileSync(path.join(toolchain, 'pnpm-workspace.yaml'), 'utf8'),
 );
+/** @param {string} name */
 const artifact = name => {
   const value = release.packages.find(item => item.sourceName === name);
   assert(value, `Candidate cohort omits ${name}`);
   return value;
 };
+/** @param {string} name */
 const request = name => {
   const item = artifact(name);
   return `npm:${item.targetName}@${item.version}`;
@@ -211,29 +229,34 @@ for (const event of ['SIGINT', 'SIGTERM', 'SIGHUP'])
 const witnesses = [];
 const servers = [];
 const portClaims = [];
+/** @type {{registryUrl:string,env:NodeJS.ProcessEnv,stop?:()=>Promise<void>}|undefined} */
 let registry;
+/** @type {import('puppeteer').Browser|undefined} */
 let browser;
 let failure;
+/** @type {Record<string,unknown>} */
 const observations = {};
 try {
   // A release lane uses its existing source or published registry. Never replay
   // source archives while claiming published-consumer acceptance.
-  registry = proofContext
-    ? localizedNavigationRegistry(
-        proofContext.mode,
-        proofContext.registryUrl,
-        process.env,
-        release.targetScope,
-      )
-    : await startEphemeralRegistry({
-        release,
-        releaseDir,
-        rootDir: path.join(workRoot, 'registry'),
-        storeDir,
-      });
+  registry =
+    proofContext !== undefined
+      ? localizedNavigationRegistry(
+          proofContext.mode,
+          proofContext.registryUrl,
+          process.env,
+          release.targetScope,
+        )
+      : await startEphemeralRegistry({
+          release,
+          releaseDir,
+          rootDir: path.join(workRoot, 'registry'),
+          storeDir,
+        });
   // A source child inherits the chosen registry userconfig, not a new registry
   // object. Reconstruct only the authenticated manifest's exact cohort trust
   // selectors; the shared boundary validates and adds packed compiler trust.
+  assert(registry);
   const registryEnv = {
     ...registry.env,
     ...(proofContext?.mode === 'source'
@@ -260,6 +283,7 @@ try {
     npm_config_package_import_method: 'clone-or-copy',
     pnpm_config_package_import_method: 'clone-or-copy',
   };
+  /** @param {string} executable @param {string[]} args @param {string} cwd @param {string} label @param {{logDirectory?:string,commandEnv?:NodeJS.ProcessEnv}} [options] */
   const command = async (
     executable,
     args,
@@ -322,6 +346,7 @@ try {
       'ultramodern-create'
     ],
   );
+  /** @type {typeof import('puppeteer')} */
   const puppeteer = browserRequire('puppeteer');
   const executablePath =
     values['browser-executable'] ??
@@ -332,13 +357,14 @@ try {
   );
   browser = await puppeteer.launch({ headless: true, executablePath });
   const closeBrowser = () => {
-    void browser.close();
+    void browser?.close();
   };
   controller.signal.addEventListener('abort', closeBrowser, { once: true });
   try {
     for (const renderer of renderers) {
       controller.signal.throwIfAborted();
       const workspaceRoot = path.join(workRoot, renderer);
+      /** @type {{createdApps:{kind:string,directory:string,portEnv:string}[]}} */
       const result = await sdk.generateUltramodernWorkspace({
         targetDir: workspaceRoot,
         packageName: `navigation-${renderer}`,
@@ -390,17 +416,19 @@ try {
         renderer,
         expected: expectedNativeTuples[renderer],
       });
-      if (proofContext && renderer === 'octane')
+      if (proofContext !== undefined && renderer === 'octane')
         verifyPackedNativeFederationInputs(appRoot, proofContext.nativeInputs);
-      if (proofContext && renderer === 'solid') {
+      if (proofContext !== undefined && renderer === 'solid') {
         const adapter = installedPackage(appRoot, '@modern-js/renderer-solid');
         const core = installedPackage(
           adapter.directory,
           '@tanstack/router-core',
         );
+        const nativeCore = proofContext.nativeInputs['@tanstack/router-core'];
+        assert(nativeCore, 'Missing authenticated router core');
         verifyLocalizedNavigationCore(
           core.directory,
-          proofContext.nativeInputs['@tanstack/router-core'],
+          nativeCore,
           proofContext.solidUsesNativeCore,
         );
       }
@@ -441,24 +469,25 @@ try {
         );
         await diagnoseOctaneTypecheck(
           () =>
-            qualifyOctaneBatch(iteration =>
-              command(
-                pnpm,
-                ['run', 'typecheck'],
-                appRoot,
-                `octane-typecheck-${iteration}`,
-                {
-                  commandEnv: octaneTypecheckEvidenceEnv(
-                    appRoot,
-                    path.join(
-                      temporary,
-                      'logs',
-                      `octane-typecheck-original-${iteration}`,
+            qualifyOctaneBatch(
+              /** @param {number} iteration */ iteration =>
+                command(
+                  pnpm,
+                  ['run', 'typecheck'],
+                  appRoot,
+                  `octane-typecheck-${iteration}`,
+                  {
+                    commandEnv: octaneTypecheckEvidenceEnv(
+                      appRoot,
+                      path.join(
+                        temporary,
+                        'logs',
+                        `octane-typecheck-original-${iteration}`,
+                      ),
+                      env,
                     ),
-                    env,
-                  ),
-                },
-              ),
+                  },
+                ),
             ),
           () =>
             command(
@@ -515,7 +544,7 @@ try {
       observations[renderer] = {
         strictGeneratedTypes: true,
         nativeTuple: Object.fromEntries(
-          ['routerCore', 'history'].map(key => [
+          /** @type {const} */ (['routerCore', 'history']).map(key => [
             key,
             { name: nativeTuple[key].name, version: nativeTuple[key].version },
           ]),
@@ -532,7 +561,9 @@ try {
 } catch (error) {
   failure = error;
 } finally {
+  /** @type {unknown[]} */
   const cleanup = [];
+  /** @param {()=>unknown} operation */
   const attempt = async operation => {
     try {
       await operation();
@@ -542,8 +573,8 @@ try {
   };
   for (const server of servers.reverse()) await attempt(() => server.stop());
   for (const claim of portClaims) await attempt(() => claim.free());
-  if (browser) await attempt(() => browser.close());
-  if (registry?.stop) await attempt(() => registry.stop());
+  if (browser !== undefined) await attempt(() => browser?.close());
+  if (registry?.stop !== undefined) await attempt(() => registry?.stop?.());
   for (const witness of witnesses)
     if (fs.existsSync(witness))
       await attempt(() =>
@@ -551,7 +582,7 @@ try {
       );
   for (const event of ['SIGINT', 'SIGTERM', 'SIGHUP'])
     process.removeListener(event, interrupt);
-  if (!cleanup.length) {
+  if (cleanup.length === 0) {
     if (registration.status === 'registered')
       await attempt(() =>
         execFileSync(
@@ -560,17 +591,18 @@ try {
           { stdio: 'pipe' },
         ),
       );
-    if (!cleanup.length) fs.rmSync(workRoot, { recursive: true });
+    if (cleanup.length === 0) fs.rmSync(workRoot, { recursive: true });
   }
-  if (cleanup.length)
+  if (cleanup.length > 0)
     failure = new AggregateError(
-      [...(failure ? [failure] : []), ...cleanup],
+      [...(failure !== undefined ? [failure] : []), ...cleanup],
       `Navigation cleanup failed; retained ${workRoot}`,
     );
 }
-if (failure) throw failure;
+if (failure !== undefined) throw failure;
 
-if (proofContext) {
+if (proofContext !== undefined) {
+  assert(values['proof-result'] && registry);
   fs.writeFileSync(
     values['proof-result'],
     `${JSON.stringify({ schemaVersion: 1, binding: rendererFeatureBinding(cohort), nonce: proofContext.nonce, mode: proofContext.mode, registryUrl: registry.registryUrl, renderers: observations }, null, 2)}\n`,

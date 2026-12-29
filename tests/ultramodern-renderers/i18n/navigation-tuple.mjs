@@ -3,16 +3,24 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
+/** @typedef {{name:string, version:string}} Identity */
+/** @typedef {{routerCore:Identity, history:Identity}} Tuple */
 const solidVersion = '2.0.6';
 
 /** Resolve through each real package owner, including pnpm's nested graph. */
+/** @param {string} ownerRoot @param {string} request @returns {{directory:string, manifest:Identity}} */
 export function installedPackage(ownerRoot, request) {
   const require = createRequire(path.join(ownerRoot, 'package.json'));
   let filename;
   try {
     filename = require.resolve(`${request}/package.json`);
   } catch (error) {
-    if (error.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
+    if (
+      !(error instanceof Error) ||
+      !('code' in error) ||
+      error.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED'
+    )
+      throw error;
     let directory = path.dirname(fs.realpathSync(require.resolve(request)));
     while (true) {
       const candidate = path.join(directory, 'package.json');
@@ -40,6 +48,8 @@ export function installedPackage(ownerRoot, request) {
 }
 
 /** Expected router identities come from the accepted cohort, never a guessed alias. */
+/** @param {{appRoot:string, renderer:string, expected:Partial<Tuple>, resolvePackage?:typeof installedPackage}} options
+ * @returns {Tuple & {solid?:string,nativeSerializer?:string,nativeSerializerPlugins?:string}} */
 export function assertInstalledNavigationTuple({
   appRoot,
   renderer,
@@ -50,22 +60,17 @@ export function assertInstalledNavigationTuple({
     ['solid', 'octane'].includes(renderer),
     `Unknown renderer ${renderer}`,
   );
-  for (const name of ['routerCore', 'history']) {
-    assert.equal(
-      typeof expected?.[name]?.name,
-      'string',
-      `Missing ${name} name`,
-    );
-    assert.equal(
-      typeof expected[name].version,
-      'string',
-      `Missing ${name} version`,
-    );
+  for (const name of /** @type {const} */ (['routerCore', 'history'])) {
+    const identity = expected?.[name];
+    assert.equal(typeof identity?.name, 'string', `Missing ${name} name`);
+    assert(identity);
+    assert.equal(typeof identity.version, 'string', `Missing ${name} version`);
     assert(
-      expected[name].name && expected[name].version,
+      identity.name !== '' && identity.version !== '',
       `Empty ${name} identity`,
     );
   }
+  /** @param {string} owner @param {string} request @param {Identity} identity */
   const check = (owner, request, identity) => {
     const item = resolvePackage(owner, request);
     assert.equal(
@@ -80,6 +85,7 @@ export function assertInstalledNavigationTuple({
     );
     return item;
   };
+  assert(expected.routerCore && expected.history);
   const adapter = resolvePackage(appRoot, `@modern-js/renderer-${renderer}`);
   const routerOwner =
     renderer === 'solid'
@@ -104,6 +110,7 @@ export function assertInstalledNavigationTuple({
   const result = { routerCore: core.manifest, history: history.manifest };
   if (renderer === 'octane') return result;
 
+  /** @type {Partial<Record<string,ReturnType<typeof installedPackage>>>} */
   const native = {};
   for (const name of ['solid-js', '@solidjs/web', '@solidjs/signals']) {
     native[name] = check(adapter.directory, name, {
@@ -115,6 +122,9 @@ export function assertInstalledNavigationTuple({
     name: '@solidjs/compiler',
     version: '2.0.5',
   });
+  assert(
+    native['solid-js'] && native['@solidjs/web'] && native['@solidjs/signals'],
+  );
   const webSolid = check(native['@solidjs/web'].directory, 'solid-js', {
     name: 'solid-js',
     version: solidVersion,

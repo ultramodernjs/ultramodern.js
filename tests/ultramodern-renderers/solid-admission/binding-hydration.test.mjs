@@ -15,22 +15,33 @@ const execute = promisify(execFile);
 const fixtureRoot = fileURLToPath(
   new URL('./binding-fixture/', import.meta.url),
 );
-const consumer = process.env.ULTRAMODERN_SOLID_FIXTURE_DIRECTORY;
-const temporary = process.env.OWNED_TEMP_DIR;
+const {
+  ULTRAMODERN_SOLID_FIXTURE_DIRECTORY: consumer,
+  OWNED_TEMP_DIR: temporary,
+  ULTRAMODERN_SOLID_RAW_PROTOCOL_DIAGNOSTIC: rawDiagnostic,
+} = process.env;
 // On a runner there is no guardian: the job's own directory lease owns the
 // build output. A configured guardian that cannot run still fails loudly.
 const guardian = resolveDiskGuardian();
 const owner = 'solid-native-binding-hydration';
+/** @type {string} */
 let output;
 let outputCreated = false;
 let registered = false;
+/** @type {import('playwright').Browser} */
 let browser;
+/** @type {(mode:string,data?:unknown)=>Promise<{html:string,loaderCalls:number}>} */
 let renderCase;
+/** @type {string[]} */
 let clientScripts;
+/** @type {import('node:http').Server | undefined} */
 let host;
+/** @type {string} */
 let hostUrl;
+/** @type {Map<string,string>} */
 const documents = new Map();
 
+/** @param {string[]} args */
 async function guardianCommand(args) {
   assert.ok(guardian, 'No disk guardian is configured');
   const deadline = Date.now() + 30_000;
@@ -40,6 +51,9 @@ async function guardianCommand(args) {
       return;
     } catch (error) {
       if (
+        !(error instanceof Error) ||
+        !('stdout' in error) ||
+        !('stderr' in error) ||
         !/lock/u.test(`${error.stdout ?? ''}${error.stderr ?? ''}`) ||
         Date.now() >= deadline
       ) {
@@ -72,7 +86,7 @@ before(async () => {
   output = path.join(temporary, 'dist');
   await mkdir(output);
   outputCreated = true;
-  if (guardian) {
+  if (guardian !== undefined && guardian.length > 0) {
     await guardianCommand([
       'register',
       output,
@@ -85,6 +99,7 @@ before(async () => {
     ]);
     registered = true;
   }
+  /** @type {typeof import('@rsbuild/core')} */
   const { createRsbuild } = await import(
     pathToFileURL(resolve.resolve('@rsbuild/core')).href
   );
@@ -95,11 +110,14 @@ before(async () => {
   const preserveImports = fileURLToPath(
     new URL('./fixture/preserve-import-loader.cjs', import.meta.url),
   );
+  /** @type {import('@rsbuild/core').RsbuildPlugin} */
   const plugin = {
     name: 'solid-native-binding-registry-probe',
     setup(api) {
       api.modifyRspackConfig((config, { environment }) => {
         const server = environment.config.output.target === 'node';
+        assert.ok(config.resolve);
+        assert.ok(config.module?.rules);
         config.resolve.conditionNames = [
           server ? 'node' : 'browser',
           'import',
@@ -168,17 +186,19 @@ before(async () => {
     path.join(output, 'client/probe.html'),
     'utf8',
   );
-  clientScripts = clientHtml.match(
+  const scripts = clientHtml.match(
     /<script\b[^>]*\bsrc=(?:"[^"]+"|'[^']+')[^>]*>\s*<\/script>/gu,
   );
-  assert.ok(clientScripts?.length, 'Native client build emitted no scripts');
+  assert.ok(scripts?.length, 'Native client build emitted no scripts');
+  clientScripts = scripts;
+  /** @type {typeof import('playwright')} */
   const { chromium } = resolve('playwright');
   browser = await chromium.launch({ headless: true });
   host = createServer(async (request, response) => {
-    const url = new URL(request.url, 'http://localhost');
+    const url = new URL(request.url ?? '/', 'http://localhost');
     const key = url.searchParams.get('case');
-    const html = documents.get(key);
-    if (html) {
+    const html = key === null ? undefined : documents.get(key);
+    if (html !== undefined) {
       response.setHeader('content-type', 'text/html; charset=utf-8');
       response.end(html);
       return;
@@ -201,16 +221,30 @@ before(async () => {
       );
       response.end(asset);
     } catch (error) {
-      if (error.code !== 'ENOENT' && error.code !== 'EISDIR') throw error;
+      if (
+        !(error instanceof Error) ||
+        !('code' in error) ||
+        (error.code !== 'ENOENT' && error.code !== 'EISDIR')
+      )
+        throw error;
       response.writeHead(404).end();
     }
   });
-  await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
-  hostUrl = `http://127.0.0.1:${host.address().port}`;
+  /** @type {PromiseWithResolvers<void>} */
+  const listening = Promise.withResolvers();
+  host.once('error', listening.reject);
+  host.listen(0, '127.0.0.1', listening.resolve);
+  await listening.promise;
+  host.off('error', listening.reject);
+  const address = host.address();
+  assert.ok(address !== null && typeof address !== 'string');
+  hostUrl = `http://127.0.0.1:${address.port}`;
 });
 
 after(async () => {
+  /** @type {unknown[]} */
   const failures = [];
+  /** @param {()=>void|Promise<void>} operation */
   const clean = async operation => {
     try {
       await operation();
@@ -219,9 +253,10 @@ after(async () => {
     }
   };
   await clean(() => browser?.close());
-  if (host) {
-    host.closeAllConnections();
-    await clean(() => new Promise(resolve => host.close(resolve)));
+  const server = host;
+  if (server !== undefined) {
+    server.closeAllConnections();
+    await clean(() => server[Symbol.asyncDispose]());
   }
   if (outputCreated) {
     if (registered) {
@@ -229,12 +264,15 @@ after(async () => {
     }
     await clean(() => rm(output, { recursive: true, force: true }));
   }
-  if (failures.length)
+  if (failures.length > 0)
     throw new AggregateError(failures, 'Native binding probe cleanup failed');
 });
 
+/** @typedef {typeof globalThis & {runBindingProbe?:(mode:string)=>Promise<unknown>}} BindingWindow */
+/** @param {string} mode @param {string} html */
 async function runBrowser(mode, html) {
   const page = await browser.newPage();
+  /** @type {Array<{message:string,phase:string}>} */
   const errors = [];
   let phase = 'document';
   page.on('pageerror', error => errors.push({ message: error.message, phase }));
@@ -245,14 +283,19 @@ async function runBrowser(mode, html) {
   );
   try {
     await page.goto(`${hostUrl}/?case=${key}`);
-    await page.waitForFunction(
-      () => typeof globalThis.runBindingProbe === 'function',
-    );
+    await page.waitForFunction(() => {
+      /** @type {BindingWindow} */
+      const scope = globalThis;
+      return typeof scope.runBindingProbe === 'function';
+    });
     phase = 'router-bootstrap';
-    const result = await page.evaluate(
-      mode => globalThis.runBindingProbe(mode),
-      mode,
-    );
+    const result = await page.evaluate(mode => {
+      /** @type {BindingWindow} */
+      const scope = globalThis;
+      if (scope.runBindingProbe === undefined)
+        throw new Error('Missing binding probe');
+      return scope.runBindingProbe(mode);
+    }, mode);
     assert.deepEqual(
       errors,
       [],
@@ -309,9 +352,7 @@ for (const mode of [
   'invalidDeferredSlot',
   // Raw writer injection bypasses the owned settled-match producer. Keep its
   // failing native ABI reproduction separate from product qualification.
-  ...(process.env.ULTRAMODERN_SOLID_RAW_PROTOCOL_DIAGNOSTIC === '1'
-    ? ['rejected']
-    : []),
+  ...(rawDiagnostic === '1' ? ['rejected'] : []),
 ]) {
   test(`native ${mode} transfer falls back to the client loader`, async () => {
     const server = await renderCase(mode);

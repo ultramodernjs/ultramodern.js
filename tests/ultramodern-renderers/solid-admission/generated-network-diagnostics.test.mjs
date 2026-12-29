@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import vm from 'node:vm';
@@ -9,16 +9,26 @@ import {
 } from './generated-network-diagnostics.mjs';
 
 function fakePage() {
-  const session = new EventEmitter();
+  /** @type {string[]} */
   const commands = [];
-  session.send = async command => commands.push(command);
-  const page = new EventEmitter();
-  page.context = () => ({
-    newCDPSession: async target => {
-      assert.equal(target, page);
-      return session;
+  const session = Object.assign(new EventEmitter(), {
+    /** @param {string} command */
+    send(command) {
+      return Promise.resolve(commands.push(command));
     },
   });
+  class Page extends EventEmitter {
+    context() {
+      return {
+        /** @param {Page} target */
+        newCDPSession: async target => {
+          assert.equal(target, page);
+          return session;
+        },
+      };
+    }
+  }
+  const page = new Page();
   return { page, session, commands };
 }
 const target =
@@ -73,6 +83,9 @@ test('passively records byte completion and exact CDP failure details', async ()
     type: 'Fetch',
   });
   const failed = diagnostic.snapshot().requests[0];
+  assert(failed);
+  assert(failed.response);
+  assert(failed.failure?.corsErrorStatus);
   assert.equal(failed.chunks, 2);
   assert.equal(failed.dataLength, 150);
   assert.equal(failed.encodedDataLength, 180);
@@ -93,13 +106,13 @@ test('passively records byte completion and exact CDP failure details', async ()
     timestamp: 5.5,
     encodedDataLength: 234,
   });
-  assert.deepEqual(diagnostic.snapshot().requests[1].finished, {
+  assert.deepEqual(diagnostic.snapshot().requests[1]?.finished, {
     at: 5.5,
     encodedDataLength: 234,
   });
   failed.response.headers['content-type'] = 'mutated';
   assert.equal(
-    diagnostic.snapshot().requests[0].response.headers['content-type'],
+    diagnostic.snapshot().requests[0]?.response?.headers['content-type'],
     'application/ndjson',
   );
 });
@@ -120,14 +133,14 @@ test('bounds target request records without routine traffic consuming capacity',
     });
   assert.equal(diagnostic.snapshot().requests.length, 16);
   assert.equal(diagnostic.snapshot().dropped, 4);
-  assert.equal(diagnostic.snapshot().requests[0].requestId, '4');
+  assert.equal(diagnostic.snapshot().requests[0]?.requestId, '4');
 });
 
 test('raw diagnostic consumes an actual chunked HTTP body through EOF and closes its context', async () => {
   let chunksEnded = false;
   const server = createServer((request, response) => {
     if (request.url === '/')
-      return response.end(
+      return void response.end(
         '<script>throw new Error("must not execute")</script>',
       );
     assert.equal(
@@ -141,28 +154,41 @@ test('raw diagnostic consumes an actual chunked HTTP body through EOF and closes
       response.end('{"type":"complete"}\n');
     }, 20);
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const origin = `http://127.0.0.1:${server.address().port}`;
-  const { page } = fakePage();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert(typeof address === 'object' && address !== null);
+  const origin = `http://127.0.0.1:${address.port}`;
+  const { page: base } = fakePage();
   let closed = false;
+  const page = {};
+  /** @param {string} url */
   page.goto = async url => {
     assert.equal(url, origin);
     await (await fetch(url)).text();
   };
-  page.evaluate = fn =>
-    vm.runInNewContext(`(${fn.toString()})()`, {
-      fetch: (url, options) => fetch(new URL(url, origin), options),
-      performance,
-      AbortSignal,
-      TextDecoder,
-      Error,
-      JSON,
-    });
+  const probePage = Object.assign(base, page, {
+    /** @param {()=>Promise<import('./generated-network-diagnostics.mjs').Wire>} fn */
+    evaluate: fn =>
+      vm.runInNewContext(`(${fn.toString()})()`, {
+        /**
+         * @param {string} url
+         * @param {RequestInit} options
+         */
+        fetch: (url, options) => fetch(new URL(url, origin), options),
+        performance,
+        AbortSignal,
+        TextDecoder,
+        Error,
+        JSON,
+      }),
+  });
   const browser = {
+    /** @param {{javaScriptEnabled:false}} options */
     newContext: async options => {
       assert.deepEqual(options, { javaScriptEnabled: false });
       return {
-        newPage: async () => page,
+        newPage: () => Promise.resolve(probePage),
         close: async () => {
           closed = true;
         },
@@ -174,35 +200,41 @@ test('raw diagnostic consumes an actual chunked HTTP body through EOF and closes
       decodeFrame: JSON.parse,
       terminalTimeoutMs: 1,
     });
+    assert('trueEof' in result.transport);
     assert.equal(result.transport.trueEof, true);
     assert.equal(result.transport.status, 200);
     assert.equal(result.transport.completeFrames, 1);
-    assert.equal(result.transport.frameTypes.join(','), 'critical,complete');
+    assert.equal(result.transport.frameTypes?.join(','), 'critical,complete');
     assert.equal(chunksEnded, true);
     assert.deepEqual(result.failures, []);
     assert.equal(closed, true);
   } finally {
     server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve));
+    const closedServer = once(server, 'close');
+    server.close();
+    await closedServer;
   }
 });
 
 test('preserves transport EOF facts when response framing is malformed', async () => {
-  const { page } = fakePage();
+  const { page: base } = fakePage();
   let closed = false;
-  page.goto = async () => {};
-  page.evaluate = fn =>
-    vm.runInNewContext(`(${fn.toString()})()`, {
-      fetch: async () =>
-        new Response('{"type":"critical"}\nmalformed\n', {
-          headers: { 'content-type': 'application/ndjson' },
-        }),
-      performance,
-      AbortSignal,
-      TextDecoder,
-      Error,
-      JSON,
-    });
+  const page = Object.assign(base, {
+    goto: () => Promise.resolve(),
+    /** @param {()=>Promise<import('./generated-network-diagnostics.mjs').Wire>} fn */
+    evaluate: fn =>
+      vm.runInNewContext(`(${fn.toString()})()`, {
+        fetch: async () =>
+          new Response('{"type":"critical"}\nmalformed\n', {
+            headers: { 'content-type': 'application/ndjson' },
+          }),
+        performance,
+        AbortSignal,
+        TextDecoder,
+        Error,
+        JSON,
+      }),
+  });
   const browser = {
     newContext: async () => ({
       newPage: async () => page,
@@ -215,20 +247,26 @@ test('preserves transport EOF facts when response framing is malformed', async (
     decodeFrame: JSON.parse,
     terminalTimeoutMs: 1,
   });
+  assert('trueEof' in result.transport);
   assert.equal(result.transport.trueEof, true);
   assert.equal(result.transport.status, 200);
   assert.equal(result.transport.chunks, 1);
   assert(result.transport.bytes > 0);
   assert.equal(typeof result.transport.elapsedMs, 'number');
+  assert(result.transport.frameError !== undefined);
   assert.match(result.transport.frameError, /SyntaxError/);
   assert.equal(closed, true);
 });
 
 test('closes a hung evaluation context once within the Node-side deadline', async () => {
-  const { page } = fakePage();
+  const { page: base } = fakePage();
   let closeCount = 0;
-  page.goto = async () => {};
-  page.evaluate = () => new Promise(() => {});
+  /** @type {PromiseWithResolvers<never>} */
+  const pending = Promise.withResolvers();
+  const page = Object.assign(base, {
+    goto: () => Promise.resolve(),
+    evaluate: () => pending.promise,
+  });
   const browser = {
     newContext: async () => ({
       newPage: async () => page,
@@ -240,35 +278,41 @@ test('closes a hung evaluation context once within the Node-side deadline', asyn
   const result = await probeRawDeferredLoader(browser, 'http://fixture.test', {
     evaluationTimeoutMs: 20,
   });
+  assert('error' in result.transport);
   assert.match(result.transport.error, /evaluation timed out/);
   assert.equal(closeCount, 1);
 });
 
 test('waits for the exact terminal CDP event before capturing pre-close evidence', async () => {
-  const { page, session } = fakePage();
+  const { page: base, session } = fakePage();
   let finished = false;
-  page.goto = async () => {};
-  page.evaluate = async () => {
-    session.emit('Network.requestWillBeSent', {
-      requestId: 'probe',
-      request: { url: target },
-      timestamp: 1,
-    });
-    setTimeout(() => {
-      finished = true;
-      session.emit('Network.loadingFinished', {
+  const page = Object.assign(base, {
+    goto: () => Promise.resolve(),
+    evaluate: () => {
+      session.emit('Network.requestWillBeSent', {
         requestId: 'probe',
-        timestamp: 2,
-        encodedDataLength: 99,
+        request: { url: target },
+        timestamp: 1,
       });
-    }, 15);
-    return {
-      trueEof: true,
-      chunks: 2,
-      bytes: 70,
-      wireLines: ['{"type":"complete"}'],
-    };
-  };
+      setTimeout(() => {
+        finished = true;
+        session.emit('Network.loadingFinished', {
+          requestId: 'probe',
+          timestamp: 2,
+          encodedDataLength: 99,
+        });
+      }, 15);
+      return Promise.resolve({
+        status: 200,
+        contentType: 'application/ndjson',
+        elapsedMs: 1,
+        trueEof: true,
+        chunks: 2,
+        bytes: 70,
+        wireLines: ['{"type":"complete"}'],
+      });
+    },
+  });
   const browser = {
     newContext: async () => ({
       newPage: async () => page,
@@ -284,8 +328,10 @@ test('waits for the exact terminal CDP event before capturing pre-close evidence
   const result = await probeRawDeferredLoader(browser, 'http://fixture.test', {
     decodeFrame: JSON.parse,
   });
+  assert('terminal' in result.terminal);
+  assert('trueEof' in result.transport);
   assert.equal(result.terminal.terminal, true);
-  assert.equal(result.network.requests[0].finished.encodedDataLength, 99);
+  assert.equal(result.network.requests[0]?.finished?.encodedDataLength, 99);
   assert.deepEqual(result.failures, []);
   assert.deepEqual(result.cleanupFailures, [
     { url: target, error: 'cleanup-only failure' },
@@ -314,7 +360,7 @@ test('terminal wait reports a real failure and a bounded missing terminal', asyn
   });
   assert.deepEqual(await terminal, { requestId: 'probe', terminal: true });
   assert.equal(
-    diagnostic.snapshot().requests[0].failure.errorText,
+    diagnostic.snapshot().requests[0]?.failure?.errorText,
     'net::ERR_ABORTED',
   );
   session.emit('Network.requestWillBeSent', {

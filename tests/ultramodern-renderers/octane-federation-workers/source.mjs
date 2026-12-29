@@ -21,13 +21,16 @@ import { readWorkerFixturePlan, runWorkerFixtureProof } from './proof.mjs';
 export const sourceWorkerGitignore =
   'node_modules/\ndist-cloudflare/\n.output/\n.modern/\n**/.modern-js/tsgo/\n';
 
+/** @param {string} filename */
 const readJson = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
+/** @param {string} filename @param {unknown} value */
 const writeJson = (filename, value) => {
   fs.mkdirSync(path.dirname(filename), { recursive: true });
   fs.writeFileSync(filename, `${JSON.stringify(value, null, 2)}\n`, {
     flag: 'wx',
   });
 };
+/** @param {string} root @param {Record<string,string>} files */
 const writeFiles = (root, files) => {
   for (const [relative, contents] of Object.entries(files)) {
     const filename = confinedPath(root, relative);
@@ -36,6 +39,7 @@ const writeFiles = (root, files) => {
   }
 };
 
+/** @param {string} label @param {string} filename @param {unknown} error */
 function printCommandFailure(label, filename, error) {
   let tail;
   try {
@@ -49,13 +53,14 @@ function printCommandFailure(label, filename, error) {
       fs.closeSync(descriptor);
     }
   } catch (readError) {
-    tail = `Could not read command log: ${readError.message}`;
+    tail = `Could not read command log: ${readError instanceof Error ? readError.message : String(readError)}`;
   }
   process.stderr.write(
-    `\nSource Worker command failed (${label}): ${error.message}\nLog: ${filename}\n${tail}\n`,
+    `\nSource Worker command failed (${label}): ${error instanceof Error ? error.message : String(error)}\nLog: ${filename}\n${tail}\n`,
   );
 }
 
+/** @param {NodeJS.Require} request @param {string} name */
 const installedOwner = (request, name) => {
   let directory = path.dirname(fs.realpathSync(request.resolve(name)));
   while (true) {
@@ -72,7 +77,8 @@ const installedOwner = (request, name) => {
   }
 };
 
-/** Read-only, bounded diagnostics from the actual completed install and build. */
+/** Read-only, bounded diagnostics from the actual completed install and build.
+ * @param {{applications:{role:string,appRoot:string,buildRoot:string,remote?:string}[],apps:{id:string}[],run:(command:string,args:string[],cwd:string,label:string)=>Promise<unknown>,workRoot:string}} input */
 async function printSourceWorkerDispatchDiagnostics({
   applications,
   apps,
@@ -80,7 +86,9 @@ async function printSourceWorkerDispatchDiagnostics({
   workRoot,
 }) {
   const host = applications.find(application => application.role === 'host');
+  assert(host);
   const hostApp = apps[applications.indexOf(host)];
+  assert(hostApp);
   const request = createRequire(path.join(host.appRoot, 'package.json'));
   const toolingRequest = createRequire(
     request.resolve('@modern-js/ultramodern-app-tools'),
@@ -88,10 +96,12 @@ async function printSourceWorkerDispatchDiagnostics({
   const { NATIVE_RENDERER_WORKER_RESOURCES_FILE } = toolingRequest(
     '@modern-js/app-tools-extensions/cloudflare/native-renderer',
   );
+  /** @param {string} label @param {unknown} value */
   const print = (label, value) =>
     process.stdout.write(
       `Source Worker diagnostic (${label}): ${JSON.stringify(value)}\n`,
     );
+  /** @param {string} filename */
   const selectedLines = filename => {
     const source = fs.readFileSync(filename, 'utf8');
     const lines = source.split('\n');
@@ -114,16 +124,20 @@ async function printSourceWorkerDispatchDiagnostics({
       application.buildRoot,
       NATIVE_RENDERER_WORKER_RESOURCES_FILE,
     );
+    /** @type {{renderer:string,workerFederation?:{renderer:string,worker?:{remote:string,exposes:unknown}},workerFederationManifestUrl?:string,workerFederationServices?:{remote:string,alias:string,binding:string,manifestUrl:string,fragments?:unknown[]}[],entries:Record<string,{hydrationBuildId:string,serverConfig:unknown}>}} */
     const resource = readJson(filename);
     print('native-resources', {
       path: fs.realpathSync(filename),
       application: application.remote ?? 'host',
       renderer: resource.renderer,
-      publication: resource.workerFederation && {
-        renderer: resource.workerFederation.renderer,
-        remote: resource.workerFederation.worker?.remote,
-        exposes: resource.workerFederation.worker?.exposes,
-      },
+      publication:
+        resource.workerFederation === undefined
+          ? undefined
+          : {
+              renderer: resource.workerFederation.renderer,
+              remote: resource.workerFederation.worker?.remote,
+              exposes: resource.workerFederation.worker?.exposes,
+            },
       manifestUrl: resource.workerFederationManifestUrl,
       services: resource.workerFederationServices?.slice(0, 8).map(service => ({
         remote: service.remote,
@@ -201,7 +215,7 @@ process.stdout.write(JSON.stringify(rows)+'\n');
   );
 }
 
-/** Resolve authored topology projections through the installed config owners. */
+/** Resolve authored topology projections through the installed config owners. @param {string} workspaceRoot */
 async function finalizeAuthoredSourceTopology(workspaceRoot) {
   const filename = path.join(workspaceRoot, 'topology/reference-topology.json');
   const topology = readJson(filename);
@@ -218,6 +232,7 @@ async function finalizeAuthoredSourceTopology(workspaceRoot) {
       '@modern-js/ultramodern-app-tools/config-metadata',
     );
     // No fallback package roots: every config import belongs to this actual install.
+    /** @type {{renderer:string,entries:{entryName:string}[],primaryEntryName:string,routerBindings:unknown}} */
     const metadata = await loadUltramodernConfigMetadata({
       appDirectory: appRoot,
       env: 'production',
@@ -314,10 +329,12 @@ async function finalizeAuthoredSourceTopology(workspaceRoot) {
 }
 
 /** Serve only the genuine emitted publication while the next consumer builds. */
+/** @param {string} root @param {string} origin */
 async function serveAssets(root, origin) {
   const server = http.createServer((request, response) => {
     try {
-      assert(['GET', 'HEAD'].includes(request.method));
+      assert(request.method === 'GET' || request.method === 'HEAD');
+      assert(request.url !== undefined);
       const url = new URL(request.url, origin);
       const filename = confinedPath(
         root,
@@ -350,34 +367,38 @@ async function serveAssets(root, origin) {
   const url = new URL(origin);
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(Number(url.port), url.hostname, resolve);
+    server.listen(Number(url.port), url.hostname, () => resolve(undefined));
   });
   return async () => {
+    /** @type {Promise<void>} */
     const closed = new Promise((resolve, reject) =>
-      server.close(error => (error ? reject(error) : resolve())),
+      server.close(error => (error !== undefined ? reject(error) : resolve())),
     );
     server.closeAllConnections();
     await closed;
   };
 }
 
-/** Ordinary authored source consumers; this entry never creates a release receipt. */
+/** Ordinary authored source consumers; this entry never creates a release receipt.
+ * @param {{schemaVersion:number,packageRequests:Record<string,string>,frameworkOverrides?:Record<string,string>,virtualStoreDir?:string,allowBuilds?:Record<string,boolean>,storeDir:string,pnpmExecutable:string,generatorPackageRoot?:string,generatorConsumerRoot?:string,browserDependencyRoot:string,browserExecutable?:string}} input
+ * @param {{signal?:AbortSignal}} [options] */
 export async function runSourceWorkerConsumer(input, { signal } = {}) {
   assert.equal(input.schemaVersion, 1);
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Run source Workers through owned-temp-dir.',
   );
   assert(
-    !process.env.ULTRAMODERN_MF_PACKED_CONTEXT,
+    !Boolean(process.env['ULTRAMODERN_MF_PACKED_CONTEXT']),
     'Source validation cannot claim a packed cohort.',
   );
-  const ownerRoot = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+  const ownerRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
   const workRoot = fs.mkdtempSync(
     path.join(ownerRoot, 'authored-source-workers-'),
   );
   const workspaceRoot = path.join(workRoot, 'workspace');
   fs.mkdirSync(workspaceRoot);
+  /** @type {Record<string,string | undefined>} */
   const requests = {
     ...input.packageRequests,
     '@modern-js/federation-runtime':
@@ -397,13 +418,13 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     '@octanejs/rspack-plugin',
     'i18next',
   ]) {
-    assert.equal(
-      typeof requests[name],
-      'string',
+    const request = requests[name];
+    assert(
+      typeof request === 'string',
       `Missing normal installed request: ${name}`,
     );
     assert(
-      !/^(?:workspace:|link:)/u.test(requests[name]),
+      !/^(?:workspace:|link:)/u.test(request),
       'Source consumers use normal archives/registry requests, not source links.',
     );
   }
@@ -432,16 +453,24 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     .update(JSON.stringify(requests))
     .digest('hex')
     .slice(0, 16);
+  /** @param {string} id @param {number} index */
   const topologyApp = (id, index) => ({
     id,
-    kind: index ? 'vertical' : 'shell',
+    kind: index !== 0 ? 'vertical' : 'shell',
     surfaceProfile: 'ui-only',
-    path: `${index ? 'verticals' : 'apps'}/${id}`,
+    path: `${index !== 0 ? 'verticals' : 'apps'}/${id}`,
     package: `@authored-worker/${id}`,
-    ...(index ? { domain: id } : { verticalRefs: ['remote-a', 'remote-b'] }),
+    ...(index !== 0
+      ? { domain: id }
+      : { verticalRefs: ['remote-a', 'remote-b'] }),
     moduleFederation: {
-      name: ['sourceWorkerHost', 'sourceWorkerA', 'sourceWorkerB'][index],
-      exposes: index ? ['./Widget'] : [],
+      name:
+        index === 0
+          ? 'sourceWorkerHost'
+          : index === 1
+            ? 'sourceWorkerA'
+            : 'sourceWorkerB',
+      exposes: index !== 0 ? ['./Widget'] : [],
     },
     deliveryUnit: {
       schemaVersion: 1,
@@ -459,6 +488,7 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     },
   });
   const apps = ['host', 'remote-a', 'remote-b'].map(topologyApp);
+  /** @param {ReturnType<typeof topologyApp>} app */
   const descriptor = app => ({
     id: app.id,
     directory: app.path,
@@ -474,6 +504,7 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     },
   });
   const descriptors = apps.map(descriptor);
+  /** @param {ReturnType<typeof topologyApp>} app */
   const service = app => ({
     binding: `VERTICAL_${app.id.replaceAll('-', '_').toUpperCase()}_WORKER`,
     service: app.cloudflare.workerName,
@@ -486,6 +517,8 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
       },
     ],
   });
+  assert(descriptors[0] && apps[0] && apps[2]);
+  assert(requests['@modern-js/federation-runtime']);
   const fixture = createOctaneWorkerFederationFixtures({
     host: descriptors[0],
     remotes: descriptors.slice(1),
@@ -495,7 +528,9 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     hostServiceSource: 'topology',
     sharedCounterPackage: '@authored-worker/shared-counter',
     dependencies: {
-      ...requests,
+      ...input.packageRequests,
+      '@modern-js/federation-runtime':
+        requests['@modern-js/federation-runtime'],
       '@authored-worker/shared-counter': 'workspace:*',
     },
   });
@@ -513,7 +548,9 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     minimumReleaseAge: 0,
     packageImportMethod: 'clone-or-copy',
     virtualStoreDir,
-    ...(input.allowBuilds ? { allowBuilds: input.allowBuilds } : {}),
+    ...(input.allowBuilds !== undefined
+      ? { allowBuilds: input.allowBuilds }
+      : {}),
     overrides: { ...input.frameworkOverrides, ...requests },
   });
   writeJson(path.join(workspaceRoot, 'topology/reference-topology.json'), {
@@ -537,7 +574,7 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     private: true,
     type: 'module',
     exports: { '.': { types: './Counter.tsx', default: './Counter.tsx' } },
-    dependencies: { octane: requests.octane },
+    dependencies: { octane: requests['octane'] },
   });
   for (const { app, files } of fixture.applications)
     writeFiles(path.join(workspaceRoot, app.directory), files);
@@ -548,7 +585,7 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     NODE_OPTIONS: '',
     NODE_ENV: 'production',
     ULTRAMODERN_SOURCE_REVISION: '',
-    PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`,
+    PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env['PATH'] ?? ''}`,
     ...Object.fromEntries(
       apps.map((app, index) => [app.cloudflare.publicUrlEnv, origins[index]]),
     ),
@@ -556,6 +593,7 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
   for (const name of Object.keys(environment)) {
     if (name.toUpperCase().startsWith('GIT_')) delete environment[name];
   }
+  /** @param {string} command @param {string[]} args @param {string} cwd @param {string} label */
   const run = async (
     command,
     args,
@@ -565,21 +603,26 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     commandSignal = cancellation.signal,
   ) => {
     const log = path.join(workRoot, `${label}.log`);
+    /** @type {NonNullable<Parameters<typeof runWitnessedCommand>[2]["cleanupErrors"]>} */
+    const commandErrors = [];
     try {
       commandSignal.throwIfAborted();
       return await runWitnessedCommand(command, args, {
         cwd,
         env,
         signal: commandSignal,
-        cleanupErrors,
+        cleanupErrors: commandErrors,
         witness: path.join(workRoot, `${label}-process.json`),
         log,
       });
     } catch (error) {
       printCommandFailure(label, log, error);
       throw error;
+    } finally {
+      cleanupErrors.push(...commandErrors);
     }
   };
+  /** @param {string} label */
   const assertCleanSource = async label => {
     const statusLabel = `${label}-source-status`;
     await run(
@@ -598,14 +641,16 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
       `Authored Worker sources changed after ${label}:\n${status}`,
     );
   };
+  /** @type {string[]} */
   const registrations = [];
   // On a runner there is no guardian: the job's own directory lease owns this
   // tree. A configured guardian that cannot run still fails this proof loudly.
   const guardian = resolveDiskGuardian();
   const artifactOwner = `source-worker-${process.pid}`;
+  /** @param {string} directory @param {string} kind */
   const artifact = async (directory, kind) => {
     fs.mkdirSync(directory, { recursive: true });
-    if (!guardian) return;
+    if (guardian === undefined || guardian.length === 0) return;
     // Registration can succeed before its command wrapper fails or is aborted.
     // Retire every attempted lease under this operation's exact owner.
     const index = registrations.push(directory) - 1;
@@ -629,12 +674,14 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
   };
   const closeServers = [];
   let result;
-  let failure;
+  /** @type {unknown[]} */
+  const failures = [];
+  /** @type {unknown[]} */
   const cleanupErrors = [];
   const cancellation = new AbortController();
-  const forwardAbort = () => cancellation.abort(signal.reason);
+  const forwardAbort = () => cancellation.abort(signal?.reason);
   signal?.addEventListener('abort', forwardAbort, { once: true });
-  if (signal?.aborted) forwardAbort();
+  if (signal?.aborted === true) forwardAbort();
   try {
     await artifact(path.join(workspaceRoot, 'node_modules'), 'dependencies');
     if (dependencyRoot !== path.join(workspaceRoot, 'node_modules'))
@@ -665,13 +712,13 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
       hostRequest,
       '@modern-js/ultramodern-create',
     );
-    if (input.generatorPackageRoot)
+    if (input.generatorPackageRoot !== undefined)
       assert.equal(
         fs.realpathSync(input.generatorPackageRoot),
         generatorPackageRoot,
         'The supplied generator must be the actual installed owner.',
       );
-    if (input.generatorConsumerRoot)
+    if (input.generatorConsumerRoot !== undefined)
       assert.equal(
         fs.realpathSync(input.generatorConsumerRoot),
         generatorConsumerRoot,
@@ -722,11 +769,13 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
       }
       // The enclosing owned-temp-dir lease owns both dist-cloudflare and
       // .output. Deploy replaces .output, so a nested inode lease is invalid.
-      assert.equal(ports[index], Number(new URL(origins[index]).port));
+      const origin = origins[index];
+      assert(origin);
+      assert.equal(ports[index], Number(new URL(origin).port));
     }
     const applications = apps.map((app, index) => ({
-      role: index ? 'remote' : 'host',
-      ...(index ? { remote: app.id } : {}),
+      role: index !== 0 ? 'remote' : 'host',
+      ...(index !== 0 ? { remote: app.id } : {}),
       appRoot: path.join(workspaceRoot, app.path),
       origin: origins[index],
       buildRoot: path.join(workspaceRoot, app.path, 'dist-cloudflare'),
@@ -743,12 +792,14 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
       ...applications.entries(),
     ].toReversed()) {
       const label = application.remote ?? 'host';
-      await portLease.leases[index].release();
+      const lease = portLease.leases[index];
+      assert(lease && application.origin);
+      await lease.release();
       const env = { ...environment, PORT: new URL(application.origin).port };
-      for (const [operation, args] of [
+      for (const [operation, args] of /** @type {[string,string[]][]} */ ([
         ['build', ['build']],
         ['deploy', ['deploy', '--skip-build']],
-      ]) {
+      ])) {
         await run(
           process.execPath,
           [installedBin(application.appRoot), ...args],
@@ -763,8 +814,10 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
           await serveAssets(application.clientRoot, application.origin),
         );
     }
-    while (closeServers.length) {
-      await closeServers.at(-1)();
+    while (closeServers.length > 0) {
+      const close = closeServers.at(-1);
+      assert(close);
+      await close();
       closeServers.pop();
     }
     const planPath = path.join(workRoot, 'compiled-worker-plan.json');
@@ -778,7 +831,7 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
       generatorPackageRoot,
       generatorConsumerRoot,
       browserDependencyRoot: fs.realpathSync(input.browserDependencyRoot),
-      ...(input.browserExecutable
+      ...(input.browserExecutable !== undefined
         ? { browserExecutable: input.browserExecutable }
         : {}),
     });
@@ -791,10 +844,11 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     result = await runWorkerFixtureProof(readWorkerFixturePlan(planPath), {
       signal: cancellation.signal,
     });
+    assert(result);
     assert.equal(result.mode, 'source');
     provider.verify();
   } catch (error) {
-    failure = error;
+    failures.push(error);
   } finally {
     await portLease.release().catch(error => cleanupErrors.push(error));
     for (const close of closeServers.reverse()) {
@@ -806,6 +860,7 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     }
     for (const [index, directory] of registrations.entries()) {
       try {
+        assert(guardian);
         // owned-temp-dir owns final deletion of this operation's entire tree.
         await run(
           guardian,
@@ -833,25 +888,26 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     }
     signal?.removeEventListener('abort', forwardAbort);
   }
-  if (failure || cleanupErrors.length)
+  if (failures.length > 0 || cleanupErrors.length > 0)
     throw new AggregateError(
-      [...(failure ? [failure] : []), ...cleanupErrors],
+      [...failures, ...cleanupErrors],
       `Authored source Worker validation failed; logs: ${workRoot}`,
     );
   return result;
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   if (process.argv[2] === '--finalize-topology') {
     assert.equal(process.argv.length, 4);
     assert(
-      process.env.OWNED_TEMP_DIR,
+      process.env['OWNED_TEMP_DIR'],
       'Topology preparation requires the source proof owner.',
     );
-    const root = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+    const root = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
+    assert(process.argv[3]);
     const workspaceRoot = fs.realpathSync(process.argv[3]);
     assert(workspaceRoot.startsWith(`${root}${path.sep}`));
     await finalizeAuthoredSourceTopology(workspaceRoot);
@@ -868,6 +924,7 @@ if (
     process.once('SIGTERM', stop);
     process.once('SIGHUP', stop);
     try {
+      assert(process.argv[2]);
       const result = await runSourceWorkerConsumer(readJson(process.argv[2]), {
         signal: abort.signal,
       });

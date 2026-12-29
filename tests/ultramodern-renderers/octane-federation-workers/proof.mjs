@@ -20,7 +20,51 @@ import {
 } from '../octane-federation/browser-temporary.mjs';
 import { workerFederationFaultSource } from './fixtures.mjs';
 
+/**
+ * @typedef {{remote:string,expose:string,selector:string,contextSelector:string}} Coordinate
+ * @typedef {{pathname:string,publicHref:string,language:string,greeting:string}} Canonical
+ * @typedef {{path:string,context:Canonical,expected:Coordinate[]}} Route
+ * @typedef {{from:string,to:string,expose:string,selector:string,routes:string[]}} Hop
+ * @typedef {{appRoot:string,buildRoot:string,clientRoot:string,outputRoot:string,origin:string,role:string,remote?:string,dependencyNames:string[],wranglerPath:string,manifestPath:string}} App
+ * @typedef {{schemaVersion:number,mode:'source'|'packed',applications:App[],routes:Route[],hops:Hop[],generatorPackageRoot:string,generatorConsumerRoot:string,browserDependencyRoot:string,browserExecutable?:string,sharedCounterPath:string}} Plan
+ * @typedef {Parameters<typeof startWorkerFederationRuntime>[0]['applications'][number]} Deployment
+ * @typedef {{metaData:{ultramodernRenderer:unknown,ultramodernWorkerFederation?:unknown},exposes?:unknown}} Manifest
+ * @typedef {{id:string|undefined,routeId:string|undefined,params:string|undefined,search:string|undefined,current:string|undefined}} Match
+ * @typedef {{document:HTMLElement,remotes:Record<string,{node:HTMLElement,input:HTMLInputElement,counter:Element}>}} Refs
+ * @typedef {Refs & {host:Element|null,hostMatch:Match}} FixtureRefs
+ * @typedef {typeof globalThis & {__nativeWorkerRefs?:FixtureRefs,__nativeWorkerRouteRefs?:Refs,__octaneWorkerProof?:{mounts:Record<string,number>,cleanups:Record<string,number>}}} ProofWindow
+ * @typedef {import('playwright').Page} Page
+ * @typedef {import('playwright').Locator} Locator
+ * @typedef {Pick<import('playwright').Response,'status'> & Partial<Pick<import('playwright').Response,'finished'>>} Navigation
+ * @typedef {{
+ *   on(event:'pageerror',listener:(error:Error)=>void):unknown,
+ *   on(event:'console',listener:(message:Pick<import('playwright').ConsoleMessage,'type'|'text'>)=>void):unknown,
+ *   on(event:'request'|'requestfailed',listener:(request:Pick<import('playwright').Request,'url'|'resourceType'|'failure'>)=>void):unknown,
+ *   on(event:'response',listener:(response:Pick<import('playwright').Response,'url'|'status'|'request'>)=>void):unknown
+ * }} PageEvents
+ * @typedef {{<A>(predicate:(arg:A)=>boolean|null, arg:A):Promise<unknown>, (predicate:()=>boolean):Promise<unknown>}} WaitFor
+ * @typedef {Pick<Page,'setDefaultTimeout'|'unrouteAll'|'close'> & PageEvents & {
+ *   route(...args:Parameters<Page['route']>):Promise<unknown>,
+ *   goto(url:string, options:{waitUntil:'commit'}):Promise<Navigation|null>
+ * }} BrowserPage
+ * @typedef {Pick<Locator,'waitFor'|'count'> & Partial<Pick<Locator,'click'|'textContent'>> & {
+ *   evaluate?(read:typeof observeComposition, arg:{contextSelector:string}):Promise<ReturnType<typeof observeComposition>>,
+ *   locator?(selector:string):{first():Pick<Locator,'fill'>}
+ * }} CompositionLocator
+ * @typedef {{selector:string|null,contextSelector:string|null}} DiagnosticSelectors
+ * @typedef {BrowserPage & {
+ *   locator(selector:string):CompositionLocator,
+ *   waitForFunction:WaitFor,
+ *   evaluate(inspect:(selectors:DiagnosticSelectors)=>object, selectors:DiagnosticSelectors):Promise<unknown>,
+ *   evaluate(check:()=>boolean):Promise<unknown>
+ * }} CompositionPage
+ * @typedef {Pick<Locator,'waitFor'> & Partial<Pick<Locator,'click'|'fill'|'inputValue'|'textContent'>>} FixtureLocator
+ * @typedef {BrowserPage & Pick<Page,'evaluate'> & {locator(selector:string):FixtureLocator,waitForFunction?:WaitFor,url?:Page['url']}} FixturePage
+ * @typedef {{mode:string,active:number,cancellations:number,requests:{method:string,path:string,status?:number,mutation?:string,mode:string,requestSha256?:string}[]}} FaultState
+ */
+/** @param {string} filename */
 const readJson = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
+/** @param {string} root @param {string} filename */
 const inside = (root, filename) => {
   const relative = path.relative(root, filename);
   return (
@@ -31,6 +75,7 @@ const inside = (root, filename) => {
 };
 
 /** Called only after validating the native manifest and its entry identity. */
+/** @param {{resource:string;transformKind:string}} source @param {string} appRoot @param {string} sharedCounter */
 export function isSharedCounterCompilation(source, appRoot, sharedCounter) {
   if (source.transformKind !== 'compile') return false;
   assert(
@@ -42,18 +87,25 @@ export function isSharedCounterCompilation(source, appRoot, sharedCounter) {
       fs.realpathSync(path.resolve(appRoot, source.resource)) === sharedCounter
     );
   } catch (error) {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false;
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+    )
+      return false;
     throw error;
   }
 }
 
 /** The caller builds ordinary apps first, using these reserved origin ports. */
+/** @param {string} filename */
 export function readWorkerFixturePlan(
   filename,
-  ownedRoot = process.env.OWNED_TEMP_DIR,
+  ownedRoot = process.env['OWNED_TEMP_DIR'],
 ) {
   assert(ownedRoot, 'Run the Worker proof through owned-temp-dir.');
   const root = fs.realpathSync(ownedRoot);
+  /** @type {Plan} */
   const plan = readJson(filename);
   assert.equal(plan.schemaVersion, 1);
   assert(
@@ -69,12 +121,18 @@ export function readWorkerFixturePlan(
   assert.deepEqual(roles.toSorted(), ['host', 'remote', 'remote']);
   const origins = new Set();
   const applications = plan.applications.map(application => {
-    const directories = {};
-    for (const key of ['appRoot', 'buildRoot', 'clientRoot', 'outputRoot']) {
+    /** @param {'appRoot'|'buildRoot'|'clientRoot'|'outputRoot'} key */
+    const owned = key => {
       const directory = fs.realpathSync(application[key]);
       assert(inside(root, directory), `The ${key} escapes the proof owner.`);
-      directories[key] = directory;
-    }
+      return directory;
+    };
+    const directories = {
+      appRoot: owned('appRoot'),
+      buildRoot: owned('buildRoot'),
+      clientRoot: owned('clientRoot'),
+      outputRoot: owned('outputRoot'),
+    };
     const origin = new URL(application.origin);
     assert.equal(origin.origin, application.origin);
     assert.equal(origin.protocol, 'http:');
@@ -95,11 +153,15 @@ export function readWorkerFixturePlan(
       inside(directories.clientRoot, manifestPath),
       'Use the emitted client MF manifest.',
     );
+    /** @type {Deployment['wrangler']} */
+    const wrangler = readJson(wranglerPath);
+    /** @type {Manifest} */
+    const manifest = readJson(manifestPath);
     return {
       ...application,
       ...directories,
-      wrangler: readJson(wranglerPath),
-      manifest: readJson(manifestPath),
+      wrangler,
+      manifest,
     };
   });
   assert.equal(
@@ -193,12 +255,18 @@ export function readWorkerFixturePlan(
   return { ...plan, root, applications };
 }
 
+/** @param {unknown} value */
 const boundedText = value => String(value ?? '').slice(0, 512);
 
+/** @template T @param {T} fields @param {(keyof T)[]} keys */
+function boundedFields(fields, keys) {
+  return Object.fromEntries(keys.map(key => [key, boundedText(fields[key])]));
+}
 /**
  * Observability only: a broken page or service cannot indefinitely delay the
  * original failure or its existing browser/resource cleanup.
  */
+/** @param {string} label @param {object} detail @param {string} key @param {()=>Promise<unknown>} inspect */
 async function reportBoundedDiagnostic(label, detail, key, inspect) {
   let timer;
   try {
@@ -219,17 +287,27 @@ async function reportBoundedDiagnostic(label, detail, key, inspect) {
   }
 }
 
+/** @param {Pick<CompositionPage,"evaluate">} page @param {{expected:Coordinate|null;[key:string]:unknown}} detail */
 function reportWorkerCompositionFailure(page, detail) {
   const inspect = () =>
     page.evaluate(
       ({ selector, contextSelector }) => {
+        /** @param {unknown} value */
         const bounded = value => String(value ?? '').slice(0, 512);
-        const node = selector ? document.querySelector(selector) : null;
-        const host = contextSelector
-          ? document.querySelector(contextSelector)
-          : null;
+        const node =
+          selector !== null ? document.querySelector(selector) : null;
+        const host =
+          contextSelector !== null
+            ? document.querySelector(contextSelector)
+            : null;
+        /** @param {Element} element @returns {element is Element & {dataset:DOMStringMap}} */
+        const hasDataset = element =>
+          'dataset' in element &&
+          typeof element.dataset === 'object' &&
+          element.dataset !== null;
+        /** @param {Element|null} element @param {string} greetingSelector */
         const contextFields = (element, greetingSelector) =>
-          element
+          element !== null && hasDataset(element)
             ? {
                 ...Object.fromEntries(
                   [
@@ -250,8 +328,9 @@ function reportWorkerCompositionFailure(page, detail) {
                 ),
               }
             : null;
-        const style = node ? getComputedStyle(node) : null;
-        const retained = globalThis.__nativeWorkerRouteRefs;
+        const style = node !== null ? getComputedStyle(node) : null;
+        const retained = /** @type {ProofWindow} */ (globalThis)
+          .__nativeWorkerRouteRefs;
         return {
           url: bounded(location.href),
           readyState: document.readyState,
@@ -259,53 +338,58 @@ function reportWorkerCompositionFailure(page, detail) {
             remote: contextFields(node, '[data-remote-greeting]'),
             host: contextFields(host, '[data-host-greeting]'),
           },
-          adoption: retained
-            ? {
-                documentRetained:
-                  document.documentElement === retained.document,
-                remotes: Object.entries(retained.remotes)
-                  .slice(0, 24)
-                  .map(([id, saved]) => {
-                    const current = document.querySelector(
-                      `[data-worker-remote="${id}"]`,
-                    );
-                    return {
-                      id: bounded(id),
-                      sectionRetained: saved.node === current,
-                      inputRetained:
-                        saved.input === current?.querySelector('input'),
-                      counterRetained:
-                        saved.counter ===
-                        current?.querySelector('[data-counter]'),
-                      inputValue: bounded(
-                        current?.querySelector('input')?.value,
-                      ),
-                      expectedValue: `typed before hydration ${id}`,
-                      mounts: globalThis.__octaneWorkerProof?.mounts[id],
-                      cleanups: globalThis.__octaneWorkerProof?.cleanups[id],
-                    };
-                  }),
-              }
-            : null,
-          observed: node
-            ? {
-                tag: node.tagName,
-                className: bounded(node.className),
-                style: {
-                  borderTopColor: style.borderTopColor,
-                  borderTopStyle: style.borderTopStyle,
-                  borderTopWidth: style.borderTopWidth,
-                  display: style.display,
-                  visibility: style.visibility,
-                },
-              }
-            : null,
+          adoption:
+            retained !== undefined
+              ? {
+                  documentRetained:
+                    document.documentElement === retained.document,
+                  remotes: Object.entries(retained.remotes)
+                    .slice(0, 24)
+                    .map(([id, saved]) => {
+                      const current = document.querySelector(
+                        `[data-worker-remote="${id}"]`,
+                      );
+                      return {
+                        id: bounded(id),
+                        sectionRetained: saved.node === current,
+                        inputRetained:
+                          saved.input === current?.querySelector('input'),
+                        counterRetained:
+                          saved.counter ===
+                          current?.querySelector('[data-counter]'),
+                        inputValue: bounded(
+                          current?.querySelector('input')?.value,
+                        ),
+                        expectedValue: `typed before hydration ${id}`,
+                        mounts: /** @type {ProofWindow} */ (globalThis)
+                          .__octaneWorkerProof?.mounts[id],
+                        cleanups: /** @type {ProofWindow} */ (globalThis)
+                          .__octaneWorkerProof?.cleanups[id],
+                      };
+                    }),
+                }
+              : null,
+          observed:
+            node !== null && style !== null
+              ? {
+                  tag: node.tagName,
+                  className: bounded(node.className),
+                  style: {
+                    borderTopColor: style.borderTopColor,
+                    borderTopStyle: style.borderTopStyle,
+                    borderTopWidth: style.borderTopWidth,
+                    display: style.display,
+                    visibility: style.visibility,
+                  },
+                }
+              : null,
           stylesheets: [
             ...document.querySelectorAll(
               'link[rel~="stylesheet"],link[as="style"]',
             ),
           ]
             .slice(0, 24)
+            .filter(link => link instanceof HTMLLinkElement)
             .map(link => ({
               href: bounded(link.href),
               rel: bounded(link.rel),
@@ -316,6 +400,7 @@ function reportWorkerCompositionFailure(page, detail) {
             })),
           resourceTimings: performance
             .getEntriesByType('resource')
+            .filter(entry => entry instanceof PerformanceResourceTiming)
             .slice(-24)
             .map(entry => ({
               url: bounded(entry.name),
@@ -339,6 +424,7 @@ function reportWorkerCompositionFailure(page, detail) {
 }
 
 /** Record which remote section or fallback the streamed document actually holds. */
+/** @param {Pick<Page,"evaluate">} page @param {object} detail */
 function reportWorkerFixtureFailure(page, detail) {
   return reportBoundedDiagnostic(
     'Worker fixture failure diagnostic',
@@ -347,6 +433,7 @@ function reportWorkerFixtureFailure(page, detail) {
     () =>
       page.evaluate(() => {
         const html = document.documentElement.outerHTML;
+        /** @param {string} marker */
         const count = marker => html.split(marker).length - 1;
         return {
           url: String(location.href).slice(0, 512),
@@ -380,7 +467,100 @@ function reportWorkerFixtureFailure(page, detail) {
   );
 }
 
+/** @param {CompositionLocator} element @returns {element is CompositionLocator & Pick<Locator,'click'|'textContent'>} */
+function isInteractive(element) {
+  return (
+    typeof element.click === 'function' &&
+    typeof element.textContent === 'function'
+  );
+}
+/** @param {CompositionPage} page @param {string} selector */
+function interactive(page, selector) {
+  const element = page.locator(selector);
+  assert(isInteractive(element));
+  return element;
+}
+/** @param {FixtureLocator} element @returns {element is Required<FixtureLocator>} */
+function hasFixtureControls(element) {
+  return (
+    typeof element.click === 'function' &&
+    typeof element.textContent === 'function' &&
+    typeof element.fill === 'function' &&
+    typeof element.inputValue === 'function'
+  );
+}
+/** @param {FixturePage} page @param {string} selector */
+function fixtureElement(page, selector) {
+  const element = page.locator(selector);
+  assert(hasFixtureControls(element));
+  return element;
+}
+/** @param {CompositionLocator} element @returns {asserts element is CompositionLocator & Required<Pick<CompositionLocator,'evaluate'|'textContent'|'locator'>>} */
+function requireObservation(element) {
+  assert.equal(typeof element.evaluate, 'function');
+  assert.equal(typeof element.textContent, 'function');
+  assert.equal(typeof element.locator, 'function');
+}
+/** @param {Element} node @param {{contextSelector:string}} context */
+function observeComposition(node, { contextSelector }) {
+  const host = document.querySelector(contextSelector);
+  if (!(node instanceof HTMLElement)) throw new Error('Missing remote');
+  const input = node.querySelector('input');
+  const counter = node.querySelector('[data-counter]');
+  if (input === null || counter === null)
+    throw new Error('Missing remote controls');
+  /** @type {ProofWindow} */
+  const proofWindow = globalThis;
+  /** @type {Refs} */
+  const refs = (proofWindow.__nativeWorkerRouteRefs ??= {
+    document: document.documentElement,
+    remotes: {},
+  });
+  if (
+    !(host instanceof HTMLElement) ||
+    node.dataset['workerRemote'] === undefined
+  )
+    throw new Error('Missing host or remote identity');
+  refs.remotes[node.dataset['workerRemote']] = {
+    node,
+    input,
+    counter,
+  };
+  return {
+    id: node.dataset['workerRemote'],
+    appId: node.dataset['appId'],
+    owner: node.dataset['owner'],
+    pathname: node.dataset['path'],
+    publicHref: node.dataset['publicHref'],
+    language: node.dataset['language'],
+    greeting: node.querySelector('[data-remote-greeting]')?.textContent,
+    match: {
+      id: node.dataset['matchId'],
+      routeId: node.dataset['matchRouteId'],
+      params: node.dataset['matchParams'],
+      search: node.dataset['matchSearch'],
+      current: node.dataset['matchCurrent'],
+    },
+    border: getComputedStyle(node).borderTopColor,
+    host: {
+      appId: host.dataset['appId'],
+      pathname: host.dataset['path'],
+      publicHref: host.dataset['publicHref'],
+      language: host.dataset['language'],
+      match: {
+        id: host.dataset['matchId'],
+        routeId: host.dataset['matchRouteId'],
+        params: host.dataset['matchParams'],
+        search: host.dataset['matchSearch'],
+        current: host.dataset['matchCurrent'],
+      },
+      greeting: host.querySelector('[data-host-greeting]')?.textContent,
+    },
+  };
+}
+
 /** Each declared composition coordinate has its own direct server document. */
+/** @param {{newPage():Promise<CompositionPage>}} context @param {string} hostOrigin @param {(Omit<Route,'context'> & {context?:Canonical})[]} routes @param {string} hostAppId */
 export async function verifyWorkerCompositionRoutes(
   context,
   hostOrigin,
@@ -398,14 +578,19 @@ export async function verifyWorkerCompositionRoutes(
   for (const route of routes) {
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
+    /** @type {string[]} */
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => {
       if (message.type() === 'error') errors.push(message.text());
     });
+    /** @type {Record<string,string|number>[]} */
     const resourceEvents = [];
+    /** @type {Record<string,string|number>[]} */
     const requestFailures = [];
+    /** @param {unknown} value */
     const bounded = value => String(value ?? '').slice(0, 512);
+    /** @param {Record<string,string|number>[]} records @param {Record<string,string|number>} event */
     const append = (records, event) => {
       if (records.length === 24) records.shift();
       records.push(event);
@@ -434,12 +619,11 @@ export async function verifyWorkerCompositionRoutes(
       });
     });
     let expectedCoordinate;
+    /** @type {{selector:string,contextSelector:string,canonical:Canonical,appId:string,retainedMatch:Match}|undefined} */
     let expectedContext;
     let phase = 'navigation';
-    let release;
-    const gate = new Promise(resolve => {
-      release = resolve;
-    });
+    /** @type {{promise:Promise<void>,resolve:()=>void}} */
+    const { promise: gate, resolve: release } = Promise.withResolvers();
     await page.route('**/*', async intercepted => {
       if (intercepted.request().resourceType() === 'script') await gate;
       await intercepted.continue();
@@ -448,6 +632,7 @@ export async function verifyWorkerCompositionRoutes(
       const response = await page.goto(new URL(route.path, hostOrigin).href, {
         waitUntil: 'commit',
       });
+      assert(response);
       assert.equal(response.status(), 200);
       const observed = [];
       for (const expected of route.expected) {
@@ -474,52 +659,11 @@ export async function verifyWorkerCompositionRoutes(
           1,
           'The expose has an ambiguous host context marker.',
         );
-        const observation = await element.evaluate(
-          (node, { contextSelector }) => {
-            const host = document.querySelector(contextSelector);
-            const input = node.querySelector('input');
-            const counter = node.querySelector('[data-counter]');
-            const refs = (globalThis.__nativeWorkerRouteRefs ??= {
-              document: document.documentElement,
-              remotes: {},
-            });
-            refs.remotes[node.dataset.workerRemote] = { node, input, counter };
-            return {
-              id: node.dataset.workerRemote,
-              appId: node.dataset.appId,
-              owner: node.dataset.owner,
-              pathname: node.dataset.path,
-              publicHref: node.dataset.publicHref,
-              language: node.dataset.language,
-              greeting: node.querySelector('[data-remote-greeting]')
-                ?.textContent,
-              match: {
-                id: node.dataset.matchId,
-                routeId: node.dataset.matchRouteId,
-                params: node.dataset.matchParams,
-                search: node.dataset.matchSearch,
-                current: node.dataset.matchCurrent,
-              },
-              border: getComputedStyle(node).borderTopColor,
-              host: {
-                appId: host.dataset.appId,
-                pathname: host.dataset.path,
-                publicHref: host.dataset.publicHref,
-                language: host.dataset.language,
-                match: {
-                  id: host.dataset.matchId,
-                  routeId: host.dataset.matchRouteId,
-                  params: host.dataset.matchParams,
-                  search: host.dataset.matchSearch,
-                  current: host.dataset.matchCurrent,
-                },
-                greeting: host.querySelector('[data-host-greeting]')
-                  ?.textContent,
-              },
-            };
-          },
-          { contextSelector: expected.contextSelector },
-        );
+        assert(route.context);
+        requireObservation(element);
+        const observation = await element.evaluate(observeComposition, {
+          contextSelector: expected.contextSelector,
+        });
         assert(
           observation.id &&
             observation.match.id &&
@@ -574,7 +718,7 @@ export async function verifyWorkerCompositionRoutes(
       const nestedMatch = observed.find(
         observation => observation.id === 'b-hop',
       )?.match.id;
-      if (nestedMatch)
+      if (nestedMatch !== undefined && nestedMatch !== '')
         assert.notEqual(
           nestedMatch,
           rootMatch,
@@ -585,12 +729,19 @@ export async function verifyWorkerCompositionRoutes(
       phase = 'browser hydration adoption';
       await page.waitForFunction(
         ids =>
-          ids.every(id => globalThis.__octaneWorkerProof?.mounts[id] === 1),
+          ids.every(
+            id =>
+              /** @type {ProofWindow} */ (globalThis).__octaneWorkerProof
+                ?.mounts[id] === 1,
+          ),
         observed.map(observation => observation.id),
       );
       assert(
         await page.evaluate(() => {
-          const refs = globalThis.__nativeWorkerRouteRefs;
+          const refs = /** @type {ProofWindow} */ (globalThis)
+            .__nativeWorkerRouteRefs;
+          if (refs === undefined)
+            throw new Error('Missing retained references');
           return (
             document.documentElement === refs.document &&
             Object.entries(refs.remotes).every(
@@ -606,39 +757,45 @@ export async function verifyWorkerCompositionRoutes(
         'A direct composition document replaced native SSR nodes during adoption.',
       );
       phase = 'browser context adoption';
+      assert(route.context);
       for (const [index, expected] of route.expected.entries()) {
         expectedCoordinate = expected;
+        /** @type {{match:Match}|undefined} */
+        const retained = observed[index];
+        assert(retained);
         expectedContext = {
           selector: expected.selector,
           contextSelector: expected.contextSelector,
           canonical: route.context,
           appId: hostAppId,
-          retainedMatch: observed[index].match,
+          retainedMatch: retained.match,
         };
         await page.waitForFunction(
           ({ selector, contextSelector, canonical, appId, retainedMatch }) => {
             const node = document.querySelector(selector);
             const host = document.querySelector(contextSelector);
+            if (!(node instanceof HTMLElement && host instanceof HTMLElement))
+              return false;
             return (
-              node?.dataset.appId === appId &&
-              node?.dataset.owner === 'host' &&
-              node?.dataset.path === canonical.pathname &&
-              node?.dataset.language === canonical.language &&
-              node?.dataset.publicHref === canonical.publicHref &&
-              node?.dataset.matchId === host?.dataset.matchId &&
-              node?.dataset.matchRouteId === host?.dataset.matchRouteId &&
-              node?.dataset.matchParams === host?.dataset.matchParams &&
-              node?.dataset.matchSearch === host?.dataset.matchSearch &&
-              node?.dataset.matchId === retainedMatch.id &&
-              node?.dataset.matchRouteId === retainedMatch.routeId &&
-              node?.dataset.matchParams === retainedMatch.params &&
-              node?.dataset.matchSearch === retainedMatch.search &&
-              node?.dataset.matchCurrent === 'true' &&
-              host?.dataset.matchCurrent === 'true' &&
-              host?.dataset.appId === appId &&
-              host?.dataset.path === canonical.pathname &&
-              host?.dataset.publicHref === canonical.publicHref &&
-              host?.dataset.language === canonical.language &&
+              node?.dataset['appId'] === appId &&
+              node?.dataset['owner'] === 'host' &&
+              node?.dataset['path'] === canonical.pathname &&
+              node?.dataset['language'] === canonical.language &&
+              node?.dataset['publicHref'] === canonical.publicHref &&
+              node?.dataset['matchId'] === host?.dataset['matchId'] &&
+              node?.dataset['matchRouteId'] === host?.dataset['matchRouteId'] &&
+              node?.dataset['matchParams'] === host?.dataset['matchParams'] &&
+              node?.dataset['matchSearch'] === host?.dataset['matchSearch'] &&
+              node?.dataset['matchId'] === retainedMatch.id &&
+              node?.dataset['matchRouteId'] === retainedMatch.routeId &&
+              node?.dataset['matchParams'] === retainedMatch.params &&
+              node?.dataset['matchSearch'] === retainedMatch.search &&
+              node?.dataset['matchCurrent'] === 'true' &&
+              host?.dataset['matchCurrent'] === 'true' &&
+              host?.dataset['appId'] === appId &&
+              host?.dataset['path'] === canonical.pathname &&
+              host?.dataset['publicHref'] === canonical.publicHref &&
+              host?.dataset['language'] === canonical.language &&
               host?.querySelector('[data-host-greeting]')?.textContent ===
                 canonical.greeting &&
               node?.querySelector('[data-remote-greeting]')?.textContent ===
@@ -650,19 +807,19 @@ export async function verifyWorkerCompositionRoutes(
       }
       expectedContext = undefined;
       expectedCoordinate = null;
-      if (nestedMatch) {
+      if (nestedMatch !== undefined && nestedMatch !== '') {
         phase = 'nested boundary interaction';
-        await page.locator('[data-counter="b-hop"]').click();
+        await interactive(page, '[data-counter="b-hop"]').click();
         await page.waitForFunction(
           () =>
             document.querySelector('[data-counter="b-hop"]')?.textContent ===
             '38',
         );
         assert.equal(
-          await page.locator('[data-counter="b"]').textContent(),
+          await interactive(page, '[data-counter="b"]').textContent(),
           '19',
         );
-        await page.locator('[data-global-counter="b-hop"]').click();
+        await interactive(page, '[data-global-counter="b-hop"]').click();
         await page.waitForFunction(
           () =>
             document.querySelector('[data-global-counter="b-hop"]')
@@ -670,14 +827,19 @@ export async function verifyWorkerCompositionRoutes(
         );
         for (const id of ['host', 'a', 'b', 'a-hop'])
           assert.equal(
-            await page.locator(`[data-global-counter="${id}"]`).textContent(),
+            await interactive(
+              page,
+              `[data-global-counter="${id}"]`,
+            ).textContent(),
             '3',
           );
         phase = 'nested boundary disposal';
-        await page.locator('[data-host-nested-home]').click();
+        await interactive(page, '[data-host-nested-home]').click();
         await page.waitForFunction(() =>
           ['a-hop', 'b-hop'].every(
-            id => globalThis.__octaneWorkerProof?.cleanups[id] === 1,
+            id =>
+              /** @type {ProofWindow} */ (globalThis).__octaneWorkerProof
+                ?.cleanups[id] === 1,
           ),
         );
         assert.equal(
@@ -690,35 +852,42 @@ export async function verifyWorkerCompositionRoutes(
         );
         for (const id of ['a', 'b']) {
           assert.equal(
-            await page.locator(`[data-global-counter="${id}"]`).textContent(),
+            await interactive(
+              page,
+              `[data-global-counter="${id}"]`,
+            ).textContent(),
             '3',
           );
           await page.waitForFunction(
             id =>
-              document.querySelector(`[data-worker-remote="${id}"]`)?.dataset
-                .path === '/',
+              document
+                .querySelector(`[data-worker-remote="${id}"]`)
+                ?.getAttribute('data-path') === '/',
             id,
           );
         }
         assert(
           await page.evaluate(() =>
             ['a', 'b'].every(id => {
-              const saved = globalThis.__nativeWorkerRouteRefs.remotes[id];
+              /** @type {ProofWindow} */
+              const proofWindow = globalThis;
+              const saved = proofWindow.__nativeWorkerRouteRefs?.remotes[id];
+              if (saved === undefined) return false;
               return (
                 saved.node ===
                   document.querySelector(`[data-worker-remote="${id}"]`) &&
                 saved.input === saved.node.querySelector('input') &&
                 saved.counter === saved.node.querySelector('[data-counter]') &&
                 saved.input.value === `typed before hydration ${id}` &&
-                globalThis.__octaneWorkerProof?.mounts[id] === 1 &&
-                !globalThis.__octaneWorkerProof?.cleanups[id]
+                proofWindow.__octaneWorkerProof?.mounts[id] === 1 &&
+                (proofWindow.__octaneWorkerProof?.cleanups[id] ?? 0) === 0
               );
             }),
           ),
           'Disposing the second-hop boundary disturbed a surviving native owner.',
         );
         phase = 'surviving boundary interaction';
-        await page.locator('[data-global-counter="b"]').click();
+        await interactive(page, '[data-global-counter="b"]').click();
         await page.waitForFunction(
           () =>
             document.querySelector('[data-global-counter="b"]')?.textContent ===
@@ -726,10 +895,13 @@ export async function verifyWorkerCompositionRoutes(
         );
         for (const id of ['host', 'a'])
           assert.equal(
-            await page.locator(`[data-global-counter="${id}"]`).textContent(),
+            await interactive(
+              page,
+              `[data-global-counter="${id}"]`,
+            ).textContent(),
             '3',
           );
-        await page.locator('[data-counter="host"]').click();
+        await interactive(page, '[data-counter="host"]').click();
         await page.waitForFunction(
           () =>
             document.querySelector('[data-counter="host"]')?.textContent ===
@@ -739,7 +911,8 @@ export async function verifyWorkerCompositionRoutes(
           await page.evaluate(
             () =>
               document.documentElement ===
-              globalThis.__nativeWorkerRouteRefs.document,
+              /** @type {ProofWindow} */ (globalThis).__nativeWorkerRouteRefs
+                ?.document,
           ),
         );
       }
@@ -760,34 +933,35 @@ export async function verifyWorkerCompositionRoutes(
       try {
         await reportWorkerCompositionFailure(page, {
           route: bounded(route.path),
-          expected: expectedCoordinate
-            ? {
-                remote: bounded(expectedCoordinate.remote),
-                expose: bounded(expectedCoordinate.expose),
-                selector: bounded(expectedCoordinate.selector),
-                contextSelector: bounded(expectedCoordinate.contextSelector),
-              }
-            : null,
+          expected:
+            expectedCoordinate != null
+              ? {
+                  remote: bounded(expectedCoordinate.remote),
+                  expose: bounded(expectedCoordinate.expose),
+                  selector: bounded(expectedCoordinate.selector),
+                  contextSelector: bounded(expectedCoordinate.contextSelector),
+                }
+              : null,
           phase,
-          ...(expectedContext
+          ...(expectedContext !== undefined
             ? {
                 context: {
                   selector: bounded(expectedContext.selector),
                   contextSelector: bounded(expectedContext.contextSelector),
                   appId: bounded(expectedContext.appId),
-                  canonical: Object.fromEntries(
-                    ['pathname', 'publicHref', 'language', 'greeting'].map(
-                      name => [name, bounded(expectedContext.canonical[name])],
-                    ),
-                  ),
-                  retainedMatch: Object.fromEntries(
-                    ['id', 'routeId', 'params', 'search', 'current'].map(
-                      name => [
-                        name,
-                        bounded(expectedContext.retainedMatch[name]),
-                      ],
-                    ),
-                  ),
+                  canonical: boundedFields(expectedContext.canonical, [
+                    'pathname',
+                    'publicHref',
+                    'language',
+                    'greeting',
+                  ]),
+                  retainedMatch: boundedFields(expectedContext.retainedMatch, [
+                    'id',
+                    'routeId',
+                    'params',
+                    'search',
+                    'current',
+                  ]),
                 },
               }
             : {}),
@@ -809,6 +983,7 @@ export async function verifyWorkerCompositionRoutes(
 }
 
 /** An initial Suspense placeholder is not a completed server recovery. */
+/** @param {{finished():Promise<unknown>}} response @param {number} started */
 export async function waitForWorkerSsrCompletion(response, started) {
   let timer;
   try {
@@ -826,13 +1001,14 @@ export async function waitForWorkerSsrCompletion(response, started) {
         );
       }),
     ]);
-    if (error) throw error;
+    if (error != null) throw error;
   } finally {
     clearTimeout(timer);
   }
 }
 
 /** Native loaders run normally after the browser has recorded the visible SSR nodes. */
+/** @param {{newPage():Promise<FixturePage>}} context @param {string} url @param {{failedRemote?:string;hostAppId?:string;disposalOrder?:string[]}} [options] */
 export async function verifyWorkerFixtureBrowser(
   context,
   url,
@@ -840,16 +1016,15 @@ export async function verifyWorkerFixtureBrowser(
 ) {
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
+  /** @type {string[]} */
   const failures = [];
   const started = Date.now();
   page.on('pageerror', error => failures.push(error.message));
   page.on('console', message => {
     if (message.type() === 'error') failures.push(message.text());
   });
-  let releaseScripts;
-  const gate = new Promise(resolve => {
-    releaseScripts = resolve;
-  });
+  /** @type {{promise:Promise<void>,resolve:()=>void}} */
+  const { promise: gate, resolve: releaseScripts } = Promise.withResolvers();
   await page.route('**/*', async route => {
     if (route.request().resourceType() === 'script') await gate;
     await route.continue();
@@ -857,6 +1032,7 @@ export async function verifyWorkerFixtureBrowser(
   let response;
   try {
     response = await page.goto(url, { waitUntil: 'commit' });
+    assert(response);
     assert.equal(response.status(), 200);
     for (const id of ['a', 'b']) {
       const selector =
@@ -865,66 +1041,86 @@ export async function verifyWorkerFixtureBrowser(
           : `[data-worker-remote="${id}"]`;
       await page.locator(selector).waitFor({ state: 'visible' });
     }
-    if (failedRemote) await waitForWorkerSsrCompletion(response, started);
+    if (failedRemote !== undefined && failedRemote !== '') {
+      assert(response.finished);
+      await waitForWorkerSsrCompletion(
+        { finished: response.finished.bind(response) },
+        started,
+      );
+    }
+    assert(page.waitForFunction);
     const ssrElapsedMs = Date.now() - started;
     await page.waitForFunction(
       failed =>
-        ['a', 'b'].every(
-          id =>
+        ['a', 'b'].every(id => {
+          const node = document.querySelector(`[data-worker-remote="${id}"]`);
+          return (
             id === failed ||
-            getComputedStyle(
-              document.querySelector(`[data-worker-remote="${id}"]`),
-            ).borderTopColor === 'rgb(13, 117, 83)',
-        ),
+            (node !== null &&
+              getComputedStyle(node).borderTopColor === 'rgb(13, 117, 83)')
+          );
+        }),
       failedRemote,
     );
     const ssr = await page.evaluate(failed => {
       const hostContext = document.querySelector('[data-worker-host]');
+      if (!(hostContext instanceof HTMLElement))
+        throw new Error('Missing host');
+      /** @type {FixtureRefs} */
       const refs = {
         document: document.documentElement,
         host: document.querySelector('[data-counter="host"]'),
         hostMatch: {
-          id: hostContext.dataset.matchId,
-          routeId: hostContext.dataset.matchRouteId,
-          params: hostContext.dataset.matchParams,
-          search: hostContext.dataset.matchSearch,
-          current: hostContext.dataset.matchCurrent,
+          id: hostContext.dataset['matchId'],
+          routeId: hostContext.dataset['matchRouteId'],
+          params: hostContext.dataset['matchParams'],
+          search: hostContext.dataset['matchSearch'],
+          current: hostContext.dataset['matchCurrent'],
         },
         remotes: {},
       };
+      /** @type {Record<string,{match:Match, [key:string]:unknown}>} */
       const observations = {};
       for (const id of ['a', 'b']) {
         if (id === failed) continue;
         const node = document.querySelector(`[data-worker-remote="${id}"]`);
+        if (!(node instanceof HTMLElement)) throw new Error('Missing remote');
         const input = node.querySelector('input');
         const counter = node.querySelector('[data-counter]');
+        if (input === null || counter === null)
+          throw new Error('Missing remote controls');
         refs.remotes[id] = { node, input, counter };
         observations[id] = {
-          appId: node.dataset.appId,
-          owner: node.dataset.owner,
-          path: node.dataset.path,
-          publicHref: node.dataset.publicHref,
+          appId: node.dataset['appId'],
+          owner: node.dataset['owner'],
+          path: node.dataset['path'],
+          publicHref: node.dataset['publicHref'],
           match: {
-            id: node.dataset.matchId,
-            routeId: node.dataset.matchRouteId,
-            params: node.dataset.matchParams,
-            search: node.dataset.matchSearch,
-            current: node.dataset.matchCurrent,
+            id: node.dataset['matchId'],
+            routeId: node.dataset['matchRouteId'],
+            params: node.dataset['matchParams'],
+            search: node.dataset['matchSearch'],
+            current: node.dataset['matchCurrent'],
           },
-          language: node.dataset.language,
+          language: node.dataset['language'],
           count: counter.textContent,
-          greeting: node.querySelector('[data-remote-greeting]').textContent,
+          greeting: node.querySelector('[data-remote-greeting]')?.textContent,
           border: getComputedStyle(node).borderTopColor,
         };
       }
-      globalThis.__nativeWorkerRefs = refs;
+      /** @type {ProofWindow} */ (globalThis).__nativeWorkerRefs = refs;
       return observations;
     }, failedRemote);
     const hostMatch = await page.evaluate(
-      () => globalThis.__nativeWorkerRefs.hostMatch,
+      () =>
+        /** @type {ProofWindow} */ (globalThis).__nativeWorkerRefs?.hostMatch,
     );
     assert(
-      hostMatch.id && hostMatch.routeId && hostMatch.params && hostMatch.search,
+      hostMatch &&
+        hostMatch.id &&
+        hostMatch.routeId &&
+        hostMatch.params &&
+        hostMatch.search,
     );
     assert.equal(hostMatch.current, 'true');
     for (const [id, observation] of Object.entries(ssr)) {
@@ -939,18 +1135,25 @@ export async function verifyWorkerFixtureBrowser(
         greeting: 'Hello from host',
         border: 'rgb(13, 117, 83)',
       });
-      await page
-        .locator(`[data-remote-input="${id}"]`)
-        .fill(`typed before hydration ${id}`);
+      await fixtureElement(page, `[data-remote-input="${id}"]`).fill(
+        `typed before hydration ${id}`,
+      );
     }
     const ssrBeforeHydration =
-      Object.keys(ssr).length === (failedRemote ? 1 : 2);
+      Object.keys(ssr).length ===
+      (failedRemote !== undefined && failedRemote !== '' ? 1 : 2);
     releaseScripts();
     await page.waitForFunction(() =>
-      ['a', 'b'].every(id => globalThis.__octaneWorkerProof?.mounts[id] === 1),
+      ['a', 'b'].every(
+        id =>
+          /** @type {ProofWindow} */ (globalThis).__octaneWorkerProof?.mounts[
+            id
+          ] === 1,
+      ),
     );
     await page.waitForFunction(() => {
-      const refs = globalThis.__nativeWorkerRefs;
+      const refs = /** @type {ProofWindow} */ (globalThis).__nativeWorkerRefs;
+      if (refs === undefined) throw new Error('Missing retained references');
       return Object.entries(refs.remotes).every(
         ([id, value]) =>
           value.node ===
@@ -961,7 +1164,8 @@ export async function verifyWorkerFixtureBrowser(
       );
     });
     const exactNodeAdoption = await page.evaluate(() => {
-      const refs = globalThis.__nativeWorkerRefs;
+      const refs = /** @type {ProofWindow} */ (globalThis).__nativeWorkerRefs;
+      if (refs === undefined) throw new Error('Missing retained references');
       return Object.entries(refs.remotes).every(
         ([id, value]) =>
           value.node ===
@@ -974,19 +1178,19 @@ export async function verifyWorkerFixtureBrowser(
     assert(exactNodeAdoption);
     for (const id of Object.keys(ssr))
       assert.equal(
-        await page.locator(`[data-remote-input="${id}"]`).inputValue(),
+        await fixtureElement(page, `[data-remote-input="${id}"]`).inputValue(),
         `typed before hydration ${id}`,
       );
-    if (failedRemote)
-      await page
-        .locator(`[data-fallback="${failedRemote}"]`)
-        .waitFor({ state: 'hidden' });
+    if (failedRemote !== undefined && failedRemote !== '')
+      await fixtureElement(page, `[data-fallback="${failedRemote}"]`).waitFor({
+        state: 'hidden',
+      });
     for (const [id, expected] of [
       ['host', '6'],
       ['a', '12'],
       ['b', '20'],
     ]) {
-      await page.locator(`[data-counter="${id}"]`).click();
+      await fixtureElement(page, `[data-counter="${id}"]`).click();
       await page.waitForFunction(
         ({ id, expected }) =>
           document.querySelector(`[data-counter="${id}"]`)?.textContent ===
@@ -996,24 +1200,27 @@ export async function verifyWorkerFixtureBrowser(
     }
     for (const id of ['host', 'a', 'b'])
       assert.equal(
-        await page.locator(`[data-global-counter="${id}"]`).textContent(),
+        await fixtureElement(
+          page,
+          `[data-global-counter="${id}"]`,
+        ).textContent(),
         '3',
       );
-    await page.locator('[data-global-counter="a"]').click();
+    await fixtureElement(page, '[data-global-counter="a"]').click();
     await page.waitForFunction(
       () =>
         document.querySelector('[data-global-counter="a"]')?.textContent ===
         '4',
     );
     assert.equal(
-      await page.locator('[data-global-counter="host"]').textContent(),
+      await fixtureElement(page, '[data-global-counter="host"]').textContent(),
       '3',
     );
     assert.equal(
-      await page.locator('[data-global-counter="b"]').textContent(),
+      await fixtureElement(page, '[data-global-counter="b"]').textContent(),
       '3',
     );
-    await page.locator('[data-host-relabel]').click();
+    await fixtureElement(page, '[data-host-relabel]').click();
     await page.waitForFunction(() =>
       ['a', 'b'].every(
         id =>
@@ -1021,97 +1228,119 @@ export async function verifyWorkerFixtureBrowser(
           'updated by host',
       ),
     );
-    assert.equal(await page.locator('[data-counter="a"]').textContent(), '12');
-    assert.equal(await page.locator('[data-counter="b"]').textContent(), '20');
     assert.equal(
-      await page.locator('[data-global-counter="a"]').textContent(),
+      await fixtureElement(page, '[data-counter="a"]').textContent(),
+      '12',
+    );
+    assert.equal(
+      await fixtureElement(page, '[data-counter="b"]').textContent(),
+      '20',
+    );
+    assert.equal(
+      await fixtureElement(page, '[data-global-counter="a"]').textContent(),
       '4',
     );
     assert.equal(
-      await page.locator('[data-global-counter="b"]').textContent(),
+      await fixtureElement(page, '[data-global-counter="b"]').textContent(),
       '3',
     );
     assert.equal(
-      await page.locator('[data-global-counter="host"]').textContent(),
+      await fixtureElement(page, '[data-global-counter="host"]').textContent(),
       '3',
     );
-    await page.locator('[data-host-language]').click();
+    await fixtureElement(page, '[data-host-language]').click();
     await page.waitForFunction(() =>
       ['a', 'b'].every(id => {
         const node = document.querySelector(`[data-worker-remote="${id}"]`);
         return (
-          node?.dataset.language === 'cs' &&
-          node?.dataset.publicHref === '/cs' &&
-          node.querySelector('[data-remote-greeting]').textContent ===
+          node instanceof HTMLElement &&
+          node.dataset['language'] === 'cs' &&
+          node?.dataset['publicHref'] === '/cs' &&
+          node.querySelector('[data-remote-greeting]')?.textContent ===
             'Ahoj od hostitele'
         );
       }),
     );
-    await page.locator('[data-host-navigation]').click();
-    await page.locator('[data-host-about]').waitFor({ state: 'visible' });
+    await fixtureElement(page, '[data-host-navigation]').click();
+    await fixtureElement(page, '[data-host-about]').waitFor({
+      state: 'visible',
+    });
     await page.waitForFunction(() => {
       const host = document.querySelector('[data-worker-host]');
-      const match = globalThis.__nativeWorkerRefs.hostMatch;
+      const match = /** @type {ProofWindow} */ (globalThis).__nativeWorkerRefs
+        ?.hostMatch;
+      if (match === undefined || !(host instanceof HTMLElement)) return false;
       return ['a', 'b'].every(id => {
         const node = document.querySelector(`[data-worker-remote="${id}"]`);
         return (
-          node?.dataset.path === '/about' &&
-          node.dataset.publicHref === '/cs/about' &&
-          node.dataset.language === 'cs' &&
-          node.dataset.appId === host.dataset.appId &&
-          node.dataset.matchId === match.id &&
-          host.dataset.matchId === match.id &&
-          node.dataset.matchRouteId === match.routeId &&
-          host.dataset.matchRouteId === match.routeId &&
-          node.dataset.matchParams === match.params &&
-          host.dataset.matchParams === match.params &&
-          node.dataset.matchSearch === match.search &&
-          host.dataset.matchSearch === match.search &&
-          node.dataset.matchCurrent === 'true' &&
-          host.dataset.matchCurrent === 'true' &&
-          host.dataset.path === '/about' &&
-          host.dataset.publicHref === '/cs/about' &&
-          host.dataset.language === 'cs' &&
+          node instanceof HTMLElement &&
+          node.dataset['path'] === '/about' &&
+          node.dataset['publicHref'] === '/cs/about' &&
+          node.dataset['language'] === 'cs' &&
+          node.dataset['appId'] === host.dataset['appId'] &&
+          node.dataset['matchId'] === match.id &&
+          host.dataset['matchId'] === match.id &&
+          node.dataset['matchRouteId'] === match.routeId &&
+          host.dataset['matchRouteId'] === match.routeId &&
+          node.dataset['matchParams'] === match.params &&
+          host.dataset['matchParams'] === match.params &&
+          node.dataset['matchSearch'] === match.search &&
+          host.dataset['matchSearch'] === match.search &&
+          node.dataset['matchCurrent'] === 'true' &&
+          host.dataset['matchCurrent'] === 'true' &&
+          host.dataset['path'] === '/about' &&
+          host.dataset['publicHref'] === '/cs/about' &&
+          host.dataset['language'] === 'cs' &&
           node.querySelector('[data-remote-greeting]')?.textContent ===
             'Ahoj od hostitele'
         );
       });
     });
+    assert(page.url);
     assert.equal(new URL(page.url()).pathname, '/cs/about');
     assert(
       await page.evaluate(
         () =>
-          document.documentElement === globalThis.__nativeWorkerRefs.document,
+          document.documentElement ===
+          /** @type {ProofWindow} */ (globalThis).__nativeWorkerRefs?.document,
       ),
     );
     assert(
-      await page.evaluate(() =>
-        Object.entries(globalThis.__nativeWorkerRefs.remotes).every(
+      await page.evaluate(() => {
+        const refs = /** @type {ProofWindow} */ (globalThis).__nativeWorkerRefs;
+        if (refs === undefined) return false;
+        return Object.entries(refs.remotes).every(
           ([id, value]) =>
             value.node ===
               document.querySelector(`[data-worker-remote="${id}"]`) &&
             value.input ===
               document.querySelector(`[data-remote-input="${id}"]`) &&
             value.counter === document.querySelector(`[data-counter="${id}"]`),
-        ),
-      ),
+        );
+      }),
       'Native prop/context updates replaced a retained server node.',
     );
     for (const [index, id] of disposalOrder.entries()) {
-      await page.locator(`[data-host-toggle="${id}"]`).click();
-      await page
-        .locator(`[data-worker-remote="${id}"]`)
-        .waitFor({ state: 'detached' });
+      await fixtureElement(page, `[data-host-toggle="${id}"]`).click();
+      await fixtureElement(page, `[data-worker-remote="${id}"]`).waitFor({
+        state: 'detached',
+      });
       await page.waitForFunction(
-        id => globalThis.__octaneWorkerProof?.cleanups[id] === 1,
+        id =>
+          /** @type {ProofWindow} */ (globalThis).__octaneWorkerProof?.cleanups[
+            id
+          ] === 1,
         id,
       );
       if (index === 0) {
         const sibling = disposalOrder[1];
         const before = Number(
-          await page.locator(`[data-counter="${sibling}"]`).textContent(),
+          await fixtureElement(
+            page,
+            `[data-counter="${sibling}"]`,
+          ).textContent(),
         );
-        await page.locator(`[data-counter="${sibling}"]`).click();
+        await fixtureElement(page, `[data-counter="${sibling}"]`).click();
         await page.waitForFunction(
           ({ sibling, expected }) =>
             document.querySelector(`[data-counter="${sibling}"]`)
@@ -1119,11 +1348,15 @@ export async function verifyWorkerFixtureBrowser(
           { sibling, expected: before + 1 },
         );
         const globalBefore = Number(
-          await page
-            .locator(`[data-global-counter="${sibling}"]`)
-            .textContent(),
+          await fixtureElement(
+            page,
+            `[data-global-counter="${sibling}"]`,
+          ).textContent(),
         );
-        await page.locator(`[data-global-counter="${sibling}"]`).click();
+        await fixtureElement(
+          page,
+          `[data-global-counter="${sibling}"]`,
+        ).click();
         await page.waitForFunction(
           ({ sibling, expected }) =>
             document.querySelector(`[data-global-counter="${sibling}"]`)
@@ -1131,11 +1364,14 @@ export async function verifyWorkerFixtureBrowser(
           { sibling, expected: globalBefore + 1 },
         );
         assert.equal(
-          await page.locator('[data-global-counter="host"]').textContent(),
+          await fixtureElement(
+            page,
+            '[data-global-counter="host"]',
+          ).textContent(),
           '3',
         );
       }
-      await page.locator('[data-counter="host"]').click();
+      await fixtureElement(page, '[data-counter="host"]').click();
       await page.waitForFunction(
         expected =>
           document.querySelector('[data-counter="host"]')?.textContent ===
@@ -1223,19 +1459,21 @@ export async function openWorkerFixtureBrowser(
 }
 
 /** Execute prebuilt ordinary source/packed apps; generated public acceptance is separate. */
+/** @param {ReturnType<typeof readWorkerFixturePlan>} plan @param {{signal?:AbortSignal}} [options] */
 export async function runWorkerFixtureProof(plan, { signal } = {}) {
   signal?.throwIfAborted();
+  /** @type {Awaited<ReturnType<typeof import('../../../scripts/ultramodern-renderers/native-federation-packed.mjs').readPackedNativeFederationContext>>|undefined} */
   let packed;
   if (plan.mode === 'packed') {
     assert(
-      process.env.ULTRAMODERN_MF_PACKED_CONTEXT,
+      process.env['ULTRAMODERN_MF_PACKED_CONTEXT'],
       'Packed Workers need the authenticated release context.',
     );
     const helpers = await import(
       '../../../scripts/ultramodern-renderers/native-federation-packed.mjs'
     );
     packed = await helpers.readPackedNativeFederationContext(
-      process.env.ULTRAMODERN_MF_PACKED_CONTEXT,
+      process.env['ULTRAMODERN_MF_PACKED_CONTEXT'],
       'octane',
     );
     for (const application of plan.applications)
@@ -1246,19 +1484,22 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       });
   } else
     assert(
-      !process.env.ULTRAMODERN_MF_PACKED_CONTEXT,
+      (process.env['ULTRAMODERN_MF_PACKED_CONTEXT'] ?? '') === '',
       'A source proof cannot claim the packed lane.',
     );
   const host = plan.applications.find(
     application => application.role === 'host',
   );
+  assert(host);
   const hostRequire = createRequire(path.join(host.appRoot, 'package.json'));
   const toolingRequire = createRequire(
     hostRequire.resolve('@modern-js/ultramodern-app-tools'),
   );
+  /** @type {ReturnType<typeof verifyWorkerFederationModule>[]} */
   const moduleOwners = [];
+  /** @param {NodeJS.Require} request @param {string} specifier @param {string} sourceName */
   const publicModule = (request, specifier, sourceName) => {
-    if (packed)
+    if (packed !== undefined)
       moduleOwners.push(
         verifyWorkerFederationModule({
           request,
@@ -1270,6 +1511,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       );
     return request(specifier);
   };
+  /** @type {typeof import('../../../packages/runtime/federation-runtime/src/module-federation/renderer-contract.ts')} */
   const {
     readRendererFederationContract,
     assertRendererFederationCompatibility,
@@ -1278,17 +1520,20 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     '@modern-js/federation-runtime/renderer-contract',
     '@modern-js/federation-runtime',
   );
+  /** @type {typeof import('../../../packages/runtime/renderer-core/src/worker-federation/contract.ts')} */
   const { readWorkerFederationPublication } = publicModule(
     hostRequire,
     '@modern-js/renderer-core/worker-federation',
     '@modern-js/renderer-core',
   );
+  /** @type {typeof import('../../../packages/runtime/renderer-octane/src/manifest.ts')} */
   const { validateOctaneModuleManifest, octaneModuleManifestFileName } =
     publicModule(
       hostRequire,
       '@modern-js/renderer-octane/manifest',
       '@modern-js/renderer-octane',
     );
+  /** @type {typeof import('../../../packages/solutions/app-tools-extensions/src/cloudflare/native-renderer.ts')} */
   const { readNativeRendererWorkerResources } = publicModule(
     toolingRequire,
     '@modern-js/app-tools-extensions/cloudflare/native-renderer',
@@ -1298,6 +1543,8 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     host.manifest.metaData.ultramodernRenderer,
   );
   assert.equal(hostContract.profile.renderer, 'octane');
+  /** @typedef {Pick<import('../../../packages/runtime/renderer-core/src/server/worker.ts').NativeWorkerEntryResources,'workerFederation'|'workerFederationServices'|'workerFederationManifestUrl'>} FederationFields */
+  /** @type {Map<string,FederationFields>} */
   const resources = new Map();
   const sharedCounter = fs.realpathSync(plan.sharedCounterPath);
   assert(
@@ -1305,6 +1552,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     'Use one owned authored native Counter source.',
   );
   const counterCompilations = [];
+  /** @type {{directory:string,files:ReturnType<typeof readInstalledPackageFiles>}[]} */
   const files = [];
   for (const application of plan.applications) {
     const contract = readRendererFederationContract(
@@ -1318,31 +1566,33 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
             contract.identities,
           )
         : undefined;
-    const publisherEntries = worker
-      ? new Set(
-          [
-            ...plan.routes.flatMap(route =>
-              route.expected
-                .filter(expected => expected.remote === application.remote)
-                .map(expected => expected.expose),
-            ),
-            ...plan.hops
-              .filter(hop => hop.to === application.remote)
-              .map(hop => hop.expose),
-          ].map(expose => {
-            assert(
-              worker.exposes[expose],
-              `No native publisher for ${expose}.`,
-            );
-            return worker.exposes[expose].entryName;
-          }),
-        )
-      : undefined;
-    if (publisherEntries)
+    const publisherEntries =
+      worker !== undefined
+        ? new Set(
+            [
+              ...plan.routes.flatMap(route =>
+                route.expected
+                  .filter(expected => expected.remote === application.remote)
+                  .map(expected => expected.expose),
+              ),
+              ...plan.hops
+                .filter(hop => hop.to === application.remote)
+                .map(hop => hop.expose),
+            ].map(expose => {
+              assert(
+                worker.exposes[expose],
+                `No native publisher for ${expose}.`,
+              );
+              return worker.exposes[expose].entryName;
+            }),
+          )
+        : undefined;
+    if (publisherEntries !== undefined)
       assert(
         publisherEntries.size,
         'The remote needs observed expose publishers.',
       );
+    /** @type {(NonNullable<Awaited<ReturnType<typeof readNativeRendererWorkerResources>>> & FederationFields)|undefined} */
     const resource = await readNativeRendererWorkerResources(
       application.buildRoot,
       {
@@ -1357,13 +1607,17 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
         resource.entries[entryName],
         `Missing native publisher entry ${entryName}.`,
       );
+    /** @type {object[]} */
     const counterCandidates = [];
+    /** @type {object[]} */
     const nativeEntrySamples = [];
     const sources = Object.entries(resource.entries).flatMap(
       ([entryName, entry]) => {
+        const identity = contract.identities[entryName];
+        assert(identity, `Missing renderer identity for ${entryName}.`);
         const native = validateOctaneModuleManifest(
           entry.nativeManifest,
-          contract.identities[entryName],
+          identity,
           entry.hydrationBuildId,
         );
         nativeEntrySamples.push({
@@ -1401,12 +1655,13 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
             sharedCounter,
           ),
         );
-        if (publisherEntries?.has(entryName))
+        if (publisherEntries?.has(entryName) === true)
           assert(
             compiledCounter.length,
             `Observed expose publisher ${entryName} in ${application.wrangler.name} did not compile the shared Counter. ${JSON.stringify(nativeEntrySamples.at(-1))}`,
           );
-        return publisherEntries && !publisherEntries.has(entryName)
+        return publisherEntries !== undefined &&
+          !publisherEntries.has(entryName)
           ? []
           : compiledCounter;
       },
@@ -1440,6 +1695,11 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       ...evidence[0],
     });
     if (application.role === 'remote') {
+      assert(
+        worker &&
+          resource.workerFederation &&
+          resource.workerFederationManifestUrl,
+      );
       assert.equal(worker.remote, application.remote);
       const resourceRenderer = readRendererFederationContract(
         resource.workerFederation.renderer,
@@ -1458,6 +1718,10 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       );
       for (const coordinate of Object.values(worker.exposes)) {
         const identity = contract.identities[coordinate.entryName];
+        assert(
+          identity,
+          `Missing renderer identity for ${coordinate.entryName}.`,
+        );
         const native = validateOctaneModuleManifest(
           readJson(
             path.join(
@@ -1489,6 +1753,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     ]))
       files.push({ directory, files: readInstalledPackageFiles(directory) });
   }
+  assert(counterCompilations[0]);
   for (const compilation of counterCompilations.slice(1))
     assert.deepEqual(
       {
@@ -1506,11 +1771,11 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       const remote = plan.applications.find(
         application => application.remote === expected.remote,
       );
+      assert(remote);
+      const publication = resources.get(remote.wrangler.name)?.workerFederation;
+      assert(publication);
       assert(
-        Object.hasOwn(
-          resources.get(remote.wrangler.name).workerFederation.worker.exposes,
-          expected.expose,
-        ),
+        Object.hasOwn(publication.worker.exposes, expected.expose),
         'A composition route names an unpublished expose.',
       );
     }
@@ -1521,9 +1786,12 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     const to = plan.applications.find(
       application => application.remote === hop.to,
     );
+    assert(from && to);
     const service = resources
       .get(from.wrangler.name)
-      .workerFederationServices.find(candidate => candidate.remote === hop.to);
+      ?.workerFederationServices?.find(
+        candidate => candidate.remote === hop.to,
+      );
     assert(
       service,
       'A declared second hop has no genuine emitted Worker service policy.',
@@ -1537,6 +1805,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     );
     for (const routePath of hop.routes) {
       const route = plan.routes.find(candidate => candidate.path === routePath);
+      assert(route);
       assert(
         fragment.paths[route.context.language],
         'A declared second-hop language has no emitted native endpoint.',
@@ -1552,9 +1821,13 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
   });
   const faultPath = path.join(plan.root, 'octane-worker-fault.mjs');
   fs.writeFileSync(faultPath, workerFederationFaultSource, { flag: 'wx' });
+  /** @type {Awaited<ReturnType<typeof startWorkerFederationRuntime>>|undefined} */
   let runtime;
+  /** @type {Awaited<ReturnType<typeof openWorkerFixtureBrowser>>|undefined} */
   let browserLifetime;
-  let failure;
+  const failures = [];
+  /** @typedef {Awaited<ReturnType<typeof verifyWorkerFixtureBrowser>>} BrowserProof */
+  /** @type {{mode:Plan['mode'],positive:BrowserProof[],concurrent:BrowserProof[],routes:Awaited<ReturnType<typeof verifyWorkerCompositionRoutes>>,hops:(Hop & {requests:FaultState['requests']})[],faults:{mode:string,elapsedMs:number,proof:BrowserProof,requests:FaultState['requests'],activeRequests:number,cancellations:number}[],counterCompilations:typeof counterCompilations,requestDigests?:(string|undefined)[]}|undefined} */
   let result;
   const cleanupErrors = [];
   try {
@@ -1562,7 +1835,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     const faults = plan.applications
       .filter(application => application.role === 'remote')
       .map(application => {
-        const service = hostResource.workerFederationServices.find(
+        const service = hostResource?.workerFederationServices?.find(
           service => service.remote === application.remote,
         );
         assert(service, 'The genuine host has no bound remote service.');
@@ -1597,24 +1870,38 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       ],
       bridgePorts,
       faults: allFaults,
-      signal,
+      ...(signal === undefined ? {} : { signal }),
     });
+    const { bridges } = runtime;
+    /** @param {string} name */
+    const faultBridgeOrigin = name => {
+      const bridge = bridges.get(name);
+      assert(bridge);
+      return bridge.url;
+    };
     const browserRequire = createRequire(
       path.join(plan.browserDependencyRoot, 'package.json'),
     );
     /** @type {typeof import('playwright')} */
     const { chromium } = browserRequire('playwright');
-    browserLifetime = await openWorkerFixtureBrowser(chromium, plan);
-    const browser = browserLifetime.browser;
+    const launched = await openWorkerFixtureBrowser(chromium, plan);
+    browserLifetime = launched;
+    const browser = launched.browser;
+    /** @param {{name:string}} fault @param {string} mode @returns {Promise<FaultState>} */
     const control = async (fault, mode) => {
       const response = await fetch(
-        `${runtime.bridges.get(fault.name).url}/__proof/control`,
-        { method: 'POST', body: JSON.stringify({ mode }), signal },
+        `${faultBridgeOrigin(fault.name)}/__proof/control`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ mode }),
+          signal: signal ?? null,
+        },
       );
       assert.equal(response.status, 200);
       return response.json();
     };
     // Read each remote's service evidence without changing its fault mode.
+    /** @param {string} mode */
     const reportFaultFailure = mode =>
       reportBoundedDiagnostic(
         'Worker fault recovery failure diagnostic',
@@ -1624,10 +1911,11 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
           Promise.all(
             faults.map(async fault => {
               const response = await fetch(
-                `${runtime.bridges.get(fault.name).url}/__proof/control`,
-                { signal },
+                `${faultBridgeOrigin(fault.name)}/__proof/control`,
+                { signal: signal ?? null },
               );
               assert.equal(response.status, 200);
+              /** @type {FaultState} */
               const state = await response.json();
               return {
                 target: fault.target,
@@ -1649,7 +1937,9 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       hops: [],
       counterCompilations,
     };
-    const hostAppId = Object.values(hostContract.identities)[0].appId;
+    const [identity] = Object.values(hostContract.identities);
+    assert(identity);
+    const hostAppId = identity.appId;
     const rootRoute = plan.routes.find(
       route =>
         route.context.pathname === '/' && route.context.language === 'en',
@@ -1674,6 +1964,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       await routeContext.close();
     }
     for (const [index, { hop, fragment }] of hopPolicies.entries()) {
+      assert(hopFaults[index] && hopBefore[index]);
       const after = await control(hopFaults[index], 'pass');
       const requests = after.requests
         .slice(hopBefore[index].requests.length)
@@ -1682,6 +1973,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
         const route = plan.routes.find(
           candidate => candidate.path === routePath,
         );
+        assert(route);
         assert(
           requests.some(
             request =>
@@ -1709,7 +2001,9 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
         await context.close();
       }
     }
-    const beforeConcurrent = await control(faults[0], 'pass');
+    const [firstFault] = faults;
+    assert(firstFault);
+    const beforeConcurrent = await control(firstFault, 'pass');
     const concurrent = await Promise.allSettled(
       Array.from({ length: 4 }, async () => {
         const context = await browser.newContext();
@@ -1730,8 +2024,11 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
         concurrentFailures,
         'Concurrent Worker documents failed after all browser callbacks were drained.',
       );
-    result.concurrent = concurrent.map(entry => entry.value);
-    const afterConcurrent = await control(faults[0], 'pass');
+    result.concurrent = concurrent.map(entry => {
+      assert(entry.status === 'fulfilled');
+      return entry.value;
+    });
+    const afterConcurrent = await control(firstFault, 'pass');
     const nativeRequests = afterConcurrent.requests
       .slice(beforeConcurrent.requests.length)
       .filter(request => request.method === 'POST');
@@ -1765,7 +2062,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       'foreign-native-echo',
     ]) {
       signal?.throwIfAborted();
-      const before = await control(faults[0], mode);
+      const before = await control(firstFault, mode);
       const started = Date.now();
       const context = await browser.newContext();
       try {
@@ -1773,7 +2070,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
           failedRemote: 'a',
           hostAppId,
         });
-        const after = await control(faults[0], 'pass');
+        const after = await control(firstFault, 'pass');
         assert(
           proof.ssrElapsedMs < 5000,
           'The native SSR fallback exceeded its bounded deadline.',
@@ -1864,11 +2161,11 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
         throw error;
       } finally {
         await context.close();
-        await control(faults[0], 'pass');
+        await control(firstFault, 'pass');
       }
     }
   } catch (error) {
-    failure = error;
+    failures.push(error);
   } finally {
     for (const dispose of [
       () => browserLifetime?.close(),
@@ -1899,16 +2196,16 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       cleanupErrors.push(error);
     }
   }
-  if (failure || cleanupErrors.length)
+  if (failures.length > 0 || cleanupErrors.length > 0)
     throw new AggregateError(
-      [...(failure ? [failure] : []), ...cleanupErrors],
+      [...failures, ...cleanupErrors],
       'Octane Worker proof failed.',
     );
   return result;
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   if (process.argv.includes('--help')) {
@@ -1923,14 +2220,17 @@ if (
     );
     assert.equal(process.argv.length, 4);
     const cancellation = new AbortController();
+    /** @param {string} signal */
     const interrupt = signal =>
       cancellation.abort(new Error(`Received ${signal}`));
+    /** @type {[string,()=>void][]} */
     const handlers = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => [
       signal,
       () => interrupt(signal),
     ]);
     for (const [signal, handler] of handlers) process.once(signal, handler);
     try {
+      assert(process.argv[3]);
       const plan = readWorkerFixturePlan(process.argv[3]);
       const evidence = await runWorkerFixtureProof(plan, {
         signal: cancellation.signal,

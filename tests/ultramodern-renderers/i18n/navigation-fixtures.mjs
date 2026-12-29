@@ -1,4 +1,5 @@
 /** Authored fixture sources for normal generated Solid and Octane apps. */
+/** @param {string} renderer */
 export function localizedNavigationFixture(renderer) {
   if (!['solid', 'octane'].includes(renderer))
     throw new Error(`Unknown native renderer: ${renderer}`);

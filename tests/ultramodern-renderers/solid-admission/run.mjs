@@ -22,6 +22,14 @@ import {
 } from './packages.mjs';
 import { createAdmissionProcessScope } from './processes.mjs';
 
+/**
+ * @typedef {typeof globalThis & {
+ *   __solidCleanup?: number, __stableCleanup?: number, __loaderCalls?: number,
+ *   __solidRouter?: {state:{matches:{id:string,status:string,loaderData:unknown}[]}},
+ *   __solidDispose?: () => void, __hydratedSameNode?: boolean,
+ *   _$HY?: {modules?: object}
+ * }} FixtureWindow
+ */
 const execute = promisify(execFile);
 const fixtureSource = fileURLToPath(new URL('./fixture/', import.meta.url));
 const directoryArgument = process.argv.indexOf('--fixture-directory');
@@ -34,16 +42,31 @@ const ownedTemporaryDirectory = path.join(os.homedir(), 'bin/owned-temp-dir');
 const processes = createAdmissionProcessScope();
 const executeOwned = processes.execute;
 const registered = new Map();
+/** @type {[string,string][]} */
 const sourceRestores = [];
+/** @type {import('playwright').Browser | undefined} */
 let browser;
+/** @type {string | undefined} */
 let directory;
 let ownsDirectory = false;
 let packageDigests;
 let admissionReport;
 let primaryFailure;
 let primaryFailed = false;
+/** @type {unknown[]} */
 const cleanupFailures = [];
 
+/** @param {unknown} error */
+function commandOutput(error) {
+  if (typeof error !== 'object' || error === null) return '';
+  const stdout = 'stdout' in error ? error.stdout : undefined;
+  const stderr = 'stderr' in error ? error.stderr : undefined;
+  return `${stdout ?? ''}${stderr ?? ''}`;
+}
+
+/**
+ * @param {string} filename
+ */
 async function exists(filename) {
   return access(filename).then(
     () => true,
@@ -51,8 +74,12 @@ async function exists(filename) {
   );
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ */
 async function lifecycleCommand(command, args) {
-  const deadline = Date.now() + 30_000;
+  const deadline = performance.now() + 30_000;
   while (true) {
     try {
       return await execute(command, args, {
@@ -60,16 +87,17 @@ async function lifecycleCommand(command, args) {
         maxBuffer: 1024 * 1024,
       });
     } catch (error) {
-      if (
-        !/lock/iu.test(`${error.stdout ?? ''}${error.stderr ?? ''}`) ||
-        Date.now() >= deadline
-      )
+      if (!/lock/iu.test(commandOutput(error)) || performance.now() >= deadline)
         throw error;
       await new Promise(resolve => setTimeout(resolve, 250));
     }
   }
 }
 
+/**
+ * @param {string} filename
+ * @param {string} kind
+ */
 async function register(filename, kind) {
   if (!ownsDirectory) return;
   if (!(await exists(guardian))) return;
@@ -86,15 +114,23 @@ async function register(filename, kind) {
   registered.set(filename, kind);
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ */
 function start(command, args) {
   return processes.start(command, args, { cwd: directory });
 }
 
+/**
+ * @param {string} url
+ * @param {ReturnType<typeof start>} process
+ */
 async function waitForHost(url, process) {
-  const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + 30_000;
+  while (performance.now() < deadline) {
     processes.signal.throwIfAborted();
-    if (process.admissionResult().failure)
+    if (process.admissionResult().failure !== undefined)
       throw process.admissionResult().failure;
     if (process.exitCode !== null || process.signalCode !== null)
       throw new Error(process.output());
@@ -112,10 +148,16 @@ async function waitForHost(url, process) {
   throw new Error(`Admission host did not become ready: ${process.output()}`);
 }
 
+/**
+ * @param {ReturnType<typeof start>} child
+ */
 async function stop(child) {
   await processes.stop(child);
 }
 
+/**
+ * @param {string} suite
+ */
 async function runHydrationSuite(suite) {
   const tests = fileURLToPath(new URL(`./${suite}.test.mjs`, import.meta.url));
   const result = await executeOwned(
@@ -143,8 +185,14 @@ const interruptBrowser = () => {
 };
 processes.signal.addEventListener('abort', interruptBrowser);
 
+/**
+ * @param {string} root
+ */
 async function digestTree(root) {
   const hash = createHash('sha256');
+  /**
+   * @param {string} current
+   */
   async function visit(current) {
     for (const name of (await readdir(current, { withFileTypes: true })).sort(
       (a, b) => a.name.localeCompare(b.name),
@@ -162,7 +210,7 @@ async function digestTree(root) {
 }
 
 try {
-  if (existingDirectory) {
+  if (existingDirectory !== undefined && existingDirectory !== '') {
     directory = path.resolve(existingDirectory);
   } else {
     directory = (await exists(ownedTemporaryDirectory))
@@ -186,7 +234,7 @@ try {
     );
     packageDigests = await prepareRendererPackages(
       directory,
-      process.env.ULTRAMODERN_PNPM ?? 'pnpm',
+      process.env['ULTRAMODERN_PNPM'] ?? 'pnpm',
       executeOwned,
     );
     process.stderr.write(
@@ -207,7 +255,7 @@ try {
       })}\n`,
     );
     const install = await executeOwned(
-      process.env.ULTRAMODERN_PNPM ?? 'pnpm',
+      process.env['ULTRAMODERN_PNPM'] ?? 'pnpm',
       ['install', '--reporter', 'append-only'],
       {
         cwd: directory,
@@ -228,7 +276,7 @@ try {
   }
   const packageGraph = await assertNativePackageGraph(directory);
   await executeOwned(
-    process.env.ULTRAMODERN_PNPM ?? 'pnpm',
+    process.env['ULTRAMODERN_PNPM'] ?? 'pnpm',
     ['peers', 'check'],
     {
       cwd: directory,
@@ -238,7 +286,7 @@ try {
 
   try {
     await executeOwned(
-      process.env.ULTRAMODERN_PNPM ?? 'pnpm',
+      process.env['ULTRAMODERN_PNPM'] ?? 'pnpm',
       ['exec', 'tsc', '--project', 'tsconfig.json'],
       {
         cwd: directory,
@@ -247,7 +295,7 @@ try {
     );
   } catch (error) {
     throw new Error(
-      `Solid admission requires a clean native TypeScript declaration closure.\n${error.stdout ?? ''}${error.stderr ?? ''}`,
+      `Solid admission requires a clean native TypeScript declaration closure.\n${commandOutput(error)}`,
       { cause: error },
     );
   }
@@ -272,12 +320,14 @@ try {
     };
   } else {
     const resolve = createRequire(path.join(directory, 'package.json'));
+    /** @type {typeof import('playwright')} */
     const { chromium } = resolve('playwright');
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage();
+    /** @type {string[]} */
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const dev = start(process.env.ULTRAMODERN_PNPM ?? 'pnpm', [
+    const dev = start(process.env['ULTRAMODERN_PNPM'] ?? 'pnpm', [
       'exec',
       'rsbuild',
       'dev',
@@ -286,16 +336,22 @@ try {
     await page.goto('http://localhost:4193/');
     await page.getByRole('button', { name: 'Stable 0' }).click();
     await page.getByRole('button', { name: 'Count 0' }).click();
-    const before = await page.evaluate(() => ({
-      timeOrigin: performance.timeOrigin,
-      cleanup: globalThis.__solidCleanup ?? 0,
-      loaderCalls: globalThis.__loaderCalls ?? 0,
-      matches: globalThis.__solidRouter.state.matches.map(match => ({
-        id: match.id,
-        status: match.status,
-        loaderData: match.loaderData,
-      })),
-    }));
+    const before = await page.evaluate(() => {
+      /** @type {FixtureWindow} */
+      const fixture = globalThis;
+      if (fixture.__solidRouter === undefined)
+        throw new Error('Missing native router');
+      return {
+        timeOrigin: performance.timeOrigin,
+        cleanup: fixture.__solidCleanup ?? 0,
+        loaderCalls: fixture.__loaderCalls ?? 0,
+        matches: fixture.__solidRouter.state.matches.map(match => ({
+          id: match.id,
+          status: match.status,
+          loaderData: match.loaderData,
+        })),
+      };
+    });
     const counterPath = path.join(directory, 'src/Counter.tsx');
     const counterSource = await readFile(counterPath, 'utf8');
     sourceRestores.push([counterPath, counterSource]);
@@ -304,18 +360,26 @@ try {
       counterSource.replace('>Count {count()}', '>Edited {count()}'),
     );
     await page.getByRole('button', { name: 'Edited 0' }).waitFor();
-    const after = await page.evaluate(() => ({
-      timeOrigin: performance.timeOrigin,
-      cleanup: globalThis.__solidCleanup ?? 0,
-      stableCleanup: globalThis.__stableCleanup ?? 0,
-      stableText: document.getElementById('stable-count').textContent,
-      loaderCalls: globalThis.__loaderCalls ?? 0,
-      matches: globalThis.__solidRouter.state.matches.map(match => ({
-        id: match.id,
-        status: match.status,
-        loaderData: match.loaderData,
-      })),
-    }));
+    const after = await page.evaluate(() => {
+      /** @type {FixtureWindow} */
+      const fixture = globalThis;
+      if (fixture.__solidRouter === undefined)
+        throw new Error('Missing native router');
+      const counter = document.getElementById('stable-count');
+      if (counter === null) throw new Error('Missing stable counter');
+      return {
+        timeOrigin: performance.timeOrigin,
+        cleanup: fixture.__solidCleanup ?? 0,
+        stableCleanup: fixture.__stableCleanup ?? 0,
+        stableText: counter.textContent,
+        loaderCalls: fixture.__loaderCalls ?? 0,
+        matches: fixture.__solidRouter.state.matches.map(match => ({
+          id: match.id,
+          status: match.status,
+          loaderData: match.loaderData,
+        })),
+      };
+    });
     assert.equal(
       after.timeOrigin,
       before.timeOrigin,
@@ -356,7 +420,7 @@ try {
     await mkdir(path.join(directory, 'dist'), { recursive: true });
     await register(path.join(directory, 'dist'), 'build');
     const build = await executeOwned(
-      process.env.ULTRAMODERN_PNPM ?? 'pnpm',
+      process.env['ULTRAMODERN_PNPM'] ?? 'pnpm',
       ['exec', 'rsbuild', 'build'],
       {
         cwd: directory,
@@ -383,14 +447,24 @@ try {
     const host = start(process.execPath, ['host.mjs']);
     await waitForHost('http://localhost:4194/', host);
     await page.goto('http://localhost:4194/');
-    await page.waitForFunction(() => globalThis.__solidDispose);
+    await page.waitForFunction(() => {
+      /** @type {FixtureWindow} */
+      const fixture = globalThis;
+      return fixture.__solidDispose;
+    });
     await page.getByRole('button', { name: 'Lazy 0' }).click();
-    const hydration = await page.evaluate(() => ({
-      sameNode: globalThis.__hydratedSameNode,
-      loaderCalls: globalThis.__loaderCalls ?? 0,
-      lazyText: document.getElementById('lazy-count').textContent,
-      nativeModules: Object.keys(globalThis._$HY?.modules ?? {}).length,
-    }));
+    const hydration = await page.evaluate(() => {
+      /** @type {FixtureWindow} */
+      const fixture = globalThis;
+      const counter = document.getElementById('lazy-count');
+      if (counter === null) throw new Error('Missing lazy counter');
+      return {
+        sameNode: fixture.__hydratedSameNode,
+        loaderCalls: fixture.__loaderCalls ?? 0,
+        lazyText: counter.textContent,
+        nativeModules: Object.keys(fixture._$HY?.modules ?? {}).length,
+      };
+    });
     assert.equal(hydration.sameNode, true, 'Hydration replaced server DOM');
     assert.equal(
       hydration.loaderCalls,
@@ -415,8 +489,19 @@ try {
     assert.doesNotMatch(deepLinkHtml, /Count 0/);
     await page.reload();
     await page.getByText('Native navigation works').waitFor();
-    await page.waitForFunction(() => globalThis.__solidDispose);
-    assert.equal(await page.evaluate(() => globalThis.__loaderCalls ?? 0), 0);
+    await page.waitForFunction(() => {
+      /** @type {FixtureWindow} */
+      const fixture = globalThis;
+      return fixture.__solidDispose;
+    });
+    assert.equal(
+      await page.evaluate(() => {
+        /** @type {FixtureWindow} */
+        const fixture = globalThis;
+        return fixture.__loaderCalls ?? 0;
+      }),
+      0,
+    );
     assert.deepEqual(errors, []);
 
     for (const suite of ['binding-hydration', 'deferred-hydration']) {
@@ -455,6 +540,9 @@ try {
   primaryFailure = error;
   primaryFailed = true;
 } finally {
+  /**
+   * @param {()=>Promise<unknown> | undefined} operation
+   */
   const clean = async operation => {
     try {
       await operation();
@@ -467,7 +555,8 @@ try {
   await clean(() => browser?.close());
   for (const [filename, source] of sourceRestores)
     await clean(() => writeFile(filename, source));
-  if (ownsDirectory && directory) {
+  if (ownsDirectory && directory !== undefined && directory !== '') {
+    const ownedDirectory = directory;
     for (const [filename, kind] of [...registered.entries()].reverse()) {
       await clean(async () => {
         // Owned installers/builders may have replaced a registered directory.
@@ -480,10 +569,10 @@ try {
         ]);
       });
     }
-    await clean(() => rm(directory, { recursive: true, force: true }));
+    await clean(() => rm(ownedDirectory, { recursive: true, force: true }));
   }
 }
-if (cleanupFailures.length)
+if (cleanupFailures.length > 0)
   throw new AggregateError(
     primaryFailed ? [primaryFailure, ...cleanupFailures] : cleanupFailures,
     'Solid admission failed to clean all owned resources',

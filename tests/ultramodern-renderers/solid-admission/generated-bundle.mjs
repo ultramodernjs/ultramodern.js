@@ -8,8 +8,13 @@ const browserFiles = {
   '@solidjs/web': 'dist/web.js',
   '@solidjs/signals': 'dist/prod/index.js',
 };
+/** @param {string} root @param {string} file */
 const within = (root, file) => file.startsWith(`${root}${path.sep}`);
 
+/**
+ * @typedef {{nameForCondition?: string | null, modules?: ModuleRecord[]}} ModuleRecord
+ * @param {{schema:number, compilations:{name?:string, modules?:ModuleRecord[]}[]}} stats
+ */
 export function compilationModules(stats) {
   assert.equal(
     stats.schema,
@@ -20,14 +25,20 @@ export function compilationModules(stats) {
     compilation => compilation.name === 'client',
   );
   assert.equal(clients.length, 1, 'Expected one actual client compilation');
+  /** @type {string[]} */
   const modules = [];
+  /** @param {ModuleRecord[] | undefined} records */
   const visit = records => {
     for (const record of records ?? []) {
-      if (record.nameForCondition) modules.push(record.nameForCondition);
+      if (
+        typeof record.nameForCondition === 'string' &&
+        record.nameForCondition.length > 0
+      )
+        modules.push(record.nameForCondition);
       visit(record.modules);
     }
   };
-  visit(clients[0].modules);
+  visit(clients[0]?.modules);
   assert(
     modules.length > 0,
     'Actual client compilation has no module resources',
@@ -35,13 +46,16 @@ export function compilationModules(stats) {
   return modules;
 }
 
-/** Prove browser conditions and one physical native owner in real build stats. */
+/** Prove browser conditions and one physical native owner in real build stats.
+ * @param {{appRoot:string, entries:string[]}} options
+ */
 export async function checkSolidBundleModules({ appRoot, entries }) {
   const statsFile = path.join(appRoot, 'dist/solid-consumer-modules.json');
   const resources = compilationModules(
     JSON.parse(await fs.readFile(statsFile, 'utf8')),
   );
   const requireApp = createRequire(path.join(appRoot, 'package.json'));
+  /** @type {Record<string,{root:string, resources:string[]}>} */
   const owners = {};
   for (const [name, entry] of Object.entries(browserFiles)) {
     let owner = path.dirname(await fs.realpath(requireApp.resolve(name)));

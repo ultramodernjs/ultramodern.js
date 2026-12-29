@@ -32,7 +32,7 @@ export const admissionTuple = Object.freeze({
   typescript: '7.1.2',
   seroval: '1.9.11',
   'seroval-plugins': '1.9.4',
-  isbot: '5.2.6',
+  isbot: '5.2.10',
 });
 
 // Generated workspace corrections also cover the router HTTP codecs.
@@ -53,13 +53,16 @@ export const acceptedRouter = Object.freeze(
   ownerNativeArtifacts.packages['@tanstack/router-core'],
 );
 
-/** Read only the generator's two literal, bounded serializer corrections. */
+/** Read only the generator's two literal, bounded serializer corrections.
+ * @param {string} source
+ */
 export function admissionSerializerOverrides(source) {
   const ast = parseSync(source, {
     babelrc: false,
     configFile: false,
     parserOpts: { plugins: ['typescript'] },
   });
+  assert.ok(ast);
   const declaration = ast.program.body
     .flatMap(node =>
       node.type === 'ExportNamedDeclaration' &&
@@ -67,21 +70,37 @@ export function admissionSerializerOverrides(source) {
         ? node.declaration.declarations
         : [],
     )
-    .find(node => node.id.name === 'ULTRAMODERN_WORKSPACE_POLICY');
+    .find(
+      node =>
+        node.id.type === 'Identifier' &&
+        node.id.name === 'ULTRAMODERN_WORKSPACE_POLICY',
+    );
+  /**
+   * @param {import('@babel/core').types.Node | null | undefined} object
+   * @param {string} key
+   */
   const property = (object, key) => {
     const matches =
-      object?.properties?.filter(
-        node =>
-          node.type === 'ObjectProperty' &&
-          !node.computed &&
-          (node.key.name ?? node.key.value) === key,
-      ) ?? [];
+      object?.type === 'ObjectExpression'
+        ? object.properties.filter(
+            node =>
+              node.type === 'ObjectProperty' &&
+              !node.computed &&
+              (node.key.type === 'Identifier'
+                ? node.key.name
+                : 'value' in node.key
+                  ? node.key.value
+                  : undefined) === key,
+          )
+        : [];
     assert.equal(
       matches.length,
       1,
       `Ambiguous or missing generator serializer policy: ${key}`,
     );
-    return matches[0].value;
+    const match = matches[0];
+    assert.ok(match?.type === 'ObjectProperty');
+    return match.value;
   };
   const policy = declaration?.init;
   const overrides = property(
@@ -92,25 +111,29 @@ export function admissionSerializerOverrides(source) {
     'overrides',
   );
   return Object.fromEntries(
-    ['seroval@>=1.0.0 <1.9.11', 'seroval-plugins@>=1.0.0 <1.9.4'].map(
-      selector => {
-        const value = property(overrides, selector);
-        assert.equal(
-          value?.type,
-          'StringLiteral',
-          `Missing literal generator serializer policy: ${selector}`,
-        );
-        assert.equal(
-          value.value,
-          serializerSecurityFloors[selector.split('@')[0]],
-          `Generator serializer policy drift: ${selector}`,
-        );
-        return [selector, value.value];
-      },
-    ),
+    Object.entries({
+      'seroval@>=1.0.0 <1.9.11': serializerSecurityFloors.seroval,
+      'seroval-plugins@>=1.0.0 <1.9.4':
+        serializerSecurityFloors['seroval-plugins'],
+    }).map(([selector, floor]) => {
+      const value = property(overrides, selector);
+      assert.equal(
+        value?.type,
+        'StringLiteral',
+        `Missing literal generator serializer policy: ${selector}`,
+      );
+      assert.equal(
+        value.value,
+        floor,
+        `Generator serializer policy drift: ${selector}`,
+      );
+      return [selector, value.value];
+    }),
   );
 }
 
+/** @typedef {{name:string, version:string, dependencies:Record<string,string>, peerDependencies:Record<string,string>, ultramodern:{nativeArtifacts:{packages:{'@tanstack/router-core':{request:string,integrity:string,version:string}}}}}} RendererManifest */
+/** @param {RendererManifest} manifest */
 export function assertNativeRendererManifest(manifest) {
   assert.equal(manifest.name, '@modern-js/renderer-solid');
   assert.equal(manifest.version, '3.8.3');
@@ -121,13 +144,15 @@ export function assertNativeRendererManifest(manifest) {
   );
   assert.deepEqual(manifest.ultramodern.nativeArtifacts, ownerNativeArtifacts);
   assert.equal(manifest.dependencies['@tanstack/history'], '1.162.5');
-  assert.equal(manifest.dependencies.isbot, admissionTuple.isbot);
-  for (const name of [
+  assert.equal(manifest.dependencies['isbot'], admissionTuple.isbot);
+  /** @type {(keyof typeof admissionTuple)[]} */
+  const nativeNames = [
     'solid-js',
     '@solidjs/web',
     '@solidjs/signals',
     '@solidjs/compiler',
-  ])
+  ];
+  for (const name of nativeNames)
     assert.equal(
       manifest.dependencies[name] ?? manifest.peerDependencies[name],
       admissionTuple[name],
@@ -138,15 +163,20 @@ export function assertNativeRendererManifest(manifest) {
 }
 
 /** Local tarballs are transport for unpublished owning packages. Native package
- * versions and peer constraints remain exactly those authored by their producer. */
+ * versions and peer constraints remain exactly those authored by their producer.
+ * @param {string} consumerDirectory
+ * @param {string} pnpm
+ * @param {(command:string,args:string[],options:{cwd:string,maxBuffer:number})=>Promise<unknown>} [runCommand]
+ */
 export async function prepareRendererPackages(
   consumerDirectory,
   pnpm,
   runCommand = execute,
 ) {
-  const packageManifest = process.env.MODERN_TEST_PACKAGE_MANIFEST;
+  const packageManifest = process.env['MODERN_TEST_PACKAGE_MANIFEST'];
+  /** @type {Record<string,string>} */
   const tarballs = {};
-  if (packageManifest) {
+  if (packageManifest !== undefined && packageManifest !== '') {
     const { packages } = JSON.parse(await readFile(packageManifest, 'utf8'));
     for (const name of packageNames) {
       const packed = packages?.[name];
@@ -181,6 +211,7 @@ export async function prepareRendererPackages(
         manifest.exports[
           name === '@modern-js/renderer-solid' ? './router' : '.'
         ];
+      /** @param {unknown} target */
       const collect = target => {
         if (typeof target === 'string') {
           required.add(target);
@@ -249,6 +280,7 @@ export async function prepareRendererPackages(
   );
 }
 
+/** @param {string} consumerDirectory */
 export async function assertNativePackageGraph(consumerDirectory) {
   const resolve = createRequire(path.join(consumerDirectory, 'package.json'));
   const root = `${await realpath(consumerDirectory)}${path.sep}`;
@@ -271,7 +303,12 @@ export async function assertNativePackageGraph(consumerDirectory) {
   );
   assertNativeRendererManifest(manifest);
   const nativeResolve = createRequire(router);
+  /** @type {Record<string,string>} */
   const versions = {};
+  /**
+   * @param {string} name
+   * @param {NodeJS.Require} resolver
+   */
   async function installedManifest(name, resolver) {
     let current = path.dirname(await realpath(resolver.resolve(name)));
     while (current.startsWith(root)) {
@@ -282,7 +319,14 @@ export async function assertNativePackageGraph(consumerDirectory) {
         if (candidate.name === name)
           return { manifest: candidate, directory: current };
       } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
+        if (
+          !(
+            error instanceof Error &&
+            'code' in error &&
+            error.code === 'ENOENT'
+          )
+        )
+          throw error;
       }
       current = path.dirname(current);
     }
@@ -335,7 +379,7 @@ export async function assertNativePackageGraph(consumerDirectory) {
   // The router's separate HTTP/SSR codec is checked below, not shared with it.
   const web = await installedManifest('@solidjs/web', nativeResolve);
   const webResolve = createRequire(path.join(web.directory, 'package.json'));
-  for (const name of ['seroval', 'seroval-plugins']) {
+  for (const name of /** @type {const} */ (['seroval', 'seroval-plugins'])) {
     const installed = await installedManifest(name, webResolve);
     assert.equal(
       installed.manifest.version,

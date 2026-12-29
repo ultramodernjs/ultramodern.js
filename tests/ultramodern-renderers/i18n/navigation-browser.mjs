@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 
 /** Capture failures across the whole navigation proof and release every listener. */
+/** @param {import("puppeteer").Page} page @param {string} url */
 export function observeLocalizedNavigationErrors(page, url) {
+  /** @type {string[]} */
   const errors = [];
   const origin = new URL(url).origin;
+  /** @type {{pageerror:(error:unknown)=>void, console:(message:import("puppeteer").ConsoleMessage)=>void, requestfailed:(request:import("puppeteer").HTTPRequest)=>void,response:(response:import("puppeteer").HTTPResponse)=>void}} */
   const listeners = {
     pageerror: error => errors.push(`pageerror: ${String(error)}`),
     console: message => {
@@ -18,8 +21,11 @@ export function observeLocalizedNavigationErrors(page, url) {
         errors.push(`HTTP ${response.status()}: ${response.url()}`);
     },
   };
-  for (const [event, listener] of Object.entries(listeners))
-    page.on(event, listener);
+  page.on('pageerror', listeners.pageerror);
+  page.on('console', listeners.console);
+  page.on('requestfailed', listeners.requestfailed);
+  page.on('response', listeners.response);
+
   return {
     assertClean: () =>
       assert.deepEqual(
@@ -28,21 +34,28 @@ export function observeLocalizedNavigationErrors(page, url) {
         'no browser, console, request or same-origin HTTP errors',
       ),
     stop: () => {
-      for (const [event, listener] of Object.entries(listeners))
-        page.off(event, listener);
+      page.off('pageerror', listeners.pageerror);
+      page.off('console', listeners.console);
+      page.off('requestfailed', listeners.requestfailed);
+      page.off('response', listeners.response);
     },
   };
 }
 
 /** Finish the native destination and its requests before intentionally replacing a document. */
+/** @param {import("puppeteer").Page} page @param {{item?:string}} [options] */
 export async function settleLocalizedNavigation(page, { item } = {}) {
-  if (item) {
+  if (item !== undefined && item !== '') {
     await page.waitForFunction(
       expected => {
         const rendered = document.querySelector(
           '[data-testid="navigation-item"]',
         )?.textContent;
-        return rendered && JSON.parse(rendered).id === expected;
+        return (
+          typeof rendered === 'string' &&
+          rendered.length > 0 &&
+          JSON.parse(rendered).id === expected
+        );
       },
       {},
       item,
@@ -52,21 +65,30 @@ export async function settleLocalizedNavigation(page, { item } = {}) {
 }
 
 /** Run against a normally generated, built and served candidate app. */
+/** @param {import("puppeteer").Page} page @param {string} url */
 export async function assertLocalizedNavigation(page, url) {
   const errors = observeLocalizedNavigationErrors(page, url);
+  /** @param {string} name */
   const selector = name => `[data-testid="${name}"]`;
+  /** @param {string} pathname */
   const waitPath = pathname =>
     page.waitForFunction(
       expected => location.pathname === expected,
       {},
       pathname,
     );
+  /** @param {string} expected */
   const assertDocument = async expected =>
     assert.equal(
-      await page.evaluate(() => window.__navigationDocument),
+      await page.evaluate(() =>
+        '__navigationDocument' in window
+          ? window.__navigationDocument
+          : undefined,
+      ),
       expected,
       'native SPA navigation preserves the document',
     );
+  /** @param {string} name @param {string} attribute @param {string|null} expected */
   const expectAnchor = async (name, attribute, expected) =>
     assert.equal(
       await page.$eval(
@@ -78,7 +100,7 @@ export async function assertLocalizedNavigation(page, url) {
     );
   const documentMarker = async () =>
     page.evaluate(() => {
-      window.__navigationDocument = 'preserved';
+      Object.assign(window, { __navigationDocument: 'preserved' });
     });
   try {
     await page.goto(`${url}/en/about?sort=alpha#start`, {
@@ -126,14 +148,14 @@ export async function assertLocalizedNavigation(page, url) {
     await expectAnchor('localized-product', 'data-selected', 'yes');
     const locationState = await page.$eval(
       selector('navigation-location'),
-      node => JSON.parse(node.textContent),
+      node => JSON.parse(node.textContent ?? ''),
     );
     assert.equal(locationState.state.cart, 'tractor');
     assert.equal(locationState.search.sort, 'price');
     assert.equal(locationState.hash, 'details');
     assert.deepEqual(
       await page.$eval(selector('navigation-item'), node =>
-        JSON.parse(node.textContent),
+        JSON.parse(node.textContent ?? ''),
       ),
       { id: 'red', sort: 'price' },
     );
@@ -198,7 +220,11 @@ export async function assertLocalizedNavigation(page, url) {
     assert.equal(new URL(page.url()).search, '?sort=document');
     assert.equal(new URL(page.url()).hash, '#document');
     assert.equal(
-      await page.evaluate(() => window.__navigationDocument),
+      await page.evaluate(() =>
+        '__navigationDocument' in window
+          ? window.__navigationDocument
+          : undefined,
+      ),
       undefined,
       'reloadDocument loads a new document at the advertised localized href',
     );

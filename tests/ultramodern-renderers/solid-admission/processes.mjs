@@ -1,13 +1,20 @@
 import { spawn } from 'node:child_process';
 
+/** @typedef {{cwd?: string | undefined, env?: NodeJS.ProcessEnv, maxBuffer?: number, timeout?: number}} CommandOptions */
+
 /** Own only subprocess groups created by this scope. Lifecycle cleanup remains
- * outside its abort signal so registrations can always be released. */
+ * outside its abort signal so registrations can always be released.
+ * @param {{signal?: AbortSignal}} [options]
+ */
 export function createAdmissionProcessScope({ signal } = {}) {
   const controller = new AbortController();
   const interrupted = () =>
-    controller.abort(signal.reason ?? new Error('Solid admission interrupted'));
+    controller.abort(
+      signal?.reason ?? new Error('Solid admission interrupted'),
+    );
   signal?.addEventListener('abort', interrupted, { once: true });
-  if (signal?.aborted) interrupted();
+  if (signal?.aborted === true) interrupted();
+  /** @type {Set<{admissionStop: () => Promise<void>}>} */
   const children = new Set();
   const handlers = new Map();
   for (const signal of ['SIGINT', 'SIGTERM']) {
@@ -17,6 +24,11 @@ export function createAdmissionProcessScope({ signal } = {}) {
     process.on(signal, handler);
   }
 
+  /**
+   * @param {string} command
+   * @param {string[]} args
+   * @param {CommandOptions} [options]
+   */
   function start(
     command,
     args,
@@ -29,28 +41,36 @@ export function createAdmissionProcessScope({ signal } = {}) {
       detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    children.add(child);
+
     let output = '';
     let stdout = '';
     let stderr = '';
+    /** @type {Error | undefined} */
     let failure;
+    /** @type {Promise<void> | undefined} */
     let stopped;
+    /** @type {Promise<number | null | undefined>} */
     const completion = new Promise(resolve => {
       child.once('error', error => {
         failure = error;
-        resolve();
+        resolve(undefined);
       });
       child.once('close', resolve);
     });
+    /** @param {NodeJS.Signals} signal */
     const terminate = signal => {
-      if (!child.pid) return;
+      if (child.pid === undefined || child.pid === 0) return;
       try {
         if (process.platform === 'win32') child.kill(signal);
         else process.kill(-child.pid, signal);
       } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
+        if (
+          !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+        )
+          throw error;
       }
     };
+    /** @returns {Promise<void>} */
     const stop = () =>
       (stopped ??= (async () => {
         controller.signal.removeEventListener('abort', interrupted);
@@ -61,20 +81,22 @@ export function createAdmissionProcessScope({ signal } = {}) {
         } finally {
           clearTimeout(hardStop);
           terminate('SIGKILL');
-          children.delete(child);
+          children.delete(owned);
         }
       })());
     const interrupted = () => {
       void stop().catch(() => {});
     };
     controller.signal.addEventListener('abort', interrupted, { once: true });
-    for (const [stream, type] of [
+    /** @type {[import("node:stream").Readable, string][]} */
+    const streams = [
       [child.stdout, 'stdout'],
       [child.stderr, 'stderr'],
-    ]) {
+    ];
+    for (const [stream, type] of streams) {
       stream.on('data', bytes => {
         output = `${output}${bytes}`.slice(-8192);
-        if (failure) return;
+        if (failure !== undefined) return;
         if (type === 'stdout') stdout += bytes;
         else stderr += bytes;
         if (Buffer.byteLength(stdout) + Buffer.byteLength(stderr) > maxBuffer) {
@@ -85,14 +107,22 @@ export function createAdmissionProcessScope({ signal } = {}) {
         }
       });
     }
-    child.output = () => output;
-    child.admissionCompletion = completion;
-    child.admissionStop = stop;
-    child.admissionResult = () => ({ stdout, stderr, failure });
+    const owned = Object.assign(child, {
+      output: () => output,
+      admissionCompletion: completion,
+      admissionStop: stop,
+      admissionResult: () => ({ stdout, stderr, failure }),
+    });
+    children.add(owned);
     if (controller.signal.aborted) interrupted();
-    return child;
+    return owned;
   }
 
+  /**
+   * @param {string} command
+   * @param {string[]} args
+   * @param {CommandOptions} [options]
+   */
   async function execute(command, args, options = {}) {
     const timeoutMs = options.timeout ?? 120_000;
     if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 600_000)
@@ -107,7 +137,7 @@ export function createAdmissionProcessScope({ signal } = {}) {
       await child.admissionCompletion;
       controller.signal.throwIfAborted();
       const result = child.admissionResult();
-      if (result.failure) throw result.failure;
+      if (result.failure !== undefined) throw result.failure;
       if (timedOut || child.exitCode !== 0) {
         const error = new Error(
           `Solid admission command failed (${timedOut ? 'timeout' : (child.exitCode ?? child.signalCode)}): ${command}\n${child.output()}`,
@@ -126,6 +156,7 @@ export function createAdmissionProcessScope({ signal } = {}) {
     signal: controller.signal,
     start,
     execute,
+    /** @param {ReturnType<typeof start>} child */
     stop: child => child.admissionStop(),
     async dispose() {
       const results = await Promise.allSettled(
@@ -137,7 +168,7 @@ export function createAdmissionProcessScope({ signal } = {}) {
       const failures = results
         .filter(result => result.status === 'rejected')
         .map(result => result.reason);
-      if (failures.length)
+      if (failures.length > 0)
         throw new AggregateError(
           failures,
           'Solid admission subprocess cleanup failed',

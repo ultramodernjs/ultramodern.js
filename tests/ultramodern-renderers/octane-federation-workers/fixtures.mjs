@@ -1,26 +1,37 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
+/**
+ * @typedef {{id:string,directory:string,moduleFederationName:string,renderer:string,packageName:string,manifest:{name:string,modernjs?:{appId:string},dependencies?:Record<string,string>},deployment?:{workerName:string},deliveryUnit?:Record<string,string> & {packageName:string}}} WorkerApp
+ * @typedef {WorkerApp & {exposes:{'./Widget':string}}} WorkerRemote
+ * @typedef {{binding:string,service?:string,fragments?:Array<{remote:string}>}} WorkerService
+ * @typedef {{method:string,path:string,mode:string,status?:number,mutation?:string,requestSha256?:string,diagnostic?:string,diagnosticTruncated?:boolean,diagnosticError?:string}} FaultRequest
+ * @typedef {{requests:FaultRequest[],cancellations:number,active:number}} FaultEvidence
+ */
+/** @param {unknown} value */
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 
 /** A named test Worker sits on the real service path; pass mode forwards unchanged. */
 export function createWorkerFederationFaultHandler() {
   let mode = 'pass';
+  /** @type {FaultEvidence} */
   const evidence = { requests: [], cancellations: 0, active: 0 };
   let diagnostics = 0;
   // Observe rejected native responses without consuming or delaying the body
   // returned to the transport. This independent budget affects logging only.
+  /** @param {Response} response @param {Request} request @param {FaultRequest} record */
   const inspectFailure = async (response, request, record) => {
     const limit = 1024;
     const bytes = new Uint8Array(limit);
     let length = 0;
     let reader;
+    /** @type {unknown} */
     let interrupted;
-    let rejectInterrupted;
-    const interruption = new Promise((_resolve, reject) => {
-      rejectInterrupted = reject;
-    });
+    /** @type {PromiseWithResolvers<never>} */
+    const { promise: interruption, reject: rejectInterrupted } =
+      Promise.withResolvers();
     void interruption.catch(() => {});
+    /** @param {unknown} reason */
     const stop = reason => {
       interrupted ??= reason;
       rejectInterrupted(interrupted);
@@ -36,8 +47,8 @@ export function createWorkerFederationFaultHandler() {
     try {
       if (request.signal.aborted) onAbort();
       reader = response.clone().body?.getReader();
-      while (reader && length < limit) {
-        if (interrupted) throw interrupted;
+      while (reader !== undefined && length < limit) {
+        if (interrupted !== undefined) throw interrupted;
         if (performance.now() >= expires)
           throw new Error('Diagnostic read budget exceeded');
         const chunk = await Promise.race([reader.read(), interruption]);
@@ -47,11 +58,15 @@ export function createWorkerFederationFaultHandler() {
         length += selected.byteLength;
       }
     } catch (error) {
-      record.diagnosticError = String(error?.message ?? error).slice(0, 160);
+      const message =
+        typeof error === 'object' && error !== null && 'message' in error
+          ? error.message
+          : undefined;
+      record.diagnosticError = String(message ?? error).slice(0, 160);
     } finally {
       clearTimeout(timer);
       request.signal.removeEventListener('abort', onAbort);
-      if (reader) {
+      if (reader !== undefined) {
         void reader.cancel().catch(() => {});
         try {
           reader.releaseLock();
@@ -67,7 +82,8 @@ export function createWorkerFederationFaultHandler() {
           status: record.status,
           body: record.diagnostic,
           truncated: record.diagnosticTruncated,
-          ...(record.diagnosticError
+          ...(record.diagnosticError !== undefined &&
+          record.diagnosticError !== ''
             ? { interrupted: record.diagnosticError }
             : {}),
         }),
@@ -93,6 +109,12 @@ export function createWorkerFederationFaultHandler() {
     'foreign-native-echo',
   ]);
   return {
+    /**
+     * @param {Request} request
+     * @param {{TARGET?:{fetch(request:Request):Promise<Response>}}} env
+     * @param {{waitUntil(job:Promise<void>):void}} [context]
+     * @returns {Promise<Response>}
+     */
     async fetch(request, env, context) {
       const url = new URL(request.url);
       if (url.pathname === '/__proof/control') {
@@ -105,6 +127,7 @@ export function createWorkerFederationFaultHandler() {
         return Response.json({ mode, ...evidence });
       }
       const selected = mode;
+      /** @type {FaultRequest} */
       const record = {
         method: request.method,
         path: url.pathname,
@@ -129,6 +152,7 @@ export function createWorkerFederationFaultHandler() {
         record.status = 503;
         return new Response('Unavailable under test', { status: 503 });
       }
+      /** @param {(reason:unknown)=>void} reject */
       const waitForAbort = reject => {
         let finished = false;
         evidence.active++;
@@ -184,16 +208,21 @@ export function createWorkerFederationFaultHandler() {
           headers,
         });
       }
+      if (env.TARGET === undefined)
+        throw new Error('Missing fault Worker target binding');
       const response = await env.TARGET.fetch(request);
       record.status = response.status;
       if (selected === 'pass' && !response.ok && diagnostics++ < 8) {
         const diagnostic = inspectFailure(response, request, record);
-        if (context?.waitUntil) context.waitUntil(diagnostic);
+        if (context?.waitUntil !== undefined) context.waitUntil(diagnostic);
         else void diagnostic;
       }
       if (networkFault && fault === 'body-hang') {
+        if (response.body === null)
+          throw new Error('The body-hang fault requires a response body');
         const reader = response.body.getReader();
         const first = await reader.read();
+        /** @type {() => void} */
         let abort;
         const stream = new ReadableStream({
           start(controller) {
@@ -258,6 +287,7 @@ export default function Counter(props: { id: string; initial: number }) {
 }
 `;
 
+/** @param {boolean} host */
 const layout =
   host => `import { Outlet } from '@modern-js/renderer-octane/router';
 ${host ? "import Shell from '../components/shell';" : ''}
@@ -266,16 +296,17 @@ export default function Layout() {
 }
 `;
 
+/** @param {string} counterImport @param {WorkerRemote | undefined} nestedRemote */
 const widget = (
   counterImport,
   nestedRemote,
 ) => `import { useEffect } from 'octane';
 import { useApplicationIdentity, useMatch, useRouterState } from '@modern-js/renderer-octane/router';
 import { useI18n } from '@modern-js/renderer-octane/i18n';
-${nestedRemote ? "import { federatedComponent } from '@modern-js/renderer-octane/federation';" : ''}
+${nestedRemote !== undefined ? "import { federatedComponent } from '@modern-js/renderer-octane/federation';" : ''}
 import Counter from '${counterImport}';
 import './Widget.css';
-${nestedRemote ? `const Nested = federatedComponent<RemoteProps>(${JSON.stringify(`${nestedRemote.id}/Widget`)}, { timeout: 1000, fallback: () => <p data-fallback="b-hop">Nested remote unavailable</p> });` : ''}
+${nestedRemote !== undefined ? `const Nested = federatedComponent<RemoteProps>(${JSON.stringify(`${nestedRemote.id}/Widget`)}, { timeout: 1000, fallback: () => <p data-fallback="b-hop">Nested remote unavailable</p> });` : ''}
 type RemoteProps = { id: string; initial: number; hostAppId: string; label: string; nested?: boolean };
 export default function Widget(props: RemoteProps) {
   const identity = useApplicationIdentity();
@@ -298,12 +329,14 @@ export default function Widget(props: RemoteProps) {
     <p data-remote-greeting={props.id}>{i18n.t('greeting')}</p>
     <input data-remote-input={props.id} defaultValue="server draft" />
     <Counter id={props.id} initial={props.initial} />
-    ${nestedRemote ? '{props.nested && <Nested id="b-hop" initial={37} hostAppId={props.hostAppId} label={props.label} />}' : ''}
+    ${nestedRemote !== undefined ? '{props.nested && <Nested id="b-hop" initial={37} hostAppId={props.hostAppId} label={props.label} />}' : ''}
   </section>;
 }
 `;
 
-/** Ordinary authored applications; deployment coordinates come from the real compiler plan. */
+/** Ordinary authored applications; deployment coordinates come from the real compiler plan.
+ * @param {{remoteOrigins:string[],services:WorkerService[],remoteServices:Record<string,WorkerService[]>|undefined,hostServiceSource?:string,deploymentSource?:string,sharedCounterPackage?:string,dependencies:Record<string,string>,host:WorkerApp,remotes:WorkerRemote[]}} input
+ */
 export function createOctaneWorkerFederationFixtures({
   remoteOrigins,
   services,
@@ -340,9 +373,13 @@ export function createOctaneWorkerFederationFixtures({
     host && remotes?.length === 2,
     'Use the public generator app descriptors.',
   );
+  const [first, second] = remotes;
+  assert(first && second);
+  const firstServices = remoteServices?.[first.id];
   assert(
-    Array.isArray(remoteServices?.[remotes[0].id]) &&
-      remoteServices[remotes[0].id].length > 0,
+    remoteServices !== undefined &&
+      Array.isArray(firstServices) &&
+      firstServices.length > 0,
     'The first remote must have an ordinary Worker service binding to the second remote.',
   );
   for (const app of [host, ...remotes]) {
@@ -361,18 +398,22 @@ export function createOctaneWorkerFederationFixtures({
     'i18next',
   ])
     assert(dependencies[name], `Missing native fixture dependency ${name}.`);
+  /** @param {WorkerApp} app */
   const counterImport = app =>
     sharedCounterPackage ??
     path.posix.relative(
       path.posix.join(app.directory, 'src/components'),
       'shared/Counter',
     );
+  /** @param {WorkerApp} app @param {string | undefined} origin @param {WorkerService[]} bindings @param {boolean} isHost */
   const config = (app, origin, bindings, isHost) => {
     const authored = deploymentSource === 'authored';
     const preset = authored
       ? 'presetUltramodern'
       : 'presetUltramodernWorkspace';
+    const { deployment, deliveryUnit } = app;
     if (authored) {
+      assert(deployment && deliveryUnit);
       assert.match(
         app.deployment?.workerName ?? '',
         /^[a-z0-9][a-z0-9-]{0,62}$/u,
@@ -388,7 +429,7 @@ export function createOctaneWorkerFederationFixtures({
         'version',
         'sourceRevision',
       ])
-        assert.equal(typeof app.deliveryUnit[field], 'string');
+        assert.equal(typeof deliveryUnit[field], 'string');
     }
     const settings = {
       renderer: 'octane',
@@ -399,7 +440,7 @@ export function createOctaneWorkerFederationFixtures({
       ...(authored ? { html: { outputStructure: 'flat' } } : {}),
       source: { mainEntryName: 'main' },
       output: {
-        assetPrefix: origin ? `${origin}/` : '/',
+        assetPrefix: Boolean(origin) ? `${origin}/` : '/',
         ...(authored
           ? {
               distPath: { html: './', root: 'dist-cloudflare' },
@@ -412,31 +453,34 @@ export function createOctaneWorkerFederationFixtures({
         ...(authored ? { target: 'cloudflare' } : {}),
         worker: {
           ssr: true,
-          ...(authored ? { name: app.deployment.workerName } : {}),
+          ...(authored ? { name: deployment?.workerName } : {}),
           ...(isHost && hostServiceSource === 'topology'
             ? {}
             : { services: bindings }),
         },
       },
     };
-    const options = authored
-      ? {
-          appId: app.id,
-          deliveryUnit: Object.fromEntries(
-            ['unitId', 'buildMarker', 'version', 'sourceRevision'].map(
-              field => [field, app.deliveryUnit[field]],
+    const options =
+      authored && deliveryUnit !== undefined
+        ? {
+            appId: app.id,
+            deliveryUnit: Object.fromEntries(
+              ['unitId', 'buildMarker', 'version', 'sourceRevision'].map(
+                field => [field, deliveryUnit[field]],
+              ),
             ),
-          ),
-        }
-      : undefined;
-    const optionsSource = authored
-      ? `{ ...${JSON.stringify(options)}, deliveryUnit: { ...${JSON.stringify(options.deliveryUnit)}, workspaceRoot: fileURLToPath(new URL(${JSON.stringify(`${path.posix.relative(app.directory, '.')}/`)}, import.meta.url)) } }`
-      : `{ appId: ${JSON.stringify(app.id)}, from: import.meta.url, deployTarget: 'cloudflare' }`;
+          }
+        : undefined;
+    const optionsSource =
+      options !== undefined
+        ? `{ ...${JSON.stringify(options)}, deliveryUnit: { ...${JSON.stringify(options.deliveryUnit)}, workspaceRoot: fileURLToPath(new URL(${JSON.stringify(`${path.posix.relative(app.directory, '.')}/`)}, import.meta.url)) } }`
+        : `{ appId: ${JSON.stringify(app.id)}, from: import.meta.url, deployTarget: 'cloudflare' }`;
     const toolsSource = authored
       ? `, tools: { bundlerChain(chain) { chain.output.uniqueName(${JSON.stringify(app.moduleFederationName)}).chunkLoadingGlobal(${JSON.stringify(`__ULTRAMODERN_${app.moduleFederationName.replace(/[^a-zA-Z0-9]/gu, '_').toUpperCase()}_LOADED_CHUNKS__`)}); } }`
       : '';
     return `${authored ? "import { fileURLToPath } from 'node:url';\n" : ''}import { defineConfig, i18nPlugin, ${preset} } from '@modern-js/ultramodern-app-tools';\nexport default defineConfig(${preset}({ ...${JSON.stringify(settings)}, plugins: [i18nPlugin({ localeDetection: { languages: ['en', 'cs'], fallbackLanguage: 'en' } })]${toolsSource} }, ${optionsSource}));\n`;
   };
+  /** @param {WorkerApp} app @param {string | undefined} origin @param {WorkerService[]} bindings @param {boolean} isHost */
   const application = (app, origin, bindings, isHost) => ({
     'package.json': json({
       ...app.manifest,
@@ -456,7 +500,7 @@ export function createOctaneWorkerFederationFixtures({
       tsrx: { compiler: 'octane/compiler/volar', platform: 'web' },
       include: [
         'src',
-        ...(sharedCounterPackage
+        ...(sharedCounterPackage !== undefined
           ? []
           : [`${path.posix.relative(app.directory, 'shared')}/Counter.tsx`]),
         '*.config.ts',
@@ -473,17 +517,19 @@ export function createOctaneWorkerFederationFixtures({
     }),
     'src/modern-app-env.d.ts': `export interface OctaneWorkerProofObservations { cleanups: Record<string, number>; mounts: Record<string, number> }\ndeclare global { var __octaneWorkerProof: OctaneWorkerProofObservations | undefined; }\n`,
   });
+  /** @param {WorkerRemote} app @param {string | undefined} origin @param {number} index */
   const remote = (app, origin, index) => ({
     ...application(app, origin, remoteServices[app.id] ?? [], false),
-    'module-federation.config.ts': `export default ${JSON.stringify({ name: app.moduleFederationName, exposes: app.exposes, ...(index === 0 ? { remotes: { [remotes[1].id]: `${remotes[1].moduleFederationName}@${remoteOrigins[1]}/mf-manifest.json` } } : {}) })};\n`,
+    'module-federation.config.ts': `export default ${JSON.stringify({ name: app.moduleFederationName, exposes: app.exposes, ...(index === 0 ? { remotes: { [second.id]: `${second.moduleFederationName}@${remoteOrigins[1]}/mf-manifest.json` } } : {}) })};\n`,
     [app.exposes['./Widget'].replace(/^\.\//, '')]: widget(
       counterImport(app),
-      index === 0 ? remotes[1] : undefined,
+      index === 0 ? second : undefined,
     ),
     'src/components/Widget.css':
       '[data-worker-remote] { border: 3px solid rgb(13, 117, 83); padding: 7px; }\n',
     'src/routes/page.tsx': `export default function Home() { return <p>Independent ${app.id} Worker</p>; }\n`,
   });
+  /** @param {WorkerRemote} remote @param {string} id @param {string} contextSelector */
   const expected = (remote, id, contextSelector) => ({
     remote: remote.id,
     expose: './Widget',
@@ -491,12 +537,12 @@ export function createOctaneWorkerFederationFixtures({
     contextSelector,
   });
   const siblings = [
-    expected(remotes[0], 'a', '[data-worker-host]'),
-    expected(remotes[1], 'b', '[data-worker-host]'),
+    expected(first, 'a', '[data-worker-host]'),
+    expected(second, 'b', '[data-worker-host]'),
   ];
   const nested = [
-    expected(remotes[0], 'a-hop', '[data-host-nested]'),
-    expected(remotes[1], 'b-hop', '[data-host-nested]'),
+    expected(first, 'a-hop', '[data-host-nested]'),
+    expected(second, 'b-hop', '[data-host-nested]'),
   ];
   const nestedRoutes = ['/en/nested', '/cs/nested'];
   return {
@@ -525,8 +571,8 @@ export function createOctaneWorkerFederationFixtures({
     ],
     hops: [
       {
-        from: remotes[0].id,
-        to: remotes[1].id,
+        from: first.id,
+        to: second.id,
         expose: './Widget',
         selector: '[data-worker-remote="b-hop"]',
         routes: nestedRoutes,
@@ -537,7 +583,19 @@ export function createOctaneWorkerFederationFixtures({
         app: host,
         files: {
           ...application(host, undefined, services, true),
-          'module-federation.config.ts': `export default ${JSON.stringify({ name: host.moduleFederationName, remotes: Object.fromEntries(remoteOrigins.map((origin, index) => [remotes[index].id, `${remotes[index].moduleFederationName}@${origin}/mf-manifest.json`])) })};\n`,
+          'module-federation.config.ts': `export default ${JSON.stringify({
+            name: host.moduleFederationName,
+            remotes: Object.fromEntries(
+              remoteOrigins.map((origin, index) => {
+                const app = remotes[index];
+                assert(app);
+                return [
+                  app.id,
+                  `${app.moduleFederationName}@${origin}/mf-manifest.json`,
+                ];
+              }),
+            ),
+          })};\n`,
           'src/routes/page.tsx': `export default function Home() { return <p data-host-home>Native Worker host</p>; }\n`,
           'src/components/shell.tsx': `import { useState } from 'octane';
 import { federatedComponent } from '@modern-js/renderer-octane/federation';
@@ -545,8 +603,8 @@ import { Link, useApplicationIdentity, useMatch, useRouterState } from '@modern-
 import { useI18n } from '@modern-js/renderer-octane/i18n';
 import Counter from '${counterImport(host)}';
 type RemoteProps = { id: string; initial: number; hostAppId: string; label: string };
-const A = federatedComponent<RemoteProps>(${JSON.stringify(`${remotes[0].id}/Widget`)}, { timeout: 1000, fallback: () => <p data-fallback="a">Remote A unavailable</p> });
-const B = federatedComponent<RemoteProps>(${JSON.stringify(`${remotes[1].id}/Widget`)}, { timeout: 1000, fallback: () => <p data-fallback="b">Remote B unavailable</p> });
+const A = federatedComponent<RemoteProps>(${JSON.stringify(`${first.id}/Widget`)}, { timeout: 1000, fallback: () => <p data-fallback="a">Remote A unavailable</p> });
+const B = federatedComponent<RemoteProps>(${JSON.stringify(`${second.id}/Widget`)}, { timeout: 1000, fallback: () => <p data-fallback="b">Remote B unavailable</p> });
 export default function Home() {
   const identity = useApplicationIdentity();
   const match = useMatch({ strict: false, select: value => ({ id: value.id, params: value.params, routeId: value.routeId, search: value.search }) });
@@ -575,7 +633,7 @@ export default function Home() {
           'src/routes/nested/page.tsx': `import { federatedComponent } from '@modern-js/renderer-octane/federation';
 import { Link, useApplicationIdentity, useMatch, useRouterState } from '@modern-js/renderer-octane/router';
 import { useI18n } from '@modern-js/renderer-octane/i18n';
-const Nested = federatedComponent<{ id: string; initial: number; hostAppId: string; label: string; nested: boolean }>(${JSON.stringify(`${remotes[0].id}/Widget`)}, { timeout: 1000, fallback: () => <p data-fallback="a-hop">Remote A unavailable</p> });
+const Nested = federatedComponent<{ id: string; initial: number; hostAppId: string; label: string; nested: boolean }>(${JSON.stringify(`${first.id}/Widget`)}, { timeout: 1000, fallback: () => <p data-fallback="a-hop">Remote A unavailable</p> });
 export default function NestedPage() {
   const identity = useApplicationIdentity();
   const match = useMatch({ strict: false, select: value => ({ id: value.id, params: value.params, routeId: value.routeId, search: value.search }) });
