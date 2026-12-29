@@ -107,12 +107,16 @@ export function resolvePackConcurrency(
   return Number(value);
 }
 
-/** @typedef {{name: string, path: string}} PackProject */
+/**
+ * @typedef {{name: string, path: string}} PackProject
+ * @typedef {{tarball: string, integrity: string}} PackedProject
+ */
 
 /** Finish hooks that may rebuild shared dist before parallel read-only packs.
  * @param {readonly PackProject[]} projects
  * @param {string} outputDir
- * @param {{run: (args: string[], options: {cwd: string, stdio: 'pipe', signal: AbortSignal}) => Promise<unknown>, concurrency?: number}} options
+ * @param {{run: (args: ['pack', '--out', string], options: {cwd: string, stdio: 'pipe', signal: AbortSignal}) => Promise<unknown>, concurrency?: number}} options
+ * @returns {Promise<Record<string, PackedProject>>}
  */
 export async function packProjects(
   projects,
@@ -135,8 +139,8 @@ export async function packProjects(
       : plainProjects
     ).push(project);
   }
-  /** @type {Record<string, {tarball: string, integrity: string}>} */
-  const packages = {};
+  /** @type {Map<string, PackedProject>} */
+  const packages = new Map();
   /** @param {PackProject} project */
   const pack = async project => {
     controller.signal.throwIfAborted();
@@ -149,12 +153,12 @@ export async function packProjects(
       stdio: 'pipe',
       signal: controller.signal,
     });
-    packages[project.name] = {
+    packages.set(project.name, {
       tarball,
       integrity: createHash('sha256')
         .update(fs.readFileSync(tarball))
         .digest('hex'),
-    };
+    });
   };
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);
@@ -164,7 +168,12 @@ export async function packProjects(
     // safely remove temporary tarballs even when one pack fails.
     await mapWithConcurrency(plainProjects, limit, pack);
     return Object.fromEntries(
-      projects.map(project => [project.name, packages[project.name]]),
+      projects.map(({ name }) => {
+        const entry = packages.get(name);
+        if (entry === undefined)
+          throw new Error(`Missing packed project: ${name}`);
+        return [name, entry];
+      }),
     );
   } finally {
     process.off('SIGINT', interrupt);

@@ -91,9 +91,8 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
     timeout?: number,
   ) => {
     const reason = options.skip?.[name];
-    if (reason !== undefined && reason !== '')
-      test.skip(`${name} (${reason})`, body);
-    else test(name, body, timeout);
+    const skip = Boolean(reason);
+    test.skipIf(skip)(skip ? `${name} (${reason})` : name, body, timeout);
   };
 
   let origin: string;
@@ -443,9 +442,10 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
       testId,
     );
 
-  function stylesheetHref(tag: string) {
+  function requireStylesheetHref(tag: string, index: number) {
     const href = /\bhref="([^"]+)"/.exec(tag)?.[1];
-    if (href === undefined) throw new TypeError(`Missing href: ${tag}`);
+    if (href === undefined)
+      throw new TypeError(`Missing stylesheet href at offset ${index}: ${tag}`);
     return href;
   }
 
@@ -456,9 +456,9 @@ export function defineRendererSpecs(options: RendererSpecOptions) {
         .filter(([tag]) => /\brel="stylesheet"/.test(tag))
         .map(async ({ 0: tag, index }) => ({
           index,
-          css: await fetch(new URL(stylesheetHref(tag), origin)).then(
-            response => response.text(),
-          ),
+          css: await fetch(
+            new URL(requireStylesheetHref(tag, index), origin),
+          ).then(response => response.text()),
         })),
     );
 
