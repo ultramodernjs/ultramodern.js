@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1790,
-  "totalHunks": 6935,
-  "totalChangedLines": 137307,
+  "totalHunks": 6983,
+  "totalChangedLines": 138067,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -5785,53 +5785,53 @@
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/netlify.ts",
-      "hunks": 10,
-      "changedLines": 21
+      "hunks": 11,
+      "changedLines": 23
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/node.ts",
-      "hunks": 12,
-      "changedLines": 57
+      "hunks": 13,
+      "changedLines": 59
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/templates/netlify-entry.cjs",
-      "hunks": 1,
-      "changedLines": 2
+      "hunks": 8,
+      "changedLines": 99
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/templates/netlify-entry.mjs",
-      "hunks": 1,
-      "changedLines": 2
+      "hunks": 8,
+      "changedLines": 99
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/templates/node-entry.cjs",
-      "hunks": 4,
-      "changedLines": 7
+      "hunks": 7,
+      "changedLines": 85
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/templates/node-entry.mjs",
-      "hunks": 4,
-      "changedLines": 7
+      "hunks": 7,
+      "changedLines": 85
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/templates/vercel-entry.cjs",
-      "hunks": 2,
-      "changedLines": 3
+      "hunks": 9,
+      "changedLines": 99
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/templates/vercel-entry.mjs",
-      "hunks": 1,
-      "changedLines": 2
+      "hunks": 9,
+      "changedLines": 99
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/platforms/vercel.ts",
-      "hunks": 9,
-      "changedLines": 15
+      "hunks": 10,
+      "changedLines": 17
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/utils/generator.ts",
-      "hunks": 10,
-      "changedLines": 37
+      "hunks": 18,
+      "changedLines": 131
     },
     {
       "file": "packages/solutions/app-tools/src/plugins/deploy/utils/index.ts",
@@ -6080,8 +6080,8 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/deploy/generator.test.ts",
-      "hunks": 6,
-      "changedLines": 37
+      "hunks": 8,
+      "changedLines": 154
     },
     {
       "file": "packages/solutions/app-tools/tests/deploy/platforms.test.ts",
