@@ -75,6 +75,7 @@ async function fetchHtml(port: number, pathname: string) {
 }
 
 describe('mf-i18n-tests', () => {
+  let runningApps = 0;
   let releaseLock: (() => Promise<void>) | undefined;
   let componentProviderApp: Awaited<ReturnType<typeof launchApp>> | undefined;
   let appProviderApp: Awaited<ReturnType<typeof launchApp>> | undefined;
@@ -97,6 +98,7 @@ describe('mf-i18n-tests', () => {
         onStderr: (message: string) => componentProviderOutput.push(message),
       },
     );
+    runningApps++;
     await waitForAppReady(COMPONENT_PROVIDER_PORT, '/mf-manifest.json');
 
     appProviderApp = await launchApp(
@@ -108,9 +110,10 @@ describe('mf-i18n-tests', () => {
       },
       APP_MF_SSR_ENV,
     );
+    runningApps++;
     await waitForAppReady(APP_PROVIDER_PORT, '/mf-manifest.json');
 
-    componentProviderBrowser = await puppeteer.launch(launchOptions as any);
+    componentProviderBrowser = await puppeteer.launch(launchOptions);
     componentProviderPage = await componentProviderBrowser.newPage();
     await collectBrowserErrors(
       componentProviderPage,
@@ -120,7 +123,7 @@ describe('mf-i18n-tests', () => {
       'Accept-Language': 'en-US,en;q=0.9',
     });
 
-    appProviderBrowser = await puppeteer.launch(launchOptions as any);
+    appProviderBrowser = await puppeteer.launch(launchOptions);
     appProviderPage = await appProviderBrowser.newPage();
     await collectBrowserErrors(appProviderPage, appProviderBrowserErrors);
     await appProviderPage.setExtraHTTPHeaders({
@@ -128,22 +131,22 @@ describe('mf-i18n-tests', () => {
     });
   });
 
-  afterAll(async () => {
-    if (componentProviderBrowser !== undefined) {
-      await componentProviderBrowser.close();
-    }
-    if (appProviderBrowser !== undefined) {
-      await appProviderBrowser.close();
-    }
-    if (componentProviderApp !== undefined) {
-      await killApp(componentProviderApp);
-    }
-    if (appProviderApp !== undefined) {
-      await killApp(appProviderApp);
-    }
-    if (releaseLock !== undefined) {
-      await releaseLock();
-    }
+  afterAll(() => {
+    const resources = new AsyncDisposableStack();
+    resources.defer(() => (runningApps === 0 ? releaseLock?.() : undefined));
+    resources.defer(() =>
+      killApp(appProviderApp).then(() => {
+        if (appProviderApp !== undefined) runningApps--;
+      }),
+    );
+    resources.defer(() =>
+      killApp(componentProviderApp).then(() => {
+        if (componentProviderApp !== undefined) runningApps--;
+      }),
+    );
+    resources.defer(() => appProviderBrowser?.close());
+    resources.defer(() => componentProviderBrowser?.close());
+    return resources.disposeAsync();
   });
 
   describe('mf-component-provider standalone', () => {
@@ -318,14 +321,13 @@ describe('mf-i18n-tests', () => {
   });
 
   describe('mf-consumer with mf-component', () => {
-    let consumerApp: Awaited<ReturnType<typeof launchApp>> | undefined;
+    const resources = new AsyncDisposableStack();
     let page: Page;
-    let browser: Browser;
     const browserErrors: string[] = [];
     const consumerOutput: string[] = [];
 
     beforeAll(async () => {
-      consumerApp = await launchApp(
+      const consumerApp = await launchApp(
         consumerDir,
         CONSUMER_PORT,
         {
@@ -334,9 +336,16 @@ describe('mf-i18n-tests', () => {
         },
         APP_MF_SSR_ENV,
       );
+      runningApps++;
+      resources.defer(() =>
+        killApp(consumerApp).then(() => {
+          runningApps--;
+        }),
+      );
       await waitForAppReady(CONSUMER_PORT);
 
-      browser = await puppeteer.launch(launchOptions as any);
+      const browser = await puppeteer.launch(launchOptions);
+      resources.defer(() => browser.close());
       page = await browser.newPage();
       await collectBrowserErrors(page, browserErrors);
       await page.setExtraHTTPHeaders({
@@ -356,14 +365,7 @@ describe('mf-i18n-tests', () => {
       expectNoRendererWarnings(appProviderOutput);
     });
 
-    afterAll(async () => {
-      if (browser !== undefined) {
-        await browser.close();
-      }
-      if (consumerApp !== undefined) {
-        await killApp(consumerApp);
-      }
-    });
+    afterAll(() => resources.disposeAsync());
 
     conditionalTest('should load remote component correctly', async () => {
       await page.goto(`http://localhost:${CONSUMER_PORT}/en`, {
@@ -442,14 +444,13 @@ describe('mf-i18n-tests', () => {
   });
 
   describe('mf-consumer with mf-app', () => {
-    let consumerApp: Awaited<ReturnType<typeof launchApp>> | undefined;
+    const resources = new AsyncDisposableStack();
     let page: Page;
-    let browser: Browser;
     const browserErrors: string[] = [];
     const consumerOutput: string[] = [];
 
     beforeAll(async () => {
-      consumerApp = await launchApp(
+      const consumerApp = await launchApp(
         consumerDir,
         CONSUMER_PORT,
         {
@@ -458,9 +459,16 @@ describe('mf-i18n-tests', () => {
         },
         APP_MF_SSR_ENV,
       );
+      runningApps++;
+      resources.defer(() =>
+        killApp(consumerApp).then(() => {
+          runningApps--;
+        }),
+      );
       await waitForAppReady(CONSUMER_PORT);
 
-      browser = await puppeteer.launch(launchOptions as any);
+      const browser = await puppeteer.launch(launchOptions);
+      resources.defer(() => browser.close());
       page = await browser.newPage();
       await collectBrowserErrors(page, browserErrors);
       await page.setExtraHTTPHeaders({
@@ -480,14 +488,7 @@ describe('mf-i18n-tests', () => {
       expectNoRendererWarnings(appProviderOutput);
     });
 
-    afterAll(async () => {
-      if (browser !== undefined) {
-        await browser.close();
-      }
-      if (consumerApp !== undefined) {
-        await killApp(consumerApp);
-      }
-    });
+    afterAll(() => resources.disposeAsync());
 
     conditionalTest('should load remote app correctly', async () => {
       await page.goto(`http://localhost:${CONSUMER_PORT}/en/remote`, {
@@ -533,23 +534,25 @@ describe('mf-i18n-tests', () => {
   });
 
   describe('mf-consumer with unavailable app-level remote', () => {
-    let consumerApp: Awaited<ReturnType<typeof launchApp>> | undefined;
+    const resources = new AsyncDisposableStack();
 
     beforeAll(async () => {
-      consumerApp = await launchApp(
+      const consumerApp = await launchApp(
         consumerDir,
         CONSUMER_PORT,
         {},
         APP_MF_SSR_ENV,
       );
+      runningApps++;
+      resources.defer(() =>
+        killApp(consumerApp).then(() => {
+          runningApps--;
+        }),
+      );
       await waitForAppReady(CONSUMER_PORT);
     });
 
-    afterAll(async () => {
-      if (consumerApp !== undefined) {
-        await killApp(consumerApp);
-      }
-    });
+    afterAll(() => resources.disposeAsync());
 
     conditionalTest(
       'should fallback to client boundary when app-level remote is unavailable',

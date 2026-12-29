@@ -1,10 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer';
-import {
-  acquireFixtureLocks,
-  type ReleaseFixtureLock,
-} from '../../../utils/fixtureLock';
+import { acquireFixtureLocks } from '../../../utils/fixtureLock';
 import {
   getPort,
   killApp,
@@ -19,27 +16,31 @@ const producer = path.join(root, 'bff-api-app');
 const clients = ['bff-client-app', 'bff-indep-client-app'];
 
 describe.sequential('native Effect clients across packages', () => {
-  let releaseLocks: ReleaseFixtureLock;
+  const resources = new AsyncDisposableStack();
   let browser: Browser;
-  let producerApp: Awaited<ReturnType<typeof modernServe>>;
   let producerOrigin: string;
+  let runningClients = 0;
   beforeAll(async () => {
-    releaseLocks = await acquireFixtureLocks([
+    const releaseLocks = await acquireFixtureLocks([
       producer,
       ...clients.map(name => path.join(root, name)),
     ]);
+    let producerApp: Awaited<ReturnType<typeof modernServe>> | undefined;
+    resources.defer(() =>
+      killApp(producerApp).then(() =>
+        runningClients === 0 ? releaseLocks() : undefined,
+      ),
+    );
     const build = await modernBuild(producer);
     expect(build.code, `${build.stdout}\n${build.stderr}`).toBe(0);
     const port = await getPort();
     producerOrigin = `http://127.0.0.1:${port}`;
     producerApp = await modernServe(producer, port, {});
-    browser = await puppeteer.launch(launchOptions);
+    const producerBrowser = await puppeteer.launch(launchOptions);
+    resources.defer(() => producerBrowser.close());
+    browser = producerBrowser;
   });
-  afterAll(async () => {
-    await browser?.close();
-    await killApp(producerApp);
-    await releaseLocks?.();
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('ships the shared contract without generated client or runtime code', () => {
     expect(fs.existsSync(path.join(producer, 'dist-1/client'))).toBe(false);
@@ -59,38 +60,41 @@ describe.sequential('native Effect clients across packages', () => {
       const build = await modernBuild(appDir, [], { env });
       expect(build.code, `${build.stdout}\n${build.stderr}`).toBe(0);
       const port = await getPort();
+      await using client = new AsyncDisposableStack();
       const app = await modernServe(appDir, port, { env });
+      runningClients++;
+      client.defer(() =>
+        killApp(app).then(() => {
+          runningClients--;
+        }),
+      );
       const page = await browser.newPage();
+      client.defer(() => page.close());
       const errors: string[] = [];
       page.on('pageerror', error => errors.push(String(error)));
-      try {
-        await page.goto(`http://localhost:${port}/effect`, {
-          waitUntil: 'networkidle0',
+      await page.goto(`http://localhost:${port}/effect`, {
+        waitUntil: 'networkidle0',
+      });
+      await page.waitForFunction(() =>
+        document
+          .querySelector('.effect-context')
+          ?.textContent?.startsWith('effect:cs-CZ:00-'),
+      );
+      expect(await page.$eval('.effect', el => el.textContent)).toBe(
+        'effect:Hello get bff-api-app effect',
+      );
+      expect(await page.$eval('.effect-context', el => el.textContent)).toMatch(
+        /^effect:cs-CZ:00-[0-9a-f]{32}-[0-9a-f]{16}-01$/,
+      );
+      expect(errors).toEqual([]);
+      if (name === 'bff-client-app') {
+        const denied = await fetch(
+          `http://localhost:${port}/api-app/effect/hello`,
+        );
+        expect(denied.status).toBe(403);
+        expect(await denied.json()).toMatchObject({
+          code: 'BFF_CROSS_PROJECT_POLICY_DENIED',
         });
-        await page.waitForFunction(() =>
-          document
-            .querySelector('.effect-context')
-            ?.textContent?.startsWith('effect:cs-CZ:00-'),
-        );
-        expect(await page.$eval('.effect', el => el.textContent)).toBe(
-          'effect:Hello get bff-api-app effect',
-        );
-        expect(
-          await page.$eval('.effect-context', el => el.textContent),
-        ).toMatch(/^effect:cs-CZ:00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
-        expect(errors).toEqual([]);
-        if (name === 'bff-client-app') {
-          const denied = await fetch(
-            `http://localhost:${port}/api-app/effect/hello`,
-          );
-          expect(denied.status).toBe(403);
-          expect(await denied.json()).toMatchObject({
-            code: 'BFF_CROSS_PROJECT_POLICY_DENIED',
-          });
-        }
-      } finally {
-        await page.close();
-        await killApp(app);
       }
     });
   }

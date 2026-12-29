@@ -1,5 +1,5 @@
 import path from 'path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
@@ -13,23 +13,24 @@ rstest.setConfig({ testTimeout: 1000 * 60 * 3, hookTimeout: 1000 * 60 * 3 });
 const projectDir = path.resolve(__dirname, '..');
 
 describe('router-ssr-i18n', () => {
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  const resources = new AsyncDisposableStack();
   let page: Page;
-  let browser: Browser;
   let appPort: number;
-  let releaseLock: (() => Promise<void>) | undefined;
   beforeAll(async () => {
     // The ssg suite (ssg.test.ts) builds the SAME fixture directory and
     // rewrites node_modules/.modern-js/*/routes.js, which makes the dev
     // server trigger HMR full reloads mid-test. Serialize the two suites.
-    releaseLock = await acquireTestLock('i18n-routes-ssr-fixture', {
+    const releaseLock = await acquireTestLock('i18n-routes-ssr-fixture', {
       timeoutMs: 240_000,
     });
+    let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+    resources.defer(() => killApp(app).then(releaseLock));
     const appDir = projectDir;
     appPort = await getPort();
     app = await launchApp(appDir, appPort);
 
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
     // Set default Accept-Language to English to avoid unexpected redirects
     await page.setExtraHTTPHeaders({
@@ -58,17 +59,7 @@ describe('router-ssr-i18n', () => {
       'Accept-Language': 'en-US,en;q=0.9',
     });
   });
-  afterAll(async () => {
-    if (browser !== undefined) {
-      await browser.close();
-    }
-    if (app !== undefined) {
-      await killApp(app);
-    }
-    if (releaseLock !== undefined) {
-      await releaseLock();
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('redirect-to-en', async () => {
     // Set cookie to en to ensure consistent language detection

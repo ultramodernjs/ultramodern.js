@@ -8,6 +8,7 @@ import {
   launchApp,
   launchOptions,
   modernBuild,
+  type RunningChild,
 } from '../../../utils/modernTestUtils';
 
 const appDir = path.resolve(__dirname, '../');
@@ -185,7 +186,7 @@ describe('test dev and build', () => {
   });
 
   describe('test dev', () => {
-    let app: any;
+    let app: RunningChild | undefined;
     let appPort: number;
     let errors: unknown[];
     let browser: Browser;
@@ -194,16 +195,18 @@ describe('test dev and build', () => {
       appPort = await getPort();
       app = await launchApp(appDir, appPort, {}, {});
       errors = [];
-      browser = await puppeteer.launch(launchOptions as any);
+      browser = await puppeteer.launch(launchOptions);
       page = await browser.newPage();
       page.on('pageerror', error => {
         errors.push((error as Error).message);
       });
     });
-    afterAll(async () => {
-      await killApp(app);
-      await page.close();
-      await browser.close();
+    afterAll(() => {
+      const resources = new AsyncDisposableStack();
+      resources.defer(() => browser?.close());
+      resources.defer(() => page?.close());
+      resources.defer(() => killApp(app));
+      return resources.disposeAsync();
     });
 
     test(`should render page test correctly`, async () => {

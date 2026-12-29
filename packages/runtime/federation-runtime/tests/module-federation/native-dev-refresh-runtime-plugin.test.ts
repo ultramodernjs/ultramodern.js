@@ -24,6 +24,7 @@ function harness(shared?: readonly string[]) {
   let delay: Promise<void> | undefined;
   let onAdmitted: (() => void) | undefined;
   let probeDelay: Promise<void> | undefined;
+  let onProbe: (() => void) | undefined;
   let admitted = 0;
   let factories = 0;
   let cached: { revision: string | null; singleton: object } | undefined;
@@ -64,6 +65,7 @@ function harness(shared?: readonly string[]) {
         fetch: {
           async emit(_url: string, init: RequestInit) {
             requests.push(init);
+            onProbe?.();
             await probeDelay;
             return new Response(null, {
               status,
@@ -95,8 +97,9 @@ function harness(shared?: readonly string[]) {
       delay = value;
       onAdmitted = admitted;
     },
-    probeDelay(value?: Promise<void>) {
+    probeDelay(value?: Promise<void>, received?: () => void) {
       probeDelay = value;
+      onProbe = received;
     },
   };
 }
@@ -260,12 +263,13 @@ describe('native Node federation development refresh', () => {
     await fixture.host.loadRemote('store/Widget');
     fixture.change(v2);
     const gate = Promise.withResolvers<void>();
-    fixture.probeDelay(gate.promise);
+    const received = Promise.withResolvers<void>();
+    fixture.probeDelay(gate.promise, received.resolve);
     const before = fixture.requests.length;
     const loads = ['Widget', 'Other', 'Widget'].map(name =>
       fixture.host.loadRemote<{ revision: string }>(`store/${name}`),
     );
-    await Promise.resolve();
+    await received.promise;
     expect(fixture.requests.length).toBe(before + 1);
     gate.resolve();
     expect((await Promise.all(loads)).map(value => value?.revision)).toEqual([
@@ -281,9 +285,10 @@ describe('native Node federation development refresh', () => {
     const fixture = harness();
     await fixture.host.loadRemote('store/Widget');
     const oldGate = Promise.withResolvers<void>();
-    fixture.delay(oldGate.promise);
+    const admitted = Promise.withResolvers<void>();
+    fixture.delay(oldGate.promise, admitted.resolve);
     const old = fixture.host.loadRemote<{ revision: string }>('store/Widget');
-    await new Promise<void>(resolve => setImmediate(resolve));
+    await admitted.promise;
     fixture.change(v2);
     fixture.delay();
     const fresh = fixture.host.loadRemote<{ revision: string }>('store/Other');
@@ -303,7 +308,8 @@ describe('native Node federation development refresh', () => {
     const fixture = harness();
     await fixture.host.loadRemote('store/Widget');
     const gate = Promise.withResolvers<void>();
-    fixture.delay(gate.promise);
+    const admitted = Promise.withResolvers<void>();
+    fixture.delay(gate.promise, admitted.resolve);
     const method = Reflect.get(
       fixture.host,
       Symbol.for('ultramodern.federation.load-with-capture'),
@@ -312,7 +318,7 @@ describe('native Node federation development refresh', () => {
       expect(fixture.registrations).toEqual([]);
       return `${module.revision}.css`;
     });
-    await new Promise<void>(resolve => setImmediate(resolve));
+    await admitted.promise;
     fixture.change(v2);
     fixture.delay();
     const refreshed = fixture.host.loadRemote('store/Widget');

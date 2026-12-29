@@ -1,7 +1,7 @@
 import dns from 'node:dns';
 import { fs } from '@modern-js/utils';
 import path, { join } from 'path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
@@ -14,29 +14,23 @@ const fixtureDir = path.resolve(__dirname, '../fixtures');
 dns.setDefaultResultOrder('ipv4first');
 
 describe('init with SSR', () => {
-  let app: any;
+  const resources = new AsyncDisposableStack();
   let appPort: number;
   let page: Page;
-  let browser: Browser;
   let appDir: string;
 
   beforeAll(async () => {
     appDir = join(fixtureDir, 'base-async-entry');
     appPort = await getPort();
-    app = await launchApp(appDir, appPort);
+    const app = await launchApp(appDir, appPort);
+    resources.defer(() => killApp(app));
 
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
   });
 
-  afterAll(async () => {
-    if (Boolean(browser)) {
-      await browser.close();
-    }
-    if (Boolean(app)) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('should get assets correctly', async () => {
     page.setJavaScriptEnabled(false);
