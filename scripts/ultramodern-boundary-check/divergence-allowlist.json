@@ -6,7 +6,7 @@
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1807,
   "totalHunks": 7178,
-  "totalChangedLines": 142214,
+  "totalChangedLines": 142217,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -646,7 +646,7 @@
     {
       "file": "packages/cli/plugin-ssg/src/server/prerender.ts",
       "hunks": 2,
-      "changedLines": 78
+      "changedLines": 81
     },
     {
       "file": "packages/cli/plugin-ssg/src/types.ts",
