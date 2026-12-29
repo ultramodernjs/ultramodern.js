@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { readBrowserExecution } from '@modern-js/app-tools-extensions/release-envelope/browser-output';
 import { createConfigOptions } from '@modern-js/plugin/cli';
 import { createRsbuild } from '@rsbuild/core';
 import { afterEach, expect, it, rstest } from '@rstest/core';
@@ -151,10 +152,33 @@ it.each(['standalone', 'producer', 'consumer'])(
           modules: true,
           nestedModules: true,
           assets: true,
+          entrypoints: true,
           runtimeModules: true,
         });
         const modules = JSON.stringify(stats.modules);
         const files = stats.assets!.map(asset => asset.name);
+        const root = path.join(cwd, 'dist');
+        const assets = stats.entrypoints!.index!.assets!.map(
+          asset => asset.name,
+        );
+        fs.writeFileSync(
+          path.join(root, 'routes-manifest.json'),
+          JSON.stringify({ routeAssets: { index: { assets } } }),
+        );
+        const evidence = await readBrowserExecution({
+          root,
+          files: [...files, 'routes-manifest.json'],
+          layout: 'dist',
+          documents: [],
+          staticOnly: false,
+        });
+        expect(evidence.producer).toBe(producer);
+        expect(evidence.clientExecutionPaths).toEqual(
+          expect.arrayContaining(assets.filter(asset => asset.endsWith('.js'))),
+        );
+        expect(evidence.clientExecutionPaths.includes('remoteEntry.js')).toBe(
+          producer,
+        );
         expect(files.includes('mf-manifest.json')).toBe(federated);
         expect(files.includes('remoteEntry.js')).toBe(producer);
         expect(modules).toContain('index.js');

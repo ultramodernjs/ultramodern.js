@@ -3,12 +3,11 @@ import { fs as fse } from '@modern-js/utils';
 import { createCloudflareOutputPlan } from '../cloudflare-output-plan';
 import { assertCloudflareOutput } from '../cloudflare-output-verifier/index';
 import { getDeployStagingDirectory } from '../deploy-output/target';
+import { assertDeploymentSource } from '../release-envelope/deployment-source';
 import {
   emitCloudflareStagedReleaseEnvelope,
-  emitFrameworkMicroVerticalReleaseEnvelope,
   MICROVERTICAL_RELEASE_ENVELOPE_PATH,
   stageCloudflareReleaseEnvelope,
-  verifyBuildOutputReleaseEnvelope,
   verifyCloudflareReleaseEnvelopeStaging,
 } from '../release-envelope/framework-output';
 import {
@@ -19,6 +18,7 @@ import {
 import { WORKER_BUNDLE_DIRECTORY } from './constants';
 import { resolveWorkerDeliveryUnitStamp } from './delivery-unit';
 import {
+  type CloudflarePublication,
   stageCloudflarePublication,
   verifyCloudflarePublication,
 } from './publication';
@@ -35,7 +35,7 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
   appContext,
   modernConfig,
 }) => {
-  const { apiOnly, appDirectory, distDirectory } = appContext;
+  const { appDirectory, distDirectory } = appContext;
 
   const outputDirectory = getDeployStagingDirectory(appContext, 'cloudflare');
   const outputPlan = createCloudflareOutputPlan(outputDirectory);
@@ -47,31 +47,29 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
     '@modern-js/ultramodern-release-envelope',
   );
   let hasReleaseEnvelope = false;
-  let declaredPublicAssets: string[] = [];
+  let publication: CloudflarePublication;
 
   return {
     async writeOutput() {
       if (releaseEnvelopeEnabled) {
-        await emitFrameworkMicroVerticalReleaseEnvelope({
-          apiOnly,
-          appDirectory,
+        const source = await stageCloudflareReleaseEnvelope({
           distDirectory,
-          ...(modernConfig.deploy?.releaseEnvelopeRole === undefined
-            ? {}
-            : { role: modernConfig.deploy.releaseEnvelopeRole }),
-          target: 'cloudflare',
+          outputDirectory,
+          mode: 'worker',
         });
+        await assertDeploymentSource(
+          source,
+          appContext,
+          modernConfig.deploy?.releaseEnvelopeRole,
+        );
+        hasReleaseEnvelope = source !== undefined;
       }
-      if (releaseEnvelopeEnabled) {
-        await verifyBuildOutputReleaseEnvelope(distDirectory, 'cloudflare');
-      }
-      const publication = await stageCloudflarePublication({
+      publication = await stageCloudflarePublication({
         appContext,
         modernConfig,
         outputDirectory,
         mode: 'worker',
       });
-      declaredPublicAssets = publication.declaredPublicAssets;
       await fse.ensureDir(path.dirname(workerEntryPath));
       await fse.ensureDir(path.dirname(workerManifestPath));
 
@@ -134,14 +132,6 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
         outputPlan.paths.outputPackage,
         outputPlan.packages.output,
       );
-      hasReleaseEnvelope =
-        releaseEnvelopeEnabled &&
-        Boolean(
-          await stageCloudflareReleaseEnvelope({
-            distDirectory,
-            outputDirectory,
-          }),
-        );
     },
     async genEntry() {
       const runtime = await bundleWorkerRuntime();
@@ -163,11 +153,16 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
       });
       if (hasReleaseEnvelope) {
         await emitCloudflareStagedReleaseEnvelope({
-          declaredPublicAssets,
+          publication,
+          mode: publication.mode,
+          declaredPublicAssets: publication.declaredPublicAssets,
           distDirectory,
           outputDirectory,
         });
-        await verifyCloudflareReleaseEnvelopeStaging(outputDirectory);
+        await verifyCloudflareReleaseEnvelopeStaging(
+          outputDirectory,
+          publication.mode,
+        );
       } else if (
         await fse.pathExists(
           path.join(outputDirectory, MICROVERTICAL_RELEASE_ENVELOPE_PATH),
