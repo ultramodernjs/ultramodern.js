@@ -450,15 +450,14 @@ for (const [name, receipts] of placeholders) {
   });
 }
 
-test('new bundles reject stale repository metadata even with authentic packed digests after transfer', async t => {
-  await assert.rejects(
+test('new bundles reject stale repository metadata even with authentic packed digests after transfer', t =>
+  assert.rejects(
     fixture(t, 'parser', {
       sourceRepository: 'ultramodernjs/ultramodern.js',
       packageRepository: 'BleedingDev/ultramodern.js',
     }),
     /package repository does not match its producer source repository/,
-  );
-});
+  ));
 
 test('an MF cohort bundle cannot be relabeled as the standalone SDK', async t => {
   const f = await fixture(t, 'mf-cohort');

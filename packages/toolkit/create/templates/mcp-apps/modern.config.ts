@@ -3,7 +3,7 @@ import { mcpAppsPlugin } from '@modern-js/mcp-apps/cli';
 import { bffPlugin } from '@modern-js/plugin-bff';
 
 export default {
-  server: { port: Number(process.env.PORT ?? 8080) },
+  server: { port: Number(process.env['PORT'] ?? 8080) },
   plugins: [
     appTools(),
     bffPlugin(),

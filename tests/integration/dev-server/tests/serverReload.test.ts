@@ -1,4 +1,5 @@
-import type { ChildProcess } from 'node:child_process';
+import { throws } from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import fs from 'fs-extra';
 import path from 'path';
 import {
@@ -6,6 +7,7 @@ import {
   getPort,
   killApp,
   launchApp,
+  type RunningChild,
 } from '../../../utils/modernTestUtils';
 
 const sourceAppDir = path.resolve(__dirname, '../');
@@ -13,7 +15,7 @@ const sourceAppDir = path.resolve(__dirname, '../');
 // This fixture does not install ts-node, so the server files go through the
 // built-in TypeScript runtime.
 describe('server runtime reload without ts-node', () => {
-  let app: ChildProcess | undefined;
+  let app: RunningChild | undefined;
   let output = '';
   let appPort: number;
   let appDir: string;
@@ -37,30 +39,6 @@ describe('server runtime reload without ts-node', () => {
       parentDir: worktreesDir,
       prefix: 'app-',
     }));
-    // ESM-only packages that require() can't load, created in this copy only.
-    const writePackage = async (
-      name: string,
-      pkg: Record<string, unknown>,
-      code: string,
-    ) => {
-      const dir = path.join(appDir, 'node_modules', name);
-      await fs.outputJSON(path.join(dir, 'package.json'), {
-        name,
-        type: 'module',
-        ...pkg,
-      });
-      await fs.outputFile(path.join(dir, 'index.js'), code);
-    };
-    await writePackage(
-      'dev-server-esm-only',
-      { exports: { '.': { import: './index.js' } } },
-      "export const value = 'esm-only';\n",
-    );
-    await writePackage(
-      'dev-server-esm-tla',
-      { main: './index.js' },
-      "await Promise.resolve();\nexport const value = 'esm-tla';\n",
-    );
     appPort = await getPort();
     app = await launchApp(appDir, appPort, {
       onStdout: (message: string) => {
@@ -88,6 +66,14 @@ describe('server runtime reload without ts-node', () => {
   });
 
   test('serves the results of dynamic ESM and aliased TypeScript imports', async () => {
+    const requireFromApp = createRequire(path.join(appDir, 'package.json'));
+    throws(() => requireFromApp('dev-server-esm-only'), {
+      code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
+    });
+    throws(() => requireFromApp('dev-server-esm-tla'), {
+      code: 'ERR_REQUIRE_ASYNC_MODULE',
+    });
+
     const url = `http://localhost:${appPort}/`;
     const ordinary = await fetch(url);
     expect(ordinary.status).toBe(200);

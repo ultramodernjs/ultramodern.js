@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
@@ -9,6 +8,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  type RunningChild,
 } from '../../../utils/modernTestUtils';
 
 rstest.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -65,7 +65,7 @@ const getStaticFiles = () => {
 };
 
 describe.each(['dev', 'prod'])('server in %s', mode => {
-  let app: ChildProcess | undefined;
+  let app: RunningChild | undefined;
   let baseUrl: string;
   let buildOutput = '';
 

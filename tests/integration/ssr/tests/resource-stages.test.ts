@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -10,6 +9,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  type RunningChild,
 } from '../../../utils/modernTestUtils';
 
 const fixtureDir = path.resolve(__dirname, '../fixtures/streaming');
@@ -109,7 +109,7 @@ describe.each([
   ['csr', 'false'],
 ] as const)('resource stages (%s)', (mode, ssr) => {
   let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: ChildProcess | undefined;
+  let app: RunningChild | undefined;
   let port: number;
   let html: string;
   let report: Report;
@@ -418,7 +418,7 @@ describe.each([
   ],
 ] as const)('resource stages runtime config (%s)', (_, appConfig, expected) => {
   let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: ChildProcess | undefined;
+  let app: RunningChild | undefined;
 
   afterAll(async () => {
     if (app !== undefined) {
@@ -463,7 +463,7 @@ describe.each([
   'resource stages (critical budget of layout and page, %s requests)',
   (requests, overBudget) => {
     let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-    let app: ChildProcess | undefined;
+    let app: RunningChild | undefined;
 
     afterAll(async () => {
       if (app !== undefined) {
@@ -569,7 +569,7 @@ describe.each([
   'resource stages (entry critical CSS, %s)',
   (mode, ssr, pageJsPreloaded) => {
     let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-    let app: ChildProcess | undefined;
+    let app: RunningChild | undefined;
 
     afterAll(async () => {
       if (app !== undefined) {
@@ -694,7 +694,7 @@ export default function Page() {
 
 describe('resource stages (client rendered, declared in the route only)', () => {
   let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: ChildProcess | undefined;
+  let app: RunningChild | undefined;
   let browser: Browser | undefined;
 
   afterAll(async () => {
@@ -783,7 +783,7 @@ export default function Page() {
 
 describe('resource stages (not used)', () => {
   let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: ChildProcess | undefined;
+  let app: RunningChild | undefined;
   let browser: Browser;
 
   afterAll(async () => {
@@ -851,7 +851,7 @@ export default function Page() {
 
 describe('resource stages (multiple entries)', () => {
   let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: ChildProcess | undefined;
+  let app: RunningChild | undefined;
   let browser: Browser;
   let port: number;
   let report: Report;
@@ -1024,7 +1024,7 @@ export default () => <Outlet />;
 
 describe('resource stages (declaration forms)', () => {
   let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-  let app: ChildProcess | undefined;
+  let app: RunningChild | undefined;
   let output: string;
   let html: string;
   let report: Report & {
@@ -1125,7 +1125,7 @@ describe.each([
   'resource stages (loadable with string SSR, %s)',
   (_, stagesConfig) => {
     let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-    let app: ChildProcess | undefined;
+    let app: RunningChild | undefined;
 
     afterAll(async () => {
       if (app !== undefined) {

@@ -11,7 +11,7 @@ describe('test transformImport type', () => {
     buildRes = await modernBuild(appDir);
   });
 
-  test(`should build`, async () => {
+  test(`should build`, () => {
     expect(buildRes.code).toBe(0);
   });
 });

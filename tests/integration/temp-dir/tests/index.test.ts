@@ -14,7 +14,7 @@ describe('test temp-dir', () => {
     buildRes = await modernBuild(appDir);
   });
 
-  test(`should get right alias build!`, async () => {
+  test(`should get right alias build!`, () => {
     expect(buildRes.code === 0).toBe(true);
     expect(existsSync('node_modules/.temp-dir/index')).toBe(true);
   });

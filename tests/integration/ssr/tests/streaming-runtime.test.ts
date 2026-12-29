@@ -1,7 +1,5 @@
-import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
-import type { ServerResponse } from 'node:http';
 import http from 'node:http';
 import path from 'node:path';
 import type { Browser } from 'puppeteer';
@@ -14,6 +12,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  type RunningChild,
 } from '../../../utils/modernTestUtils';
 
 const fixtureDir = path.resolve(__dirname, '../fixtures/streaming');
@@ -30,7 +29,7 @@ describe.each([
   'Streaming SSR runtime (%s, separate runtime: %s, custom Document: %s)',
   (mode, separateRuntime, customDocument) => {
     let fixture: Awaited<ReturnType<typeof createIsolatedTestApp>>;
-    let app: ChildProcess | undefined;
+    let app: RunningChild | undefined;
     let origin: string;
     let html: string;
 
@@ -175,7 +174,7 @@ export default applyBaseConfig({
         expect(initialDataOffset).toBeGreaterThan(-1);
         expect(loaderDataOffset).toBeGreaterThan(initialDataOffset);
         const splitOffset = loaderDataOffset + '"loaderData":'.length;
-        let pendingResponse: ServerResponse | undefined;
+        let pendingResponse: http.ServerResponse | undefined;
         const { promise: splitStarted, resolve: notifySplit } =
           Promise.withResolvers<void>();
         const proxy = http.createServer(async (request, response) => {

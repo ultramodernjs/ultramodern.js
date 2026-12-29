@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer, request as proxyRequest } from 'node:http';
@@ -16,6 +15,7 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  type RunningChild,
   runModernCommand,
 } from '../../../utils/modernTestUtils';
 import { setSuiteTimeout } from '../../../utils/setSuiteTimeout';
@@ -75,7 +75,7 @@ async function holdApplicationEntry(page: Page, errors: string[]) {
 for (const runtime of ['node', 'workerd'] as const) {
   describe(`${usesRedact ? 'default Redact' : 'real React control'} ${runtime}`, () => {
     let release: ReleaseFixtureLock | undefined;
-    let app: ChildProcess | undefined;
+    let app: RunningChild | undefined;
     let worker: Miniflare | undefined;
     let browser: Browser | undefined;
     let page: Page;

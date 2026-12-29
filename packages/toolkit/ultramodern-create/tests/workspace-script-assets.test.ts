@@ -190,7 +190,7 @@ test('fresh route manifests are what routes-generate writes for them', async () 
   }
 });
 
-test('public surface reads authored route metadata and preserves output and content choices', async () => {
+test('public surface reads authored route metadata and preserves output and content choices', () => {
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), 'ultramodern-public-surface-'),
   );
