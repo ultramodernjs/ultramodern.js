@@ -1,15 +1,14 @@
 import dns from 'node:dns';
-import path, { join } from 'path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
   launchApp,
   launchOptions,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 
 dns.setDefaultResultOrder('ipv4first');
-const fixtureDir = path.resolve(__dirname, '../fixtures');
 
 async function basicUsage(page: Page, appPort: number) {
   await page.setExtraHTTPHeaders({
@@ -23,28 +22,22 @@ async function basicUsage(page: Page, appPort: number) {
 }
 
 describe('Traditional SSR', () => {
-  let app: any;
+  const resources = new AsyncDisposableStack();
   let appPort: number;
   let page: Page;
-  let browser: Browser;
 
   beforeAll(async () => {
-    const appDir = join(fixtureDir, 'fallback');
+    const appDir = resolveTestApp(__dirname, 'fallback');
     appPort = await getPort();
-    app = await launchApp(appDir, appPort, {});
+    const app = await launchApp(appDir, appPort, {});
+    resources.defer(() => killApp(app));
 
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
   });
 
-  afterAll(async () => {
-    if (Boolean(browser)) {
-      await browser.close();
-    }
-    if (Boolean(app)) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test(`basic usage`, () => basicUsage(page, appPort));
 

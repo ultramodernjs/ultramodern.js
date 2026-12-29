@@ -326,16 +326,22 @@ describe('BFF extension artifact publication', () => {
     const beforePublish = rstest
       .fn<ClientGenerationIntegration['beforePublish']>()
       .mockResolvedValue(undefined);
+    const failure = new Error('extension rejected');
+    const modifyArtifacts = rstest
+      .fn<ClientGenerationIntegration['modifyArtifacts']>()
+      .mockRejectedValue(failure);
     try {
-      await expect(
-        clientGenerator(options, {
-          generation,
-          modifyArtifacts: async () => {
-            throw new Error('extension rejected');
-          },
-          beforePublish,
-        }),
-      ).rejects.toThrow('extension rejected');
+      const publication = clientGenerator(options, {
+        generation,
+        modifyArtifacts,
+        beforePublish,
+      });
+      await expect(publication).rejects.toThrow('extension rejected');
+      await expect(publication).rejects.toBe(failure);
+      expect(modifyArtifacts).toHaveBeenCalledTimes(1);
+      const context = modifyArtifacts.mock.calls[0]?.[0];
+      expect(context?.additionalArtifacts).toEqual([]);
+      expect(context?.generation).toBe(generation);
       expect(beforePublish).not.toHaveBeenCalled();
       await expect(
         clientGenerator(options, {

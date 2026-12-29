@@ -795,6 +795,29 @@ function runContinuousTask(argv, stdOut, options = {}) {
 }
 
 /**
+ * A suite runs its own package or a single named app in its fixtures directory.
+ * Do not let a missing fixture inherit the suite's package instead.
+ * @param {string} testsDir
+ * @param {string} [fixture]
+ */
+function resolveTestApp(testsDir, fixture) {
+  if (!path.isAbsolute(testsDir) || path.basename(testsDir) !== 'tests') {
+    throw new Error(`Expected an absolute tests directory: ${testsDir}`);
+  }
+  if (fixture !== undefined && !/^[a-zA-Z0-9][\w-]*$/u.test(fixture)) {
+    throw new Error(`Expected a single fixture name: ${fixture}`);
+  }
+  const suite = path.dirname(testsDir);
+  const app =
+    fixture === undefined ? suite : path.join(suite, 'fixtures', fixture);
+  const manifest = path.join(app, 'package.json');
+  if (fs.statSync(manifest, { throwIfNoEntry: false })?.isFile() !== true) {
+    throw new Error(`Missing test app manifest: ${manifest}`);
+  }
+  return app;
+}
+
+/**
  * @param {string} dir
  * @param {readonly string[]} [args]
  * @param {ModernOptions} [opts]
@@ -1134,6 +1157,7 @@ async function createIsolatedTestApp(sourceAppDir, options = {}) {
 /** @satisfies {import('./modernTestHost').ModernTestHost & Record<string, unknown>} */
 module.exports = {
   acquirePortAllocatorLock,
+  resolveTestApp,
   runModernCommand,
   runModernCommandDev,
   modernBuild,

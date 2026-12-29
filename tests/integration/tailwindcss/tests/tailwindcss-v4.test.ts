@@ -1,11 +1,11 @@
-import path from 'path';
-import { fixtures, launchAppWithPage } from './utils';
+import { resolveTestApp } from '../../../utils/modernTestUtils';
+import { launchAppWithPage } from './utils';
 
 rstest.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
 describe('use tailwindcss v4', () => {
   test(`should show style by use tailwindcss theme`, async () => {
-    const appDir = path.resolve(fixtures, 'tailwindcss-v4');
+    const appDir = resolveTestApp(__dirname, 'tailwindcss-v4');
     const { page, clear } = await launchAppWithPage(appDir);
     try {
       const primaryColorElement = await page.waitForSelector('.bg-primary');

@@ -334,13 +334,19 @@ describe('Custom Container Integration', () => {
     it('should honour the tags of the function that wrote a shared key', async () => {
       configureCache({ container: new RedisContainer() });
       const customKey = () => 'shared-key';
-      const writer = cache(async () => 'written', { tag: 'writer', customKey });
-      const reader = cache(async () => 'read', { tag: 'reader', customKey });
+      const write = rs.fn<() => Promise<string>>().mockResolvedValue('written');
+      const read = rs.fn<() => Promise<string>>().mockResolvedValue('read');
+      const writer = cache(write, { tag: 'writer', customKey });
+      const reader = cache(read, { tag: 'reader', customKey });
 
       await writer();
       expect(await reader()).toBe('written');
+      expect(read).not.toHaveBeenCalled();
+
       await revalidateTag('writer');
       expect(await reader()).toBe('read');
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledTimes(1);
     });
   });
 

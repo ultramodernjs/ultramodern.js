@@ -235,16 +235,15 @@ describe('BFF compiler global variables', () => {
       await fs.mkdtemp(path.join(os.tmpdir(), 'plugin-bff-api-only-identity-')),
     );
     try {
-      let providerCalls = 0;
+      const provider = rstest
+        .fn<BffRuntimeBuildIdentityProvider>()
+        .mockRejectedValue(
+          new Error('UI identity must not be requested for API-only apps.'),
+        );
       const fixture = await createRuntimeIdentityFixture(
         appDirectory,
         normalizedRuntimeGlobals,
-        async () => {
-          providerCalls++;
-          throw new Error(
-            'UI identity must not be requested for API-only apps.',
-          );
-        },
+        provider,
       );
       fixture.hooks.onBeforeBffCompile.tap(() => {
         fixture.appContext.apiOnly = true;
@@ -252,7 +251,7 @@ describe('BFF compiler global variables', () => {
 
       await fixture.compileApi('build');
 
-      expect(providerCalls).toBe(0);
+      expect(provider).not.toHaveBeenCalled();
       expect(executeRuntimeIdentityFixture(fixture.compiledEntry)).toEqual({
         buildMarker: normalizedRuntimeGlobals.ULTRAMODERN_BUILD_MARKER,
         markerBranch: 'legacy',
@@ -304,13 +303,23 @@ describe('BFF compiler global variables', () => {
         ),
       );
       try {
+        const provider = rstest
+          .fn<BffRuntimeBuildIdentityProvider>()
+          .mockResolvedValue(identity);
         const fixture = await createRuntimeIdentityFixture(
           appDirectory,
           normalizedRuntimeGlobals,
-          async () => identity,
+          provider,
         );
+        let beforeCompilation: BffCompilation | undefined;
+        fixture.hooks.onBeforeBffCompile.tap(compilation => {
+          beforeCompilation = compilation;
+        });
 
         await expect(fixture.compileApi('build')).rejects.toThrow(message);
+        expect(provider).toHaveBeenCalledTimes(1);
+        expect(beforeCompilation?.appDirectory).toBe(appDirectory);
+        expect(provider.mock.calls[0]?.[0]).toBe(beforeCompilation);
 
         const compiledSource = await fs.readFile(fixture.compiledEntry, 'utf8');
         expect(compiledSource).toContain('ULTRAMODERN_BUILD_MARKER');
@@ -327,17 +336,28 @@ describe('BFF compiler global variables', () => {
       await fs.mkdtemp(path.join(os.tmpdir(), 'plugin-bff-unready-identity-')),
     );
     try {
+      const failure = new Error('Finalized UI build identity is not ready.');
+      const provider = rstest
+        .fn<BffRuntimeBuildIdentityProvider>()
+        .mockRejectedValue(failure);
       const fixture = await createRuntimeIdentityFixture(
         appDirectory,
         normalizedRuntimeGlobals,
-        async () => {
-          throw new Error('Finalized UI build identity is not ready.');
-        },
+        provider,
       );
+      let beforeCompilation: BffCompilation | undefined;
+      fixture.hooks.onBeforeBffCompile.tap(compilation => {
+        beforeCompilation = compilation;
+      });
 
-      await expect(fixture.compileApi('build')).rejects.toThrow(
+      const build = fixture.compileApi('build');
+      await expect(build).rejects.toThrow(
         'Finalized UI build identity is not ready.',
       );
+      await expect(build).rejects.toBe(failure);
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(beforeCompilation?.appDirectory).toBe(appDirectory);
+      expect(provider.mock.calls[0]?.[0]).toBe(beforeCompilation);
 
       const compiledSource = await fs.readFile(fixture.compiledEntry, 'utf8');
       expect(compiledSource).toContain('ULTRAMODERN_BUILD_MARKER');
@@ -354,17 +374,18 @@ describe('BFF compiler global variables', () => {
       ),
     );
     try {
-      let providerCalls = 0;
+      const provider = rstest
+        .fn<BffRuntimeBuildIdentityProvider>()
+        .mockResolvedValue(
+          Object.freeze({
+            buildMarker: 'a'.repeat(64),
+            sourceRevision: 'finalized-revision',
+          }),
+        );
       const fixture = await createRuntimeIdentityFixture(
         appDirectory,
         normalizedRuntimeGlobals,
-        async () => {
-          providerCalls++;
-          return Object.freeze({
-            buildMarker: 'a'.repeat(64),
-            sourceRevision: 'finalized-revision',
-          });
-        },
+        provider,
       );
       fixture.hooks.onBeforeBffCompile.tap(() => {
         fixture.appContext.appDirectory = path.join(appDirectory, 'other-app');
@@ -374,7 +395,7 @@ describe('BFF compiler global variables', () => {
         'BFF runtime build identity provider does not belong to this application.',
       );
 
-      expect(providerCalls).toBe(0);
+      expect(provider).not.toHaveBeenCalled();
       expect(await fs.readFile(fixture.compiledEntry, 'utf8')).toContain(
         'ULTRAMODERN_BUILD_MARKER',
       );

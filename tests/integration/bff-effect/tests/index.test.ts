@@ -1,5 +1,4 @@
 import dns from 'node:dns';
-import path from 'path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
   acquireFixtureLock,
@@ -11,12 +10,13 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 import { setSuiteTimeout } from '../../../utils/setSuiteTimeout';
 
 dns.setDefaultResultOrder('ipv4first');
 
-const appDir = path.resolve(__dirname, '../');
+const appDir = resolveTestApp(__dirname);
 const host = 'http://localhost';
 const requiredWorkspacePackages = [
   '@modern-js/plugin-bff',
@@ -353,19 +353,19 @@ describe('bff effect tests', () => {
     test('custom server middlewares run for effect runtime', () =>
       expectCustomServerHeaders(port));
 
-    test('native inferred HttpApi client works in browser', async () => {
+    test('native inferred HttpApi client works in browser', () => {
       expect(page).toBeDefined();
-      await expectClientSdkInBrowser(page!, port);
+      return expectClientSdkInBrowser(page!, port);
     });
 
-    test('native HttpApi response transformation works for effect client', async () => {
+    test('native HttpApi response transformation works for effect client', () => {
       expect(page).toBeDefined();
-      await expectCustomSdkInBrowser(page!, port);
+      return expectCustomSdkInBrowser(page!, port);
     });
 
-    test('opentelemetry traces from browser to effect spans', async () => {
+    test('opentelemetry traces from browser to effect spans', () => {
       expect(page).toBeDefined();
-      await expectOpenTelemetryTraceInBrowser(page!, port);
+      return expectOpenTelemetryTraceInBrowser(page!, port);
     });
 
     afterAll(async () => {

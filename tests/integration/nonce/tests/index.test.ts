@@ -1,4 +1,3 @@
-import path from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
   getPort,
@@ -7,20 +6,19 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 
 rstest.setConfig({ testTimeout: 1000 * 60 * 2, hookTimeout: 1000 * 60 * 2 });
 
-const appDir = path.resolve(__dirname, '..');
+const appDir = resolveTestApp(__dirname);
 let browser: Browser;
 let page: Page;
 beforeAll(async () => {
   browser = await puppeteer.launch(launchOptions);
   page = await browser.newPage();
 });
-afterAll(async () => {
-  await browser?.close();
-});
+afterAll(() => browser?.close());
 
 test('marks inline and external scripts in the dev SSR response with the configured nonce', async () => {
   const port = await getPort();

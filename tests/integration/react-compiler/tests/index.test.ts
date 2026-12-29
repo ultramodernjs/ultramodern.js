@@ -1,4 +1,3 @@
-import path from 'node:path';
 import puppeteer, {
   type Browser,
   type LaunchOptions,
@@ -11,9 +10,10 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 
-const appDir = path.resolve(__dirname, '../');
+const appDir = resolveTestApp(__dirname);
 
 function readCommits(page: Page) {
   return page.$eval('output[data-testid="commits"]', el => Number(el.value));

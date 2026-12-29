@@ -548,10 +548,12 @@ function octaneSnapshot(
   };
 }
 
+type SnapshotProvider = NonNullable<
+  NativeServerPluginOptions['resolveDevelopmentSnapshot']
+>;
+
 function providerOptions(
-  provider: NonNullable<
-    NativeServerPluginOptions['resolveDevelopmentSnapshot']
-  >,
+  provider: SnapshotProvider,
 ): NativeServerPluginOptions {
   return {
     renderer: 'solid',
@@ -715,12 +717,15 @@ describe('native development compiler snapshot provider', () => {
     async ({ invalid, error }) => {
       const handler = rstest.fn(() => new Response('handler must not execute'));
       const snapshot = invalid(solidSnapshot(identity, 'first', handler));
-      const render = await installedRender(
-        providerOptions(async () => snapshot),
-      );
-      await expect(
-        render(new Request('http://native.invalid/'), requestOptions()),
-      ).rejects.toThrow(error);
+      const provider = rstest
+        .fn<SnapshotProvider>()
+        .mockResolvedValue(snapshot);
+      const render = await installedRender(providerOptions(provider));
+      const request = new Request('http://native.invalid/');
+      await expect(render(request, requestOptions())).rejects.toThrow(error);
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(provider.mock.calls[0]?.[0]).toStrictEqual(identity);
+      expect(provider.mock.calls[0]?.[1]).toBe(request.signal);
       expect(handler).not.toHaveBeenCalled();
     },
   );
@@ -739,19 +744,22 @@ describe('native development compiler snapshot provider', () => {
         kind === 'missing'
           ? withoutHash
           : { ...snapshot, hydrationBuildId: 'other-compiled-client' };
+      const provider = rstest.fn<SnapshotProvider>().mockResolvedValue(invalid);
       const render = await installedRender({
         renderer: 'octane',
         manifestModule: '@modern-js/renderer-octane/manifest',
         entries: { main: octaneIdentity },
-        resolveDevelopmentSnapshot: async () => invalid,
+        resolveDevelopmentSnapshot: provider,
       });
-      await expect(
-        render(new Request('http://native.invalid/'), requestOptions()),
-      ).rejects.toThrow(
+      const request = new Request('http://native.invalid/');
+      await expect(render(request, requestOptions())).rejects.toThrow(
         kind === 'missing'
           ? /no native hydration build/iu
           : /differs from the compiled client/iu,
       );
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(provider.mock.calls[0]?.[0]).toStrictEqual(octaneIdentity);
+      expect(provider.mock.calls[0]?.[1]).toBe(request.signal);
       expect(handler).not.toHaveBeenCalled();
     },
   );

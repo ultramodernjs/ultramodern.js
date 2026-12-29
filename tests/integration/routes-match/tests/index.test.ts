@@ -1,13 +1,13 @@
-import path from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
   launchApp,
   launchOptions,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 
-const appDir = path.resolve(__dirname, '..');
+const appDir = resolveTestApp(__dirname);
 
 describe('server.routes with overlapping fixed and dynamic paths', () => {
   let app: Awaited<ReturnType<typeof launchApp>> | undefined;

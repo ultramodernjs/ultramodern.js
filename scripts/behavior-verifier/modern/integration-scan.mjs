@@ -105,6 +105,42 @@ function appArgument(p, dir, depth = 0) {
     return;
   }
   if (!p.isCallExpression()) return;
+  if (p.node.callee.type === 'Identifier') {
+    const binding = p.scope.getBinding(p.node.callee.name)?.path;
+    if (
+      binding?.isImportSpecifier() !== true ||
+      binding.node.importKind === 'type' ||
+      binding.node.imported.type !== 'Identifier' ||
+      binding.node.imported.name !== 'resolveTestApp' ||
+      binding.parent.type !== 'ImportDeclaration' ||
+      binding.parent.importKind === 'type'
+    )
+      return;
+    const source = binding.parent.source.value;
+    const owner = path.resolve(dir, source.replace(/\.js$/u, ''));
+    const tests = path.resolve(owner, '../..');
+    const [base, fixture] = p.node.arguments;
+    if (
+      !source.startsWith('.') ||
+      path.basename(tests) !== 'tests' ||
+      owner !== path.join(tests, 'utils', 'modernTestUtils') ||
+      !dir.startsWith(path.join(tests, 'integration') + path.sep) ||
+      path.basename(dir) !== 'tests' ||
+      base?.type !== 'Identifier' ||
+      base.name !== '__dirname' ||
+      p.scope.hasBinding('__dirname') ||
+      p.node.arguments.length > 2
+    )
+      return;
+    const suite = path.dirname(dir);
+    if (fixture === undefined) return suite;
+    if (
+      fixture.type === 'StringLiteral' &&
+      /^[a-zA-Z0-9][\w-]*$/u.test(fixture.value)
+    )
+      return path.join(suite, 'fixtures', fixture.value);
+    return;
+  }
   const method = member(p.node.callee);
   if (method !== 'join' && method !== 'resolve') return;
   const [base, ...rest] = p.get('arguments');

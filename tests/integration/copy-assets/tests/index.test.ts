@@ -1,4 +1,3 @@
-import path from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer';
 import {
   getPort,
@@ -6,10 +5,11 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 
 test('serves the public HTML page and applies the CDN prefix only to templated download links', async () => {
-  const appDir = path.resolve(__dirname, '..');
+  const appDir = resolveTestApp(__dirname);
   const build = await modernBuild(appDir);
   expect(build.code, `${build.stdout}\n${build.stderr}`).toBe(0);
 

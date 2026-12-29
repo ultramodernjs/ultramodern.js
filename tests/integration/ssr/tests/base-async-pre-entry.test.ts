@@ -1,41 +1,32 @@
 import dns from 'node:dns';
-import path, { join } from 'path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
   launchApp,
   launchOptions,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
-
-const fixtureDir = path.resolve(__dirname, '../fixtures');
 
 dns.setDefaultResultOrder('ipv4first');
 
 describe('enableAsyncPreEntry', () => {
-  let app: any;
+  const resources = new AsyncDisposableStack();
   let appPort: number;
   let page: Page;
-  let browser: Browser;
-  let appDir: string;
 
   beforeAll(async () => {
-    appDir = join(fixtureDir, 'base-async-pre-entry');
+    const appDir = resolveTestApp(__dirname, 'base-async-pre-entry');
     appPort = await getPort();
-    app = await launchApp(appDir, appPort);
+    const app = await launchApp(appDir, appPort);
+    resources.defer(() => killApp(app));
 
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
   });
 
-  afterAll(async () => {
-    if (Boolean(browser)) {
-      await browser.close();
-    }
-    if (Boolean(app)) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('should execute preEntry in async entry scenario', async () => {
     await page.goto(`http://localhost:${appPort}`, {

@@ -1,37 +1,29 @@
-import path, { join } from 'path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
   launchApp,
   launchOptions,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 
-const fixtureDir = path.resolve(__dirname, '../fixtures');
-
 describe('Streaming SSR with ssr.inlineScript', () => {
-  let app: any;
+  const resources = new AsyncDisposableStack();
   let appPort: number;
   let page: Page;
-  let browser: Browser;
 
   beforeAll(async () => {
-    const appDir = join(fixtureDir, 'streaming-inline');
+    const appDir = resolveTestApp(__dirname, 'streaming-inline');
     appPort = await getPort();
-    app = await launchApp(appDir, appPort, {});
+    const app = await launchApp(appDir, appPort, {});
+    resources.defer(() => killApp(app));
 
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
   });
 
-  afterAll(async () => {
-    if (Boolean(browser)) {
-      await browser.close();
-    }
-    if (Boolean(app)) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('window._SSR_DATA is json', async () => {
     const res = await page.goto(`http://localhost:${appPort}`, {
