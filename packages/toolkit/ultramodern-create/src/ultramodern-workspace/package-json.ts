@@ -258,6 +258,27 @@ export function createRootPackageJson(
   primaryShell: WorkspaceApp = shellApp,
 ): JsonValue {
   const renderer = resolveWorkspaceRenderer(primaryShell);
+  const { node, packageManager } = ULTRAMODERN_WORKSPACE_POLICY.toolchain;
+  const toolchain = {
+    packageManager: `${packageManager.name}@${packageManager.version}`,
+    devEngines: {
+      runtime: { name: 'node', version: node.version, onFail: 'download' },
+    },
+  };
+  const toolingScripts = {
+    format: 'oxfmt .',
+    'format:check': 'oxfmt --check .',
+    'hooks:install': 'node ./scripts/check-git-hooks.mjs && lefthook install',
+    'i18n:boundaries': 'modern-i18n-check',
+    'api:check': 'modern-api-check',
+    lint: 'oxlint apps verticals packages && pnpm lint:semantic',
+    'lint:fix': 'oxlint apps verticals packages --fix && pnpm lint:semantic',
+    'lint:semantic':
+      'ultramodern-create ultramodern semantic-lint "apps/*" "verticals/*" "packages/*"',
+    'skills:install': 'ultramodern-create ultramodern skills install',
+    'skills:check': 'ultramodern-create ultramodern skills check',
+    postinstall: GENERATED_POSTINSTALL_SCRIPT,
+  };
   if (hasNativeAppGeneration(renderer)) {
     const apps = [primaryShell, ...additionalShells, ...remotes];
     const workerApps = apps.filter(
@@ -283,6 +304,7 @@ export function createRootPackageJson(
       typescript: ULTRAMODERN_PACKAGE_PINS.appDevDependencies.typescript,
       [ULTRAMODERN_CREATE_PACKAGE]: frameworkRequest(packageSource),
       '@modern-js/ultramodern-app-tools': frameworkRequest(packageSource),
+      '@modern-js/code-tools': frameworkRequest(packageSource),
       ...rootSupportDependencies(packageSource),
     };
     Object.assign(
@@ -294,10 +316,10 @@ export function createRootPackageJson(
       name: scope,
       version: '0.1.0',
       type: 'module',
-      packageManager: `pnpm@${ULTRAMODERN_WORKSPACE_POLICY.toolchain.packageManager.version}`,
+      ...toolchain,
       engines: {
         node: `>=${resolveAppGenerationProfile(primaryShell)!.nodeVersion}`,
-        pnpm: ULTRAMODERN_WORKSPACE_POLICY.toolchain.packageManager.engineRange,
+        pnpm: packageManager.engineRange,
       },
       scripts: {
         dev: `pnpm --parallel ${apps.map(app => `--filter ${packageName(scope, app.packageSuffix)}`).join(' ')} dev`,
@@ -315,16 +337,7 @@ export function createRootPackageJson(
         'contract:check': 'ultramodern-create ultramodern validate',
         check:
           'pnpm format:check && pnpm lint && pnpm typecheck && pnpm contract:check',
-        format: 'oxfmt .',
-        'format:check': 'oxfmt --check .',
-        lint: 'oxlint apps verticals packages && pnpm lint:semantic',
-        'lint:fix':
-          'oxlint apps verticals packages --fix && pnpm lint:semantic',
-        'lint:semantic':
-          'ultramodern-create ultramodern semantic-lint "apps/*" "verticals/*" "packages/*"',
-        'skills:install': 'ultramodern-create ultramodern skills install',
-        'skills:check': 'ultramodern-create ultramodern skills check',
-        postinstall: GENERATED_POSTINSTALL_SCRIPT,
+        ...toolingScripts,
       },
       workspaces: ['apps/*', 'verticals/*', 'packages/*'],
       modernjs: {
@@ -383,7 +396,7 @@ export function createRootPackageJson(
     name: scope,
     version: '0.1.0',
     type: 'module',
-    packageManager: `pnpm@${ULTRAMODERN_WORKSPACE_POLICY.toolchain.packageManager.version}`,
+    ...toolchain,
     scripts: {
       dev: `pnpm --parallel ${[shellFilter, ...additionalShellFilters, ...remoteFilters].join(' ')} dev`,
       'dev:shell': `pnpm --filter ${packageName(scope, shellApp.packageSuffix)} dev`,
@@ -400,26 +413,16 @@ export function createRootPackageJson(
         ]),
       ),
       ...rootPackageScripts,
-      format: 'oxfmt .',
-      'format:check': 'oxfmt --check .',
-      lint: 'oxlint apps verticals packages && pnpm lint:semantic',
-      'lint:fix': 'oxlint apps verticals packages --fix && pnpm lint:semantic',
-      'lint:semantic':
-        'ultramodern-create ultramodern semantic-lint "apps/*" "verticals/*" "packages/*"',
-      'skills:install': 'ultramodern-create ultramodern skills install',
-      'skills:check': 'ultramodern-create ultramodern skills check',
+      ...toolingScripts,
       'agents:refs:install': 'node ./scripts/setup-agent-reference-repos.mts',
       'agents:refs:check':
         'node ./scripts/setup-agent-reference-repos.mts --check',
-      'api:check': 'modern-api-check',
       'api:check:files': 'modern-api-check-files',
-      'i18n:boundaries': 'modern-i18n-check',
       ...bridgeScripts,
-      postinstall: GENERATED_POSTINSTALL_SCRIPT,
     },
     engines: {
-      node: ULTRAMODERN_WORKSPACE_POLICY.toolchain.node.engineRange,
-      pnpm: ULTRAMODERN_WORKSPACE_POLICY.toolchain.packageManager.engineRange,
+      node: node.engineRange,
+      pnpm: packageManager.engineRange,
     },
     workspaces: workspacePackages,
     modernjs: {

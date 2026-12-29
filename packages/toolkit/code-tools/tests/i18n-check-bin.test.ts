@@ -44,6 +44,42 @@ const violation = `export function App() {
 }
 `;
 
+test('modern-i18n-check accepts paired language selectors and regional locale tags', () => {
+  const root = workspace({
+    'package.json': '{}',
+    'apps/shell/src/languages.ts': `
+      export const toggle = locale => locale === 'en' ? 'de' : 'en';
+      export const region = language => language === 'pt-BR' ? 'en-US' : 'pt-BR';
+      export const script = lng => lng.startsWith('zh') ? 'es-419' : 'zh-Hant-TW';
+    `,
+  });
+  const result = run(root);
+  expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
+});
+
+test.each([
+  ["locale === 'de' ? 'Ja' : 'No'", 'Ja'],
+  ["locale === 'de' ? 'ja' : 'no'", 'ja'],
+  ["locale === 'en' ? 'ok' : 'en'", 'ok'],
+  ["locale === 'en' ? 'en' : 'Hallo'", 'Hallo'],
+  ["locale === 'fr' ? 'oui' : 'non'", 'oui'],
+  ["locale === 'en' ? 'en' : current", 'en'],
+])(
+  'modern-i18n-check rejects copy or an unpaired identifier: %s',
+  (expression, text) => {
+    const root = workspace({
+      'package.json': '{}',
+      'verticals/site/src/languages.ts': `export const select = (locale, current) => ${expression};`,
+    });
+    const result = run(root);
+    const output = `${result.stdout}${result.stderr}`;
+    expect(result.status, output).toBe(1);
+    expect(output).toContain(
+      `Move locale-specific copy branch to i18n resources: "${text}"`,
+    );
+  },
+);
+
 test('modern-i18n-check reads sourceRoots from package.json and fails on a violation', () => {
   const root = workspace({
     'package.json': JSON.stringify({

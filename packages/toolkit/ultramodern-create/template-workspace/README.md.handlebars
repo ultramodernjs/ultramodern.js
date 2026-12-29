@@ -87,15 +87,22 @@ Run the scaffold validator before adding business code and after every
 `--vertical` mutation:
 
 ```bash
-mise install
+mise install # optional if the pinned tools are already available
 pnpm install
 pnpm check
 pnpm build
 ```
 
-The generated toolchain baseline is Node `>=26` with pnpm `{{pnpmVersion}}`.
-`packageManager`, `.mise.toml`, generated validation, and CI should all agree
-on that baseline; do not reintroduce Corepack or older pnpm aliases.
+The workspace pins Node `{{nodeVersion}}` and pnpm `{{pnpmVersion}}`. Without
+mise, provide the `packageManager` version of pnpm yourself: `pnpm` and
+`pnpm dlx` need a working executable before the workspace can provision any
+tools. The first `pnpm install` downloads the Node version in `devEngines.runtime`
+for workspace scripts and records it in the lockfile.
+
+Git hooks are optional. In a standalone workspace repository, run
+`pnpm hooks:install` to enable Lefthook. It will not replace existing hooks
+or install hooks into a parent repository. `pnpm format`, `pnpm check`, and
+the pre-commit formatter leave Markdown files untouched.
 
 Commit `pnpm-lock.yaml` after the first `pnpm install`. The lockfile records
 workspace linking and deduplication settings. If a frozen install reports
@@ -105,8 +112,9 @@ diff alongside the configuration change.
 
 To prepare an offline install with previously verified archives, run
 `pnpm store add ./tarballs` from the workspace root with the lockfile in
-place. pnpm can match local archives to locked tarball URLs by integrity.
-Keep the original signed artifact requests in the manifests. Once the store
+place. Seed the pinned Node runtime with an online install on the same platform
+before going offline. pnpm can match local archives to locked tarball URLs by
+integrity. Keep the original signed artifact requests in the manifests. Once the store
 contains all required packages, run `pnpm install --offline --frozen-lockfile`.
 The `--offline` flag applies to pnpm downloads. Set
 `ULTRAMODERN_SKIP_CODEX_SKILLS=1` to skip the separate skill bootstrap.

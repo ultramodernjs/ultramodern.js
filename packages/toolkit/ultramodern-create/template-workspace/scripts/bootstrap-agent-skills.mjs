@@ -44,7 +44,6 @@ const readJson = filePath => JSON.parse(fs.readFileSync(filePath, 'utf-8'));
 const commandOverrideEnv = {
   gh: 'ULTRAMODERN_GH_BIN',
   git: 'ULTRAMODERN_GIT_BIN',
-  lefthook: 'ULTRAMODERN_LEFTHOOK_BIN',
 };
 
 /** @param {keyof typeof commandOverrideEnv} command */
@@ -91,52 +90,6 @@ const requireGit = () => {
   throw new Error(
     'Git is required to install clone-backed Codex skills. Install git yourself (for example "brew install git" or "sudo apt-get install git") and run pnpm skills:install again. This script never installs system packages on your behalf.',
   );
-};
-
-const gitTopLevel = () => {
-  try {
-    return run('git', ['rev-parse', '--show-toplevel']).trim();
-  } catch {
-    return undefined;
-  }
-};
-
-const initializeGitRepository = () => {
-  const topLevel = gitTopLevel();
-  if (topLevel !== undefined) {
-    return path.resolve(topLevel) === root;
-  }
-
-  try {
-    run('git', ['init', '-b', 'main'], { stdio: 'inherit' });
-  } catch {
-    run('git', ['init'], { stdio: 'inherit' });
-    run('git', ['branch', '-M', 'main'], { stdio: 'inherit' });
-  }
-  return true;
-};
-
-const installLefthook = () => {
-  if (!commandExists('git')) {
-    console.warn(
-      'Skipping lefthook hook installation because git is not available. Install git and run lefthook install from the generated workspace root to enable local hooks.',
-    );
-    return;
-  }
-
-  if (!initializeGitRepository()) {
-    console.log(
-      'Skipping lefthook hook installation because this generated workspace is nested inside another Git worktree. Run git init from the generated workspace root before installing hooks if you want workspace-local hooks.',
-    );
-    return;
-  }
-
-  try {
-    run('lefthook', ['install'], { stdio: 'inherit' });
-  } catch (cause) {
-    const error = cause instanceof Error ? cause : new Error(String(cause));
-    console.warn(`Unable to install lefthook hooks: ${error.message}`);
-  }
 };
 
 /** @param {string} dir */
@@ -249,13 +202,7 @@ const missingSkillNames = () =>
   );
 
 if (skipRequested) {
-  const reason = 'Codex skills bootstrap skipped by environment';
-  if (checkOnly) {
-    console.log(reason);
-    process.exit(0);
-  }
-  console.log(reason);
-  installLefthook();
+  console.log('Codex skills bootstrap skipped by environment');
   process.exit(0);
 }
 
@@ -340,5 +287,3 @@ for (const source of cloneInstallSources) {
     removeTree(tempDir);
   }
 }
-
-installLefthook();

@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { initializeGeneratedGitRepository } from '../src/cli/project-setup';
 import { generateUltramodernWorkspace } from '../src/ultramodern-workspace';
 import { workspaceTemplateDir } from '../src/ultramodern-workspace/fs-io';
+import { ULTRAMODERN_WORKSPACE_POLICY } from '../src/ultramodern-workspace/policy';
 
 /**
  * Supply-chain guardrails for generated workspaces: a plain `pnpm install`
@@ -15,7 +18,7 @@ import { workspaceTemplateDir } from '../src/ultramodern-workspace/fs-io';
 
 const createBinPath = path.resolve(__dirname, '../bin/run.js');
 
-async function scaffoldWorkspace(): Promise<{
+async function scaffoldWorkspace(nested = false): Promise<{
   tempRoot: string;
   workspaceDir: string;
 }> {
@@ -23,6 +26,14 @@ async function scaffoldWorkspace(): Promise<{
     path.join(os.tmpdir(), 'um-postinstall-safety-'),
   );
   const workspaceDir = path.join(tempRoot, 'safety-workspace');
+  if (nested) {
+    execFileSync('git', ['init', '-q'], { cwd: tempRoot });
+    fs.writeFileSync(
+      path.join(tempRoot, '.git/hooks/pre-commit'),
+      'parent hook',
+    );
+    fs.writeFileSync(path.join(tempRoot, 'notes.md'), '#   Parent notes\n');
+  }
   await generateUltramodernWorkspace({
     targetDir: workspaceDir,
     packageName: 'safety-workspace',
@@ -56,51 +67,33 @@ function writeCommandShim(
   );
 }
 
-function createFakeGitAndLefthookBin(
-  tempRoot: string,
-  options: { failNetwork?: boolean; topLevel?: string },
-) {
+function createFakeGitAndLefthookBin(tempRoot: string) {
   const fakeBinDir = path.join(tempRoot, 'fake-bin');
   const gitLog = path.join(tempRoot, 'git.log');
   const ghLog = path.join(tempRoot, 'gh.log');
   const lefthookLog = path.join(tempRoot, 'lefthook.log');
-  fs.mkdirSync(fakeBinDir);
+  const skillBinDir = path.join(fakeBinDir, 'skills');
+  fs.mkdirSync(skillBinDir, { recursive: true });
 
   writeCommandShim(
-    fakeBinDir,
+    skillBinDir,
     'git',
     `
 const fs = require('node:fs');
-const path = require('node:path');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(gitLog)}, \`\${args.join(' ')}\\n\`);
 if (args[0] === '--version') {
   console.log('git version 2.44.0');
   process.exit(0);
 }
-if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') {
-  const topLevel = ${options.topLevel === undefined ? 'undefined' : JSON.stringify(options.topLevel)};
-  if (topLevel === undefined) {
-    process.exit(1);
-  }
-  console.log(topLevel);
-  process.exit(0);
-}
-if (args[0] === 'init') {
-  fs.mkdirSync(path.join(process.cwd(), '.git'), { recursive: true });
-  process.exit(0);
-}
-if (args[0] === 'branch') {
-  process.exit(0);
-}
-if (${JSON.stringify(options.failNetwork === true)} && (args[0] === 'clone' || args[0] === 'fetch')) {
+if (args[0] === 'clone' || args[0] === 'fetch') {
   process.exit(1);
 }
 process.exit(0);
 `,
   );
   writeCommandShim(
-    fakeBinDir,
+    skillBinDir,
     'gh',
     `
 const fs = require('node:fs');
@@ -133,11 +126,15 @@ function withFakeToolEnv(fakeBinDir: string) {
     env['PATHEXT'] = `.CMD;.EXE;.BAT;.COM;${env['PATHEXT'] ?? ''}`;
   }
   const commandExtension = process.platform === 'win32' ? '.cmd' : '';
-  env['ULTRAMODERN_GIT_BIN'] = path.join(fakeBinDir, `git${commandExtension}`);
-  env['ULTRAMODERN_GH_BIN'] = path.join(fakeBinDir, `gh${commandExtension}`);
-  env['ULTRAMODERN_LEFTHOOK_BIN'] = path.join(
+  env['ULTRAMODERN_GIT_BIN'] = path.join(
     fakeBinDir,
-    `lefthook${commandExtension}`,
+    'skills',
+    `git${commandExtension}`,
+  );
+  env['ULTRAMODERN_GH_BIN'] = path.join(
+    fakeBinDir,
+    'skills',
+    `gh${commandExtension}`,
   );
   env['ULTRAMODERN_CREATE_BIN'] = createBinPath;
   return env;
@@ -174,9 +171,7 @@ test('generated postinstall installs vendored Codex skills without formatting co
       path.join(workspaceDir, '.codex/skills/local-user-skill/SKILL.md'),
       userSkill,
     );
-    const { fakeBinDir } = createFakeGitAndLefthookBin(tempRoot, {
-      failNetwork: true,
-    });
+    const { fakeBinDir, lefthookLog } = createFakeGitAndLefthookBin(tempRoot);
     const consumerSourcePath = path.join(workspaceDir, 'consumer.ts');
     const consumerSource = 'export const value={unchanged:true}\n';
     fs.writeFileSync(consumerSourcePath, consumerSource);
@@ -244,6 +239,8 @@ test('generated postinstall installs vendored Codex skills without formatting co
 
     assert.equal(result.status, 0, result.stderr);
     assert.equal(fs.readFileSync(consumerSourcePath, 'utf8'), consumerSource);
+    assert.equal(fs.existsSync(path.join(workspaceDir, '.git')), false);
+    assert.equal(fs.existsSync(lefthookLog), false);
     assert.deepEqual(
       fs.readFileSync(
         path.join(
@@ -297,75 +294,116 @@ test('generated postinstall installs vendored Codex skills without formatting co
   }
 });
 
-test('installed skills command --postinstall skips Lefthook in nested Git worktrees', async () => {
-  const { tempRoot, workspaceDir } = await scaffoldWorkspace();
+for (const nested of [false, true]) {
+  test(`hooks are opt-in for a ${nested ? 'nested' : 'standalone'} generated workspace`, async () => {
+    const { tempRoot, workspaceDir } = await scaffoldWorkspace(nested);
+    try {
+      assert.equal(initializeGeneratedGitRepository(workspaceDir), !nested);
+      const gitRoot = nested ? tempRoot : workspaceDir;
+      const hooks = path.join(gitRoot, '.git/hooks');
+      const snapshot = () =>
+        fs
+          .readdirSync(hooks)
+          .sort()
+          .map(name => [name, fs.readFileSync(path.join(hooks, name))]);
+      const before = snapshot();
+      const { fakeBinDir, gitLog, lefthookLog } =
+        createFakeGitAndLefthookBin(tempRoot);
+      const env = withFakeToolEnv(fakeBinDir);
+      delete env['ULTRAMODERN_CODEX_SKILLS'];
+      delete env['ULTRAMODERN_SKIP_CODEX_SKILLS'];
+      const policy = parseYaml(
+        fs.readFileSync(path.join(workspaceDir, 'pnpm-workspace.yaml'), 'utf8'),
+      );
+      assert.deepEqual(
+        policy.allowBuilds,
+        ULTRAMODERN_WORKSPACE_POLICY.pnpm.allowBuilds,
+      );
+      assert.equal(policy.allowBuilds.lefthook, false);
+      assert.equal(policy.strictDepBuilds, true);
 
-  try {
-    const { fakeBinDir, gitLog, lefthookLog } = createFakeGitAndLefthookBin(
-      tempRoot,
-      {
-        failNetwork: true,
-        topLevel: tempRoot,
-      },
-    );
-    const env = withFakeToolEnv(fakeBinDir);
-    delete env['ULTRAMODERN_CODEX_SKILLS'];
-    delete env['ULTRAMODERN_SKIP_CODEX_SKILLS'];
+      const result = spawnSync(
+        process.execPath,
+        [createBinPath, 'ultramodern', 'skills', 'install', '--postinstall'],
+        {
+          cwd: workspaceDir,
+          encoding: 'utf8',
+          env,
+        },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.doesNotMatch(
+        fs.readFileSync(gitLog, 'utf8'),
+        /^(?:rev-parse|init(?: -b main)?$)/mu,
+      );
+      assert.equal(fs.existsSync(lefthookLog), false);
+      assert.deepEqual(snapshot(), before);
 
-    const result = spawnSync(
-      process.execPath,
-      [createBinPath, 'ultramodern', 'skills', 'install', '--postinstall'],
-      {
-        cwd: workspaceDir,
-        encoding: 'utf-8',
-        env,
-      },
-    );
+      const { scripts } = JSON.parse(
+        fs.readFileSync(path.join(workspaceDir, 'package.json'), 'utf8'),
+      );
+      const install = () =>
+        spawnSync(scripts['hooks:install'], {
+          cwd: workspaceDir,
+          encoding: 'utf8',
+          env,
+          shell: true,
+        });
+      if (nested) {
+        assert.equal(
+          fs.readFileSync(path.join(tempRoot, 'notes.md'), 'utf8'),
+          '#   Parent notes\n',
+        );
+        assert.equal(
+          fs.readFileSync(path.join(hooks, 'pre-commit'), 'utf8'),
+          'parent hook',
+        );
+        const rejected = install();
+        assert.notEqual(rejected.status, 0);
+        assert.match(rejected.stderr, /standalone Git repository/u);
+        assert.equal(fs.existsSync(path.join(workspaceDir, '.git')), false);
+        assert.equal(fs.existsSync(lefthookLog), false);
+        execFileSync('git', ['init', '-q'], { cwd: workspaceDir });
+        execFileSync('git', ['config', 'core.hooksPath', hooks], {
+          cwd: workspaceDir,
+        });
+        const redirected = install();
+        assert.notEqual(redirected.status, 0);
+        assert.match(redirected.stderr, /outside the workspace/u);
+        assert.equal(fs.existsSync(lefthookLog), false);
+        execFileSync('git', ['config', '--unset', 'core.hooksPath'], {
+          cwd: workspaceDir,
+        });
+      }
+      const installed = install();
+      assert.equal(installed.status, 0, installed.stderr);
+      assert.equal(
+        fs.readFileSync(lefthookLog, 'utf8').trim(),
+        `${fs.realpathSync(workspaceDir)} install`,
+      );
+      assert.deepEqual(snapshot(), before);
 
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /nested inside another Git worktree/);
-    assert.match(fs.readFileSync(gitLog, 'utf-8'), /rev-parse --show-toplevel/);
-    assert.doesNotMatch(fs.readFileSync(gitLog, 'utf-8'), /^init -b main$/m);
-    assert.equal(fs.existsSync(lefthookLog), false);
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test('installed skills command --postinstall installs Lefthook for standalone generated repos', async () => {
-  const { tempRoot, workspaceDir } = await scaffoldWorkspace();
-
-  try {
-    const { fakeBinDir, gitLog, lefthookLog } = createFakeGitAndLefthookBin(
-      tempRoot,
-      {
-        failNetwork: true,
-      },
-    );
-    const env = withFakeToolEnv(fakeBinDir);
-    delete env['ULTRAMODERN_CODEX_SKILLS'];
-    delete env['ULTRAMODERN_SKIP_CODEX_SKILLS'];
-
-    const result = spawnSync(
-      process.execPath,
-      [createBinPath, 'ultramodern', 'skills', 'install', '--postinstall'],
-      {
-        cwd: workspaceDir,
-        encoding: 'utf-8',
-        env,
-      },
-    );
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(fs.readFileSync(gitLog, 'utf-8'), /^init -b main$/m);
-    assert.match(fs.readFileSync(lefthookLog, 'utf-8').trimEnd(), / install$/);
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
-});
+      const userHook = path.join(workspaceDir, '.git/hooks/pre-push');
+      fs.writeFileSync(userHook, 'custom hook');
+      const conflict = install();
+      assert.notEqual(conflict.status, 0);
+      assert.match(conflict.stderr, /existing pre-push hook/u);
+      assert.equal(fs.readFileSync(userHook, 'utf8'), 'custom hook');
+      assert.equal(
+        fs.readFileSync(lefthookLog, 'utf8').trim(),
+        `${fs.realpathSync(workspaceDir)} install`,
+      );
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+}
 
 test('installed skills command --postinstall supports documented Codex skill opt-outs', async () => {
-  for (const envPatch of [{ ULTRAMODERN_SKIP_CODEX_SKILLS: '1' }]) {
+  for (const envPatch of [
+    { ULTRAMODERN_SKIP_CODEX_SKILLS: '1' },
+    { ULTRAMODERN_CODEX_SKILLS: '0' },
+  ]) {
     const { tempRoot, workspaceDir } = await scaffoldWorkspace();
 
     try {
@@ -376,9 +414,8 @@ test('installed skills command --postinstall supports documented Codex skill opt
           recursive: true,
         },
       );
-      const { fakeBinDir } = createFakeGitAndLefthookBin(tempRoot, {
-        topLevel: tempRoot,
-      });
+      const { fakeBinDir, gitLog, lefthookLog } =
+        createFakeGitAndLefthookBin(tempRoot);
       const env = { ...withFakeToolEnv(fakeBinDir), ...envPatch };
 
       const result = spawnSync(
@@ -392,6 +429,8 @@ test('installed skills command --postinstall supports documented Codex skill opt
       );
 
       assert.equal(result.status, 0, result.stderr);
+      assert.equal(fs.existsSync(gitLog), false);
+      assert.equal(fs.existsSync(lefthookLog), false);
       assert.match(
         result.stdout,
         /Codex skills bootstrap skipped by environment/,

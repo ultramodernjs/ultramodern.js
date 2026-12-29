@@ -294,7 +294,7 @@ export const ULTRAMODERN_WORKSPACE_POLICY = {
       '@swc/core': true,
       'core-js': true,
       esbuild: true,
-      lefthook: true,
+      lefthook: false,
       sharp: true,
       workerd: true,
     },

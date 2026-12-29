@@ -85,7 +85,7 @@ Validate the generated workspace before making application changes:
 
 ```bash
 cd my-workspace
-mise install
+mise install # optional if the pinned tools are already available
 pnpm install
 pnpm check
 pnpm build
@@ -102,10 +102,11 @@ Run these as separate commands. Use the matching app directory in the filter
 to serve an added app.
 
 The generated toolchain pins Node `26.15.1`, pnpm `12.31.0`, and
-`@types/node@26.6.12`; the generator requires Node `>=26.15.1`, and generated
-workspaces declare an engine baseline of Node `>=26.15.1` with pnpm `>=12.31.0`.
-`packageManager`, `.mise.toml`, generated validation, and CI should all agree
-on those values; do not reintroduce Corepack or older pnpm aliases.
+`@types/node@26.6.12`. You still need a working pnpm executable to run
+`pnpm dlx`, and the generator requires Node `>=26.15.1`. Without mise, start
+with the pnpm version pinned in `packageManager`. On the first `pnpm install`,
+pnpm downloads the Node version from `devEngines.runtime` for workspace scripts
+and records it in the lockfile. These pins match `.mise.toml` and CI.
 
 Generated workspaces enable `lockfile.includeResolutionSettings` so frozen
 installs in CI and Zerops check the same workspace linking and deduplication
@@ -174,9 +175,12 @@ behind a dedicated TypeScript adapter and test it against stable `typescript`.
 
 Generated React CI does not call the local aggregate. It runs format, lint,
 typecheck, skills, i18n boundary validation, contract validation, and build as
-separate matrix jobs so failures are isolated and parallelizable. Generated
-lefthook config runs separate format and lint-fix commands on pre-commit, then
-runs the read-only primitive gates in parallel on pre-push.
+separate matrix jobs so failures are isolated and parallelizable. Local Git
+hooks are opt-in: run `pnpm hooks:install` in a standalone workspace repository
+to enable Lefthook's pre-commit format and lint fixes and read-only pre-push
+checks. The command refuses to replace existing hooks or install into a parent
+repository. Generation formats its own documentation; workspace format and
+check commands leave Markdown alone.
 
 For local monorepo dependency testing, add `--workspace`:
 
