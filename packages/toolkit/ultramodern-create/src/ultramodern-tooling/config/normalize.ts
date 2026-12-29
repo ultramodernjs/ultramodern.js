@@ -11,10 +11,7 @@ import { getRendererGenerationProfile } from '../../ultramodern-workspace/render
 import type { WorkspaceApp } from '../../ultramodern-workspace/types';
 import { readJsonObject } from './json';
 import { packageScopeFromRoot, readWorkspacePackageSource } from './metadata';
-import type {
-  UltramodernToolingConfig,
-  UltramodernToolingConfigApp,
-} from './types';
+import type { UltramodernToolingConfig } from './types';
 
 export type UltramodernWorkspaceInputs = {
   topology: Record<string, any>;
@@ -212,10 +209,18 @@ export function normalizeWorkspaceInputs(
         package: manifestFor(app.id).name,
         packageSuffix: app.packageSuffix,
         displayName: app.displayName,
-        ...(app.domain !== undefined ? { domain: app.domain } : {}),
+        domain: app.domain,
         port: app.port,
         portEnv: app.portEnv,
-        ...surfaceMetadata(app),
+        surfaceProfile: app.surfaceProfile,
+        deliveryUnitKind: app.deliveryUnitKind,
+        deliveryUnit: app.deliveryUnit,
+        renderer: app.renderer,
+        rendererIdentity: app.rendererIdentity,
+        rendererIdentities: app.rendererIdentities,
+        rendererProfile: app.rendererProfile,
+        routerBindings: app.routerBindings,
+        rendererCapabilities: app.rendererCapabilities,
         ...(app.surfaceProfile === 'api-only' ||
         // Membership is read before authoritative app configs can refresh the
         // persisted renderer tuple. Select capabilities without validating that
@@ -230,15 +235,11 @@ export function normalizeWorkspaceInputs(
                 role: app.kind === 'shell' ? 'host' : 'remote',
                 name: app.mfName,
                 exposes: Object.keys(app.exposes ?? {}),
-                ...(app.exposes !== undefined
-                  ? { exposePaths: app.exposes }
-                  : {}),
-                ...(app.verticalRefs !== undefined
-                  ? { verticalRefs: app.verticalRefs }
-                  : {}),
+                exposePaths: app.exposes,
+                verticalRefs: app.verticalRefs,
               },
             }),
-        ...(app.api !== undefined ? { api: app.api } : {}),
+        api: app.api,
       })),
     },
   };
@@ -254,8 +255,20 @@ export function normalizeWorkspaceInputs(
   };
 }
 
-function surfaceMetadata(app: WorkspaceApp | UltramodernToolingConfigApp) {
-  return {
+export function workspaceAppsFromToolingConfig(
+  config: UltramodernToolingConfig,
+  _workspaceRoot?: string,
+): WorkspaceApp[] {
+  return config.topology.apps.map(app => ({
+    id: app.id,
+    kind: app.kind,
+    directory: app.path,
+    packageSuffix: app.packageSuffix ?? app.id,
+    displayName: app.displayName ?? app.id,
+    port: app.port!,
+    portEnv: app.portEnv!,
+    mfName: app.moduleFederation?.name ?? app.id,
+    ...(app.domain !== undefined ? { domain: app.domain } : {}),
     ...(app.surfaceProfile !== undefined
       ? { surfaceProfile: app.surfaceProfile }
       : {}),
@@ -281,24 +294,6 @@ function surfaceMetadata(app: WorkspaceApp | UltramodernToolingConfigApp) {
     ...(app.rendererCapabilities !== undefined
       ? { rendererCapabilities: app.rendererCapabilities }
       : {}),
-  };
-}
-
-export function workspaceAppsFromToolingConfig(
-  config: UltramodernToolingConfig,
-  _workspaceRoot?: string,
-): WorkspaceApp[] {
-  return config.topology.apps.map(app => ({
-    id: app.id,
-    kind: app.kind,
-    directory: app.path,
-    packageSuffix: app.packageSuffix ?? app.id,
-    displayName: app.displayName ?? app.id,
-    port: app.port!,
-    portEnv: app.portEnv!,
-    mfName: app.moduleFederation?.name ?? app.id,
-    ...(app.domain !== undefined ? { domain: app.domain } : {}),
-    ...surfaceMetadata(app),
     ...(app.moduleFederation?.exposePaths !== undefined
       ? { exposes: app.moduleFederation?.exposePaths }
       : {}),

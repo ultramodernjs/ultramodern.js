@@ -295,11 +295,11 @@ function normalizeRuntimePackageDependencies(packageJson) {
   const cohort = fs.existsSync(cohortFile)
     ? parseUltramodernReleaseCohort(readJson(cohortFile))
     : undefined;
-  const { modernPackageVersion, aliasScope, aliasPackageNamePrefix } =
-    readWorkspacePackageSource(workspaceRoot);
+  const packageSource = readWorkspacePackageSource(workspaceRoot);
+  const { modernPackageVersion } = packageSource;
   const aliasPrefix =
-    aliasScope && aliasPackageNamePrefix !== undefined
-      ? `@${aliasScope}/${aliasPackageNamePrefix}`
+    'aliasScope' in packageSource && 'aliasPackageNamePrefix' in packageSource
+      ? `@${packageSource.aliasScope}/${packageSource.aliasPackageNamePrefix}`
       : undefined;
   const officialNames = new Map(
     Object.entries(cohort?.aliases ?? {}).map(([source, target]) => [
@@ -321,7 +321,9 @@ function normalizeRuntimePackageDependencies(packageJson) {
       const targetName = cohort?.aliases[dependencyName];
       const officialPackageName =
         officialNames.get(dependencyName) ??
-        (!cohort && aliasPrefix && dependencyName.startsWith(aliasPrefix)
+        (cohort === undefined &&
+        aliasPrefix !== undefined &&
+        dependencyName.startsWith(aliasPrefix)
           ? `@modern-js/${dependencyName.slice(aliasPrefix.length)}`
           : undefined);
       if (typeof dependencies[dependencyName] !== 'string') {

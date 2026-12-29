@@ -28,6 +28,32 @@ const isTest = (node: ts.Expression): boolean => {
   );
 };
 
+// A string-only report can describe `string | false`: Effect accepts the
+// boolean member. Boolean(x) would then erase the compiler's narrowing of x.
+// Check later uses of the receiver too, including after an early return.
+function mayNarrow(node: ts.Expression, source: ts.SourceFile): boolean {
+  let base = node;
+  while (
+    ts.isParenthesizedExpression(base) ||
+    ts.isNonNullExpression(base) ||
+    ts.isAsExpression(base) ||
+    ts.isTypeAssertionExpression(base) ||
+    ts.isSatisfiesExpression(base) ||
+    ts.isPropertyAccessExpression(base) ||
+    ts.isElementAccessExpression(base)
+  )
+    base = base.expression;
+  if (base.kind === ts.SyntaxKind.ThisKeyword) return true;
+  if (!ts.isIdentifier(base)) return false;
+  const name = base.text;
+  const later = (part: ts.Node): boolean => {
+    if (part.end <= node.end) return false;
+    if (ts.isIdentifier(part)) return part.text === name;
+    return ts.forEachChild(part, later) === true;
+  };
+  return later(ts.findAncestor(node, ts.isFunctionLike) ?? source);
+}
+
 export const condition: Rule = (node, source, message) => {
   // Boolean() loses flow narrowing for nullable references and unknowns.
   // Only accept a single primitive diagnostic across all project contexts.
@@ -37,7 +63,8 @@ export const condition: Rule = (node, source, message) => {
     )
   )
     return;
-  if (!ts.isExpression(node) || !isTest(node)) return;
+  if (!ts.isExpression(node) || !isTest(node) || mayNarrow(node, source))
+    return;
   // The result of `guard(x) && x.length` is a number or false. Its report
   // starts at guard(x), the same position as the *boolean* narrowing call.
   // Never guess that the diagnostic belongs to the left operand.

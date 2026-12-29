@@ -85,6 +85,21 @@ test('canonical reader preserves authored topology and explicit composition with
     assert.equal(view.primaryShell.id, 'shell');
     assert.deepEqual(view.primaryShell.verticalRefs, []);
     assert.equal(view.primaryShell.port, 3120);
+    const [host, remote] = view.config.topology.apps;
+    assert.deepEqual(host?.moduleFederation, {
+      name: 'shell',
+      role: 'host',
+      exposes: [],
+      exposePaths: undefined,
+      verticalRefs: [],
+    });
+    assert.deepEqual(remote?.moduleFederation, {
+      name: 'partyRegistry',
+      role: 'remote',
+      exposes: ['./PageContacts'],
+      exposePaths: { './PageContacts': './src/federation/page-contacts.tsx' },
+      verticalRefs: undefined,
+    });
     assert.equal(view.raw.topology['shell'].consumerChoice, 'keep');
     assert.deepEqual(
       view.raw.topology['consumerTopology'],

@@ -44,3 +44,16 @@ test('an aggregate report never coerces a narrowing call or a negated boolean', 
   const negated = 'if (!ok() || path) go();';
   assert.equal(fix(negated, '!ok', 'path'), negated);
 });
+
+test('a primitive diagnostic can omit false from a union that the guard narrows', () => {
+  for (const [input, checked] of [
+    ['if (href) use(href);', 'href'],
+    ['if (!href) return; use(href);', 'href'],
+    ['const path = props.url ? props.url.trim() : "";', 'props.url'],
+    ["if (item['link']) use(item.link);", 'item'],
+    ['if (ok && path) use(path);', 'path'],
+    ['if (name) use(n\\u0061me);', 'name'],
+  ] as const) {
+    assert.equal(fix(input, checked), input);
+  }
+});

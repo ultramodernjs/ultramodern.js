@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { yaml } from '@modern-js/utils';
+import { isPlainObject, yaml } from '@modern-js/utils';
 import {
   readNativeArtifacts,
   readSupportArtifacts,
@@ -39,10 +39,10 @@ export function readWorkspacePackageSource(
     const config: unknown = yaml.load(catalogSource);
     const catalog = request.slice('catalog:'.length);
     const group = catalog.length > 0 ? 'catalogs' : 'catalog';
-    const entries = isMapping(config) ? config[group] : undefined;
+    const entries: unknown = isPlainObject(config) ? config[group] : undefined;
     const versions =
-      catalog.length > 0 && isMapping(entries) ? entries[catalog] : entries;
-    request = isMapping(versions) ? versions[name] : undefined;
+      catalog.length > 0 && isPlainObject(entries) ? entries[catalog] : entries;
+    request = isPlainObject(versions) ? versions[name] : undefined;
     if (typeof request !== 'string')
       throw new Error(
         `Missing ${name} in pnpm catalog ${catalog || 'default'}.`,
@@ -79,8 +79,4 @@ export function readWorkspacePackageSource(
     );
   }
   return { strategy: 'install', modernPackageVersion: request, ...support };
-}
-
-function isMapping(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
