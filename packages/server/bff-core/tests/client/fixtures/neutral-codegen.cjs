@@ -1,3 +1,4 @@
+/** @type {import('../../../src/client/generateClient').ClientCodegenPlugin} */
 exports.modifyClient = async (draft, context) => {
   await Promise.resolve();
   if (context.options.requestId === 'reject-transform') {
@@ -10,8 +11,11 @@ exports.modifyClient = async (draft, context) => {
   ) {
     throw new Error('handler identity changed');
   }
+  const { requestCreator } = context.options;
   draft.requestCreator =
-    context.options.requestCreator || 'neutral-request-runtime';
+    requestCreator === undefined || requestCreator === ''
+      ? 'neutral-request-runtime'
+      : requestCreator;
   draft.statements.push(
     `export const extensionReport = ${JSON.stringify({ count: context.handlerInfos.length, resourcePath: context.options.resourcePath })};`,
   );

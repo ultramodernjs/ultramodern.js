@@ -4,7 +4,7 @@ function processHrtime(previousTimestamp?: [number, number]): [number, number] {
   const clocktime = now * 1e-3;
   let seconds = Math.floor(clocktime);
   let nanoseconds = Math.floor((clocktime % 1) * 1e9);
-  if (previousTimestamp) {
+  if (previousTimestamp !== undefined) {
     seconds -= previousTimestamp[0];
     nanoseconds -= previousTimestamp[1];
     if (nanoseconds < 0) {
@@ -23,7 +23,5 @@ const getLatency = (hrtime: [number, number]) => {
 export const time = () => {
   const hrtime = processHrtime();
 
-  return () => {
-    return getLatency(hrtime);
-  };
+  return () => getLatency(hrtime);
 };

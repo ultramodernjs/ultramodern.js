@@ -20,7 +20,7 @@ export interface ServerBaseOptions extends ServerCreateOptions {
   /** server working directory, and then also dist directory */
   config: CliConfig;
   serverConfig?: ServerConfig;
-  runMode?: 'apiOnly' | 'ssrOnly' | 'webOnly';
+  runMode?: 'apiOnly' | 'ssrOnly' | 'webOnly' | undefined;
 }
 
 export class ServerBase<E extends Env = any> {
@@ -76,7 +76,7 @@ export class ServerBase<E extends Env = any> {
         config: mergedConfig,
         handleSetupResult,
       });
-      (serverContext as Record<string, any>).serverBase = this;
+      (serverContext as Record<string, any>)['serverBase'] = this;
       this.serverContext = serverContext as unknown as ServerContext;
       // need after serverContext to run onPrepare
       await serverContext.hooks.onPrepare.call();
@@ -93,7 +93,7 @@ export class ServerBase<E extends Env = any> {
 
   /** Register instance resources before initialization can fail. */
   onDispose(disposer: () => void | Promise<void>): () => void {
-    if (this.disposePromise) {
+    if (this.disposePromise !== undefined) {
       throw new Error('Cannot register a disposer on a retired server.');
     }
     this.disposers.add(disposer);
@@ -104,7 +104,7 @@ export class ServerBase<E extends Env = any> {
 
   /** Retire this instance and release every resource in reverse order once. */
   dispose(): Promise<void> {
-    if (!this.disposePromise) {
+    if (this.disposePromise === undefined) {
       const disposers = [...this.disposers].reverse();
       this.disposers.clear();
       this.disposePromise = Promise.resolve().then(async () => {
@@ -151,14 +151,11 @@ export class ServerBase<E extends Env = any> {
     const finalMiddlewares: typeof middlewares = [];
 
     const insertMiddleware = (middleware: (typeof middlewares)[0]) => {
-      if (middleware.before) {
-        const targetIndex = finalMiddlewares.findIndex(item => {
-          if (middleware.before?.includes(item.name)) {
-            return true;
-          } else {
-            return false;
-          }
-        });
+      const { before } = middleware;
+      if (before != null) {
+        const targetIndex = finalMiddlewares.findIndex(item =>
+          before.includes(item.name),
+        );
         if (targetIndex !== -1) {
           finalMiddlewares.splice(targetIndex, 0, middleware);
         } else {

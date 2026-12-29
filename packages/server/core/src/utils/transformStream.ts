@@ -8,7 +8,7 @@ export function createTransformStream(fn?: TransformCb) {
     async transform(chunk, controller) {
       const content = decoder.decode(chunk);
 
-      const newContent = fn ? await fn(content) : content;
+      const newContent = fn != null ? await fn(content) : content;
 
       controller.enqueue(encoder.encode(newContent));
     },
@@ -20,12 +20,13 @@ export function transformResponse(
   transformCb: Array<TransformCb> | TransformCb,
 ): Response {
   let readable: ReadableStream | null = null;
-  if (response.body) {
+  if (response.body !== null) {
     const stream = createTransformStream(async before => {
       if (Array.isArray(transformCb)) {
-        return transformCb.reduce(async (before, cb) => {
-          return cb(await before);
-        }, Promise.resolve(before));
+        return transformCb.reduce(
+          (before, cb) => before.then(content => cb(content)),
+          Promise.resolve(before),
+        );
       } else {
         return transformCb(before);
       }

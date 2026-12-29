@@ -9,7 +9,6 @@ import type {
   ServerBaseOptions,
   ServerPlugin,
 } from '@modern-js/server-core';
-import { AGGRED_DIR } from '@modern-js/server-core';
 import { connectMid2HonoMid } from '@modern-js/server-core/node';
 import type { RequestHandler, ServerRoute } from '@modern-js/types';
 import { API_DIR, logger, SHARED_DIR } from '@modern-js/utils';
@@ -34,21 +33,21 @@ export function isServerTemplateRequest(
 ): boolean {
   const templates = new Set(
     (routes ?? []).flatMap(route =>
-      route.entryName && route.entryPath?.endsWith('.html')
+      Boolean(route.entryName) && route.entryPath?.endsWith('.html') === true
         ? [`/${route.entryPath.replace(/\\/g, '/').replace(/^\.?\//, '')}`]
         : [],
     ),
   );
-  if (!templates.size) return false;
+  if (templates.size === 0) return false;
   const candidates = [pathname];
   if (pathname.endsWith('/')) candidates.push(`${pathname}index.html`);
-  else if (!path.posix.extname(pathname))
+  else if (!Boolean(path.posix.extname(pathname)))
     candidates.push(`${pathname}.html`, `${pathname}/index.html`);
   return candidates.some(candidate => templates.has(candidate));
 }
 
 export type DevPluginOptions = ModernDevServerOptions<ServerBaseOptions> & {
-  builderDevServer?: BuilderDevServer;
+  builderDevServer?: BuilderDevServer | undefined;
 };
 
 /**
@@ -116,7 +115,7 @@ export const devRuntimeMiddlewarePlugin = (
         handler: mockMiddleware,
       });
 
-      if (builderMiddlewares) {
+      if (builderMiddlewares !== undefined) {
         const builderHandler = connectMid2HonoMid(builderMiddlewares as any);
         // Rsbuild serves every emitted file, including HTML templates that a
         // root html distPath places at `/index.html`. Production renders
@@ -147,10 +146,10 @@ export interface DevInfraOptions {
   config: DevPluginOptions['config'];
   pwd: string;
   distDir: string;
-  apiDir?: string;
-  sharedDir?: string;
-  builder?: BuilderInstance;
-  builderDevServer?: BuilderDevServer;
+  apiDir?: string | undefined;
+  sharedDir?: string | undefined;
+  builder?: BuilderInstance | undefined;
+  builderDevServer?: BuilderDevServer | undefined;
   compiler: Rspack.Compiler | Rspack.MultiCompiler | null;
   nodeServer?: NodeServer | NodeHttpsServer | Http2SecureServer;
   /** Accessor for the currently-active runtime ServerBase (a mutable ref). */
@@ -219,7 +218,7 @@ export function setupDevInfra({
     if (stats.toJson({ all: false }).name !== 'server') {
       holdRequests(async () => {
         const runtimeServer = getRuntimeServer();
-        if (runtimeServer) {
+        if (runtimeServer !== undefined) {
           await onRepack(
             distDir,
             runtimeServer.hooks,
@@ -254,7 +253,10 @@ export function setupDevInfra({
       // process on it. No-op for modern.js's own plugins. The unified runtime
       // reload below is the modern.js reaction and is unchanged.
       const runtimeServer = getRuntimeServer();
-      if (runtimeServer && !isPathInsideDirectory(filepath, mockPath)) {
+      if (
+        runtimeServer !== undefined &&
+        !isPathInsideDirectory(filepath, mockPath)
+      ) {
         const fileChangeEvent: FileChangeEvent = {
           type: 'file-change',
           payload: [{ filename: filepath, event }],

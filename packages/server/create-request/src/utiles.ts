@@ -5,7 +5,7 @@ export const getUploadPayload = (args: any) => {
     typeof args[args.length - 1] === 'object' ? args[args.length - 1] : {};
 
   const files = payload.files;
-  if (!files) {
+  if (files === undefined || !Boolean(files)) {
     throw new Error('no files');
   }
 
@@ -14,7 +14,7 @@ export const getUploadPayload = (args: any) => {
     if (typeof FileList !== 'undefined' && value instanceof FileList) {
       for (let i = 0; i < value.length; i++) {
         const file = value.item(i);
-        if (file) {
+        if (file !== null) {
           formdata.append(key, file);
         }
       }
@@ -23,7 +23,5 @@ export const getUploadPayload = (args: any) => {
     }
   }
 
-  const body: any = formdata;
-
-  return { body, headers: payload.headers, params: payload.params };
+  return { body: formdata, headers: payload.headers, params: payload.params };
 };

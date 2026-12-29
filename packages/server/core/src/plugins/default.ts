@@ -22,10 +22,8 @@ function createSilenceLogger() {
   return new Proxy(
     {},
     {
-      get: () => {
-        return () => {
-          // do nothing
-        };
+      get: () => () => {
+        // do nothing
       },
     },
   ) as Logger;
@@ -39,7 +37,7 @@ export function createDefaultPlugins(
     logPlugin(),
     initMonitorsPlugin(),
     injectRenderHandlerPlugin(options),
-    injectloggerPlugin(options.logger ? options.logger : createSilenceLogger()),
+    injectloggerPlugin(options.logger || createSilenceLogger()),
     injectServerTiming(),
     processedByPlugin(),
     injectRoutePlugin(),

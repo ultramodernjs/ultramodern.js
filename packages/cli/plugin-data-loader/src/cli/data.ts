@@ -16,7 +16,7 @@ const DEFERRED_VALUE_PLACEHOLDER_PREFIX = '__deferred_promise:';
 export async function parseDeferredReadableStream(
   stream: ReadableStream<Uint8Array>,
 ): Promise<DeferredData> {
-  if (!stream) {
+  if (stream == null) {
     throw new Error('parseDeferredReadableStream requires stream argument');
   }
 
@@ -32,7 +32,7 @@ export async function parseDeferredReadableStream(
     // Read the first section to get the critical data
     const initialSectionResult = await sectionReader.next();
     const initialSection = initialSectionResult.value;
-    if (!initialSection) {
+    if (initialSection === undefined || initialSection === '') {
       throw new Error('no critical data');
     }
     const criticalData = JSON.parse(initialSection);
@@ -75,7 +75,7 @@ export async function parseDeferredReadableStream(
 
           if (event === 'data') {
             for (const [key, value] of Object.entries(data)) {
-              if (deferredResolvers[key]) {
+              if (deferredResolvers[key] !== undefined) {
                 deferredResolvers[key].resolve(value);
               }
             }
@@ -84,8 +84,12 @@ export async function parseDeferredReadableStream(
               [string, { message: string; stack?: string }]
             >) {
               const err = new Error(value.message);
-              err.stack = value.stack;
-              if (deferredResolvers[key]) {
+              if (value.stack === undefined) {
+                delete err.stack;
+              } else {
+                err.stack = value.stack;
+              }
+              if (deferredResolvers[key] !== undefined) {
                 deferredResolvers[key].reject(err);
               }
             }
@@ -183,7 +187,7 @@ async function* readStreamSections(stream: ReadableStream<Uint8Array>) {
   };
 
   let section = await readStreamSection();
-  while (section) {
+  while (section !== undefined && section !== '') {
     yield section;
     section = await readStreamSection();
   }

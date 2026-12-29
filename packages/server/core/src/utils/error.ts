@@ -60,26 +60,28 @@ export function onError(
 ) {
   const headerData = req && getHeadersForErrorLog(req, logger);
 
-  if (monitors) {
+  let detail: string;
+  if (error instanceof Error) {
+    const { stack } = error;
+    detail = stack == null || stack === '' ? error.message : stack;
+  } else {
+    detail = error;
+  }
+
+  if (monitors != null) {
     monitors.error(
-      req
+      req != null
         ? `Server Error - ${digest}, error = %s, req.url = %s, req.headers = %o`
         : `Server Error - ${digest}, error = %s`,
-      error instanceof Error ? error.stack || error.message : error,
+      detail,
       req?.url,
       headerData,
     );
-  } else if (req) {
-    console.error(
-      `Server Error - ${digest}, error = ${
-        error instanceof Error ? error.stack || error.message : error
-      }, req.url = ${req.url}, req.headers = ${JSON.stringify(headerData)}`,
-    );
   } else {
     console.error(
-      `Server Error - ${digest}, error = ${
-        error instanceof Error ? error.stack || error.message : error
-      } `,
+      req != null
+        ? `Server Error - ${digest}, error = ${detail}, req.url = ${req.url}, req.headers = ${JSON.stringify(headerData)}`
+        : `Server Error - ${digest}, error = ${detail} `,
     );
   }
 }

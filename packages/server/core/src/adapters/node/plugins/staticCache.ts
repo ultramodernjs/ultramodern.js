@@ -26,7 +26,7 @@ export function resolveStaticCacheControl(
   if (staticCacheControl === false) {
     return undefined;
   }
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env['NODE_ENV'] !== 'production') {
     return { hashed: 'no-cache', unhashed: 'no-cache' };
   }
   const options =
@@ -40,7 +40,7 @@ export function resolveStaticCacheControl(
 // '' for the output root, e.g. `output.distPath.js: '.'`.
 const normalizeDir = (dir: string) => {
   const normalized = dir.replace(/^\.?\/?/, '').replace(/\/+$/, '');
-  return normalized ? `${normalized}/` : '';
+  return normalized !== '' ? `${normalized}/` : '';
 };
 
 /**
@@ -58,7 +58,7 @@ export function createHashedAssetMatcher(
   const dirs = ['static/', ...assetDirs.map(normalizeDir)];
   const isInAssetDir = (relativePath: string) =>
     !userDirs.some(userDir => relativePath.startsWith(userDir)) &&
-    dirs.some(dir => !dir || relativePath.startsWith(dir));
+    dirs.some(dir => dir === '' || relativePath.startsWith(dir));
   return (relativePath: string) =>
     isInAssetDir(relativePath) &&
     CONTENT_HASH_REGEX.test(path.basename(relativePath));
@@ -77,7 +77,7 @@ const etags = new WeakMap<Buffer, string>();
  */
 function getETag(data: Buffer) {
   let etag = etags.get(data);
-  if (!etag) {
+  if (etag == null || etag === '') {
     const hash = createHash('sha1').update(data).digest('base64url');
     etag = `W/"${data.byteLength.toString(16)}-${hash.slice(0, 22)}"`;
     etags.set(data, etag);
@@ -105,17 +105,25 @@ export function setStaticFileHeaders(
   // Includes the headers set with `c.header()` before the response is created.
   const { headers } = c.res;
   let etag = headers.get('ETag');
-  if (!etag) {
+  if (etag == null || etag === '') {
     etag = getETag(data);
     c.header('ETag', etag);
   }
-  if (cacheControl && !headers.has('Cache-Control')) {
+  if (
+    cacheControl != null &&
+    cacheControl !== '' &&
+    !headers.has('Cache-Control')
+  ) {
     c.header('Cache-Control', cacheControl);
   }
 
   const { method } = c.req;
   const ifNoneMatch = c.req.header('If-None-Match');
-  if ((method !== 'GET' && method !== 'HEAD') || !ifNoneMatch) {
+  if (
+    (method !== 'GET' && method !== 'HEAD') ||
+    ifNoneMatch == null ||
+    ifNoneMatch === ''
+  ) {
     return false;
   }
   const expected = stripWeak(etag);

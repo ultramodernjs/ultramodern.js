@@ -1,22 +1,15 @@
-const loader0 = async () => {
-  return Response.json({
-    message: 'loader0',
-  });
-};
+const loader0 = () => Promise.resolve(Response.json({ message: 'loader0' }));
 
-const loader1 = async () => {
-  return new Response('loader1', {
-    status: 404,
-  });
-};
+const loader1 = () => Promise.resolve(new Response('loader1', { status: 404 }));
 
+/** @param {{ params: { id: string } }} args */
 const loader3 = async ({ params }) => {
-  return params.id;
+  const { id } = params;
+  return id;
 };
 
 const loader4 = () => {
   throw new Error('throw error by loader4');
-  return new Response('loader4');
 };
 
 const routes = [

@@ -24,7 +24,7 @@ import { uniqueKeyByRoute } from '../../../utils';
 export type RenderBundleLoad = {
   filepath: string;
   /** The request that triggered the import; absent during production warmup. */
-  requestPath?: string;
+  requestPath?: string | undefined;
 };
 
 /** Render resource loading, configured by trusted server plugins during setup. */
@@ -44,7 +44,8 @@ export type ServerRenderResourceOptions = {
   ) => ((outcome: 'loaded' | 'failed') => void) | undefined;
 };
 
-type ResourceInjection = Pick<ServerRenderResourceOptions, 'onBundleLoad'> & {
+type ResourceInjection = {
+  onBundleLoad?: ServerRenderResourceOptions['onBundleLoad'];
   /** Share the first request's load with every later request. */
   lazy?: boolean;
 };
@@ -88,7 +89,7 @@ export async function getHtmlTemplates(pwd: string, routes: ServerRoute[]) {
   const pageRoutes = routes.filter(route => route.entryName);
   // A static site has one file per page. In production they are read when their
   // page is requested; reading all of them first holds up the first response.
-  const isLazy = (route: ServerRoute) => isProd() && route.isSSG;
+  const isLazy = (route: ServerRoute) => isProd() && Boolean(route.isSSG);
   const htmlRoutes = pageRoutes.filter(route => !isLazy(route));
 
   const htmls = await Promise.all(
@@ -123,7 +124,7 @@ export function injectTemplates(
   { lazy = false }: ResourceInjection = {},
 ): Middleware<ServerEnv> {
   return async (c, next) => {
-    if (routes && !c.get('templates')) {
+    if (routes != null && !Boolean(c.get('templates'))) {
       if (lazy) {
         htmlTemplatePromise ||= getHtmlTemplates(pwd, routes);
       }
@@ -141,8 +142,11 @@ function reportBundleError(
   error: unknown,
   monitors?: Monitors,
 ) {
-  const detail = error instanceof Error ? error.stack || error.message : error;
-  if (monitors) {
+  let detail = error;
+  if (error instanceof Error) {
+    detail = error.stack || error.message;
+  }
+  if (monitors != null) {
     monitors.error(`Load ${filepath} bundle failed, error = %s`, detail);
   } else {
     console.error(`Load ${filepath} bundle failed, error = ${detail}`);
@@ -202,7 +206,8 @@ export async function getServerManifest(
   }: {
     failOnError?: boolean;
     requestPath?: string;
-  } & Pick<ServerRenderResourceOptions, 'onBundleLoad'> = {},
+    onBundleLoad?: ServerRenderResourceOptions['onBundleLoad'];
+  } = {},
 ): Promise<ServerManifest> {
   const loaderBundles: Record<string, any> = {};
   const renderBundles: Record<string, any> = {};
@@ -238,9 +243,9 @@ export async function getServerManifest(
         );
 
         renderBundle && (renderBundles[entryName] = renderBundle);
-        if (loaderBundle) {
+        if (Boolean(loaderBundle)) {
           try {
-            loaderBundles[entryName] = loaderBundle.loadModules
+            loaderBundles[entryName] = Boolean(loaderBundle.loadModules)
               ? await loaderBundle.loadModules()
               : loaderBundle;
           } catch (e) {
@@ -285,7 +290,7 @@ export function injectServerManifest(
   { lazy = false, onBundleLoad }: ResourceInjection = {},
 ): Middleware<ServerEnv> {
   return async (c, next) => {
-    if (routes && !c.get('serverManifest')) {
+    if (routes != null && !Boolean(c.get('serverManifest'))) {
       const monitors = c.get('monitors');
       const load = () =>
         getServerManifest(pwd, routes, monitors, {
@@ -339,17 +344,17 @@ export const injectRscManifestPlugin = (enableRsc: boolean): ServerPlugin => ({
       middlewares.push({
         name: 'inject-rsc-manifest',
         handler: (async (c, next) => {
-          if (!c.get('rscServerManifest')) {
+          if (!Boolean(c.get('rscServerManifest'))) {
             const rscServerManifest = await getRscServerManifest(pwd!);
             c.set('rscServerManifest', rscServerManifest);
           }
 
-          if (!c.get('rscClientManifest')) {
+          if (!Boolean(c.get('rscClientManifest'))) {
             const rscClientManifest = await getClientManifest(pwd!);
             c.set('rscClientManifest', rscClientManifest);
           }
 
-          if (!c.get('rscSSRManifest')) {
+          if (!Boolean(c.get('rscSSRManifest'))) {
             const rscSSRManifest = await getRscSSRManifest(pwd!);
             c.set('rscSSRManifest', rscSSRManifest);
           }

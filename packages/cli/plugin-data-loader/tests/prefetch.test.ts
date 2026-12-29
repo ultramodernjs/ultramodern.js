@@ -5,16 +5,20 @@ type HandleRequestOptions = Parameters<typeof handleRequest>[0];
 
 const load = (
   loader: () => unknown,
-  { headers, method }: RequestInit = { headers: { 'Sec-Purpose': 'prefetch' } },
+  init: RequestInit = { headers: { 'Sec-Purpose': 'prefetch' } },
 ) =>
   handleRequest({
-    request: new Request('http://localhost/user?__loader=user', {
-      headers,
-      method,
-    }),
+    request: new Request('http://localhost/user?__loader=user', init),
     serverRoutes: [{ urlPath: '/', entryName: 'main', entryPath: '' }],
     routes: [
-      { type: 'nested', id: 'user', path: '/user', loader, action: loader },
+      {
+        type: 'nested',
+        origin: 'config',
+        id: 'user',
+        path: '/user',
+        loader,
+        action: loader,
+      },
     ],
     context: { loaderContext: new Map() },
   } as unknown as HandleRequestOptions) as Promise<Response>;
@@ -57,7 +61,7 @@ describe('loader responses to a prefetch', () => {
 });
 
 describe('loader requests after a prefetch', () => {
-  const requests: Array<{ url: string; cache?: RequestCache }> = [];
+  const requests: Array<{ url: string; cache: RequestCache | undefined }> = [];
   let now = 0;
   const route = (path: string) => ({
     params: {},

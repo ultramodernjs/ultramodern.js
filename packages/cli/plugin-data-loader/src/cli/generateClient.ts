@@ -20,7 +20,7 @@ export const generateClient = ({
   `;
 
   if (inline) {
-    if (action) {
+    if (Boolean(action)) {
       requestCode = `
       export const loader = createRequest('${routeId}');
       export const action = createActionRequest('${routeId}')

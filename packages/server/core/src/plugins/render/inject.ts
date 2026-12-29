@@ -7,8 +7,8 @@ import type {
 import { createRender } from './render';
 
 export interface InjectRenderHandlerOptions {
-  staticGenerate?: boolean;
-  cacheConfig?: CacheConfig;
+  staticGenerate?: boolean | undefined;
+  cacheConfig?: CacheConfig | undefined;
 }
 
 export const injectRenderHandlerPlugin = ({
@@ -21,7 +21,7 @@ export const injectRenderHandlerPlugin = ({
       const { distDirectory: pwd, routes, metaName } = api.getServerContext();
 
       const config = api.getServerConfig();
-      if (!routes) {
+      if (routes == null) {
         return;
       }
 
@@ -57,7 +57,7 @@ export async function getRenderHandler({
   const ssrByEntries = config.server?.ssrByEntries;
   const forceCSR = typeof ssrConfig === 'object' ? ssrConfig.forceCSR : false;
   const forceCSRMap = new Map<string, boolean>();
-  if (ssrByEntries) {
+  if (ssrByEntries != null) {
     Object.entries(ssrByEntries).forEach(([entryName, ssrConfig]) => {
       forceCSRMap.set(
         entryName,

@@ -11,8 +11,8 @@ export class StatsCache {
     for (const filename of files) {
       if (fs.existsSync(filename)) {
         const stats = fs.statSync(filename);
-        if (stats.isFile() && !cachedHash[filename]) {
-          cachedHash[filename] = this.hash(stats, filename);
+        if (stats.isFile() && cachedHash[filename] === undefined) {
+          cachedHash[filename] = this.hash(filename);
           cachedSize[filename] = stats.size;
         }
       }
@@ -24,14 +24,14 @@ export class StatsCache {
     if (fs.existsSync(filename)) {
       const stats = fs.statSync(filename);
       if (stats.isFile()) {
-        cachedHash[filename] = this.hash(stats, filename);
+        cachedHash[filename] = this.hash(filename);
         cachedSize[filename] = stats.size;
       }
     }
   }
 
   public del(filename: string) {
-    if (this.cachedHash[filename]) {
+    if (this.cachedHash[filename] !== undefined) {
       delete this.cachedHash[filename];
       delete this.cachedSize[filename];
     }
@@ -52,7 +52,7 @@ export class StatsCache {
       return true;
     }
 
-    if (this.hash(stats, filename) !== hash) {
+    if (this.hash(filename) !== hash) {
       return true;
     }
     return false;
@@ -62,10 +62,10 @@ export class StatsCache {
     return Boolean(this.cachedHash[filename]);
   }
 
-  private hash(stats: fs.Stats, filename: string) {
+  private hash(filename: string) {
     return crypto
       .createHash('md5')
-      .update(fs.readFileSync(filename) as any)
+      .update(fs.readFileSync(filename))
       .digest('hex');
   }
 }

@@ -10,14 +10,11 @@ export const loadConfig = ({
 }: {
   cliConfig: CliConfig;
   serverConfig: ServerConfig;
-}): ServerConfig => {
-  const config = merge(
+}) =>
+  merge(
     {
       ...cliConfig,
       plugins: [],
     },
     serverConfig,
   );
-
-  return config;
-};

@@ -22,7 +22,7 @@ export type ExtraOptions = {
 
   serverConfigPath: string;
 
-  builder?: BuilderInstance;
+  builder?: BuilderInstance | undefined;
 
   plugins?: ServerPlugin[];
 };

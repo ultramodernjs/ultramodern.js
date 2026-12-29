@@ -62,7 +62,7 @@ export async function createDevServer(
   const assetPrefixPromise = getDevAssetPrefix(builder);
 
   const builderDevServer = await builder?.createDevServer({
-    runCompile: options.runCompile,
+    runCompile: options.runCompile ?? true,
   });
 
   // Resolved once from the builder (the compiler exists after createDevServer).
@@ -161,8 +161,8 @@ export async function createDevServer(
    * the Node server.
    */
   const devHttpsOption = typeof dev === 'object' && dev.https;
-  const isHttp2 = !!devHttpsOption;
-  if (devHttpsOption) {
+  const isHttp2 = Boolean(devHttpsOption);
+  if (isHttp2 && devHttpsOption !== undefined && devHttpsOption !== false) {
     const { genHttpsOptions } = await import('./dev-tools/https');
     const httpsOptions = await genHttpsOptions(devHttpsOption, pwd);
     nodeServer = await createNodeServer(

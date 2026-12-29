@@ -64,7 +64,7 @@ function logHandler(): Middleware<ServerEnv> {
     const { method } = c.req;
     const monitors = c.get('monitors');
 
-    if (!monitors) {
+    if (monitors == null) {
       await next();
       return;
     }
@@ -81,7 +81,7 @@ function logHandler(): Middleware<ServerEnv> {
       LogPrefix.Outgoing,
       method,
       path,
-      nodeRes?.headersSent ? nodeRes.statusCode : c.res.status,
+      nodeRes?.headersSent === true ? nodeRes.statusCode : c.res.status,
       time(start),
     );
   };

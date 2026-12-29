@@ -8,7 +8,7 @@ function injectRoute(route: {
   urlPath: string;
 }): Middleware<ServerEnv> {
   return async (c, next) => {
-    if (route && !c.get('route')) {
+    if (c.get('route') == null) {
       c.set('route', route);
     }
 
@@ -32,7 +32,7 @@ export const injectRoutePlugin = (): ServerPlugin => ({
     api.onPrepare(() => {
       const { middlewares, routes } = api.getServerContext();
 
-      if (!routes) {
+      if (routes == null) {
         return;
       }
 

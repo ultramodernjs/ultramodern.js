@@ -14,10 +14,7 @@ async function loadServerConfigNew(
 ): Promise<ServerConfig | undefined> {
   const mod: ServerConfig | null = await requireExistModule(serverConfigPath);
 
-  if (mod) {
-    return mod;
-  }
-  return undefined;
+  return mod || undefined;
 }
 
 export async function loadServerRuntimeConfig(serverConfigPath: string) {

@@ -56,13 +56,13 @@ export const csrRscRender = async (req: Request, options: SSRRenderOptions) => {
     reporter: reporter,
   };
 
-  if (!serverBundle) {
+  if (serverBundle == null) {
     return new Response('Cannot find server bundle for RSC', { status: 500 });
   }
 
   const renderRscStreamHandler = await serverBundle.renderRscStreamHandler;
 
-  if (!renderRscStreamHandler) {
+  if (renderRscStreamHandler == null) {
     return new Response('Cannot find render handler for RSC', { status: 500 });
   }
 

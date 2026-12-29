@@ -16,7 +16,7 @@ export const createNetlifyFunction = async (options: ProdServerOptions) => {
 
   const serverCliConfig = loadServerCliConfig(options.pwd, options.config);
 
-  if (serverCliConfig) {
+  if (Boolean(serverCliConfig)) {
     options.config = serverCliConfig;
   }
 
@@ -24,7 +24,7 @@ export const createNetlifyFunction = async (options: ProdServerOptions) => {
     options.serverConfigPath,
   );
 
-  if (serverRuntimeConfig) {
+  if (typeof serverRuntimeConfig === 'object' && serverRuntimeConfig !== null) {
     serverBaseOptions.serverConfig = serverRuntimeConfig;
     serverBaseOptions.plugins = [
       ...(serverRuntimeConfig.plugins || []),
@@ -35,7 +35,6 @@ export const createNetlifyFunction = async (options: ProdServerOptions) => {
 
   await applyPlugins(server, options);
   await server.init();
-  return (request: Request, context: unknown) => {
-    return server.handle(request, context);
-  };
+  return (request: Request, context: unknown) =>
+    server.handle(request, context);
 };

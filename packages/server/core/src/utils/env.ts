@@ -10,7 +10,7 @@ export const checkIsProd = () => {
 
   switch (env) {
     case 'node':
-      return process.env.NODE_ENV === 'production';
+      return process.env['NODE_ENV'] === 'production';
 
     default:
       return false;

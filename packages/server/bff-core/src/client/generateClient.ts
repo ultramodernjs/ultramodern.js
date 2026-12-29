@@ -14,15 +14,15 @@ export type GenClientOptions = {
   lambdaDir: string;
   prefix: string;
   port: number;
-  requestCreator?: string;
+  requestCreator?: string | undefined;
   fetcher?: string;
   target?: string;
   requireResolve?: typeof require.resolve;
-  httpMethodDecider?: HttpMethodDecider;
+  httpMethodDecider?: HttpMethodDecider | undefined;
   domain?: string;
-  requestId?: string;
+  requestId?: string | undefined;
   /** Node module exporting a modifyClient code-generation transform. */
-  clientCodegenPlugin?: string;
+  clientCodegenPlugin?: string | undefined;
 };
 
 export interface ClientHandlerDraft {
@@ -81,16 +81,16 @@ export const generateClient = async (
     apiDir,
     lambdaDir,
     prefix,
-    httpMethodDecider,
+    ...(httpMethodDecider === undefined ? {} : { httpMethodDecider }),
   });
   const handlerInfos = await apiRouter.getSingleModuleHandlers(resourcePath);
-  if (!handlerInfos) {
+  if (handlerInfos === null) {
     return Err(`generate client error: Cannot require module ${resourcePath}`);
   }
 
   const draft: ClientModuleDraft = {
     requestCreator: options.requestCreator || INNER_CLIENT_REQUEST_CREATOR,
-    imports: fetcher
+    imports: Boolean(fetcher)
       ? [`import { fetch } from ${JSON.stringify(fetcher)};`]
       : [],
     statements: [],
@@ -109,16 +109,17 @@ export const generateClient = async (
           `httpMethodDecider: ${JSON.stringify(httpMethodDecider || 'functionName')}`,
         );
       }
-      if (domain) optionProperties.push(`domain: ${JSON.stringify(domain)}`);
-      if (fetcher && handlerInfo.action !== 'upload')
+      if (Boolean(domain))
+        optionProperties.push(`domain: ${JSON.stringify(domain)}`);
+      if (Boolean(fetcher) && handlerInfo.action !== 'upload')
         optionProperties.push('fetch');
-      if (requestId)
+      if (Boolean(requestId))
         optionProperties.push(`requestId: ${JSON.stringify(requestId)}`);
       return { handlerInfo, optionProperties };
     }),
   };
 
-  if (clientCodegenPlugin) {
+  if (clientCodegenPlugin !== undefined && clientCodegenPlugin !== '') {
     try {
       const specifier = clientCodegenPlugin.startsWith('.')
         ? path.resolve(appDir, clientCodegenPlugin)

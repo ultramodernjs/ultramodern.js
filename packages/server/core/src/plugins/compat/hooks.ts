@@ -18,30 +18,17 @@ export function getHookRunners(
 ): Record<string, any> {
   const { hooks } = context;
   return {
-    config: (params: ServerConfig) => {
-      return hooks.modifyConfig.call(params);
-    },
-    prepare: () => {
-      return hooks.onPrepare.call();
-    },
-    reset: (params: { event: ResetEvent }) => {
-      return hooks.onReset.call(params);
-    },
-    prepareWebServer: (input: WebServerStartInput) => {
-      return hooks.prepareWebServer.call(input);
-    },
-    prepareApiServer: (input: APIServerStartInput) => {
-      return hooks.prepareApiServer.call(input);
-    },
-    afterMatch: (ctx: AfterMatchContext) => {
-      return hooks.afterMatch.call(ctx);
-    },
-    afterRender: (ctx: AfterRenderContext) => {
-      return hooks.afterRender.call(ctx);
-    },
-    afterStreamingRender: (ctx: AfterStreamingRenderContext) => {
-      return hooks.afterStreamingRender.call(ctx);
-    },
+    config: (params: ServerConfig) => hooks.modifyConfig.call(params),
+    prepare: () => hooks.onPrepare.call(),
+    reset: (params: { event: ResetEvent }) => hooks.onReset.call(params),
+    prepareWebServer: (input: WebServerStartInput) =>
+      hooks.prepareWebServer.call(input),
+    prepareApiServer: (input: APIServerStartInput) =>
+      hooks.prepareApiServer.call(input),
+    afterMatch: (ctx: AfterMatchContext) => hooks.afterMatch.call(ctx),
+    afterRender: (ctx: AfterRenderContext) => hooks.afterRender.call(ctx),
+    afterStreamingRender: (ctx: AfterStreamingRenderContext) =>
+      hooks.afterStreamingRender.call(ctx),
   };
 }
 
@@ -61,14 +48,14 @@ export function handleSetupResult(
   setupResult: Record<string, (...args: any) => any>,
   api: Record<string, any>,
 ) {
-  if (!setupResult) {
+  if (setupResult == null) {
     return;
   }
   Object.keys(setupResult).forEach(key => {
     const fn = setupResult[key];
     if (typeof fn === 'function') {
       const newAPI = transformHookRunner(key);
-      if (api[newAPI]) {
+      if (Boolean(api[newAPI])) {
         api[newAPI]((...params: any) => {
           const res = fn(...params);
           return res;

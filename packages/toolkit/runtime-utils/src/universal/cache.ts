@@ -103,8 +103,9 @@ class MemoryContainer implements Container {
     value: any,
     options?: { ttl?: number },
   ): Promise<void> {
-    if (options?.ttl) {
-      this.lru.set(key, value, { ttl: options.ttl * 1000 });
+    const ttl = options?.ttl;
+    if (ttl !== undefined && Boolean(ttl)) {
+      this.lru.set(key, value, { ttl: ttl * 1000 });
     } else {
       this.lru.set(key, value);
     }
@@ -142,7 +143,7 @@ interface CacheOptions<T extends (...args: any[]) => any> {
 
 interface CacheConfig {
   maxSize?: number;
-  container?: Container;
+  container?: Container | undefined;
   unstable_shouldDisable?: ({
     request,
   }: {
@@ -154,13 +155,16 @@ interface CacheItem<T> {
   data: T;
   timestamp: number;
   /** The token of each tag when the data was requested. */
-  tags?: TagTokens;
+  tags: TagTokens | undefined;
 }
 
 type TagTokens = Record<string, string>;
 
 const isServer = typeof window === 'undefined';
-const requestCacheMap = new WeakMap<Request, Map<any, any>>();
+const requestCacheMap = new WeakMap<
+  Request,
+  Map<(...args: any[]) => Promise<any>, Map<string, Promise<any>>>
+>();
 
 const TAG_PREFIX = 'tag:';
 const CACHE_PREFIX = 'modernjs_cache:';
@@ -182,16 +186,14 @@ let cacheConfig: CacheConfig = {
 };
 
 function getStorage(): Container {
-  if (storage) {
+  if (storage !== undefined) {
     return storage;
   }
 
-  if (cacheConfig.container) {
+  if (cacheConfig.container !== undefined) {
     storage = cacheConfig.container;
   } else {
-    storage = new MemoryContainer({
-      maxSize: cacheConfig.maxSize,
-    });
+    storage = new MemoryContainer(cacheConfig);
   }
 
   return storage;
@@ -207,7 +209,7 @@ export function configureCache(config: CacheConfig): void {
 
 export function generateKey(args: unknown[]): string {
   return JSON.stringify(args, (_, value) => {
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
       return Object.keys(value)
         .sort()
         .reduce((result: Record<string, unknown>, key) => {
@@ -239,9 +241,9 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
     if (isServer && typeof options === 'undefined') {
       const storage = await getAsyncLocalStorage();
       const request = storage?.useContext()?.request;
-      if (request) {
+      if (request !== undefined) {
         let shouldDisableCaching = false;
-        if (cacheConfig.unstable_shouldDisable) {
+        if (cacheConfig.unstable_shouldDisable !== undefined) {
           shouldDisableCaching = await cacheConfig.unstable_shouldDisable({
             request,
           });
@@ -252,13 +254,13 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
         }
 
         let requestCache = requestCacheMap.get(request);
-        if (!requestCache) {
+        if (requestCache === undefined) {
           requestCache = new Map();
           requestCacheMap.set(request, requestCache);
         }
 
-        let fnCache = requestCache.get(fn) as Map<string, any>;
-        if (!fnCache) {
+        let fnCache = requestCache.get(fn);
+        if (fnCache === undefined) {
           fnCache = new Map();
           requestCache.set(fn, fnCache);
         }
@@ -295,11 +297,16 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
 
         const currentStorage = getStorage();
         const now = Date.now();
-        const tags = tag ? (Array.isArray(tag) ? tag : [tag]) : [];
+        const tags = Array.isArray(tag)
+          ? tag
+          : tag === undefined || tag === ''
+            ? []
+            : [tag];
 
-        const genKey = getKey ? getKey(...args) : generateKey(args);
+        const genKey =
+          getKey !== undefined ? getKey(...args) : generateKey(args);
         let finalKey: string;
-        if (customKey) {
+        if (customKey !== undefined) {
           finalKey = customKey({
             params: args,
             fn,
@@ -313,10 +320,10 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
         const storageKey = `${CACHE_PREFIX}${finalKey}`;
 
         let shouldDisableCaching = false;
-        if (isServer && cacheConfig.unstable_shouldDisable) {
+        if (isServer && cacheConfig.unstable_shouldDisable !== undefined) {
           const asyncStorage = await getAsyncLocalStorage();
           const request = asyncStorage?.useContext()?.request;
-          if (request) {
+          if (request !== undefined) {
             shouldDisableCaching = await cacheConfig.unstable_shouldDisable({
               request,
             });
@@ -333,11 +340,11 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
           ]);
           tagTokens = currentTokens;
           const cached =
-            stored &&
+            Boolean(stored) &&
             (await hasCurrentTags(currentStorage, stored, currentTokens))
               ? stored
               : undefined;
-          if (cached) {
+          if (Boolean(cached)) {
             try {
               const cacheItem = cached as CacheItem<any>;
               const age = now - cacheItem.timestamp;
@@ -366,7 +373,7 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
                       const newData = await fn(...args);
 
                       let shouldCache = true;
-                      if (unstable_shouldCache) {
+                      if (unstable_shouldCache !== undefined) {
                         shouldCache = await unstable_shouldCache({
                           params: args,
                           result: newData,
@@ -430,13 +437,13 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
         }
 
         const pending = pendingMisses.get(storageKey);
-        if (pending) {
+        if (pending !== undefined) {
           const { shouldCache } = await pending.result;
           // Read the entry like any later caller. A container that serializes
           // gives everyone their own copy, which one request cannot change for
           // another. A result that must not be cached belongs to its own caller.
           const stored = shouldCache && (await currentStorage.get(storageKey));
-          if (stored) {
+          if (Boolean(stored)) {
             return onMiss(stored.data);
           }
         }
@@ -445,9 +452,10 @@ export function cache<T extends (...args: any[]) => Promise<any>>(
           tags,
           result: (async () => {
             const data = await fn(...args);
-            const shouldCache = unstable_shouldCache
-              ? await unstable_shouldCache({ params: args, result: data })
-              : true;
+            const shouldCache =
+              unstable_shouldCache !== undefined
+                ? await unstable_shouldCache({ params: args, result: data })
+                : true;
             if (shouldCache) {
               await setCacheItem(
                 currentStorage,
@@ -516,9 +524,7 @@ async function setCacheItem(
   };
 
   const ttl = (maxAge + revalidate) / 1000;
-  await storage.set(storageKey, newItem, {
-    ttl: ttl > 0 ? ttl : undefined,
-  });
+  await storage.set(storageKey, newItem, ttl > 0 ? { ttl } : {});
 }
 
 // A tag is one small value, however many entries carry it. Keeping a list of
@@ -558,7 +564,7 @@ async function getTagToken(
     return token;
   }
   let pending = pendingTags.get(tag);
-  if (!pending) {
+  if (pending === undefined) {
     pending = writeTagToken(storage, tag, entryLifetime).finally(() => {
       if (pendingTags.get(tag) === pending) {
         pendingTags.delete(tag);

@@ -20,9 +20,7 @@ import {
   activeDeferreds as originalActiveDeferreds,
 } from './deferreds';
 
-const privateDefer = (data: any) => {
-  return new DeferredData(data);
-};
+const privateDefer = (data: any) => new DeferredData(data);
 
 export const transformNestedRoutes = (routes: NestedRoute[]) => {
   const routeElements = [];
@@ -60,22 +58,26 @@ export const renderNestedRoute = (
     shouldRevalidate: nestedRoute.shouldRevalidate,
     handle: {
       ...handle,
-      ...(typeof config === 'object' ? config?.handle : {}),
+      ...(typeof config === 'object' ? config?.['handle'] : {}),
     },
-    index: nestedRoute.index,
+    index: index === true,
     element: nestedRoute.element,
     errorElement: nestedRoute.errorElement,
   };
 
-  if (nestedRoute.error) {
+  if (nestedRoute.error != null && nestedRoute.error !== '') {
     const errorElement = <nestedRoute.error />;
     routeProps.errorElement = errorElement;
   }
 
   let element;
 
-  if (Component) {
-    if (parent?.loading && lazyImport) {
+  if (Boolean(Component)) {
+    if (
+      parent?.loading != null &&
+      parent.loading !== '' &&
+      lazyImport !== undefined
+    ) {
       const Loading = parent.loading;
       if (isLoadableComponent(Component)) {
         element = <Component fallback={<Loading />} />;
@@ -86,11 +88,11 @@ export const renderNestedRoute = (
           </Suspense>
         );
       }
-    } else if (isLoadableComponent(Component) && lazyImport) {
+    } else if (isLoadableComponent(Component) && lazyImport !== undefined) {
       element = <Component />;
-    } else if (isRoot) {
+    } else if (isRoot === true) {
       element = <Component {...props} />;
-    } else if (lazyImport) {
+    } else if (lazyImport !== undefined) {
       element = (
         <Suspense fallback={null}>
           <Component />
@@ -103,32 +105,33 @@ export const renderNestedRoute = (
     // If the component is undefined, it means that the current component is a fake layout component,
     // and it should inherit the loading of the parent component to make the loading of the parent layout component take effect.
     // It also means when layout component is undefined, loading component in then same dir should not working.
-    nestedRoute.loading = parent?.loading;
+    Object.assign(nestedRoute, { loading: parent?.loading });
     // If the component is undefined, it must be a layout component.
     routeProps.element = <Outlet />;
   }
 
-  if (element) {
+  if (element !== undefined) {
     routeProps.element = element;
   }
 
-  if (nestedRoute.loading) {
+  if (nestedRoute.loading != null && nestedRoute.loading !== '') {
     routeProps.hydrateFallbackElement = <nestedRoute.loading />;
   }
 
-  const childElements = children?.map(childRoute => {
-    return renderNestedRoute(childRoute, {
+  const childElements = children?.map(childRoute =>
+    renderNestedRoute(childRoute, {
       parent: nestedRoute,
-    });
-  });
-
-  const routeElement = index ? (
-    <Route key={id} {...routeProps} index={true as const} />
-  ) : (
-    <Route key={id} {...routeProps} index={false as const}>
-      {childElements}
-    </Route>
+    }),
   );
+
+  const routeElement =
+    index === true ? (
+      <Route key={id} {...routeProps} index={true as const} />
+    ) : (
+      <Route key={id} {...routeProps} index={false as const}>
+        {childElements}
+      </Route>
+    );
 
   return routeElement;
 };
@@ -154,7 +157,7 @@ function preloadRouteModule(lazyImport: () => Promise<unknown>) {
 
 function createLoader(route: NestedRoute): LoaderFunction {
   const { loader } = route;
-  if (loader) {
+  if (Boolean(loader)) {
     return async (args: LoaderFunctionArgs) => {
       if (typeof route.lazyImport === 'function') {
         preloadRouteModule(route.lazyImport);
@@ -197,9 +200,8 @@ function createLoader(route: NestedRoute): LoaderFunction {
 
 function isLoadableComponent(component: React.ComponentType<any>) {
   return (
-    component &&
     component.displayName === 'Loadable' &&
-    (component as any).preload &&
-    typeof (component as any).preload === 'function'
+    'preload' in component &&
+    typeof component.preload === 'function'
   );
 }

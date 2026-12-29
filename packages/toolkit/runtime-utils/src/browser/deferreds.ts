@@ -30,7 +30,7 @@ function unwrapTrackedPromise(value: any) {
     return value;
   }
 
-  if (value._error) {
+  if (Boolean(value._error)) {
     throw value._error;
   }
   return value._data;
@@ -45,7 +45,7 @@ export class DeferredData {
     new Set();
   __modern_deferred = true;
   data: Record<string, unknown>;
-  init?: ResponseInit;
+  init?: ResponseInit | undefined;
   deferredKeys: string[] = [];
 
   constructor(data: Record<string, unknown>, responseInit?: ResponseInit) {
@@ -165,7 +165,7 @@ export class DeferredData {
 
   cancel() {
     this.controller.abort();
-    this.pendingKeysSet.forEach((v, k) => this.pendingKeysSet.delete(k));
+    this.pendingKeysSet.forEach(key => this.pendingKeysSet.delete(key));
     this.emit(true);
   }
 

@@ -167,8 +167,8 @@ const routeValue = (routePath: string) => {
   return 1;
 };
 
-export const sortRoutes = (apiHandlers: APIHandlerInfo[]) => {
-  return apiHandlers.sort((handlerA, handlerB) => {
-    return routeValue(handlerA.routeName) - routeValue(handlerB.routeName);
-  });
-};
+export const sortRoutes = (apiHandlers: APIHandlerInfo[]) =>
+  apiHandlers.sort(
+    (handlerA, handlerB) =>
+      routeValue(handlerA.routeName) - routeValue(handlerB.routeName),
+  );

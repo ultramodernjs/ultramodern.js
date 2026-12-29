@@ -14,19 +14,26 @@ export function parseByteRange(
   size: number,
 ): { start: number; end: number } | 'unsatisfiable' | undefined {
   const header = req.header('Range');
-  if (!header || req.method !== 'GET' || req.header('If-Range')) {
+  if (
+    header == null ||
+    header === '' ||
+    req.method !== 'GET' ||
+    Boolean(req.header('If-Range'))
+  ) {
     return undefined;
   }
   const [, first, last] = RANGE_REGEX.exec(header.trim()) || [];
-  if (!first && !last) {
+  const hasFirst = Boolean(first);
+  const hasLast = Boolean(last);
+  if (!hasFirst && !hasLast) {
     return undefined;
   }
-  if (first && last && Number(first) > Number(last)) {
+  if (hasFirst && hasLast && Number(first) > Number(last)) {
     return undefined;
   }
   // `bytes=-500` is the last 500 bytes.
-  const start = first ? Number(first) : Math.max(0, size - Number(last));
-  const end = first && last ? Math.min(Number(last) + 1, size) : size;
+  const start = hasFirst ? Number(first) : Math.max(0, size - Number(last));
+  const end = hasFirst && hasLast ? Math.min(Number(last) + 1, size) : size;
   return start < end ? { start, end } : 'unsatisfiable';
 }
 

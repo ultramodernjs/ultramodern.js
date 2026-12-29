@@ -7,7 +7,7 @@ export function parseQuery(req: Request): Query {
 
   const q = url.split('?')[1];
 
-  if (q) {
+  if (q !== undefined && q !== '') {
     const search = new URLSearchParams(q);
     search.forEach((v, k) => {
       query[k] = v;
@@ -39,13 +39,13 @@ export function parseHeaders(request: Request): HeadersData {
 export function getPathname(request: Request): string {
   // Optimized: RegExp is faster than indexOf() + slice()
   const match = request.url.match(/^https?:\/\/[^/]+(\/[^?]*)/);
-  return match ? match[1] : '/';
+  return match?.[1] ?? '/';
 }
 
 export function getHost(request: Request): string {
   const { headers } = request;
   let host = headers.get('X-Forwarded-Host');
-  if (!host) {
+  if (host === null || host === '') {
     host = headers.get('Host');
   }
   host = host?.split(/\s*,\s*/, 1)[0] || 'undefined';
@@ -71,7 +71,7 @@ export function parseCookie(req: Request): Cookie {
       // every item is name=value
       const [k, ...v] = item.trim().split('=');
 
-      if (k) {
+      if (k !== undefined && k !== '') {
         cookie[k] = v.join('=');
       }
     });

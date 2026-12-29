@@ -12,6 +12,8 @@ import { createDefaultPlugins, renderPlugin } from '../../src/plugins';
 import { createRender, matchRoute } from '../../src/plugins/render/render';
 import { createServerBase } from '../../src/serverBase';
 import type {
+  Context,
+  Next,
   ServerManifest,
   ServerPlugin,
   ServerUserConfig,
@@ -74,8 +76,9 @@ function createMonitorCapturePlugin(events: MonitorEvent[]): ServerPlugin {
         const { middlewares } = api.getServerContext();
         middlewares.push({
           name: 'monitor-capture',
-          handler: async (c, next) => {
-            c.get('monitors')?.push(event => events.push(event));
+          handler: (c: Context, next: Next) => {
+            const monitors: Monitors | undefined = c.get('monitors');
+            monitors?.push(event => events.push(event));
             return next();
           },
         });
@@ -368,7 +371,7 @@ function createContextForceCSRPlugin(value: string): ServerPlugin {
         const { middlewares } = api.getServerContext();
         middlewares.push({
           name: 'context-force-csr',
-          handler: async (c, next) => {
+          handler: (c: Context, next: Next) => {
             c.set('forceCSR', value);
             return next();
           },

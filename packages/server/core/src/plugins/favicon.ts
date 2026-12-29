@@ -1,4 +1,4 @@
-import type { MiddlewareHandler, ServerPlugin } from '../types';
+import type { Context, ServerPlugin } from '../types';
 
 export const faviconPlugin = (): ServerPlugin => ({
   name: '@modern-js/plugin-favicon',
@@ -10,9 +10,13 @@ export const faviconPlugin = (): ServerPlugin => ({
       middlewares.push({
         name: 'favicon-fallback',
         path: '/favicon.ico',
-        handler: (async (c, _next) => {
-          return c.body(null, 204);
-        }) as MiddlewareHandler,
+        handler(c: Context) {
+          try {
+            return Promise.resolve(c.body(null, 204));
+          } catch (error) {
+            return Promise.reject(error);
+          }
+        },
       });
     });
   },

@@ -22,7 +22,7 @@ export const renderPlugin = (): ServerPlugin => ({
       const { middlewares, routes, render, renderMiddlewares } =
         api.getServerContext();
 
-      if (!routes) {
+      if (routes == null) {
         return;
       }
 
@@ -37,7 +37,7 @@ export const renderPlugin = (): ServerPlugin => ({
         // Hono accepts route paths and handles regex escaping internally.
         const urlPath = getRoutePath(route);
 
-        if (route.isSSG && !urlPath.endsWith('/')) {
+        if (Boolean(route.isSSG) && !urlPath.endsWith('/')) {
           middlewares.push({
             name: 'ssg-trailing-slash-redirect',
             path: `${urlPath}/`,
@@ -70,7 +70,7 @@ function getPageRoutes(routes: ServerRoute[]): ServerRoute[] {
   return (
     routes
       // Files in `config/public` have no entryName and nothing to render.
-      .filter(route => route.entryName && !route.isApi)
+      .filter(route => route.entryName && !Boolean(route.isApi))
       // ensure route.urlPath.length diminishing
       .sort(sortRoutes)
   );

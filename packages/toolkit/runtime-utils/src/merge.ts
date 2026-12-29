@@ -16,13 +16,13 @@ function isComplexInstance(obj: any): boolean {
 
   // Check for common complex instance indicators
   const hasMethods =
-    typeof obj.init === 'function' ||
-    typeof obj.changeLanguage === 'function' ||
-    typeof obj.t === 'function';
+    typeof obj['init'] === 'function' ||
+    typeof obj['changeLanguage'] === 'function' ||
+    typeof obj['t'] === 'function';
   const hasInternalProps =
-    obj.isInitialized !== undefined ||
-    obj.language !== undefined ||
-    obj.store !== undefined;
+    obj['isInitialized'] !== undefined ||
+    obj['language'] !== undefined ||
+    obj['store'] !== undefined;
 
   return hasMethods || hasInternalProps;
 }
@@ -31,7 +31,7 @@ export function merge<T extends PlainObject, U extends PlainObject[]>(
   target: T,
   ...sources: U
 ): T & UnionToIntersection<U[number]> {
-  if (!sources.length) {
+  if (sources.length === 0) {
     return target as T & UnionToIntersection<U[number]>;
   }
   const source = sources.shift();
@@ -42,7 +42,7 @@ export function merge<T extends PlainObject, U extends PlainObject[]>(
       if (isComplexInstance(source[key])) {
         Object.assign(target, { [key]: source[key] });
       } else if (isObject(source[key])) {
-        if (!target[key]) {
+        if (!Boolean(target[key])) {
           Object.assign(target, { [key]: {} });
         }
         merge(target[key], source[key]);

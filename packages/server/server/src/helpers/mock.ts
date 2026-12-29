@@ -75,7 +75,7 @@ const getMockModule = async (
 ): Promise<
   | {
       mockHandlers?: MockHandlers;
-      config?: MockConfig;
+      config: MockConfig | undefined;
     }
   | undefined
 > => {
@@ -91,7 +91,7 @@ const getMockModule = async (
     }
   }
 
-  if (!mockFilePath) {
+  if (mockFilePath === '') {
     return undefined;
   }
 
@@ -118,7 +118,7 @@ const getMockModule = async (
     return undefined;
   }
 
-  if (!mockHandlers) {
+  if (!Boolean(mockHandlers)) {
     throw new Error(`Mock file ${mockFilePath} parsed failed!`);
   }
 
@@ -182,7 +182,7 @@ export async function getMockMiddleware(
 
     const matchedMockAPI = getMatched(c.req, mockAPIs);
 
-    if (matchedMockAPI) {
+    if (matchedMockAPI !== undefined) {
       const { handler } = matchedMockAPI;
 
       if (typeof handler === 'function') {

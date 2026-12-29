@@ -84,7 +84,9 @@ describe('merge function', () => {
 
   test('should handle circular references in complex instances', () => {
     // Create a circular reference
-    const circularObj = { name: 'test' };
+    const circularObj: { name: string; self?: typeof circularObj } = {
+      name: 'test',
+    };
     circularObj.self = circularObj;
 
     const i18nInstance = {

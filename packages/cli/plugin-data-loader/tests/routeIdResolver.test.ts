@@ -8,12 +8,15 @@ import {
 const routes: NestedRoute[] = [
   {
     type: 'nested',
+    origin: 'config',
     id: 'item',
     path: 'items/:id',
-    loader: ({ params }) => Response.json({ id: params.id }),
+    loader: ({ params }: { params: { id: string } }) =>
+      Response.json({ id: params.id }),
   },
   {
     type: 'nested',
+    origin: 'config',
     id: 'other',
     path: 'other',
     loader: () => Response.json({ other: true }),
@@ -35,10 +38,18 @@ function load(routeId: string, loaderContext = new Map<string, unknown>()) {
       },
     ],
     context: {
-      reporter: {},
       loaderContext,
-      monitors: { timing() {} },
-    } as Parameters<typeof handleRequest>[0]['context'],
+      monitors: {
+        push() {},
+        error() {},
+        warn() {},
+        debug() {},
+        info() {},
+        trace() {},
+        timing() {},
+        counter() {},
+      },
+    },
   });
 }
 
@@ -100,6 +111,7 @@ test('keeps cached handlers separate for request-transformed route arrays', asyn
   const createTransformedRoutes = (locale: string): NestedRoute[] => [
     {
       type: 'nested',
+      origin: 'config',
       id: `item-${locale}`,
       path: 'items/:id',
       loader: () => Response.json({ locale }),

@@ -15,7 +15,7 @@ export type { FileChangeEvent, ResetEvent } from '@modern-js/plugin';
 export type APIServerStartInput = {
   pwd: string;
   prefix?: string;
-  httpMethodDecider?: HttpMethodDecider;
+  httpMethodDecider?: HttpMethodDecider | undefined;
   config?: {
     middleware?: Array<any>;
   };
@@ -52,14 +52,14 @@ export interface GetRenderHandlerOptions {
   pwd: string;
   routes: ServerRoute[];
   config: UserConfig;
-  cacheConfig?: CacheConfig;
-  staticGenerate?: boolean;
+  cacheConfig?: CacheConfig | undefined;
+  staticGenerate?: boolean | undefined;
   metaName?: string;
 }
 
 export type CacheConfig = {
   strategy: CacheOption;
-  container?: Container;
+  container?: Container | undefined;
 };
 
 export type ServerErrorHandler = (err: Error, c: Context) => Promise<any> | any;
@@ -69,5 +69,5 @@ export type ServerConfig = {
   renderMiddlewares?: MiddlewareObj[];
   middlewares?: MiddlewareObj[];
   plugins?: ServerPlugin[];
-  onError?: ServerErrorHandler;
+  onError?: ServerErrorHandler | undefined;
 } & UserConfig;

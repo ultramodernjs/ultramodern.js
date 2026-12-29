@@ -64,9 +64,7 @@ describe('test api router', () => {
     const mockFileName = '/api';
     const mockRoute = '/api/repo.ts';
     const mockFuncName = 'putRepo';
-    const putRepo = Api(Put(mockRoute), async () => {
-      return null;
-    });
+    const putRepo = Api(Put(mockRoute), () => Promise.resolve(null));
 
     const handlerInfo = apiRouter.getHandlerInfo(
       mockFileName,
@@ -212,9 +210,9 @@ describe('test api router', () => {
     const handlerInfos = await apiRouter.getApiHandlers();
 
     expect(consoleSpy).toHaveBeenCalledTimes(1);
-    expect(consoleSpy.mock.calls[0][0]).toContain('broken');
+    expect(consoleSpy.mock.calls[0]?.[0]).toContain('broken');
     expect(handlerInfos.length).toBe(1);
-    expect(handlerInfos[0].routePath).toBe('/valid');
+    expect(handlerInfos[0]?.routePath).toBe('/valid');
 
     consoleSpy.mockRestore();
   });
@@ -228,13 +226,12 @@ describe('test api router', () => {
       prefix: '/',
     });
 
-    const originalEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
+    rstest.stubEnv('NODE_ENV', 'production');
 
     try {
       await expect(apiRouter.getApiHandlers()).rejects.toThrow(/broken/);
     } finally {
-      process.env.NODE_ENV = originalEnv;
+      rstest.unstubAllEnvs();
     }
   });
 });

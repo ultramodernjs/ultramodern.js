@@ -15,8 +15,8 @@ const readIncomingWebHeaders = (): Record<string, any> => {
 const originFetch = (...params: Parameters<Fetch>) => {
   const [, init] = params;
 
-  if (init?.method?.toLowerCase() === 'get') {
-    init.body = undefined;
+  if (init?.method?.toLowerCase() === 'get' && init.body !== undefined) {
+    init.body = null;
   }
 
   return fetch(...params).then(handleRes);
@@ -28,7 +28,7 @@ export const createClient = () =>
     getFetch: () => fetch,
     originFetch,
     readIncomingHeaders: readIncomingWebHeaders,
-    createInputParamsBody: args => args as any,
+    createInputParamsBody: args => args,
     resolveRequestUrl: ({ configDomain, path, port }) =>
       `${configDomain || `http://127.0.0.1:${port}`}${path}`,
     resolveUploadUrl: ({ configDomain, path }) =>

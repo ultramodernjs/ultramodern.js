@@ -198,7 +198,7 @@ describe('test watcher', () => {
   const txt = path.join(baseDir, 'watch', 'stats.txt');
 
   afterEach(() => {
-    if (watcher) {
+    if (watcher !== undefined) {
       watcher.close();
     }
     fs.writeFileSync(txt, '1');
@@ -229,7 +229,7 @@ describe('test watcher', () => {
     watcher.updateDepTree();
     expect(watcher.dependencyTree.getNode(filepath)).toBeDefined();
     watcher.cleanDepCache(filepath);
-    if (process.env.MODERN_LIB_FORMAT !== 'esm') {
+    if (process.env['MODERN_LIB_FORMAT'] !== 'esm') {
       expect(watcher.dependencyTree.getNode(filepath)).toBeDefined();
       expect(require.cache[filepath]).toBeUndefined();
     }
@@ -310,11 +310,13 @@ describe('test watcher', () => {
     ]);
 
     const options4 = {
+      ignoreInitial: false,
       useFsEvents: false,
     };
     const finalOptions4 = mergeWatchOptions(options4);
     expect(finalOptions4).toEqual({
       ...defaultWatchOptions,
+      ignoreInitial: false,
       useFsEvents: false,
     });
   });

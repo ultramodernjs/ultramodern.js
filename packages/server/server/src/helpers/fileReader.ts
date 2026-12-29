@@ -1,7 +1,6 @@
 import type { Rspack } from '@modern-js/builder';
 import type { FileReader } from '@modern-js/runtime-utils/fileReader';
 import type { Middleware } from '@modern-js/server-core';
-import type fs from '@modern-js/utils/fs-extra';
 
 export const initFileReader = (
   compiler: Rspack.Compiler | Rspack.MultiCompiler | null,
@@ -9,27 +8,25 @@ export const initFileReader = (
 ): Middleware => {
   let isInit = false;
 
-  return async (ctx, next) => {
-    if (isInit) {
+  return (_ctx, next) => {
+    try {
+      if (!isInit) {
+        isInit = true;
+        // With writeToDisk disabled the HTML lives in the compiler's filesystem.
+        const resolvedCompiler =
+          compiler != null && 'compilers' in compiler
+            ? compiler.compilers[0]
+            : compiler;
+        const outputFileSystem = resolvedCompiler?.outputFileSystem;
+        if (outputFileSystem == null) {
+          reader.reset();
+        } else {
+          reader.reset(outputFileSystem);
+        }
+      }
       return next();
+    } catch (error) {
+      return Promise.reject(error);
     }
-    isInit = true;
-
-    if (!compiler) {
-      reader.reset();
-      return next();
-    }
-
-    // When dev.writeToDisk is configured as false,
-    // the renderHandler needs to read the html file in memory through the fileReader
-    const resolvedCompiler =
-      'compilers' in compiler ? compiler.compilers[0] : compiler;
-    const outputFileSystem = resolvedCompiler?.outputFileSystem;
-    if (outputFileSystem) {
-      reader.reset(outputFileSystem as unknown as typeof fs);
-    } else {
-      reader.reset();
-    }
-    return next();
   };
 };

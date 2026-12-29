@@ -1,12 +1,24 @@
+import { Buffer } from 'node:buffer';
+import { promisify } from 'node:util';
 import Fs from '@modern-js/utils/fs-extra';
-import type { Buffer } from 'buffer';
 import { createMemoryStorage } from './storer';
 import type { Storage } from './storer/storage';
+
+interface ReadFileSystem {
+  stat(
+    path: string,
+    callback: (error?: Error | null, stats?: { isFile(): boolean }) => void,
+  ): void;
+  readFile(
+    path: string,
+    callback: (error?: Error | null, data?: string | Buffer) => void,
+  ): void;
+}
 
 export class FileReader {
   private storage: Storage<Buffer | null>;
 
-  private fs: typeof Fs;
+  private fs: ReadFileSystem;
 
   constructor(storage: Storage<Buffer | null>) {
     this.fs = Fs;
@@ -40,7 +52,7 @@ export class FileReader {
     return _readfile(path, encoding);
   }
 
-  _readFileFactory(fs: typeof Fs) {
+  _readFileFactory(fs: ReadFileSystem) {
     return async (
       path: string,
       encoding: 'utf-8' | 'buffer' = 'utf-8',
@@ -49,26 +61,22 @@ export class FileReader {
       if (cache === null) {
         return null;
       }
-      if (cache) {
+      if (cache !== undefined) {
         return this.encodingContent(cache, encoding);
       }
 
       const isExistFile = await new Promise(resolve => {
         fs.stat(path, (err, stats) => {
-          if (err) {
-            resolve(false);
-            return;
-          }
-          if (stats.isFile()) {
-            resolve(true);
-          } else {
-            resolve(false);
-          }
+          resolve(err == null && stats?.isFile() === true);
         });
       });
 
-      if (isExistFile) {
-        const content = await fs.promises.readFile(path);
+      if (isExistFile === true) {
+        const data = await promisify(fs.readFile.bind(fs))(path);
+        if (data === undefined) {
+          throw new Error(`Missing file content: ${path}`);
+        }
+        const content = typeof data === 'string' ? Buffer.from(data) : data;
 
         this.storage.set(path, content);
 
@@ -82,12 +90,13 @@ export class FileReader {
   }
 
   /**
-   * Clear the fileCache entriely.
+   * Clear the file cache.
    */
-  reset(fs?: typeof Fs) {
-    // FIXME: make me more safyly.
-    fs && (this.fs = fs);
-    return this.storage.clear?.() as Promise<void>;
+  reset(fs?: ReadFileSystem) {
+    if (fs !== undefined) {
+      this.fs = fs;
+    }
+    return this.storage.clear?.() ?? Promise.resolve();
   }
 
   private encodingContent(value: Buffer, encoding: 'utf-8' | 'buffer') {

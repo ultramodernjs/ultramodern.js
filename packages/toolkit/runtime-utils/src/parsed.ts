@@ -5,7 +5,7 @@ export const parsedJSONFromElement = (id: string) => {
   }
   const element = elements[elements.length - 1];
 
-  if (element) {
+  if (element !== undefined) {
     try {
       const parsed = JSON.parse(element?.textContent || '');
       return parsed;

@@ -5,10 +5,10 @@ export const getTypeErrorMessage = (actual: unknown) => {
   let msg = '';
   if (actual == null) {
     msg += `. Received ${actual}`;
-  } else if (typeof actual === 'function' && actual.name) {
+  } else if (typeof actual === 'function' && Boolean(actual.name)) {
     msg += `. Received function ${actual.name}`;
   } else if (typeof actual === 'object') {
-    if (actual.constructor?.name) {
+    if (Boolean(actual.constructor?.name)) {
       msg += `. Received an instance of ${actual.constructor.name}`;
     } else {
       const inspected = util.inspect(actual, { depth: -1 });

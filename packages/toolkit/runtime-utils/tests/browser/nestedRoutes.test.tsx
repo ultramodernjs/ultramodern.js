@@ -21,7 +21,7 @@ const createTrackedRejection = () => {
   const then = promise.then.bind(promise);
   // biome-ignore lint/suspicious/noThenProperty: Track rejection handlers on this real promise.
   promise.then = ((onFulfilled, onRejected) => {
-    if (onRejected) {
+    if (typeof onRejected === 'function') {
       state.handled = true;
     }
     return then(onFulfilled, onRejected);
@@ -50,6 +50,7 @@ describe('renderNestedRoute loader preload', () => {
     const element = renderNestedRoute({
       id: 'page',
       type: 'nested',
+      origin: 'config',
       lazyImport,
     });
 
@@ -67,6 +68,7 @@ describe('renderNestedRoute loader preload', () => {
     const element = renderNestedRoute({
       id: 'page',
       type: 'nested',
+      origin: 'config',
       lazyImport,
       loader,
     });
@@ -89,6 +91,7 @@ test('native route errors use the declared error element without a private bound
     {
       id: 'page',
       type: 'nested',
+      origin: 'config',
       path: '/',
       hasErrorBoundary: false,
       error: ErrorBoundary,

@@ -59,11 +59,11 @@ import { isRouteErrorResponse } from '@modern-js/runtime-utils/router';
 export function sanitizeError<T = unknown>(error: T) {
   if (
     error instanceof Error &&
-    process.env.NODE_ENV !== 'development' &&
-    process.env.NODE_ENV !== 'test'
+    process.env['NODE_ENV'] !== 'development' &&
+    process.env['NODE_ENV'] !== 'test'
   ) {
     const sanitized = new Error('Unexpected Server Error');
-    sanitized.stack = undefined;
+    delete sanitized.stack;
     return sanitized;
   }
   return error;
@@ -72,8 +72,8 @@ export function sanitizeError<T = unknown>(error: T) {
 function shouldRedactRouteErrorResponse(error: ErrorResponse) {
   return (
     error.status >= 500 &&
-    process.env.NODE_ENV !== 'development' &&
-    process.env.NODE_ENV !== 'test'
+    process.env['NODE_ENV'] !== 'development' &&
+    process.env['NODE_ENV'] !== 'test'
   );
 }
 
@@ -91,16 +91,18 @@ function serializeRouteErrorResponse(error: ErrorResponse) {
 export function sanitizeErrors(
   errors: NonNullable<StaticHandlerContext['errors']>,
 ) {
-  return Object.entries(errors).reduce((acc, [routeId, error]) => {
-    return Object.assign(acc, { [routeId]: sanitizeError(error) });
-  }, {});
+  return Object.entries(errors).reduce(
+    (acc, [routeId, error]) =>
+      Object.assign(acc, { [routeId]: sanitizeError(error) }),
+    {},
+  );
 }
 
 // must be type alias due to inference issues on interfaces
 // https://github.com/microsoft/TypeScript/issues/15300
 export type SerializedError = {
   message: string;
-  stack?: string;
+  stack?: string | undefined;
 };
 
 export function serializeError(error: Error): SerializedError {
@@ -114,7 +116,7 @@ export function serializeError(error: Error): SerializedError {
 export function serializeErrors(
   errors: StaticHandlerContext['errors'],
 ): StaticHandlerContext['errors'] {
-  if (!errors) {
+  if (errors == null) {
     return null;
   }
   const entries = Object.entries(errors);

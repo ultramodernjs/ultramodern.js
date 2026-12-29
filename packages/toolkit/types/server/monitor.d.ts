@@ -15,8 +15,8 @@ export interface TimingEvent {
   payload: {
     name: string;
     dur: number;
-    desc?: string;
-    tags?: Record<string, any>;
+    desc?: string | undefined;
+    tags?: Record<string, any> | undefined;
     args?: any[];
   };
 }
@@ -25,7 +25,7 @@ export interface CounterEvent {
   type: 'counter';
   payload: {
     name: string;
-    tags?: Record<string, any>;
+    tags?: Record<string, any> | undefined;
     args?: any[];
   };
 }

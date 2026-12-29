@@ -41,7 +41,7 @@ export function createDrainingHandle(
     },
     {
       dispose: () => {
-        if (!disposePromise) {
+        if (disposePromise === undefined) {
           retired = true;
           disposePromise = Promise.resolve().then(async () => {
             if (activeRequests > 0) {
@@ -118,11 +118,11 @@ export class ReloadManager {
 
   readonly #debounceMs: number;
 
-  readonly #onReload?: (handle: ReloadableHandle) => void;
+  readonly #onReload: ReloadManagerOptions['onReload'];
 
-  readonly #onError?: (error: unknown) => void;
+  readonly #onError: ReloadManagerOptions['onError'];
 
-  readonly #onReloadError?: (error: unknown) => void;
+  readonly #onReloadError: ReloadManagerOptions['onReloadError'];
 
   #debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -213,7 +213,7 @@ export class ReloadManager {
     if (this.#closed) {
       return;
     }
-    if (this.#debounceTimer) {
+    if (this.#debounceTimer !== null) {
       clearTimeout(this.#debounceTimer);
     }
     this.#debounceTimer = setTimeout(() => {
@@ -291,7 +291,7 @@ export class ReloadManager {
   }
 
   #reportBuildError(error: unknown): void {
-    if (this.#onError) {
+    if (this.#onError != null) {
       this.#onError(error);
     } else {
       logger.error(
@@ -303,7 +303,7 @@ export class ReloadManager {
   }
 
   #reportReloadCallbackError(error: unknown): void {
-    if (this.#onReloadError) {
+    if (this.#onReloadError != null) {
       this.#onReloadError(error);
     } else {
       logger.warn(
@@ -335,7 +335,7 @@ export class ReloadManager {
     // Drop any trailing reload that was coalesced while a build was running,
     // so #runLoop won't start another build after close.
     this.#pending = false;
-    if (this.#debounceTimer) {
+    if (this.#debounceTimer !== null) {
       clearTimeout(this.#debounceTimer);
       this.#debounceTimer = null;
     }

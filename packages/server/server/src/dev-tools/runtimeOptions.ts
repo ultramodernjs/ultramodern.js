@@ -39,15 +39,15 @@ export function createRuntimeServerOptions<T extends RuntimeOptionsBase>(
       ...baseConfig,
       output: {
         ...baseOutput,
-        ...(assetPrefix ? { assetPrefix } : {}),
+        ...(Boolean(assetPrefix) ? { assetPrefix } : {}),
       },
     },
     serverConfig: {
       ...baseServerConfig,
-      middlewares: [...(baseServerConfig.middlewares ?? [])],
-      renderMiddlewares: [...(baseServerConfig.renderMiddlewares ?? [])],
-      ...(baseServerConfig.plugins
-        ? { plugins: [...baseServerConfig.plugins] }
+      middlewares: [...(baseServerConfig['middlewares'] ?? [])],
+      renderMiddlewares: [...(baseServerConfig['renderMiddlewares'] ?? [])],
+      ...(Boolean(baseServerConfig['plugins'])
+        ? { plugins: [...baseServerConfig['plugins']] }
         : {}),
     },
     plugins: [...(base.plugins ?? [])],

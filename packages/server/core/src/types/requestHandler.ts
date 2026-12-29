@@ -24,11 +24,11 @@ export type Resource = {
 export type Params = Record<string, any>;
 
 export type RequestHandlerConfig = {
-  nonce?: string;
-  crossorigin?: boolean | 'anonymous' | 'use-credentials';
-  scriptLoading?: 'defer' | 'blocking' | 'module' | 'async';
-  inlineStyles?: boolean | RegExp;
-  inlineScripts?: boolean | RegExp;
+  nonce?: string | undefined;
+  crossorigin?: boolean | 'anonymous' | 'use-credentials' | undefined;
+  scriptLoading?: 'defer' | 'blocking' | 'module' | 'async' | undefined;
+  inlineStyles?: boolean | RegExp | undefined;
+  inlineScripts?: boolean | RegExp | undefined;
   ssr?: ServerUserConfig['ssr'];
   ssrByEntries?: ServerUserConfig['ssrByEntries'];
   useJsonScript?: ServerUserConfig['useJsonScript'];
@@ -52,22 +52,22 @@ export type RequestHandlerOptions = {
 
   html?: string;
 
-  rscServerManifest?: RscServerManifest;
-  rscClientManifest?: RscClientManifest;
-  rscSSRManifest?: RscSSRManifest;
+  rscServerManifest?: RscServerManifest | undefined;
+  rscClientManifest?: RscClientManifest | undefined;
+  rscSSRManifest?: RscSSRManifest | undefined;
   RSCRoot?: any;
   rscRoot?: any;
 
   serverPayload?: any;
 
   /** @deprecated  */
-  locals?: Record<string, any>;
+  locals?: Record<string, any> | undefined;
 
   /** @deprecated  */
   staticGenerate?: boolean;
 
   /** @deprecated ssr runtime code need reporter instance */
-  reporter?: Reporter;
+  reporter?: Reporter | undefined;
 
   monitors: Monitors;
 

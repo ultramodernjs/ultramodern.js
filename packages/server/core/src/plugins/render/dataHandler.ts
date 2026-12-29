@@ -22,12 +22,12 @@ export const dataHandler = async (
   const serverLoaderModule =
     serverManifest?.loaderBundles?.[routeInfo.entryName || MAIN_ENTRY_NAME];
 
-  if (!serverLoaderModule) {
+  if (serverLoaderModule == null) {
     return;
   }
 
   const { routes, handleRequest } = serverLoaderModule;
-  const response = (await (serverContext
+  const response = (await (serverContext != null
     ? run(serverContext, execute)
     : execute())) as Response | void;
 

@@ -7,7 +7,7 @@ import type { ServerNormalizedConfig } from '../types';
  * @returns Array of publicDir paths, or empty array if not configured
  */
 export function normalizePublicDir(publicDir?: string | string[]): string[] {
-  if (!publicDir) {
+  if (publicDir == null || publicDir === '') {
     return [];
   }
   return Array.isArray(publicDir) ? publicDir : [publicDir];
@@ -63,7 +63,7 @@ export function resolvePublicDirPaths(
   appDirectory?: string,
 ): string[] {
   const dirs = normalizePublicDir(publicDir);
-  if (!appDirectory) {
+  if (appDirectory == null || appDirectory === '') {
     return dirs;
   }
   return dirs.map(dir => path.resolve(appDirectory, dir));

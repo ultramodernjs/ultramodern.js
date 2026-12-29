@@ -65,6 +65,7 @@ async function createServer(
               return c.html('<h1>Page</h1>');
             }
             await next();
+            return undefined;
           },
         },
       ],

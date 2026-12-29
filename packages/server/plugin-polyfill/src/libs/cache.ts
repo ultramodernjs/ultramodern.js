@@ -19,7 +19,7 @@ export const generateCacheKey = (options: CacheQueryOptions) => {
 
   const str = `${name}-${version}-${Number(minify)}-${features}`;
   const matched = keyCache.get(str);
-  if (matched) {
+  if (matched !== undefined && matched !== '') {
     return matched;
   }
 
