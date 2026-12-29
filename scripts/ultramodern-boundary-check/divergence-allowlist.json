@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1800,
-  "totalHunks": 7058,
-  "totalChangedLines": 138540,
+  "totalHunks": 7060,
+  "totalChangedLines": 138590,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -190,18 +190,18 @@
     },
     {
       "file": "packages/cli/builder/tests/environment.test.ts",
-      "hunks": 7,
-      "changedLines": 162
+      "hunks": 8,
+      "changedLines": 164
     },
     {
       "file": "packages/cli/builder/tests/helper.ts",
       "hunks": 7,
-      "changedLines": 107
+      "changedLines": 109
     },
     {
       "file": "packages/cli/builder/tests/htmlMinify.test.ts",
       "hunks": 1,
-      "changedLines": 65
+      "changedLines": 64
     },
     {
       "file": "packages/cli/builder/tests/lazyBuiltinPlugins.test.ts",
@@ -245,8 +245,8 @@
     },
     {
       "file": "packages/cli/builder/tests/reactCompiler.test.ts",
-      "hunks": 7,
-      "changedLines": 75
+      "hunks": 8,
+      "changedLines": 77
     },
     {
       "file": "packages/cli/builder/tests/reactCompilerServerBuild.test.ts",
@@ -406,7 +406,7 @@
     {
       "file": "packages/cli/plugin-bff/tests/bffServer.ts",
       "hunks": 1,
-      "changedLines": 46
+      "changedLines": 48
     },
     {
       "file": "packages/cli/plugin-bff/tests/clientGenerator.test.ts",
@@ -460,8 +460,8 @@
     },
     {
       "file": "packages/cli/plugin-bff/tests/server.test.ts",
-      "hunks": 8,
-      "changedLines": 13
+      "hunks": 7,
+      "changedLines": 15
     },
     {
       "file": "packages/cli/plugin-bff/tests/tsconfig.json",
@@ -7200,8 +7200,8 @@
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts",
-      "hunks": 53,
-      "changedLines": 345
+      "hunks": 54,
+      "changedLines": 386
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/request.test.ts",

@@ -193,16 +193,24 @@ function createMutableTanstackRouter(pathname = '/en') {
 function deferLanguageChanges(instance: typeof i18next) {
   const changeLanguage = instance.changeLanguage.bind(instance);
   const changes: Array<{
-    promise: ReturnType<typeof changeLanguage>;
-    resolve: () => void;
-    reject: (error: Error) => void;
+    resolve: () => ReturnType<typeof changeLanguage>;
+    reject: (error: Error) => ReturnType<typeof changeLanguage>;
   }> = [];
   rstest
     .spyOn(instance, 'changeLanguage')
     .mockImplementation((language, callback) => {
       const { promise: gate, resolve, reject } = Promise.withResolvers<void>();
       const promise = gate.then(() => changeLanguage(language, callback));
-      changes.push({ promise, resolve, reject });
+      changes.push({
+        resolve() {
+          resolve();
+          return promise;
+        },
+        reject(error) {
+          reject(error);
+          return promise;
+        },
+      });
       return promise;
     });
 
@@ -335,10 +343,7 @@ describe('integrated route language lifecycle', () => {
     // Copy must not flip before the new resources have loaded.
     expect(rendered.container.textContent).toBe('en:Language');
 
-    await act(async () => {
-      pending(0).resolve();
-      await pending(0).promise;
-    });
+    await act(() => pending(0).resolve());
     expect(rendered.container.textContent).toBe('cs:Jazyk');
   });
 
@@ -353,16 +358,10 @@ describe('integrated route language lifecycle', () => {
     await act(async () => {
       router.publishPathname('/en');
     });
-    await act(async () => {
-      pending(0).resolve();
-      await pending(0).promise;
-    });
+    await act(() => pending(0).resolve());
     expect(rendered.container.textContent).toBe('en:Language');
 
-    await act(async () => {
-      pending(1).resolve();
-      await pending(1).promise;
-    });
+    await act(() => pending(1).resolve());
     expect(rendered.container.textContent).toBe('en:Language');
     expect(instance.language).toBe('en');
   });
@@ -393,19 +392,12 @@ describe('integrated route language lifecycle', () => {
     await act(async () => {
       router.publishPathname('/cs');
     });
-    await act(async () => {
-      pending(0).reject(new Error('failed to load Czech resources'));
-      await pending(0).promise.catch(() => undefined);
-    });
+    const failure = new Error('failed to load Czech resources');
+    await act(() => expect(pending(0).reject(failure)).rejects.toBe(failure));
     expect(rendered.container.textContent).toContain('en:Language');
 
-    await act(async () => {
-      await rstest.advanceTimersByTimeAsync(50);
-    });
-    await act(async () => {
-      pending(1).resolve();
-      await pending(1).promise;
-    });
+    await act(() => rstest.advanceTimersByTimeAsync(50));
+    await act(() => pending(1).resolve());
     expect(rendered.container.textContent).toContain('cs:Jazyk');
     expect(instance.language).toBe('cs');
   });
@@ -492,9 +484,7 @@ describe('i18n router adapter', () => {
     });
     expect(translation()).toBe('Jazyk');
 
-    await act(async () => {
-      await router.navigate(-1);
-    });
+    await act(() => router.navigate(-1));
     expect(translation()).toBe('Language');
   });
 });

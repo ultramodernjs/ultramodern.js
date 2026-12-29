@@ -7,10 +7,8 @@ import {
   type ServerPlugin,
 } from '@modern-js/server-core';
 import { assign } from '@modern-js/utils/lodash';
-import path from 'path';
 import plugin from '../src/server';
-
-const pwd = path.resolve(__dirname, './fixtures/function');
+import { functionFixture as pwd } from './bffServer';
 
 export async function serverInit({
   plugins,

@@ -58,7 +58,7 @@ function createHost(
     instance: () => instance,
     hydrationModule: 'static/js/federation-hydration.test.js',
   };
-  return { instance, binding };
+  return { instance, binding, load };
 }
 
 const render = (view: () => unknown, binding?: NativeFederationBinding) => {
@@ -274,16 +274,15 @@ describe('federated Solid components on the server', () => {
     const view = document(() =>
       ssr(['<main>', '</main>'], createComponent(Widget, {})),
     );
-    const host = createHost(async () => {
-      throw new Error('remote offline');
-    });
+    const host = createHost();
+    host.load.mockRejectedValue(new Error('remote offline'));
     for (const binding of [undefined, host.binding]) {
       const html = await render(view, binding);
       expect(html).toMatch(/<main>(?:<!--[^>]*-->)*<\/main>/u);
       expect(html).not.toContain('remote offline');
       expect(html).not.toContain('federation-hydration');
     }
-    expect(host.instance.loadRemote).toHaveBeenCalledTimes(1);
+    expect(host.load.mock.calls).toStrictEqual([['remote/Widget']]);
   });
 
   test('co-located hosts render a remote through their own instances and assets', async () => {
