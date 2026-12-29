@@ -7,11 +7,26 @@ import { npmRegistryOrigin, repoRoot } from './constants.mjs';
 import validationKit from '../../../lib/validation-kit.js';
 import { verifyPackageArtifactBytes } from './release-artifacts.mjs';
 
-const { assertNonEmptyString } = validationKit;
+/** @type {(value:unknown, label:string) => asserts value is string} */
+const assertNonEmptyString = validationKit.assertNonEmptyString;
 const npmRegistryUrl = `${npmRegistryOrigin}/`;
 const githubActionsOidcHostSuffix = '.actions.githubusercontent.com';
+/**
+ * @typedef {import('./release-artifacts.mjs').ReleasePackage} Artifact
+ * @typedef {Record<string, string | undefined>} Environment
+ * @typedef {{registryUrl?: string, publishConcurrency?: number | string}} PreflightOptions
+ * @typedef {{acceptedTools?: unknown, tag: string, registryUrl?: string}} Publication
+ * @typedef {{access:'public', defaultTag:string, npmVersion:string, provenance:boolean, registry:string, timeout?:number, [key:`//${string}:_authToken`]:string}} PublishOptions
+ * @typedef {{libnpmpublishVersion:string, npmVersion:string, publish(manifest:ReturnType<typeof acceptedPackageManifest>, bytes:Buffer, options:PublishOptions):Promise<unknown>}} Runtime
+ * @typedef {{env?:Environment, fetchImpl?:typeof fetch, registryUrl?:string}} TokenOptions
+ * @typedef {{env?:Environment, fetchImpl?:typeof fetch, requestToken?:typeof requestTrustedPublishingToken}} TokenDependencies
+ */
+/** @type {Runtime | undefined} */
 let cachedNpmPublishingRuntime;
 
+/**
+ * @param {string} value
+ */
 function assertPublishRegistryUrl(value) {
   let registry;
   try {
@@ -32,6 +47,9 @@ function assertPublishRegistryUrl(value) {
   return registry;
 }
 
+/**
+ * @param {string} value
+ */
 function assertNpmRegistryUrl(value) {
   const registry = assertPublishRegistryUrl(value);
   if (registry.href !== npmRegistryUrl) {
@@ -40,6 +58,9 @@ function assertNpmRegistryUrl(value) {
   return registry;
 }
 
+/**
+ * @param {string} packageName
+ */
 function escapedPackageName(packageName) {
   if (!/^@[a-z0-9][a-z0-9._~-]*\/[a-z0-9][a-z0-9._~-]*$/u.test(packageName)) {
     throw new Error(`Trusted publishing requires a valid scoped package name: ${packageName}`);
@@ -47,13 +68,19 @@ function escapedPackageName(packageName) {
   return packageName.replace('/', '%2f');
 }
 
+/**
+ * @param {unknown} acceptedTools
+ * @param {Pick<Runtime, 'npmVersion'>} runtime
+ */
 function assertAcceptedPublishToolchain(acceptedTools, runtime) {
   if (
-    !acceptedTools ||
+    acceptedTools === null ||
     typeof acceptedTools !== 'object' ||
     Array.isArray(acceptedTools) ||
     JSON.stringify(Object.keys(acceptedTools).sort()) !==
-      JSON.stringify(['node', 'npm', 'pnpm'])
+      JSON.stringify(['node', 'npm', 'pnpm']) ||
+    !('node' in acceptedTools) ||
+    !('npm' in acceptedTools)
   ) {
     throw new Error('Trusted publishing requires the accepted release toolchain');
   }
@@ -69,6 +96,10 @@ function assertAcceptedPublishToolchain(acceptedTools, runtime) {
   }
 }
 
+/**
+ * @param {Artifact} item
+ * @param {Buffer} acceptedBytes
+ */
 function acceptedPackageManifest(item, acceptedBytes) {
   if (!Buffer.isBuffer(acceptedBytes)) {
     throw new Error(`${item.targetName} accepted publish input must be a Buffer`);
@@ -89,8 +120,12 @@ function acceptedPackageManifest(item, acceptedBytes) {
   return manifest;
 }
 
+/**
+ * @param {typeof execFileSync} [runner]
+ * @returns {Runtime}
+ */
 function loadNpmPublishingRuntime(runner = execFileSync) {
-  if (runner === execFileSync && cachedNpmPublishingRuntime) {
+  if (runner === execFileSync && cachedNpmPublishingRuntime !== undefined) {
     return cachedNpmPublishingRuntime;
   }
   let globalRoot;
@@ -124,6 +159,7 @@ function loadNpmPublishingRuntime(runner = execFileSync) {
       libnpmpublishPackageJson?.version,
       'npm-bundled libnpmpublish version',
     );
+    /** @type {Runtime} */
     const runtime = Object.freeze({
       libnpmpublishVersion: libnpmpublishPackageJson.version,
       npmVersion: npmPackageJson.version,
@@ -141,8 +177,13 @@ function loadNpmPublishingRuntime(runner = execFileSync) {
   }
 }
 
+/**
+ * @param {Response} response
+ * @param {string} label
+ * @returns {Promise<unknown>}
+ */
 async function readJsonResponse(response, label) {
-  if (!response?.ok) {
+  if (!Boolean(response?.ok)) {
     throw new Error(`${label} returned HTTP ${String(response?.status ?? '<unknown>')}`);
   }
   if (typeof response.json !== 'function') {
@@ -155,6 +196,10 @@ async function readJsonResponse(response, label) {
   }
 }
 
+/**
+ * @param {string | undefined} value
+ * @param {URL} registry
+ */
 function githubOidcUrl(value, registry) {
   assertNonEmptyString(value, 'ACTIONS_ID_TOKEN_REQUEST_URL');
   let url;
@@ -178,6 +223,10 @@ function githubOidcUrl(value, registry) {
   return url;
 }
 
+/**
+ * @param {string} packageName
+ * @param {TokenOptions} [options]
+ */
 async function requestTrustedPublishingToken(
   packageName,
   {
@@ -186,24 +235,24 @@ async function requestTrustedPublishingToken(
     registryUrl = npmRegistryUrl,
   } = {},
 ) {
-  if (env.GITHUB_ACTIONS !== 'true') {
+  if (env['GITHUB_ACTIONS'] !== 'true') {
     throw new Error('npm trusted publishing token exchange requires GitHub Actions');
   }
   assertNonEmptyString(
-    env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+    env['ACTIONS_ID_TOKEN_REQUEST_TOKEN'],
     'ACTIONS_ID_TOKEN_REQUEST_TOKEN',
   );
   if (typeof fetchImpl !== 'function') {
     throw new Error('npm trusted publishing token exchange requires fetch');
   }
   const registry = assertNpmRegistryUrl(registryUrl);
-  const oidcUrl = githubOidcUrl(env.ACTIONS_ID_TOKEN_REQUEST_URL, registry);
+  const oidcUrl = githubOidcUrl(env['ACTIONS_ID_TOKEN_REQUEST_URL'], registry);
   let oidcResponse;
   try {
     oidcResponse = await fetchImpl(oidcUrl, {
       headers: {
         accept: 'application/json',
-        authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}`,
+        authorization: `Bearer ${env['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}`,
       },
       method: 'GET',
       redirect: 'error',
@@ -215,7 +264,8 @@ async function requestTrustedPublishingToken(
     oidcResponse,
     'GitHub Actions OIDC request',
   );
-  assertNonEmptyString(oidc?.value, 'GitHub Actions OIDC token');
+  const oidcToken = typeof oidc === 'object' && oidc !== null && 'value' in oidc ? oidc.value : undefined;
+  assertNonEmptyString(oidcToken, 'GitHub Actions OIDC token');
 
   const exchangeUrl = new URL(
     `/-/npm/v1/oidc/token/exchange/package/${escapedPackageName(packageName)}`,
@@ -226,7 +276,7 @@ async function requestTrustedPublishingToken(
     exchangeResponse = await fetchImpl(exchangeUrl, {
       headers: {
         accept: 'application/json',
-        authorization: `Bearer ${oidc.value}`,
+        authorization: `Bearer ${oidcToken}`,
       },
       method: 'POST',
       redirect: 'error',
@@ -240,8 +290,9 @@ async function requestTrustedPublishingToken(
     exchangeResponse,
     `npm trusted publishing exchange for ${packageName}`,
   );
-  assertNonEmptyString(exchange?.token, 'npm trusted publishing token');
-  return exchange.token;
+  const exchangeToken = typeof exchange === 'object' && exchange !== null && 'token' in exchange ? exchange.token : undefined;
+  assertNonEmptyString(exchangeToken, 'npm trusted publishing token');
+  return exchangeToken;
 }
 
 const maxPreflightConcurrency = 8;
@@ -249,9 +300,13 @@ const preflightTokenRetryAttempts = 2;
 const preflightTokenRetryDelayMs = 1000;
 const preflightTokenStatusPattern = /returned HTTP (\d{3})$/u;
 
+/**
+ * @param {PreflightOptions} options
+ * @param {Environment} env
+ */
 function resolvePreflightConcurrency(options, env) {
   const requested = Number(
-    options?.publishConcurrency ?? env?.PUBLISH_CONCURRENCY,
+    options?.publishConcurrency ?? env?.['PUBLISH_CONCURRENCY'],
   );
   if (!Number.isInteger(requested) || requested < 1) {
     return 1;
@@ -261,17 +316,25 @@ function resolvePreflightConcurrency(options, env) {
 
 // A throttled or unavailable registry says nothing about whether trusted
 // publishing is configured, so it is retried and then reported as throttling.
+/**
+ * @param {unknown} error
+ */
 function isThrottledPreflightTokenError(error) {
   const match = preflightTokenStatusPattern.exec(
     error instanceof Error ? error.message : '',
   );
-  if (!match) {
+  if (match === null) {
     return false;
   }
   const status = Number(match[1]);
   return status === 429 || status >= 500;
 }
 
+/**
+ * @param {Iterable<{targetName:string}>} items
+ * @param {PreflightOptions} options
+ * @param {TokenDependencies & {wait?: typeof sleep}} [dependencies]
+ */
 async function preflightTrustedPublishingPackages(
   items,
   options,
@@ -284,7 +347,9 @@ async function preflightTrustedPublishingPackages(
 ) {
   const registry = assertNpmRegistryUrl(options.registryUrl ?? npmRegistryUrl);
   const entries = [...items];
+  /** @type {({error:unknown, throttled?:boolean} | undefined)[]} */
   const outcomes = new Array(entries.length);
+  /** @param {{targetName:string}} item */
   const attemptToken = async item => {
     let lastError;
     for (let attempt = 1; attempt <= preflightTokenRetryAttempts; attempt += 1) {
@@ -311,13 +376,11 @@ async function preflightTrustedPublishingPackages(
     resolvePreflightConcurrency(options, env),
     entries.length,
   );
-  let cursor = 0;
+  const pending = entries.entries();
   await Promise.all(
     Array.from({ length: workers }, async () => {
-      while (cursor < entries.length) {
-        const index = cursor;
-        cursor += 1;
-        outcomes[index] = await attemptToken(entries[index]);
+      for (const [index, item] of pending) {
+        outcomes[index] = await attemptToken(item);
       }
     }),
   );
@@ -325,7 +388,7 @@ async function preflightTrustedPublishingPackages(
   const failures = [];
   for (const [index, item] of entries.entries()) {
     const outcome = outcomes[index];
-    if (!outcome) {
+    if (outcome === undefined) {
       continue;
     }
     const detail =
@@ -334,7 +397,7 @@ async function preflightTrustedPublishingPackages(
         : String(outcome.error);
     failures.push(
       `${item.targetName}: ${
-        outcome.throttled
+        outcome.throttled === true
           ? `token exchange stayed throttled after ${preflightTokenRetryAttempts} attempts; ${detail}`
           : detail
       }`,
@@ -350,6 +413,12 @@ async function preflightTrustedPublishingPackages(
   }
 }
 
+/**
+ * @param {Artifact} item
+ * @param {Buffer} acceptedBytes
+ * @param {Publication} options
+ * @param {TokenDependencies & {loadRuntime?:()=>Runtime}} [dependencies]
+ */
 async function publishAcceptedPackage(
   item,
   acceptedBytes,
@@ -391,6 +460,12 @@ async function publishAcceptedPackage(
 // registry's own 5 minute default instead.
 const npmPublishTimeoutMs = 5 * 60 * 1000;
 
+/**
+ * @param {Artifact} item
+ * @param {Buffer} acceptedBytes
+ * @param {{acceptedTools?:unknown, authToken:string, provenance:boolean, registryUrl:string, tag:string}} options
+ * @param {{runtime?:Runtime}} [dependencies]
+ */
 async function publishPackageBuffer(
   item,
   acceptedBytes,
@@ -405,22 +480,31 @@ async function publishPackageBuffer(
     throw new Error('Publish provenance mode must be explicit');
   }
   const manifest = acceptedPackageManifest(item, acceptedBytes);
+  /** @type {`//${string}:_authToken`} */
   const authKey = `//${registry.host}${registry.pathname}:_authToken`;
-  await runtime.publish(manifest, acceptedBytes, {
+  /** @type {PublishOptions} */
+  const publishOptions = {
     access: 'public',
     defaultTag: tag,
     npmVersion: runtime.npmVersion,
     provenance,
     registry: registry.href,
     timeout: npmPublishTimeoutMs,
-    [authKey]: authToken,
-  });
+  };
+  publishOptions[authKey] = authToken;
+  await runtime.publish(manifest, acceptedBytes, publishOptions);
   return {
     libnpmpublishVersion: runtime.libnpmpublishVersion,
     npmVersion: runtime.npmVersion,
   };
 }
 
+/**
+ * @param {Artifact} item
+ * @param {Buffer} acceptedBytes
+ * @param {Publication} options
+ * @param {{loadRuntime?:()=>Pick<Runtime, 'npmVersion'> & Partial<Omit<Runtime, 'npmVersion'>>}} [dependencies]
+ */
 function validateAcceptedPackageDryRun(
   item,
   acceptedBytes,

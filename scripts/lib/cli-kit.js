@@ -8,6 +8,15 @@
  */
 const { parseArgs: nodeParseArgs } = require('node:util');
 
+/**
+ * @typedef {{ key?: string, multiple?: boolean, requiredValue?: boolean, short?: string, type?: 'string' | 'boolean' }} CliOption
+ * @typedef {Record<string, string | boolean | null | undefined | (string | undefined)[]>} CliValues
+ */
+
+/**
+ * @param {CliValues} defaults
+ * @returns {CliValues}
+ */
 const cloneDefaults = defaults =>
   Object.fromEntries(
     Object.entries(defaults || {}).map(([key, value]) => [
@@ -16,6 +25,7 @@ const cloneDefaults = defaults =>
     ]),
   );
 
+/** @param {Record<string, CliOption>} options */
 const normalizeOptions = options =>
   Object.fromEntries(
     Object.entries(options).map(([name, option]) => [
@@ -30,29 +40,63 @@ const normalizeOptions = options =>
     ]),
   );
 
+/**
+ * @param {ReturnType<typeof normalizeOptions>} options
+ * @returns {import('node:util').ParseArgsOptionsConfig}
+ */
 const toNodeOptions = options =>
   Object.fromEntries(
     Object.entries(options).map(([name, option]) => [
       name,
       {
-        type: 'boolean',
-        ...(option.short ? { short: option.short } : {}),
+        type: /** @type {const} */ ('boolean'),
+        ...(Boolean(option.short) ? { short: option.short } : {}),
       },
     ]),
   );
 
+/** @param {{ parsed: CliValues, spec: ReturnType<typeof normalizeOptions>[string], value: string | undefined }} input */
 const assignValue = ({ parsed, spec, value }) => {
   if (spec.multiple) {
-    parsed[spec.key].push(value);
+    const entries = parsed[spec.key];
+    if (!Array.isArray(entries)) {
+      throw new TypeError(`Repeated option ${spec.key} requires an array default`);
+    }
+    entries.push(value);
     return;
   }
   parsed[spec.key] = value;
 };
 
-const parseCliArgs = (
+/**
+ * @template {CliOption} Spec
+ * @typedef {Spec extends { requiredValue: false } ? string | undefined : string} OptionText
+ * @typedef {Spec extends { type: 'boolean' } ? true : Spec extends { multiple: true } ? OptionText<Spec>[] : OptionText<Spec>} OptionValue
+ */
+
+/**
+ * @template {Record<string, CliOption>} Options
+ * @typedef {{ [Name in keyof Options as Options[Name] extends { key: infer K extends string } ? K : Name]: OptionValue<Options[Name]> }} OptionValues
+ */
+
+/**
+ * @template {string} Key
+ * @template {Record<string, CliOption & { key?: Key }>} Options
+ * @template {CliValues} [Defaults={}]
+ * @overload
+ * @param {string[]} argv
+ * @param {{ defaults?: Defaults, ignoreTerminator?: boolean, options: Options }} config
+ * @returns {{ [K in keyof Defaults | keyof OptionValues<Options>]: (K extends keyof Defaults ? Defaults[K] : undefined) | (K extends keyof OptionValues<Options> ? OptionValues<Options>[K] : never) }}
+ */
+/**
+ * @param {string[]} argv
+ * @param {{ defaults?: CliValues, ignoreTerminator?: boolean, options: Record<string, CliOption> }} config
+ * @returns {CliValues}
+ */
+function parseCliArgs(
   argv,
   { defaults = {}, ignoreTerminator = false, options },
-) => {
+) {
   const normalizedOptions = normalizeOptions(options);
   const parsed = cloneDefaults(defaults);
   const consumed = new Set();
@@ -95,15 +139,15 @@ const parseCliArgs = (
     }
 
     const spec = normalizedOptions[token.name];
-    if (!spec) {
-      const rawArgument = token.inlineValue
+    if (spec === undefined) {
+      const rawArgument = token.inlineValue === true
         ? `${token.rawName}=${token.value}`
         : token.rawName;
       throw new Error(`Unknown argument: ${rawArgument}`);
     }
 
     if (spec.type === 'boolean') {
-      if (token.inlineValue) {
+      if (token.inlineValue === true) {
         throw new Error(`Unknown argument: ${token.rawName}=${token.value}`);
       }
       parsed[spec.key] = true;
@@ -111,7 +155,7 @@ const parseCliArgs = (
     }
 
     let value = token.value;
-    if (!token.inlineValue) {
+    if (token.inlineValue !== true) {
       const valueIndex = token.index + 1;
       value = argv[valueIndex];
       if (value === undefined) {
@@ -134,8 +178,12 @@ const parseCliArgs = (
   }
 
   return parsed;
-};
+}
 
+/**
+ * @param {string[]} argv
+ * @param {string[]} valueOptions
+ */
 const rejectInlineOptionValues = (argv, valueOptions) => {
   const prefixes = valueOptions.map(option => `${option}=`);
   for (const arg of argv) {

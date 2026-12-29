@@ -6,6 +6,11 @@ import { fileURLToPath } from 'node:url';
 
 const pnpmVersionPattern = /^[1-9]\d*\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/u;
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{cwd:string, stdio:'pipe'|'inherit'}} options
+ */
 function defaultRun(command, args, options) {
   return spawnSync(command, args, {
     ...options,
@@ -13,8 +18,9 @@ function defaultRun(command, args, options) {
   });
 }
 
+/** @param {RunResult} result @param {string} label */
 function requireSuccess(result, label) {
-  if (result.error) {
+  if (result.error !== undefined) {
     throw new Error(`${label} failed: ${result.error.message}`);
   }
   if (result.status !== 0) {
@@ -25,6 +31,10 @@ function requireSuccess(result, label) {
   return result;
 }
 
+/**
+ * @typedef {Pick<ReturnType<typeof defaultRun>, "status" | "error" | "stdout" | "stderr">} RunResult
+ * @param {{cwd?:string, environment?:NodeJS.ProcessEnv, run?:(...args:Parameters<typeof defaultRun>)=>RunResult}} [options]
+ */
 export function provisionTractorAcceptance({
   cwd = process.cwd(),
   environment = process.env,
@@ -45,8 +55,8 @@ export function provisionTractorAcceptance({
     );
   }
   if (
-    typeof environment.GITHUB_ENV !== 'string' ||
-    environment.GITHUB_ENV.length === 0
+    typeof environment['GITHUB_ENV'] !== 'string' ||
+    environment['GITHUB_ENV'].length === 0
   ) {
     throw new Error('GITHUB_ENV is required to bind the verified pnpm');
   }
@@ -96,14 +106,15 @@ export function provisionTractorAcceptance({
     throw new Error('Manifest pnpm executable must not contain a newline');
   }
   fs.appendFileSync(
-    environment.GITHUB_ENV,
+    environment['GITHUB_ENV'],
     `ULTRAMODERN_PNPM_EXECUTABLE=${pnpmExecutable}\n`,
   );
   return { pnpmExecutable, pnpmVersion };
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   provisionTractorAcceptance();

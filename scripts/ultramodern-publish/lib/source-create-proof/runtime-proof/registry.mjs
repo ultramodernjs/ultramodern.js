@@ -390,18 +390,21 @@ async function publishStagedSidecars(
   const runtime = loadRuntime();
   assertAcceptedPublishToolchain(acceptedTools, runtime);
   const registryUrl = new URL(registry.registryUrl);
+  /** @type {`//${string}:_authToken`} */
   const authKey = `//${registryUrl.host}${registryUrl.pathname}:_authToken`;
   const published = [];
 
   for (const sidecar of sidecars) {
-    await runtime.publish(sidecar.packageJson, sidecar.bytes, {
+    /** @type {import('../../prepare-bleedingdev-packages/npm-buffer-publisher.mjs').PublishOptions} */
+    const publishOptions = {
       access: 'public',
       defaultTag: 'latest',
       npmVersion: runtime.npmVersion,
       provenance: false,
       registry: registry.registryUrl,
-      [authKey]: authToken,
-    });
+    };
+    publishOptions[authKey] = authToken;
+    await runtime.publish(sidecar.packageJson, sidecar.bytes, publishOptions);
     const specifier = `${sidecar.name}@${sidecar.version}`;
     const dist = await readRegistryDistImpl(specifier, registry);
     assert(

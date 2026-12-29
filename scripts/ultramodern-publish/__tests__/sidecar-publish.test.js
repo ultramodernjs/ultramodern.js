@@ -8,16 +8,18 @@ const test = require('node:test');
 const makeTempDir = () =>
   fs.mkdtempSync(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'modern-sidecar-publish-',
     ),
   );
 
+/** @param {string} filePath @param {unknown} value */
 const writeJson = (filePath, value) => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
 };
 
+/** @param {string} filePath */
 const writeFile = (filePath, contents = 'fixture\n') => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, contents);
@@ -35,6 +37,7 @@ const importSidecars = async () => {
   );
   return {
     ...sidecars,
+    /** @param {string} root */
     collectSidecarPackages: (root, options = {}) =>
       sidecars.collectSidecarPackages(root, {
         roots: fixtureRoots,
@@ -158,6 +161,7 @@ test('recipe-only sidecar closure records exact publication identities and alias
     '../lib/prepare-bleedingdev-packages/sidecar-publication.mjs'
   );
   const sidecars = sidecarsModule.collectSidecarPackages();
+  /** @type {{fork: {name: string, version: string}, manifestChanges: Record<string, Record<string, string>>}[]} */
   const recipes = JSON.parse(
     fs.readFileSync(
       path.join(__dirname, '../../ultramodern-supply/sidecars.json'),
@@ -290,16 +294,17 @@ test('repository consumers must pin the signed Redact alias', async () => {
     '../../ultramodern-supply/verify-sidecars.mjs'
   );
   const options = { scope: 'bleedingdev', prefix: 'modern-js-' };
-  const published = collectModernPackages(options).packages.map(
-    ({ packageJson }) => ({
-      ...packageJson,
-      name: targetPackageName(packageJson.name, options),
-    }),
-  );
+  /** @type {{packageJson: {name: string, dependencies?: Record<string, string>}}[]} */
+  const packages = collectModernPackages(options).packages;
+  const published = packages.map(({ packageJson }) => ({
+    ...packageJson,
+    name: targetPackageName(packageJson.name, options),
+  }));
   assertRepositoryRecipeConsumers(published);
   const appTools = published.find(
     item => item.name === '@bleedingdev/modern-js-ultramodern-app-tools',
   );
+  assert.ok(appTools?.dependencies);
   assert.equal(
     appTools.dependencies['@tanstack/redact'],
     'npm:@bleedingdev/tanstack-redact@0.3.5',
@@ -354,6 +359,9 @@ test('staging changes no third-party dependency edge of a cohort package', async
     '../lib/prepare-bleedingdev-packages/rewrite.mjs'
   );
   const options = {
+    homepage: 'https://github.com/ultramodernjs/ultramodern.js#readme',
+    bugsUrl: 'https://github.com/ultramodernjs/ultramodern.js/issues',
+    repositoryUrl: 'git+https://github.com/ultramodernjs/ultramodern.js.git',
     dependencyVersion: '3.9.0-ultramodern.99',
     prefix: 'modern-js-',
     scope: 'bleedingdev',
@@ -361,13 +369,12 @@ test('staging changes no third-party dependency edge of a cohort package', async
   };
   const { packages, sourceNames } = collectModernPackages(options);
   for (const { packageJson: source } of packages) {
+    /** @type {Parameters<typeof rewritePackageJson>[0]} */
     const staged = structuredClone(source);
     rewritePackageJson(staged, source.name, options, sourceNames);
-    for (const block of [
-      'dependencies',
-      'optionalDependencies',
-      'peerDependencies',
-    ]) {
+    /** @type {('dependencies' | 'optionalDependencies' | 'peerDependencies')[]} */
+    const blocks = ['dependencies', 'optionalDependencies', 'peerDependencies'];
+    for (const block of blocks) {
       for (const [name, specifier] of Object.entries(source[block] ?? {})) {
         if (name.startsWith('@modern-js/')) continue;
         assert.equal(
@@ -413,6 +420,7 @@ test('sidecar-internal aliases are validated and ordered before their dependents
   const { manifestPath } = writeSidecarStagingManifest(outDir, staged, {
     publishBefore: '@bleedingdev/modern-js-image',
   });
+  /** @type {{publishBefore: string, publishOrder: string[], packages: {name: string, version: string}[]}} */
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   assert.equal(manifest.publishBefore, '@bleedingdev/modern-js-image');
   assert.deepEqual(

@@ -23,24 +23,66 @@ const acceptanceProfileVersion = 3;
 const finalResultStatuses = new Set(['pass', 'fail', 'not-run']);
 const digestPattern = /^[a-f0-9]{64}$/u;
 
+/**
+ * @typedef {import('./package-cohort.mjs').BootstrapRelease & {source:{repository:string,commit:string},manifestSha256:string,
+ *   cohortDigest:string,packages:readonly {targetName:string,integrity:string}[],
+ *   createPackage:{sourceName:string,targetName:string,version:string,integrity:string}}} Release
+ * @typedef {{name:string, integrity:string|null, version:string|null}} Tool
+ * @typedef {{arch:string,node:string,npm:string,platform:string,playwright:string,pnpm:string,registry:Tool,yaml:Tool}} Runtime
+ * @typedef {{cohortPackages:string,externalDependencies:string,resolution:string,url:string,sourceCandidateTrustPolicyExclude:readonly string[]}} Registry
+ * @typedef {{release:Release,mode:string,profile:{id:string,verticalCount:number},createPackage:{packageName:string,version:string,exactSpecifier:string},runtime:Runtime,registry:Registry,runIdentity:string,now?:new () => Date}} Inputs
+ * @typedef {Record<'closureSha256'|'lockSha256'|'registryMetadataSha256'|'releaseManifestSha256',string>} Digests
+ * @typedef {Record<'node'|'workerd', readonly unknown[]>} Identity
+ * @typedef {{id:string,status:string,details?:Record<string, unknown>,error?:string,reason?:string}} Result
+ * @typedef {{
+ *   schema:string, schemaVersion:number, generatedAt:string, status:string, passed:boolean, mode:string,
+ *   binding: ReturnType<typeof releaseBinding> & {
+ *     create:{sourceName:string,targetName:string,version:string,exactSpecifier:string,integrity:string},
+ *     profile:{id:string,version:number}, runIdentity:string, runtimeIdentity:Identity|null,
+ *     supplyChain:ReturnType<typeof pendingSupplyChainBinding>
+ *   },
+ *   profile:{id:string,version:number,verticalCount:number,requiredResults:string[]},
+ *   runtime:Runtime, registry:Registry, results:Result[], optionalResults:unknown[], error:string|null
+ * }} Receipt
+ */
+
+/** @type {readonly (keyof Identity)[]} */
+const runtimePlatforms = ['node', 'workerd'];
+
+/** @param {unknown} error */
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * @param {boolean} condition
+ * @param {string} message
+ * @returns {asserts condition}
+ */
 function assertCondition(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
 function isPlainObject(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return false;
   }
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
 
+/**
+ * @param {unknown} value
+ * @param {readonly string[]} keys
+ * @param {string} label
+ * @returns {asserts value is Record<string, unknown>}
+ */
 function assertExactKeys(value, keys, label) {
   assertCondition(isPlainObject(value), `${label} must be a JSON object`);
   const actual = Object.keys(value).sort((left, right) =>
@@ -55,6 +97,10 @@ function assertExactKeys(value, keys, label) {
   );
 }
 
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
 function hasSkippedProof(value) {
   if (value === 'skipped') {
     return true;
@@ -65,12 +111,16 @@ function hasSkippedProof(value) {
   if (!isPlainObject(value)) {
     return false;
   }
-  if (value.skipped === true || value.status === 'skipped') {
+  if (value['skipped'] === true || value['status'] === 'skipped') {
     return true;
   }
   return Object.values(value).some(hasSkippedProof);
 }
 
+/**
+ * @param {Release} release
+ * @returns {{[K in keyof Digests]: string|null}}
+ */
 function pendingSupplyChainBinding(release) {
   return {
     closureSha256: null,
@@ -80,6 +130,7 @@ function pendingSupplyChainBinding(release) {
   };
 }
 
+/** @param {Release} release */
 function releaseBinding(release) {
   return {
     source: { ...release.source },
@@ -93,6 +144,10 @@ function releaseBinding(release) {
   };
 }
 
+/**
+ * @param {Inputs} inputs
+ * @returns {Receipt}
+ */
 function createAcceptanceReceipt({
   release,
   mode,
@@ -144,13 +199,17 @@ function createAcceptanceReceipt({
   };
 }
 
+/**
+ * @param {Receipt} receipt
+ * @param {Identity} runtimeIdentity
+ */
 function bindRuntimeIdentityEvidence(receipt, runtimeIdentity) {
   assertExactKeys(
     runtimeIdentity,
     ['node', 'workerd'],
     'Runtime release-identity binding',
   );
-  for (const platform of ['node', 'workerd']) {
+  for (const platform of runtimePlatforms) {
     assertCondition(
       Array.isArray(runtimeIdentity[platform]) &&
         runtimeIdentity[platform].length === receipt.profile.verticalCount &&
@@ -165,6 +224,10 @@ function bindRuntimeIdentityEvidence(receipt, runtimeIdentity) {
   receipt.binding.runtimeIdentity = structuredClone(runtimeIdentity);
 }
 
+/**
+ * @param {Receipt} receipt
+ * @param {Digests} digests
+ */
 function bindSupplyChainEvidence(receipt, digests) {
   assertExactKeys(
     digests,
@@ -193,9 +256,15 @@ function bindSupplyChainEvidence(receipt, digests) {
   receipt.binding.supplyChain = { ...digests };
 }
 
+/**
+ * @param {Pick<Receipt,'results'>} receipt
+ * @param {string} id
+ * @template T
+ * @param {() => T | Promise<T>} action
+ */
 async function recordAcceptanceResult(receipt, id, action) {
   const result = receipt.results.find(candidate => candidate.id === id);
-  assertCondition(result, `Unknown acceptance result id: ${id}`);
+  assertCondition(result !== undefined, `Unknown acceptance result id: ${id}`);
   assertCondition(
     result.status === 'pending',
     `Acceptance result ${id} was recorded more than once`,
@@ -218,11 +287,16 @@ async function recordAcceptanceResult(receipt, id, action) {
   }
 }
 
+/**
+ * @template {Pick<Receipt,'results'|'status'|'passed'|'error'>} T
+ * @param {T} receipt
+ * @param {unknown} [error]
+ */
 function finalizeAcceptanceReceipt(receipt, error) {
   for (const result of receipt.results) {
     if (result.status === 'pending') {
       result.status = 'not-run';
-      result.reason = error
+      result.reason = Boolean(error)
         ? 'A preceding required acceptance result failed.'
         : 'The required acceptance result was not executed.';
     }
@@ -230,14 +304,18 @@ function finalizeAcceptanceReceipt(receipt, error) {
   const allPassed = receipt.results.every(result => result.status === 'pass');
   receipt.status = allPassed ? 'passed' : 'failed';
   receipt.passed = allPassed;
-  receipt.error = error ? errorMessage(error) : null;
+  receipt.error = Boolean(error) ? errorMessage(error) : null;
   return receipt;
 }
 
+/**
+ * @param {unknown} tool
+ * @param {string} label
+ */
 function assertTool(tool, label) {
   assertExactKeys(tool, ['integrity', 'name', 'version'], label);
   assertCondition(
-    typeof tool.name === 'string' && tool.name.length > 0,
+    typeof tool['name'] === 'string' && tool['name'].length > 0,
     `${label}.name is missing`,
   );
   for (const field of ['version', 'integrity']) {
@@ -249,6 +327,7 @@ function assertTool(tool, label) {
   }
 }
 
+/** @param {unknown} runtime */
 function assertRuntime(runtime) {
   assertExactKeys(
     runtime,
@@ -277,16 +356,20 @@ function assertRuntime(runtime) {
       `Acceptance receipt runtime.${field} is missing`,
     );
   }
-  assertTool(runtime.registry, 'Acceptance receipt runtime.registry');
-  assertTool(runtime.yaml, 'Acceptance receipt runtime.yaml');
+  assertTool(runtime['registry'], 'Acceptance receipt runtime.registry');
+  assertTool(runtime['yaml'], 'Acceptance receipt runtime.yaml');
 }
 
+/**
+ * @param {Result} result
+ * @param {string} receiptMode
+ */
 function assertRuntimeResultDetails(result, receiptMode) {
   const match =
     /^(?<platform>node|workerd)-(?<dimension>ssr|browser-mf|api|backend|backend-driven-ui|failure-isolation|release-identity)$/u.exec(
       result.id,
     );
-  if (!match?.groups) {
+  if (match?.groups === undefined) {
     return;
   }
   const expectedKeys = [
@@ -295,25 +378,33 @@ function assertRuntimeResultDetails(result, receiptMode) {
     'dimension',
     'durationMs',
     'platform',
-    ...(match.groups.dimension === 'release-identity' ? ['apps'] : []),
+    ...(match.groups['dimension'] === 'release-identity' ? ['apps'] : []),
   ];
   assertExactKeys(result.details, expectedKeys, `Runtime result ${result.id}`);
   assertCondition(
-    result.details.artifactMode === receiptMode &&
-      result.details.platform === match.groups.platform &&
-      result.details.dimension === match.groups.dimension,
+    result.details['artifactMode'] === receiptMode &&
+      result.details['platform'] === match.groups['platform'] &&
+      result.details['dimension'] === match.groups['dimension'],
     `Runtime result ${result.id} is bound to the wrong artifact mode, platform, or dimension`,
   );
   assertCondition(
-    Number.isSafeInteger(result.details.assertionCount) &&
-      result.details.assertionCount > 0 &&
-      typeof result.details.durationMs === 'number' &&
-      Number.isFinite(result.details.durationMs) &&
-      result.details.durationMs >= 0,
+    typeof result.details['assertionCount'] === 'number' &&
+      Number.isSafeInteger(result.details['assertionCount']) &&
+      result.details['assertionCount'] > 0 &&
+      typeof result.details['durationMs'] === 'number' &&
+      Number.isFinite(result.details['durationMs']) &&
+      result.details['durationMs'] >= 0,
     `Runtime result ${result.id} has invalid assertion count or duration`,
   );
 }
 
+/**
+ * @param {Release} release
+ * @param {string} profileId
+ * @param {string} runIdentity
+ * @param {Receipt['binding']['supplyChain']} supplyChain
+ * @param {Identity|null} runtimeIdentity
+ */
 function expectedBinding(
   release,
   profileId,
@@ -337,13 +428,17 @@ function expectedBinding(
   };
 }
 
+/**
+ * @param {Receipt} receipt
+ * @param {ReturnType<typeof projectRuntimeArtifactBinding>['moduleFederation']} runtimeModuleFederation
+ */
 function assertRuntimeIdentity(receipt, runtimeModuleFederation) {
   assertExactKeys(
     receipt.binding.runtimeIdentity,
     ['node', 'workerd'],
     'Acceptance receipt binding.runtimeIdentity',
   );
-  for (const platform of ['node', 'workerd']) {
+  for (const platform of runtimePlatforms) {
     assertCondition(
       Array.isArray(receipt.binding.runtimeIdentity[platform]) &&
         receipt.binding.runtimeIdentity[platform].length ===
@@ -365,23 +460,23 @@ function assertRuntimeIdentity(receipt, runtimeModuleFederation) {
         `Acceptance receipt ${platform} MicroVertical identity`,
       );
       assertCondition(
-        typeof app.appId === 'string' &&
-          app.appId.length > 0 &&
-          typeof app.buildMarker === 'string' &&
-          app.buildMarker.length > 0,
+        typeof app['appId'] === 'string' &&
+          app['appId'].length > 0 &&
+          typeof app['buildMarker'] === 'string' &&
+          app['buildMarker'].length > 0,
         `Acceptance receipt ${platform} MicroVertical identity is incomplete`,
       );
       assertCondition(
-        typeof app.sourceRevision === 'string' &&
-          app.sourceRevision.length > 0 &&
-          app.sourceRevision !== 'workspace' &&
-          typeof app.releaseVersion === 'string' &&
-          app.releaseVersion.length > 0 &&
-          JSON.stringify(app.moduleFederation) ===
+        typeof app['sourceRevision'] === 'string' &&
+          app['sourceRevision'].length > 0 &&
+          app['sourceRevision'] !== 'workspace' &&
+          typeof app['releaseVersion'] === 'string' &&
+          app['releaseVersion'].length > 0 &&
+          JSON.stringify(app['moduleFederation']) ===
             JSON.stringify(runtimeModuleFederation),
         `Acceptance receipt ${platform} MicroVertical identity is stale or mixed`,
       );
-      appIds.push(app.appId);
+      appIds.push(app['appId']);
     }
     assertCondition(
       new Set(appIds).size === appIds.length,
@@ -397,7 +492,7 @@ function assertRuntimeIdentity(receipt, runtimeModuleFederation) {
       platform,
       receipt.results.find(
         result => result.id === `${platform}-release-identity`,
-      )?.details?.apps,
+      )?.details?.['apps'],
     ]),
   );
   assertCondition(
@@ -409,13 +504,14 @@ function assertRuntimeIdentity(receipt, runtimeModuleFederation) {
 
 /**
  * @typedef {{
- *   release?: NonNullable<Parameters<typeof authenticatedCompilerTrustExclusions>[0]>,
+ *   release?: Release,
  *   profileId?: string,
  *   runIdentity?: string,
  *   expectedMode?: string,
  *   requirePassed?: boolean,
  * }} ReceiptExpectations
  */
+/** @param {Receipt} receipt */
 function assertAcceptanceReceipt(
   receipt,
   /** @type {ReceiptExpectations} */ {
@@ -645,12 +741,14 @@ function assertAcceptanceReceipt(
     ],
     'Acceptance receipt registry',
   );
-  for (const field of [
+  /** @type {(keyof Registry)[]} */
+  const registryFields = [
     'cohortPackages',
     'externalDependencies',
     'resolution',
     'url',
-  ]) {
+  ];
+  for (const field of registryFields) {
     assertCondition(
       typeof receipt.registry[field] === 'string' &&
         receipt.registry[field].length > 0,
@@ -709,7 +807,7 @@ function assertAcceptanceReceipt(
       );
       assertRuntimeResultDetails(result, receipt.mode);
       if (result.id === 'dependency-closure-audit') {
-        const identities = result.details.closureIdentities;
+        const identities = result.details['closureIdentities'];
         assertCondition(
           Array.isArray(identities) &&
             identities.length > 0 &&
@@ -719,11 +817,11 @@ function assertAcceptanceReceipt(
         );
       }
       if (result.id === 'vertical-additions') {
-        const files = result.details.workspaceFiles;
+        const files = result.details['workspaceFiles'];
         assertCondition(
           Array.isArray(files) &&
             files.length > 0 &&
-            sha256(canonicalJson(files)) === result.details.workspaceSha256,
+            sha256(canonicalJson(files)) === result.details['workspaceSha256'],
           'Acceptance receipt scaffold files do not match its workspaceSha256',
         );
       }
@@ -778,11 +876,12 @@ function assertAcceptanceReceipt(
   return receipt;
 }
 
+/** @param {string} receiptPath */
 function readAcceptanceReceipt(receiptPath) {
   const resolved = path.resolve(receiptPath);
   const stat = fs.lstatSync(resolved, { throwIfNoEntry: false });
   assertCondition(
-    stat?.isFile() && !stat.isSymbolicLink(),
+    stat?.isFile() === true && !stat.isSymbolicLink(),
     `Acceptance receipt is missing or is not a regular file: ${resolved}`,
   );
   try {
@@ -796,11 +895,15 @@ function readAcceptanceReceipt(receiptPath) {
   }
 }
 
+/**
+ * @param {string} filePath
+ * @param {string} label
+ */
 function readRegularJson(filePath, label) {
   const resolved = path.resolve(filePath);
   const stat = fs.lstatSync(resolved, { throwIfNoEntry: false });
   assertCondition(
-    stat?.isFile() && !stat.isSymbolicLink(),
+    stat?.isFile() === true && !stat.isSymbolicLink(),
     `${label} is missing or is not a regular file: ${resolved}`,
   );
   try {
@@ -817,6 +920,10 @@ function readRegularJson(filePath, label) {
   }
 }
 
+/**
+ * @param {Pick<Receipt,'results'>} receipt
+ * @param {string} receiptPath
+ */
 function verifyAcceptanceReceiptOperationalEvidence(receipt, receiptPath) {
   const details = receipt.results?.find(
     result => result.id === operationalIndependenceResultId,
@@ -826,12 +933,13 @@ function verifyAcceptanceReceiptOperationalEvidence(receipt, receiptPath) {
     'Operational-independence acceptance receipt details are missing',
   );
   assertCondition(
-    path.resolve(details.evidencePath) ===
-      operationalIndependenceEvidencePath(receiptPath),
+    typeof details['evidencePath'] === 'string' &&
+      path.resolve(details['evidencePath']) ===
+        operationalIndependenceEvidencePath(receiptPath),
     'Operational-independence evidence path is not the receipt-owned raw evidence path',
   );
   const evidenceFile = readRegularJson(
-    details.evidencePath,
+    details['evidencePath'],
     'Operational-independence evidence',
   );
   return assertOperationalIndependenceEvidenceMatchesReceipt({
@@ -840,6 +948,7 @@ function verifyAcceptanceReceiptOperationalEvidence(receipt, receiptPath) {
   });
 }
 
+/** @param {readonly string[]} argv */
 function parseVerificationArgs(argv) {
   const values = new Map();
   let verify = false;
@@ -852,14 +961,17 @@ function parseVerificationArgs(argv) {
       verify = true;
       continue;
     }
-    if (!['--manifest', '--receipt', '--run-identity'].includes(argument)) {
+    if (
+      argument === undefined ||
+      !['--manifest', '--receipt', '--run-identity'].includes(argument)
+    ) {
       throw new Error(`Unknown argument: ${argument}`);
     }
     if (values.has(argument)) {
       throw new Error(`Duplicate argument: ${argument}`);
     }
     const value = argv[index + 1];
-    if (!value || value.startsWith('--')) {
+    if (value === undefined || value.length === 0 || value.startsWith('--')) {
       throw new Error(`${argument} requires a value`);
     }
     values.set(argument, value);
@@ -897,7 +1009,8 @@ function verifyAcceptanceReceiptCli(argv = process.argv.slice(2)) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1].length > 0 &&
   fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
 ) {
   try {

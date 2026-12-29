@@ -1,3 +1,7 @@
+/**
+ * @typedef {{moduleFederation?: {sharedContractVersion?: unknown}}} App
+ * @param {{topology?: {shell?: App, verticals?: readonly App[]}, generatedContract?: {apps?: readonly App[]}}} input
+ */
 function createSharedContractVersionAssertion({ topology, generatedContract }) {
   const versions = [
     topology?.shell?.moduleFederation?.sharedContractVersion,

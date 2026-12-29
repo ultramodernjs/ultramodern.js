@@ -11,6 +11,7 @@ import {
   verifySigstoreBundle,
 } from '../lib/prepare-bleedingdev-packages/provenance.mjs';
 
+/** @type {[string, string]} */
 const repositories = [
   'ultramodernjs/ultramodern.js',
   'BleedingDev/ultramodern.js',
@@ -18,6 +19,7 @@ const repositories = [
 const repositoryId = '1151231350';
 const commit = 'a'.repeat(40);
 const ref = 'refs/heads/main-ultramodern';
+/** @param {string} repository */
 const expectationFor = repository =>
   createRegistryProvenanceExpectation(
     { source: { repository, commit } },
@@ -110,6 +112,7 @@ test('historical identities preserve exact SAN and ref without binding old relea
 test('Sigstore verifies the signed immutable repository ID as DER UTF8String for both paths', async () => {
   for (const repository of repositories) {
     const expectation = expectationFor(repository);
+    /** @type {Record<string, unknown> | undefined} */
     let policy;
     await verifySigstoreBundle({}, expectation, () => ({
       verify: async (_bundle, options) => {
@@ -122,13 +125,18 @@ test('Sigstore verifies the signed immutable repository ID as DER UTF8String for
         };
       },
     }));
+    assert.ok(policy);
+    const oids = policy['certificateOIDs'];
+    assert.ok(oids && typeof oids === 'object');
+    assert.ok('1.3.6.1.4.1.57264.1.15' in oids);
+    assert.ok('1.3.6.1.4.1.57264.1.5' in oids);
     assert.deepEqual(
-      policy.certificateOIDs['1.3.6.1.4.1.57264.1.15'],
+      oids['1.3.6.1.4.1.57264.1.15'],
       Buffer.from('\x0c\x0a1151231350'),
     );
-    assert.equal(policy.certificateOIDs['1.3.6.1.4.1.57264.1.5'], repository);
-    assert.equal(policy.ctLogThreshold, 1);
-    assert.equal(policy.tlogThreshold, 1);
+    assert.equal(oids['1.3.6.1.4.1.57264.1.5'], repository);
+    assert.equal(policy['ctLogThreshold'], 1);
+    assert.equal(policy['tlogThreshold'], 1);
   }
 });
 
@@ -167,8 +175,8 @@ test('package source URLs match the active repository before and after transfer'
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   try {
     for (const repository of repositories) {
-      process.env.GITHUB_REPOSITORY = repository;
-      process.env.GITHUB_REPOSITORY_ID = repositoryId;
+      process.env['GITHUB_REPOSITORY'] = repository;
+      process.env['GITHUB_REPOSITORY_ID'] = repositoryId;
       const options = parseArgs(['--version', '3.9.0-ultramodern.29']);
       assert.equal(
         options.repositoryUrl,
@@ -177,8 +185,8 @@ test('package source URLs match the active repository before and after transfer'
       assert.equal(options.homepage, `https://github.com/${repository}#readme`);
       assert.equal(options.bugsUrl, `https://github.com/${repository}/issues`);
     }
-    delete process.env.GITHUB_REPOSITORY;
-    delete process.env.GITHUB_REPOSITORY_ID;
+    delete process.env['GITHUB_REPOSITORY'];
+    delete process.env['GITHUB_REPOSITORY_ID'];
     assert.equal(packageMetadataRepository(), repositories[0]);
     assert.throws(
       () =>

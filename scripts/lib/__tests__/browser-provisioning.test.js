@@ -12,6 +12,11 @@ const {
   writeGithubEnv,
 } = require('../browser-provisioning');
 
+/**
+ * @param {string} root
+ * @param {string} name
+ * @param {string} version
+ */
 function makeRuntime(root, name, version) {
   const runtimeDir = path.join(root, name);
   const packageDir = path.join(runtimeDir, 'node_modules/playwright');
@@ -23,6 +28,7 @@ function makeRuntime(root, name, version) {
   return runtimeDir;
 }
 
+/** @param {(root: string) => void} fn */
 function withRuntimes(fn) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-provisioning-'));
   try {
@@ -59,6 +65,7 @@ test('runtimes that resolve different playwright versions fail with both paths',
           environment: { RUNNER_OS: 'Linux' },
         }),
       error =>
+        error instanceof Error &&
         error.message.includes(`${b} resolves playwright 1.60.0`) &&
         error.message.includes(`${a} resolves 1.64.1`),
     );
@@ -78,6 +85,7 @@ test('a runtime without playwright names the missing install', () =>
 test('the runtime CLI installs Chromium with OS packages only when needed', () =>
   withRuntimes(root => {
     const installed = 'All system dependencies are installed.';
+    /** @type {[NodeJS.Platform, string, number, string][]} */
     const cases = [
       ['linux', installed, 1, 'install --with-deps chromium'],
       ['linux', installed, 0, 'install chromium'],

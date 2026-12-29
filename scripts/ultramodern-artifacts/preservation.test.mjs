@@ -368,7 +368,7 @@ function otherProtocol(overrides = {}) {
     tagPrefix: 'unit-other',
     releaseTitle: 'Unit other artifacts',
     reconstructionPrefix: 'unit-other-',
-    /** @param {{authority:string,integrity:string}} value */
+    /** @param {unknown} value */
     validateUpstream(value) {
       native.exactKeys(value, ['authority', 'integrity'], 'unit npm authority');
       assert.equal(value.authority, 'authenticated-npm-source');
@@ -447,13 +447,13 @@ test('trusted npm-source authority can omit Git commit without relaxing native u
   };
   validateRecipe({ protocol: other, recipe });
   await verifySourceQualification({ protocol: other, recipe, evidence });
-  await assert.rejects(
-    verifySourceQualification({
-      protocol: other,
-      recipe,
-      evidence: { 'unit-control': { sourceBytes: Buffer.from('tampered') } },
-    }),
-  );
+  const rejected = verifySourceQualification({
+    protocol: other,
+    recipe,
+    evidence: { 'unit-control': { sourceBytes: Buffer.from('tampered') } },
+  });
+  assert(rejected instanceof Promise);
+  await assert.rejects(rejected);
   assert.throws(() =>
     verifySourceQualification({ protocol: other, recipe, evidence: {} }),
   );

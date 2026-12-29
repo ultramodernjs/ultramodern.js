@@ -6,13 +6,47 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import * as yaml from 'js-yaml';
 
-const readWorkflow = name =>
-  yaml.load(
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function isMapping(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** @param {string} name @param {string} id */
+function readJob(name, id) {
+  const workflow = yaml.load(
     fs.readFileSync(
       new URL(`../../.github/workflows/${name}.yml`, import.meta.url),
       'utf8',
     ),
   );
+
+  assert(isMapping(workflow));
+  const jobs = workflow['jobs'];
+  assert(isMapping(jobs));
+  const job = jobs[id];
+  assert(isMapping(job));
+  return job;
+}
+
+/** @param {string} mode */
+function featureSteps(mode) {
+  const job =
+    mode === 'source'
+      ? readJob('ultramodern-release-acceptance', 'renderer-features')
+      : readJob('accept-bleedingdev-release', 'accept-published');
+  const steps = job['steps'];
+  assert(Array.isArray(steps) && steps.every(isMapping));
+  const install = steps.find(step => step['id'] === 'renderer-fixed-browser');
+  const proof = steps.find(
+    step =>
+      typeof step['name'] === 'string' &&
+      step['name'].includes('installed renderer features'),
+  );
+  assert(install !== undefined && proof !== undefined);
+  const command = proof['run'];
+  assert(typeof command === 'string');
+  return { steps, install, proof, command };
+}
 
 const normalReleaseInputs = {
   producer_artifact_identity: 'run-11-attempt-1',
@@ -23,20 +57,22 @@ const normalReleaseInputs = {
 
 // The source lane emits rows for the `seal` job instead of a receipt, so only
 // the published lane retains receipt-referenced copies before its upload.
-for (const [mode, failures] of [
+/** @type {[string, string[]][]} */
+const scenarios = [
   ['source', ['none', 'stage', 'proof', 'token-leak']],
   ['published', ['none', 'stage', 'proof', 'retain', 'token-leak']],
-])
+];
+for (const [mode, failures] of scenarios)
   for (const failure of failures)
     test(`${mode} feature command preserves ${failure} result and retires only staged native archives`, t => {
       // Only the shell wiring is executed: fabricated mise commands never qualify archives or a consumer.
       assert(
-        process.env.OWNED_TEMP_DIR,
+        process.env['OWNED_TEMP_DIR'],
         'Run filesystem controls through owned-temp-dir',
       );
       const root = fs.mkdtempSync(
         path.join(
-          fs.realpathSync(process.env.OWNED_TEMP_DIR),
+          fs.realpathSync(process.env['OWNED_TEMP_DIR']),
           'native-workflow-control-',
         ),
       );
@@ -48,15 +84,7 @@ for (const [mode, failures] of [
       const browserCli = path.join(root, 'agent-browser');
       fs.writeFileSync(browserCli, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
       const rows = path.join(root, 'rows', 'rows.json');
-      const job =
-        mode === 'source'
-          ? readWorkflow('ultramodern-release-acceptance').jobs[
-              'renderer-features'
-            ]
-          : readWorkflow('accept-bleedingdev-release').jobs['accept-published'];
-      const command = job.steps.find(step =>
-        step.name.includes('installed renderer features'),
-      ).run;
+      const { command } = featureSteps(mode);
       const exercisedCommand =
         failure === 'token-leak'
           ? command.replace('unset NATIVE_ARTIFACT_GITHUB_TOKEN', ':')
@@ -119,7 +147,7 @@ for (const [mode, failures] of [
             RENDERER_FEATURE_ROWS: rows,
             RENDERER_BROWSER_EXECUTABLE: browserExecutable,
             RENDERER_AGENT_BROWSER_EXECUTABLE: browserCli,
-            PATH: `${root}${path.delimiter}${process.env.PATH}`,
+            PATH: `${root}${path.delimiter}${process.env['PATH']}`,
           },
           encoding: 'utf8',
         },
@@ -140,14 +168,14 @@ for (const [mode, failures] of [
       );
       // The source lane owns a fixed root so a second job can reconstruct it;
       // the published lane still mktemps one.
-      const featureRoot = path.join(
-        root,
+      const directory =
         mode === 'source'
           ? 'renderer-features'
           : fs
               .readdirSync(root)
-              .find(name => name.startsWith('renderer-features-')),
-      );
+              .find(name => name.startsWith('renderer-features-'));
+      assert(directory);
+      const featureRoot = path.join(root, directory);
       assert.equal(
         fs.existsSync(path.join(featureRoot, 'native-inputs')),
         false,
@@ -179,7 +207,7 @@ for (const [mode, failures] of [
           !['stage', 'token-leak'].includes(failure),
         );
       const leaked = fs
-        .readdirSync(featureRoot, { recursive: true })
+        .readdirSync(featureRoot, { recursive: true, encoding: 'utf8' })
         .map(name => path.join(featureRoot, name))
         .filter(
           file =>
@@ -195,36 +223,28 @@ for (const [mode, failures] of [
 
 for (const mode of ['source', 'published'])
   test(`${mode} installed feature command consumes the fixed browser provisioner's exact output`, () => {
-    const job =
-      mode === 'source'
-        ? readWorkflow('ultramodern-release-acceptance').jobs[
-            'renderer-features'
-          ]
-        : readWorkflow('accept-bleedingdev-release').jobs['accept-published'];
-    const install = job.steps.findIndex(
-      step => step.id === 'renderer-fixed-browser',
-    );
-    const proof = job.steps.findIndex(step =>
-      step.name.includes('installed renderer features'),
-    );
+    const { steps, install, proof, command } = featureSteps(mode);
+    const provision = install['run'];
+    assert(typeof provision === 'string');
+    const env = proof['env'];
+    assert(isMapping(env));
     assert(
-      install >= 0 && install < proof,
+      steps.indexOf(install) < steps.indexOf(proof),
       'Fixed Chrome must be installed before renderer acceptance',
     );
     assert.match(
-      job.steps[install].run,
+      provision,
       /node scripts\/ultramodern-renderers\/provision-browser\.mjs/u,
     );
     assert.equal(
-      job.steps[proof].env.RENDERER_BROWSER_EXECUTABLE,
+      env['RENDERER_BROWSER_EXECUTABLE'],
       `\${{ steps.renderer-fixed-browser.outputs.executable_path }}`,
     );
     assert.match(
-      job.steps[proof].run,
+      command,
       /--browser-executable "\$RENDERER_BROWSER_EXECUTABLE"/u,
     );
-    if (mode === 'source')
-      assert.equal(job.steps[install].if, job.steps[proof].if);
+    if (mode === 'source') assert.equal(install['if'], proof['if']);
     const missing = spawnSync(
       'bash',
       [
@@ -237,7 +257,7 @@ for (const mode of ['source', 'published'])
       mkdir() { return 96; }
       realpath() { return 96; }
       mise() { return 97; }
-      ${job.steps[proof].run}
+      ${command}
     `,
       ],
       {
@@ -254,19 +274,23 @@ for (const mode of ['source', 'published'])
   });
 
 test('npm trusted-publisher jobs retain GitHub-hosted OIDC publication', () => {
-  const jobs = readWorkflow('publish-bleedingdev').jobs;
   for (const name of ['publish-sidecars', 'publish']) {
-    assert.equal(jobs[name]['runs-on'], 'ubuntu-24.04');
-    assert.equal(jobs[name].permissions['id-token'], 'write');
+    const job = readJob('publish-bleedingdev', name);
+    const permissions = job['permissions'];
+    assert(isMapping(permissions));
+    assert.equal(job['runs-on'], 'ubuntu-24.04');
+    assert.equal(permissions['id-token'], 'write');
   }
 });
 
 test('the seal leg demands exactly the renderer result its inputs asked for', () => {
-  const seal = readWorkflow('ultramodern-release-acceptance').jobs.seal;
+  const seal = readJob('ultramodern-release-acceptance', 'seal')['if'];
+  assert(typeof seal === 'string');
   // GitHub treats hyphenated job ids as property names, not subtraction.
-  const condition = seal.if
+  const condition = seal
     .replaceAll('needs.accept-release', 'needs["accept-release"]')
     .replaceAll('needs.renderer-features', 'needs["renderer-features"]');
+  /** @param {boolean} required @param {string} erp @param {string} renderer @param {Record<string,string>} [overrides] */
   function evaluate(required, erp, renderer, overrides = {}) {
     return runInNewContext(condition, {
       always: () => true,
@@ -289,7 +313,8 @@ test('the seal leg demands exactly the renderer result its inputs asked for', ()
   )) {
     assert.equal(evaluate(true, 'success', 'success', { [name]: '1' }), false);
   }
-  for (const [required, erp, renderer] of [
+  /** @type {[boolean,string,string][]} */
+  const rejected = [
     [true, 'success', 'skipped'],
     [true, 'success', 'failure'],
     [true, 'success', 'cancelled'],
@@ -298,7 +323,8 @@ test('the seal leg demands exactly the renderer result its inputs asked for', ()
     [false, 'success', 'success'],
     [false, 'success', 'failure'],
     [false, 'failure', 'skipped'],
-  ])
+  ];
+  for (const [required, erp, renderer] of rejected)
     assert.equal(
       evaluate(required, erp, renderer),
       false,

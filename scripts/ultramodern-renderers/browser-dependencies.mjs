@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-/** Resolve the installed browser dependency through its owner, never the store. */
+/** Resolve the installed browser dependency through its owner, never the store.
+ * @param {string} ownerRoot
+ */
 export function resolveBrowserDependencyRoot(ownerRoot) {
   const owner = fs.realpathSync(ownerRoot);
   const request = createRequire(path.join(owner, 'package.json'));
@@ -11,7 +13,12 @@ export function resolveBrowserDependencyRoot(ownerRoot) {
   try {
     manifest = request.resolve('playwright-core/package.json');
   } catch (error) {
-    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    if (
+      !(error instanceof Error) ||
+      !('code' in error) ||
+      error.code !== 'MODULE_NOT_FOUND'
+    )
+      throw error;
     try {
       const playwright = request.resolve('playwright/package.json');
       manifest = createRequire(playwright).resolve(

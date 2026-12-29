@@ -61,7 +61,7 @@ test('release build rejects dirty source before inspecting Nx projects', t => {
     encoding: 'utf8',
     env: {
       ...process.env,
-      PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
+      PATH: `${binDir}${path.delimiter}${process.env['PATH']}`,
       BUILD_CALL_LOG: buildCallLog,
     },
   });

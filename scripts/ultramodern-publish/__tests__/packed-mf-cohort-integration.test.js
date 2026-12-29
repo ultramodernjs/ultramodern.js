@@ -13,7 +13,10 @@ for (const profile of ['mf-cohort', 'tanstack-redact', 'parser']) {
     timeout: 240_000,
   }, async t => {
     const root = fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'mf-cohort-proof-'),
+      path.join(
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
+        'mf-cohort-proof-',
+      ),
     );
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const {
@@ -31,8 +34,9 @@ for (const profile of ['mf-cohort', 'tanstack-redact', 'parser']) {
       '../qualify-sidecar-bundle.mjs'
     );
     const selected = sidecarProfile(profile);
+    const ids = selected.recipeIds;
     const packages = collectSidecarPackages(undefined, {
-      roots: selected.recipeIds.map(id => `packages/sidecar/${id}`),
+      roots: ids.map(id => `packages/sidecar/${id}`),
       reviewedRecipes: sidecarProfileRecipes(profile),
     });
     const staged = await stageSidecarPackages(packages, root);
@@ -67,9 +71,13 @@ for (const profile of ['mf-cohort', 'tanstack-redact', 'parser']) {
           },
         ),
         error =>
-          /ERESOLVE/u.test(error.stderr ?? '') &&
-          /peerOptional webpack@"\^5\.112\.2"/u.test(error.stderr ?? '') &&
-          /webpack@5\.105\.4/u.test(error.stderr ?? ''),
+          typeof error === 'object' &&
+          error !== null &&
+          'stderr' in error &&
+          typeof error.stderr === 'string' &&
+          /ERESOLVE/u.test(error.stderr) &&
+          /peerOptional webpack@"\^5\.112\.2"/u.test(error.stderr) &&
+          /webpack@5\.105\.4/u.test(error.stderr),
       );
     }
     const probes = await qualifyPackedSidecars(

@@ -18,10 +18,14 @@ const excludedPackages = new Set([
 
 function collectPublicModernPackages() {
   return collectPackageJsonFiles(path.join(repoRoot, 'packages'))
-    .map(packageJsonPath => readJsonFile(packageJsonPath))
+    .map(
+      /** @returns {{ name?: string, private?: boolean }} */
+      packageJsonPath => readJsonFile(packageJsonPath),
+    )
     .filter(packageJson => packageJson.name?.startsWith('@modern-js/'))
-    .filter(packageJson => !packageJson.private)
+    .filter(packageJson => !Boolean(packageJson.private))
     .map(packageJson => packageJson.name)
+    .filter(packageName => packageName !== undefined)
     .filter(packageName => !excludedPackages.has(packageName))
     .sort((a, b) => a.localeCompare(b));
 }
@@ -45,6 +49,7 @@ function collectBuildProjects() {
   return new Set(JSON.parse(output));
 }
 
+/** @param {string} command @param {string[]} args */
 function run(command, args) {
   const result = runCommand(command, args, {
     cwd: repoRoot,
@@ -62,6 +67,7 @@ function run(command, args) {
   }
 }
 
+/** @param {readonly string[]} packages */
 export function createReleaseBuildArgs(packages) {
   return [
     'exec',
@@ -77,6 +83,7 @@ export function createReleaseBuildArgs(packages) {
   ];
 }
 
+/** @param {readonly string[]} args */
 function createReleaseCommand(args) {
   return {
     executable: process.execPath,
@@ -88,10 +95,12 @@ function createReleaseCommand(args) {
   };
 }
 
+/** @param {readonly string[]} packages */
 export function createReleaseBuildCommand(packages) {
   return createReleaseCommand(createReleaseBuildArgs(packages));
 }
 
+/** @param {string[]} args */
 function main(args) {
   if (args.length > 0) {
     throw new Error(`Unexpected argument(s): ${args.join(' ')}`);
@@ -115,7 +124,8 @@ function main(args) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
 ) {
   try {

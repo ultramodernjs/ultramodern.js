@@ -79,7 +79,8 @@ function fixture() {
     })),
   };
   const base = `/repos/${p.repository}`;
-  const routes = new Map([
+  /** @type {[string,object][]} */
+  const metadata = [
     [`/repositories/${p.repositoryId}`, repo],
     [`${base}/actions/runs/1/attempts/1`, run],
     [`${base}/actions/runs/1/attempts/1/jobs?per_page=100`, jobs],
@@ -91,12 +92,16 @@ function fixture() {
       },
     ],
     [`${base}/releases/tags/${producer.tag}`, release],
-  ]);
+  ];
+  const routes = new Map(metadata);
+  /** @param {string} route */
   const readGithub = async route => {
     assert(routes.has(route), 'Unexpected synthetic GitHub route');
     return routes.get(route);
   };
+  /** @type {(RequestInit & {url:string})[]} */
   const requests = [];
+  /** @param {string} url @param {RequestInit} options */
   const fetchArtifact = async (url, options) => {
     requests.push({ url, ...options });
     if (url.startsWith('https://api.github.com'))
@@ -109,11 +114,13 @@ function fixture() {
   return { descriptor, release, jobs, requests, readGithub, fetchArtifact };
 }
 
+/** @param {import('node:test').TestContext} t @param {string|undefined} ghToken @param {string|undefined} githubToken */
 function isolate(t, ghToken, githubToken) {
   const original = {
-    GH_TOKEN: process.env.GH_TOKEN,
-    GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+    GH_TOKEN: process.env['GH_TOKEN'],
+    GITHUB_TOKEN: process.env['GITHUB_TOKEN'],
   };
+  /** @param {string} key @param {string|undefined} value */
   const set = (key, value) => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -128,7 +135,8 @@ function isolate(t, ghToken, githubToken) {
   });
 }
 
-for (const [label, token, ghToken, githubToken, selected] of [
+/** @type {[string,string|null|undefined,string|undefined,string|undefined,string|undefined][]} */
+const cases = [
   [
     'explicit token wins',
     'test-option',
@@ -141,7 +149,8 @@ for (const [label, token, ghToken, githubToken, selected] of [
   ['null token falls back', null, 'test-gh', 'test-github', 'test-gh'],
   ['empty token suppresses bearer', '', 'test-gh', 'test-github', undefined],
   ['no token omits bearer', undefined, undefined, undefined, undefined],
-]) {
+];
+for (const [label, token, ghToken, githubToken, selected] of cases) {
   test(`default authentication: ${label}; injected fetch and signal reach every request`, async t => {
     isolate(t, ghToken, githubToken);
     const f = fixture();
@@ -159,11 +168,16 @@ for (const [label, token, ghToken, githubToken, selected] of [
     for (const request of f.requests) assert.equal(request.signal, signal);
     for (const request of f.requests.slice(0, 5)) {
       assert(request.url.startsWith('https://api.github.com/'));
+      const headers = request.headers;
+      assert(
+        headers && !Array.isArray(headers) && !(headers instanceof Headers),
+      );
       assert.equal(
-        request.headers.Authorization,
-        selected ? `Bearer ${selected}` : undefined,
+        headers['Authorization'],
+        selected !== undefined ? `Bearer ${selected}` : undefined,
       );
     }
+    assert(f.requests[5]);
     assert.equal(f.requests[5].url, f.descriptor.manifest.request);
     assert.equal(f.requests[5].headers, undefined);
   });
@@ -189,6 +203,7 @@ test('explicit GitHub reader overrides the bound default', async t => {
 test('bound default still rejects failed qualification', async t => {
   isolate(t, 'test-gh', undefined);
   const f = fixture();
+  assert(f.jobs.jobs[1]);
   f.jobs.jobs[1].conclusion = 'failure';
   await assert.rejects(
     authenticateDescriptor({

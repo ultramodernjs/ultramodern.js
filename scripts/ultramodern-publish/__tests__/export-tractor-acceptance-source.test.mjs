@@ -11,14 +11,17 @@ const node = process.execPath;
 const exporter = path.resolve(
   'scripts/ultramodern-publish/export-tractor-acceptance-source.mjs',
 );
+/** @param {Buffer} bytes */
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+/** @param {import('node:test').TestContext} t */
 function fixture(t) {
   const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'retention-'),
+    path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'retention-'),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const workspace = path.join(root, 'tractor');
   fs.mkdirSync(workspace);
+  /** @param {...string} args */
   const git = (...args) =>
     execFileSync('git', args, {
       cwd: workspace,
@@ -29,6 +32,7 @@ function fixture(t) {
   git('config', 'user.name', 'Retention test');
   git('config', 'user.email', 'retention@example.invalid');
   git('config', 'commit.gpgsign', 'false');
+  /** @param {string} name */
   const write = (name, content = 'source\n') => {
     const target = path.join(workspace, name);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -79,7 +83,9 @@ test('retains receipt and bounded advertised bundle recoverable over baseline', 
   );
   assert.equal(metadata.bundleSha256, hash(fs.readFileSync(bundle)));
   assert.deepEqual(
-    JSON.parse(fs.readFileSync(path.join(f.options.out, 'metadata.json'))),
+    JSON.parse(
+      fs.readFileSync(path.join(f.options.out, 'metadata.json'), 'utf8'),
+    ),
     metadata,
   );
   assert.deepEqual(
@@ -90,6 +96,7 @@ test('retains receipt and bounded advertised bundle recoverable over baseline', 
   );
   const consumer = path.join(f.root, 'consumer');
   fs.mkdirSync(consumer);
+  /** @param {...string} args */
   const git = (...args) =>
     execFileSync('git', args, {
       cwd: consumer,
@@ -161,10 +168,13 @@ for (const name of [
     f.report.tractor.applicationSourceRevision = f.commit();
     f.save();
     const read = fs.readFileSync;
-    t.mock.method(fs, 'readFileSync', (target, ...args) => {
+    /** @param {Parameters<typeof read>} args */
+    const guardedRead = (...args) => {
+      const [target] = args;
       assert.notEqual(String(target), path.join(f.workspace, name));
-      return read(target, ...args);
-    });
+      return read(...args);
+    };
+    t.mock.method(fs, 'readFileSync', guardedRead);
     assert.throws(
       () => exportTractorAcceptanceSource(f.options),
       /Forbidden source snapshot path/,
@@ -215,7 +225,10 @@ test('CLI uses fixed sibling workspace and readiness paths', t => {
   execFileSync(node, [exporter], { cwd });
   assert.equal(
     JSON.parse(
-      fs.readFileSync(path.join(readiness, 'tractor-source/metadata.json')),
+      fs.readFileSync(
+        path.join(readiness, 'tractor-source/metadata.json'),
+        'utf8',
+      ),
     ).applicationSourceRevision,
     f.report.tractor.applicationSourceRevision,
   );

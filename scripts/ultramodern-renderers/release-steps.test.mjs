@@ -14,6 +14,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 test('Octane rows run after installation; generated Solid waits for specs', async () => {
   const octane = settled();
   const solid = settled();
+  /** @type {string[]} */
   const started = [];
   const done = runLanes(
     rendererFeatureRowLanes,
@@ -40,10 +41,14 @@ test('Octane rows run after installation; generated Solid waits for specs', asyn
 
 test('independent lanes overlap and a failed row releases the next in its lane', async () => {
   const { step, results } = createReleaseSteps({
-    describeFailure: error => ({ summary: error.message, detail: '' }),
+    describeFailure: error => {
+      assert(error instanceof Error);
+      return { summary: error.message, detail: '' };
+    },
     write: () => {},
   });
   const first = settled();
+  /** @type {string[]} */
   const started = [];
   const done = runLanes(
     [
@@ -91,7 +96,10 @@ test('the schedule refuses a row twice or an unknown gate', async () => {
 test('steps that overlap book their own time and status', async () => {
   let clock = 0;
   const { step, table } = createReleaseSteps({
-    describeFailure: error => ({ summary: error.message, detail: '' }),
+    describeFailure: error => {
+      assert(error instanceof Error);
+      return { summary: error.message, detail: '' };
+    },
     write: () => {},
     now: () => clock,
   });
@@ -127,6 +135,7 @@ test('steps that overlap book their own time and status', async () => {
 
 test('one at a time runs bodies in call order, past a failure', async () => {
   const take = oneAtATime();
+  /** @type {string[]} */
   const events = [];
   const gate = settled();
   const first = take(async () => {

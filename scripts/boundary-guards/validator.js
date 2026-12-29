@@ -17,14 +17,19 @@ const DEFAULT_IGNORED_DIRECTORIES = new Set([
   'coverage',
 ]);
 
+/** @param {string} pattern */
 const toRegex = pattern => {
   try {
     return new RegExp(pattern);
   } catch (error) {
-    throw new Error(`Invalid regex pattern "${pattern}": ${error.message}`);
+    throw new Error(
+      `Invalid regex pattern "${pattern}": ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 };
 
+/** @param {string} targetPath
+ * @param {readonly string[]} extensions */
 const walkFiles = (targetPath, extensions) => {
   const resolvedPath = path.resolve(targetPath);
   if (!fs.existsSync(resolvedPath)) {
@@ -40,11 +45,12 @@ const walkFiles = (targetPath, extensions) => {
     return [];
   }
 
+  /** @type {string[]} */
   const files = [];
   const queue = [resolvedPath];
   while (queue.length > 0) {
     const current = queue.pop();
-    if (!current) {
+    if (current === undefined) {
       continue;
     }
 
@@ -67,14 +73,15 @@ const walkFiles = (targetPath, extensions) => {
   return files;
 };
 
+/** @param {string} content */
 const extractImportSpecifiers = content => {
   const specifiers = [];
   const pattern =
     /\bimport\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)|\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)|\bexport\s+(?:\*|\{[^}]*\})\s+from\s+['"]([^'"]+)['"]/g;
   let match = pattern.exec(content);
-  while (match) {
-    const value = match[1] || match[2] || match[3] || match[4];
-    if (value) {
+  while (match !== null) {
+    const value = match[1] ?? match[2] ?? match[3] ?? match[4];
+    if (value !== undefined) {
       specifiers.push(value);
     }
     match = pattern.exec(content);
@@ -82,49 +89,85 @@ const extractImportSpecifiers = content => {
   return specifiers;
 };
 
-const validateProfileShape = profile => {
-  if (!profile || typeof profile !== 'object') {
+/**
+ * @typedef {{id:string, roots:string[], bannedImportPatterns:string[]}} Guard
+ * @typedef {{type:string, guardId:string, message:string, filePath?:string, manifestPath?:string, specifier?:string, pattern?:string}} Violation
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+const isRecord = value =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * @param {unknown} value
+ * @returns {value is string[]}
+ */
+const isStringList = value =>
+  Array.isArray(value) && value.every(item => typeof item === 'string');
+
+/**
+ * @param {unknown} profile
+ * @returns {asserts profile is {importGuards:Guard[],scanExtensions?:string[]}}
+ */
+function validateProfileShape(profile) {
+  if (!isRecord(profile)) {
     throw new Error('Boundary guard profile must be a JSON object');
   }
 
   ensureSchemaVersion({
-    actual: profile.schemaVersion,
+    actual: profile['schemaVersion'],
     expected: SCHEMA_VERSION,
     label: 'boundary guard profile',
   });
 
-  if (!Array.isArray(profile.importGuards)) {
+  if (!Array.isArray(profile['importGuards'])) {
     throw new Error('Boundary guard profile importGuards must be an array');
   }
 
-  profile.importGuards.forEach((guard, index) => {
-    if (!guard || typeof guard !== 'object') {
+  /** @type {unknown[]} */
+  const guards = profile['importGuards'];
+  guards.forEach((guard, index) => {
+    if (!isRecord(guard)) {
       throw new Error(`importGuards[${String(index)}] must be an object`);
     }
-    if (typeof guard.id !== 'string' || guard.id.trim() === '') {
+    const { id, roots, bannedImportPatterns } = guard;
+    if (typeof id !== 'string' || id.trim() === '') {
       throw new Error(`importGuards[${String(index)}].id must be non-empty`);
     }
-    if (!Array.isArray(guard.roots)) {
+    if (!isStringList(roots)) {
       throw new Error(`importGuards[${String(index)}].roots must be an array`);
     }
-    if (!Array.isArray(guard.bannedImportPatterns)) {
+    if (!isStringList(bannedImportPatterns)) {
       throw new Error(
         `importGuards[${String(index)}].bannedImportPatterns must be an array`,
       );
     }
   });
-};
+  if (
+    profile['scanExtensions'] !== undefined &&
+    !isStringList(profile['scanExtensions'])
+  ) {
+    throw new Error(
+      'Boundary guard profile scanExtensions must be an array of strings',
+    );
+  }
+}
 
+/** @param {{importGuards:Guard[],rootDir:string,scanExtensions?:string[]}} options */
 const validateImportGuards = ({
   importGuards,
   rootDir,
   scanExtensions = DEFAULT_SCAN_EXTENSIONS,
 }) => {
+  /** @type {Violation[]} */
   const violations = [];
   const inspectedFiles = [];
 
   importGuards.forEach(guard => {
-    const patterns = guard.bannedImportPatterns.map(toRegex);
+    const patterns = guard.bannedImportPatterns.map(source => ({
+      source,
+      pattern: toRegex(source),
+    }));
     guard.roots.forEach(rootPath => {
       const resolvedRoot = path.resolve(rootDir, rootPath);
       if (!fs.existsSync(resolvedRoot)) {
@@ -142,15 +185,15 @@ const validateImportGuards = ({
         const content = fs.readFileSync(filePath, 'utf8');
         const imports = extractImportSpecifiers(content);
         imports.forEach(specifier => {
-          patterns.forEach((pattern, patternIndex) => {
+          patterns.forEach(({ pattern, source }) => {
             if (pattern.test(specifier)) {
               violations.push({
                 type: 'import-guard',
                 guardId: guard.id,
                 filePath,
                 specifier,
-                pattern: guard.bannedImportPatterns[patternIndex],
-                message: `Import "${specifier}" matches banned pattern "${guard.bannedImportPatterns[patternIndex]}"`,
+                pattern: source,
+                message: `Import "${specifier}" matches banned pattern "${source}"`,
               });
             }
           });
@@ -165,6 +208,7 @@ const validateImportGuards = ({
   };
 };
 
+/** @param {{section:string,violations:Violation[]}[]} sections */
 const flattenViolations = sections =>
   sections.flatMap(section =>
     section.violations.map(violation => ({
@@ -173,6 +217,7 @@ const flattenViolations = sections =>
     })),
   );
 
+/** @param {(Violation & {section:string})[]} violations */
 const formatViolations = violations =>
   violations
     .map(violation => {
@@ -185,17 +230,16 @@ const formatViolations = violations =>
     })
     .join('\n');
 
+/** @param {{profilePath:string,rootDir?:string}} options */
 const runBoundaryGuardChecks = ({ profilePath, rootDir = process.cwd() }) => {
   const resolvedProfilePath = path.resolve(profilePath);
+  /** @type {unknown} */
   const profile = readJsonFile(resolvedProfilePath);
   validateProfileShape(profile);
-
-  const scanExtensions = Array.isArray(profile.scanExtensions)
-    ? profile.scanExtensions
-    : DEFAULT_SCAN_EXTENSIONS;
+  const { importGuards, scanExtensions = DEFAULT_SCAN_EXTENSIONS } = profile;
 
   const importGuardReport = validateImportGuards({
-    importGuards: profile.importGuards,
+    importGuards,
     rootDir,
     scanExtensions,
   });

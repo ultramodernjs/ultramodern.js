@@ -9,6 +9,7 @@ import provider from '../tsrs-dts/compiler.cjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const solidRoot = path.join(root, 'packages/runtime/renderer-solid');
+/** @type {{scripts:{"test:types":string}}} */
 const solidManifest = JSON.parse(
   readFileSync(path.join(solidRoot, 'package.json'), 'utf8'),
 );
@@ -19,6 +20,7 @@ const solidTypeChecks = solidManifest.scripts['test:types']
 
 for (const [command, ...args] of solidTypeChecks) {
   test(`Solid ${args[2]} executes the verified Effect compiler`, () => {
+    assert(args[0] !== undefined);
     assert.equal(command, 'node');
     assert.equal(
       path.resolve(solidRoot, args[0]),
@@ -68,6 +70,7 @@ for (const [directory, script] of [
     'typecheck',
   ]),
 ]) {
+  assert(directory !== undefined && script !== undefined);
   const cwd = path.join(root, directory);
   const manifest = JSON.parse(
     readFileSync(path.join(cwd, 'package.json'), 'utf8'),
@@ -77,6 +80,7 @@ for (const [directory, script] of [
   const [command, ...args] = prefix.split(/\s+/u);
 
   test(`${directory} direct type check selects the Effect compiler`, () => {
+    assert(args[0] !== undefined);
     assert.equal(command, 'node');
     assert.equal(
       path.resolve(cwd, args[0]),

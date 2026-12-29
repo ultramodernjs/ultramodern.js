@@ -4,8 +4,9 @@ const path = require('path');
 const { parseCliArgs } = require('../lib/cli-kit');
 const { runBoundaryGuardChecks } = require('./validator');
 
-const parseArgs = argv => {
-  return parseCliArgs(argv, {
+/** @param {string[]} argv */
+const parseArgs = argv =>
+  parseCliArgs(argv, {
     defaults: {
       profilePath: 'scripts/boundary-guards/profile.json',
       allowEmptyManifests: false,
@@ -21,14 +22,15 @@ const parseArgs = argv => {
       },
     },
   });
-};
 
 const main = () => {
   const args = parseArgs(process.argv.slice(2));
+  if (args.profilePath === undefined || args.profilePath === '') {
+    throw new Error('--profile requires a value');
+  }
   const report = runBoundaryGuardChecks({
-    profilePath: path.resolve(args.profilePath),
+    profilePath: path.resolve(args['profilePath']),
     rootDir: process.cwd(),
-    allowEmptyManifests: args.allowEmptyManifests,
   });
 
   console.log(
@@ -44,7 +46,7 @@ try {
   main();
 } catch (error) {
   console.error(
-    `[boundary-guards] anti-pattern checks failed: ${error.message}`,
+    `[boundary-guards] anti-pattern checks failed: ${error instanceof Error ? error.message : String(error)}`,
   );
   process.exit(1);
 }

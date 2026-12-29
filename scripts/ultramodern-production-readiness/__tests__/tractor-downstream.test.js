@@ -275,6 +275,7 @@ function toolingProducerOptions() {
     producerReactDependencies,
     trustPolicy: 'no-downgrade',
     trustPolicyIgnoreAfter: 1440,
+    /** @type {string[]} */
     trustPolicyExclude: [],
   };
 }
@@ -345,9 +346,10 @@ test('cohort staging projects packed tooling hosts per importer, including optio
         ultramodern: { sourceName: `@modern-js/${name}` },
         ...dependencies,
         // Packed devDependencies are not rewritten/installable framework edges.
-        devDependencies: dependencies.devDependencies
-          ? { '@modern-js/fixture-tests': select('fixture-tests') }
-          : undefined,
+        devDependencies:
+          'devDependencies' in dependencies
+            ? { '@modern-js/fixture-tests': select('fixture-tests') }
+            : undefined,
       }),
     );
     next.packages.push(
@@ -424,10 +426,12 @@ test('cohort staging projects packed tooling hosts per importer, including optio
       },
     }),
   );
-  const options = toolingProducerOptions();
-  options.pnpmPackageExtensions = {
-    '@rslib/core@1.0.7': {
-      peerDependencies: { 'rsbuild-plugin-dts': '1.0.7' },
+  const options = {
+    ...toolingProducerOptions(),
+    pnpmPackageExtensions: {
+      '@rslib/core@1.0.7': {
+        peerDependencies: { 'rsbuild-plugin-dts': '1.0.7' },
+      },
     },
   };
   const tools = next.packages.find(
@@ -449,7 +453,7 @@ test('cohort staging projects packed tooling hosts per importer, including optio
     before,
   );
   fs.writeFileSync(tools.artifactPath, originalBytes);
-  for (const [selector, request] of [
+  for (const [selector, request] of /** @type {const} */ ([
     ['rsbuild-plugin-dts@1.0.7', 'https://wrong.invalid/dts.tgz'],
     ['rsbuild-plugin-dts', support.packages['rsbuild-plugin-dts'].request],
     [
@@ -459,7 +463,7 @@ test('cohort staging projects packed tooling hosts per importer, including optio
     ['@effect/opentelemetry@4.1.4', '4.1.4'],
     ['typescript', '7.0.2'],
     ['parent>@typescript/native@*', 'npm:typescript@7.0.2'],
-  ]) {
+  ])) {
     assert.throws(
       () =>
         prepareTractorCohortInstallation(root, next, {
@@ -511,6 +515,7 @@ test('cohort staging projects packed tooling hosts per importer, including optio
     },
     'The exact producer compiler peer reaches the consumer installer',
   );
+  /** @type {Record<string, (keyof typeof support.packages)[]>} */
   const expectedHosts = {
     'package.json': ['rsbuild-plugin-dts'],
     'apps/shell-super-app/package.json': ['rsbuild-plugin-dts'],
@@ -636,11 +641,24 @@ async function nativeArtifactsDescriptor(seed = 'f') {
 
 const nativeCoreName = '@tanstack/router-core';
 
+/** @param {NativeDescriptor} descriptor */
+function nativeCorePin(descriptor) {
+  const pin = descriptor.packages[nativeCoreName];
+  assert.ok(pin, 'The fixture must include native router Core');
+  return pin;
+}
+
+/** @typedef {Awaited<ReturnType<typeof nativeArtifactsDescriptor>>} NativeDescriptor
+ * @typedef {{nativeArtifacts?: NativeDescriptor, corePeer?: string, ownerNativeArtifacts?: NativeDescriptor, importers?: Record<string, object>}} NativeScenario
+ * @param {import('node:test').TestContext} t
+ * @param {NativeScenario} scenario */
 async function stageNativeCoreScenario(
   t,
   {
     nativeArtifacts,
-    corePeer = nativeArtifacts?.packages[nativeCoreName].version ?? '1.171.39',
+    corePeer = nativeArtifacts === undefined
+      ? '1.171.39'
+      : nativeCorePin(nativeArtifacts).version,
     ownerNativeArtifacts = nativeArtifacts,
     importers: authored = {},
   } = {},
@@ -651,7 +669,7 @@ async function stageNativeCoreScenario(
   const framework = {
     'plugin-tanstack': {
       peerDependencies: { [nativeCoreName]: corePeer },
-      ...(ownerNativeArtifacts
+      ...(ownerNativeArtifacts !== undefined
         ? { ultramodern: { nativeArtifacts: ownerNativeArtifacts } }
         : {}),
     },
@@ -694,7 +712,7 @@ async function stageNativeCoreScenario(
         publishConfig: { access: 'public' },
         ...manifest,
         ultramodern: {
-          ...manifest.ultramodern,
+          ...('ultramodern' in manifest ? manifest.ultramodern : {}),
           sourceName: `@modern-js/${name}`,
         },
       }),
@@ -752,10 +770,12 @@ async function stageNativeCoreScenario(
       },
     }),
   );
-  const options = toolingProducerOptions();
-  options.pnpmPackageExtensions = {
-    '@rslib/core@1.0.7': {
-      peerDependencies: { 'rsbuild-plugin-dts': '1.0.7' },
+  const options = {
+    ...toolingProducerOptions(),
+    pnpmPackageExtensions: {
+      '@rslib/core@1.0.7': {
+        peerDependencies: { 'rsbuild-plugin-dts': '1.0.7' },
+      },
     },
   };
   const read = (/** @type {string} */ relative) =>
@@ -766,7 +786,7 @@ async function stageNativeCoreScenario(
 test('cohort staging hosts the packed producer native Core exactly where its peer owner installs', async t => {
   const { prepareTractorCohortInstallation } = await cohortInstallPromise;
   const nativeArtifacts = await nativeArtifactsDescriptor();
-  const core = nativeArtifacts.packages[nativeCoreName];
+  const core = nativeCorePin(nativeArtifacts);
   const stale = await nativeArtifactsDescriptor('e');
   const { root, next, options, importers, read } =
     await stageNativeCoreScenario(t, {
@@ -785,10 +805,10 @@ test('cohort staging hosts the packed producer native Core exactly where its pee
       },
     });
   const before = fs.readFileSync(path.join(root, 'package.json'), 'utf8');
-  for (const [selector, message] of [
+  for (const [selector, message] of /** @type {const} */ ([
     [nativeCoreName, /descriptor-backed host policy/u],
     [`parent>${nativeCoreName}@1`, /descriptor-backed host policy/u],
-  ]) {
+  ])) {
     assert.throws(
       () =>
         prepareTractorCohortInstallation(root, next, {
@@ -852,10 +872,12 @@ test('cohort staging rejects invalid, mixed or unadmitted native Core authority'
   const { prepareTractorCohortInstallation } = await cohortInstallPromise;
   const nativeArtifacts = await nativeArtifactsDescriptor();
   const invalid = structuredClone(nativeArtifacts);
-  invalid.packages[nativeCoreName].request = invalid.packages[
-    nativeCoreName
-  ].request.replace('native-renderers-', 'support-artifacts-');
-  for (const [scenario, message] of [
+  const invalidCore = nativeCorePin(invalid);
+  invalidCore.request = invalidCore.request.replace(
+    'native-renderers-',
+    'support-artifacts-',
+  );
+  for (const [scenario, message] of /** @type {const} */ ([
     [{ nativeArtifacts: invalid }, /invalid native artifact descriptor/u],
     [
       {
@@ -874,8 +896,7 @@ test('cohort staging rejects invalid, mixed or unadmitted native Core authority'
         importers: {
           'apps/shell-super-app/package.json': {
             optionalDependencies: {
-              [nativeCoreName]:
-                nativeArtifacts.packages[nativeCoreName].request,
+              [nativeCoreName]: nativeCorePin(nativeArtifacts).request,
             },
           },
         },
@@ -887,8 +908,7 @@ test('cohort staging rejects invalid, mixed or unadmitted native Core authority'
         importers: {
           'apps/shell-super-app/package.json': {
             dependencies: {
-              [nativeCoreName]:
-                nativeArtifacts.packages[nativeCoreName].request,
+              [nativeCoreName]: nativeCorePin(nativeArtifacts).request,
             },
           },
         },
@@ -905,7 +925,7 @@ test('cohort staging rejects invalid, mixed or unadmitted native Core authority'
       },
       /native artifact descriptor the packed producer does not admit/u,
     ],
-  ]) {
+  ])) {
     const { root, next, options } = await stageNativeCoreScenario(t, scenario);
     const before = fs.readFileSync(path.join(root, 'package.json'), 'utf8');
     assert.throws(
@@ -1016,6 +1036,7 @@ test('cohort staging matches the supplied authenticated packed generator for eve
       '@modern-js/ultramodern-app-tools',
     ].map(name => [name, 'catalog:ultramodern']),
   );
+  /** @type {Record<string, {dependencies?: Record<string, string>, devDependencies?: Record<string, string>}>} */
   const importers = {
     'package.json': {
       devDependencies: {
@@ -1113,10 +1134,9 @@ test('cohort staging matches the supplied authenticated packed generator for eve
       );
     }
     if (relative.startsWith('apps/')) {
-      assert.equal(
-        manifest.devDependencies['rsbuild-plugin-dts'],
-        support.packages['rsbuild-plugin-dts'].request,
-      );
+      const dts = support.packages['rsbuild-plugin-dts'];
+      assert.ok(dts);
+      assert.equal(manifest.devDependencies['rsbuild-plugin-dts'], dts.request);
       assert.equal(
         manifest.devDependencies['solid-js'],
         undefined,
@@ -2352,11 +2372,11 @@ test('cohort installation adopts exact bundle and toolchain without changing aut
     const bytes = fs.readFileSync(artifactPath);
     const supportArtifacts = structuredClone(shippedSupport);
     const hostSupport = Object.fromEntries(
-      [
+      /** @type {const} */ ([
         '@effect/opentelemetry',
         '@tanstack/react-router',
         'rsbuild-plugin-dts',
-      ].map(name => [
+      ]).map(name => [
         name,
         name === '@effect/opentelemetry'
           ? '4.2.2'

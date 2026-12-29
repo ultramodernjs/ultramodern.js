@@ -17,6 +17,7 @@ test('v3 React source, registry, license and patch bind the qualified owning inp
         '../ultramodern-renderers/react-router-corrections/inputs.json',
         import.meta.url,
       ),
+      'utf8',
     ),
   );
   const react = inputs['@tanstack/react-router'];
@@ -63,8 +64,8 @@ test('missing core fails before network, scratch allocation or qualification', a
     () => readCoreArchive('relative.tgz'),
     /SUPPORT_REACT_CORE_ARCHIVE/,
   );
-  const saved = process.env.SUPPORT_REACT_CORE_ARCHIVE;
-  delete process.env.SUPPORT_REACT_CORE_ARCHIVE;
+  const saved = process.env['SUPPORT_REACT_CORE_ARCHIVE'];
+  delete process.env['SUPPORT_REACT_CORE_ARCHIVE'];
   try {
     await assert.rejects(
       qualifyReactSupport({
@@ -75,7 +76,7 @@ test('missing core fails before network, scratch allocation or qualification', a
       /SUPPORT_REACT_CORE_ARCHIVE/,
     );
   } finally {
-    if (saved !== undefined) process.env.SUPPORT_REACT_CORE_ARCHIVE = saved;
+    if (saved !== undefined) process.env['SUPPORT_REACT_CORE_ARCHIVE'] = saved;
   }
 });
 
@@ -85,9 +86,9 @@ test('a receipt without owning gates cannot become source evidence', () => {
 });
 
 test('production packed recipe requires an actual corrected core, not a registry fallback', async t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir --run');
+  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir --run');
   const directory = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'packed-seam-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'packed-seam-'),
   );
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const source = 'a'.repeat(40);
@@ -123,18 +124,18 @@ test('production packed recipe requires an actual corrected core, not a registry
       }),
     ),
   };
-  const saved = process.env.SUPPORT_REACT_CORE_ARCHIVE;
-  delete process.env.SUPPORT_REACT_CORE_ARCHIVE;
+  const saved = process.env['SUPPORT_REACT_CORE_ARCHIVE'];
+  delete process.env['SUPPORT_REACT_CORE_ARCHIVE'];
   try {
     await assert.rejects(
       releaseRecipe().qualifyPacked({
         directory,
         manifest,
-        workDirectory: process.env.OWNED_TEMP_DIR,
+        workDirectory: process.env['OWNED_TEMP_DIR'],
       }),
       /SUPPORT_REACT_CORE_ARCHIVE/,
     );
   } finally {
-    if (saved !== undefined) process.env.SUPPORT_REACT_CORE_ARCHIVE = saved;
+    if (saved !== undefined) process.env['SUPPORT_REACT_CORE_ARCHIVE'] = saved;
   }
 });

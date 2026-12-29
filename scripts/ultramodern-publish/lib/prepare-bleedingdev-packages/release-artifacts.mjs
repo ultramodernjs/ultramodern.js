@@ -50,7 +50,7 @@ const verifiedReleaseArtifactsBrand = Symbol('verifiedReleaseArtifacts');
  * @typedef {{repository:string, commit:string}} Source
  * @typedef {{aliases:Aliases, packages:readonly CohortPackage[], sidecarPackages?:readonly Identity[], source:Source, tag:string, version:string}} ProjectionInput
  * @typedef {ReturnType<typeof createReleaseCohortProjection>} Projection
- * @typedef {{aliases:Aliases, packages:ReleasePackage[], schema:string, schemaVersion:number, cohortDigest:string, cohortProjection:{sha256:string}, release:{version:string, tag:string}, source:Source, tools:ReturnType<typeof resolveToolVersions>, sidecars:Descriptor|null, publishOrder:string[], dependencyGraph:Record<string,string[]>}} Manifest
+ * @typedef {{aliases:Aliases, packages:ReleasePackage[], schema:string, schemaVersion:number, cohortDigest:string, cohortProjection:{sha256:string}, release:{version:string, tag:string}, source:Source, tools:ReturnType<typeof resolveToolVersions>, sidecars:Descriptor|null, publishOrder:string[], dependencyGraph:Record<string,readonly string[]>}} Manifest
  * @typedef {{aliases?:Aliases, sourceNames?:Iterable<string>, source?:Source, version?:string, tag?:string}} ExpectedRelease
  * @typedef {Identity & Record<string,unknown> & {publishConfig?:{access?:unknown, registry?:unknown}, repository?:string|{url?:unknown}, bin?:string|Record<string,string>, dependencies?:Record<string,string>, optionalDependencies?:Record<string,string>, peerDependencies?:Record<string,string>}} PackageJson
  * @typedef {{mode:number, path:string, size:number}} PackedFile
@@ -169,9 +169,9 @@ function assertSafeInteger(value, label, { positive = false } = {}) {
 }
 
 /**
- * @param {string[]|undefined} values
+ * @param {readonly string[]|undefined} values
  * @param {string} label
- * @returns {asserts values is string[]}
+ * @returns {asserts values is readonly string[]}
  */
 function assertSortedUnique(values, label) {
   if (!Array.isArray(values)) {

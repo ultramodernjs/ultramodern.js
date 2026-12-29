@@ -8,12 +8,16 @@ import {
   probeOctaneProjection,
 } from './octane-projection-repro.mjs';
 
+/** @param {(iteration:number)=>Promise<unknown>} typecheck */
 export async function qualifyOctaneBatch(typecheck) {
   for (let iteration = 1; iteration <= 8; iteration++)
     await typecheck(iteration);
 }
 
-/** Keep the original acceptance failure even when its diagnostic probe passes. */
+/** Keep the original acceptance failure even when its diagnostic probe passes.
+ * @param {()=>Promise<unknown>} typecheck
+ * @param {()=>Promise<unknown>} probe
+ */
 export async function diagnoseOctaneTypecheck(typecheck, probe) {
   try {
     await typecheck();
@@ -31,8 +35,22 @@ export async function diagnoseOctaneTypecheck(typecheck, probe) {
 }
 
 /**
+ * @typedef {{openProjects:[string]}} SnapshotOptions
+ * @typedef {{cwd:string,tsserverPath:string,fs:{readFile:(file:string)=>string|symbol,
+ * fileExists:(file:string)=>boolean|symbol,directoryExists:symbol,getAccessibleEntries:symbol,
+ * realpath:(file:string)=>string|symbol,stat:(file:string)=>symbol|{mode:number,size:number,mtime:Date},
+ * writeFile:symbol,removeFile:symbol}}} ProbeOptions
+ * @typedef {{getSourceFileNames:()=>string[]} & Record<`get${'ConfigFileParsing'|'Program'|'Global'|'Syntactic'|'Bind'|'Semantic'}Diagnostics`,()=>unknown[]>} Program
+ * @typedef {{getConfiguredProject:(project:string)=>{program:Program}|undefined}} Snapshot
+ * @typedef {{API:new(options:ProbeOptions)=>{createSnapshot(options:SnapshotOptions):Snapshot,close():void},serverFS:{useOS:symbol,noop:symbol}}} NativeRuntime
+ * @typedef {NativeRuntime & {capture:(root:string)=>Promise<{compiler:{path:string,sha256:string},packages:{'@modern-js/renderer-octane':{manifest:{path:string}}}}>,probeProjection:(root:string)=>Promise<unknown>,probeLiveTraversal:(root:string)=>Promise<unknown>}} ProbeLoad
+ */
+
+/**
  * Discriminator, not acceptance: check Router Core through native OS reads,
  * without importing Octane or compiling TSRX projections.
+ * @param {string} appRoot
+ * @param {ProbeLoad} [load]
  */
 export async function probeOctaneRouter(appRoot, load) {
   const inputs = await (load?.capture ?? captureResolvedOctaneCompilerInputs)(
@@ -41,6 +59,7 @@ export async function probeOctaneRouter(appRoot, load) {
   const request = createRequire(
     inputs.packages['@modern-js/renderer-octane'].manifest.path,
   );
+  /** @type {NativeRuntime} */
   const { API, serverFS } = load ?? {
     ...(await import(pathToFileURL(request.resolve('tsrs/sync')).href)),
     ...(await import(pathToFileURL(request.resolve('tsrs/fs')).href)),
@@ -69,6 +88,7 @@ export async function probeOctaneRouter(appRoot, load) {
       "export type { AnyRouter, ResolveRoute } from '@tanstack/router-core';\n",
     ],
   ]);
+  /** @type {ProbeOptions} */
   const options = {
     cwd: appRoot,
     tsserverPath: inputs.compiler.path,
@@ -78,14 +98,16 @@ export async function probeOctaneRouter(appRoot, load) {
       directoryExists: serverFS.useOS,
       getAccessibleEntries: serverFS.useOS,
       realpath: file => (virtual.has(file) ? file : serverFS.useOS),
-      stat: file =>
-        virtual.has(file)
+      stat: file => {
+        const content = virtual.get(file);
+        return content !== undefined
           ? {
               mode: 0o100444,
-              size: Buffer.byteLength(virtual.get(file)),
+              size: Buffer.byteLength(content),
               mtime: new Date(0),
             }
-          : serverFS.useOS,
+          : serverFS.useOS;
+      },
       writeFile: serverFS.noop,
       removeFile: serverFS.noop,
     },
@@ -104,8 +126,10 @@ export async function probeOctaneRouter(appRoot, load) {
     try {
       const snapshot = api.createSnapshot({ openProjects: [project] });
       const program = snapshot.getConfiguredProject(project)?.program;
-      if (!program) throw new Error(`Native probe could not load ${project}`);
+      if (program === undefined)
+        throw new Error(`Native probe could not load ${project}`);
       const sourceFiles = program.getSourceFileNames();
+      /** @type {Array<Exclude<keyof Program,"getSourceFileNames">>} */
       const methods =
         diagnosticMode === 'semantic-only'
           ? ['getSemanticDiagnostics']
@@ -131,7 +155,8 @@ export async function probeOctaneRouter(appRoot, load) {
         diagnosticsByPhase,
         diagnostics: Object.values(diagnosticsByPhase).flat(),
       });
-    } catch (error) {
+    } catch (cause) {
+      const error = cause instanceof Error ? cause : new Error(String(cause));
       // An authored TSRX-only config may have no native OS inputs. Still run
       // the independent import probe and retain both observations.
       observations.push({
@@ -149,7 +174,8 @@ export async function probeOctaneRouter(appRoot, load) {
     projection = await (load?.probeProjection ?? probeOctaneProjection)(
       appRoot,
     );
-  } catch (error) {
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause));
     projection = {
       status: 'error',
       error: { name: error.name, message: error.message },
@@ -160,7 +186,8 @@ export async function probeOctaneRouter(appRoot, load) {
     liveTraversal = await (
       load?.probeLiveTraversal ?? probeOctaneLiveTraversal
     )(appRoot);
-  } catch (error) {
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause));
     liveTraversal = {
       status: 'inconclusive',
       error: { name: error.name, message: error.message },
@@ -177,10 +204,10 @@ export async function probeOctaneRouter(appRoot, load) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
-  if (process.argv.length !== 3)
+  if (process.argv.length !== 3 || process.argv[2] === undefined)
     throw new Error('Usage: node octane-router-probe.mjs <appRoot>');
   console.log(
     JSON.stringify(

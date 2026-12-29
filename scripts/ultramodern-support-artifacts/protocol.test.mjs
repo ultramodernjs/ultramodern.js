@@ -36,6 +36,12 @@ function manifest() {
     ),
   };
 }
+/** @param {ReturnType<typeof manifest>} m @param {string} name */
+function packageItem(m, name) {
+  const item = m.packages[name];
+  assert(item, name);
+  return item;
+}
 const producerEnv = {
   GITHUB_REPOSITORY: p.repository,
   GITHUB_REPOSITORY_ID: String(p.repositoryId),
@@ -77,11 +83,12 @@ test('active v4 has six support identities and seven release assets', () => {
   validateRecipe(recipe);
 });
 test('producer CLI binds the active v4 protocol and rejects retired v3', async t => {
-  assert(process.env.OWNED_TEMP_DIR, 'Use owned-temp-dir');
+  assert(process.env['OWNED_TEMP_DIR'], 'Use owned-temp-dir');
   const root = fs.mkdtempSync(
-    path.join(process.env.OWNED_TEMP_DIR, 'support-cli-'),
+    path.join(process.env['OWNED_TEMP_DIR'], 'support-cli-'),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  /** @param {ReturnType<typeof manifest>} m */
   const write = m =>
     fs.writeFileSync(
       path.join(root, 'support-artifacts.json'),
@@ -100,47 +107,60 @@ test('producer CLI binds the active v4 protocol and rejects retired v3', async t
   );
 });
 test('native/support mixing and missing identities fail closed', () => {
-  for (const mutate of [
+  /** @type {((m:ReturnType<typeof manifest>)=>void)[]} */
+  const mutations = [
     m => (m.protocol = 'ultramodern.native-artifacts.v1'),
     m => (m.protocol = 'ultramodern.support-artifacts.v1'),
     m => (m.protocol = 'ultramodern.support-artifacts.v2'),
     m => (m.protocol = 'ultramodern.support-artifacts.v3'),
     m => delete m.packages['@tanstack/react-router'],
     m => delete m.packages['rsbuild-plugin-dts'],
-    m => (m.packages.octane = m.packages['@tanstack/react-router']),
+    m => (m.packages['octane'] = packageItem(m, '@tanstack/react-router')),
     m =>
       (m.packages['solid-js'] = {
-        ...m.packages['@tanstack/react-router'],
+        ...packageItem(m, '@tanstack/react-router'),
         version: '2.0.0-rc.22',
       }),
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const m = manifest();
     mutate(m);
     assert.throws(() => p.validateManifest(m));
   }
 });
 test('unknown fields and invented npm-source commit rejected', () => {
-  for (const mutate of [
-    m => (m.bypass = true),
-    m => (m.producer.skip = true),
-    m => (m.packages['@effect/opentelemetry'].upstream.commit = source),
-    m => (m.packages['rsbuild-plugin-dts'].upstream.commit = source),
+  /** @type {((m:ReturnType<typeof manifest>)=>void)[]} */
+  const mutations = [
+    m => Object.assign(m, { bypass: true }),
+    m => Object.assign(m.producer, { skip: true }),
+    m => (packageItem(m, '@effect/opentelemetry').upstream.commit = source),
+    m => (packageItem(m, 'rsbuild-plugin-dts').upstream.commit = source),
     m =>
-      (m.packages['rsbuild-plugin-dts'].upstream.sourceArchiveIntegrity =
-        m.packages['@effect/opentelemetry'].upstream.sourceArchiveIntegrity),
+      (packageItem(m, 'rsbuild-plugin-dts').upstream.sourceArchiveIntegrity =
+        packageItem(
+          m,
+          '@effect/opentelemetry',
+        ).upstream.sourceArchiveIntegrity),
     m =>
-      (m.packages['@tanstack/react-router'].upstream.licenseLocation =
+      (packageItem(m, '@tanstack/react-router').upstream.licenseLocation =
         'source-only'),
     m =>
-      (m.packages['@tanstack/react-router'].upstream.commit = 'b'.repeat(40)),
-    m =>
-      (m.packages['@tanstack/react-router'].upstream.sourceArchiveIntegrity =
-        m.packages['@tanstack/react-router'].upstream.integrity),
-    m =>
-      (m.packages['@tanstack/react-router'].upstream.licenseSha256 = 'b'.repeat(
-        64,
+      (packageItem(m, '@tanstack/react-router').upstream.commit = 'b'.repeat(
+        40,
       )),
-  ]) {
+    m =>
+      (packageItem(
+        m,
+        '@tanstack/react-router',
+      ).upstream.sourceArchiveIntegrity = packageItem(
+        m,
+        '@tanstack/react-router',
+      ).upstream.integrity),
+    m =>
+      (packageItem(m, '@tanstack/react-router').upstream.licenseSha256 =
+        'b'.repeat(64)),
+  ];
+  for (const mutate of mutations) {
     const m = manifest();
     mutate(m);
     assert.throws(() => p.validateManifest(m));
@@ -207,9 +227,11 @@ test('owning command environment strips all credentials and policy controls', ()
 });
 test('support receipt package versions and producer tag cannot drift', () => {
   const m = manifest();
+  assert(m.packages['@rstest/core']);
   m.packages['@rstest/core'].version = '0.12.5';
   assert.throws(() => p.validateManifest(m));
   const dts = manifest();
+  assert(dts.packages['rsbuild-plugin-dts']);
   dts.packages['rsbuild-plugin-dts'].version = '1.0.3';
   assert.throws(() => p.validateManifest(dts));
   const other = manifest();

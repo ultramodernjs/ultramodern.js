@@ -11,7 +11,7 @@ test('serialized MF cohort probe rejects missing, linked and stale physical iden
   );
   const root = fs.mkdtempSync(
     path.join(
-      process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+      process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
       'packed-mf-cohort-negative-',
     ),
   );
@@ -20,6 +20,7 @@ test('serialized MF cohort probe rejects missing, linked and stale physical iden
     root,
     'node_modules/@bleedingdev/mf-bridge-react',
   );
+  /** @param {RegExp} pattern */
   const rejects = pattern => {
     const result = spawnSync(
       process.execPath,

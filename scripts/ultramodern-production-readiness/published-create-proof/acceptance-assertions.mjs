@@ -282,10 +282,7 @@ function assertModuleFederationAcceptance(artifacts, verticalNames) {
     );
   }
 
-  const sharedContract = createSharedContractVersionAssertion({
-    topology,
-    generatedContract: undefined,
-  });
+  const sharedContract = createSharedContractVersionAssertion({ topology });
   assertCondition(
     sharedContract.status === 'pass',
     `Module Federation shared contract version assertion is ${sharedContract.status}`,

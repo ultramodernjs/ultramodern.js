@@ -102,7 +102,24 @@ async function fixture(root, mode) {
   );
   const version = '3.11.3-ultramodern.10';
   const name = '@bleedingdev/modern-js-ultramodern-create';
+  const {
+    createReleaseCohortProjection,
+    releaseManifestFile,
+    releaseManifestSchema,
+    releaseManifestSchemaVersion,
+  } = await import(
+    '../../ultramodern-publish/lib/prepare-bleedingdev-packages/release-artifacts.mjs'
+  );
   const createPackage = {
+    artifactPath: path.join(root, 'create.tgz'),
+    tarballPath: 'create.tgz',
+    size: 7,
+    unpackedSize: 7,
+    fileCount: 1,
+    sha256: 'a'.repeat(64),
+    shasum: 'a'.repeat(40),
+    fileListSha256: 'b'.repeat(64),
+    packageJsonSha256: 'c'.repeat(64),
     sourceName: '@modern-js/ultramodern-create',
     targetName: name,
     version,
@@ -114,8 +131,52 @@ async function fixture(root, mode) {
       dependencies: { '@module-federation/runtime': '2.8.0' },
     },
   };
+  const aliases = { [createPackage.sourceName]: name };
+  const source = {
+    commit: 'c'.repeat(40),
+    repository: 'BleedingDev/ultramodern.js',
+  };
+  const projection = createReleaseCohortProjection({
+    aliases,
+    packages: [createPackage],
+    source,
+    tag: 'latest',
+    version,
+  });
+  /** @satisfies {ReturnType<typeof import('../../ultramodern-publish/lib/source-create-proof/release-manifest.mjs').readReleaseManifest>} */
   const release = {
-    aliases: { [createPackage.sourceName]: name },
+    schema: releaseManifestSchema,
+    schemaVersion: releaseManifestSchemaVersion,
+    manifestPath: path.join(root, releaseManifestFile),
+    artifactRoot: root,
+    sidecars: null,
+    cohortProjection: {
+      value: projection,
+      sha256: sha256(canonicalJson(projection)),
+    },
+    packageChecks: {
+      create: {
+        exactSpecifier: `${name}@${version}`,
+        frameworkVersion: version,
+        publicSubpaths: [
+          '.',
+          './ultramodern-workspace',
+          './ultramodern-workspace/codesmith',
+        ],
+        runtimeDependencyChecks: [
+          { dependencyName: '@module-federation/runtime', specifier: '2.8.0' },
+        ],
+      },
+      packages: [
+        {
+          sourceName: createPackage.sourceName,
+          targetName: name,
+          version,
+          internalDependencyChecks: [],
+        },
+      ],
+    },
+    aliases,
     createPackage,
     packages: [createPackage],
     publishOrder: [name],
@@ -124,11 +185,8 @@ async function fixture(root, mode) {
     manifestSha256: 'a'.repeat(64),
     cohortDigest: 'b'.repeat(64),
     release: { version, tag: 'latest' },
-    source: {
-      commit: 'c'.repeat(40),
-      repository: 'BleedingDev/ultramodern.js',
-    },
-    tools: { pnpm: '12.11.2' },
+    source,
+    tools: { node: process.version, npm: '11.0.0', pnpm: '12.11.2' },
   };
   const seed = receiptApi.createAcceptanceReceipt({
     release,
@@ -139,8 +197,22 @@ async function fixture(root, mode) {
       version,
       exactSpecifier: `${name}@${version}`,
     },
-    runtime: {},
-    registry: {},
+    runtime: {
+      ...release.tools,
+      arch: process.arch,
+      platform: process.platform,
+      playwright: 'playwright',
+      registry: { name: 'verdaccio', version: null, integrity: null },
+      yaml: { name: 'yaml', version: null, integrity: null },
+    },
+    registry: {
+      cohortPackages: 'registry-only-exact-name-and-version',
+      externalDependencies:
+        mode === 'source' ? 'explicit-npmjs-direct' : 'selected-registry',
+      resolution: 'package-manager-registry',
+      url: 'https://registry.npmjs.org/',
+      sourceCandidateTrustPolicyExclude: [],
+    },
     runIdentity: 'test:runtime-acceptance',
   });
   const { evidenceSource } = await createOperationalAcceptanceReceiptFixture({
@@ -261,7 +333,9 @@ for (const [mode, diagnostic] of Object.entries({
         write('pnpm-lock.yaml', {
           packages: {
             [`${release.createPackage.targetName}@${release.release.version}`]:
-              { resolution: { integrity: release.createPackage.integrity } },
+              {
+                resolution: { integrity: release.createPackage.integrity },
+              },
           },
         });
       }
@@ -717,11 +791,15 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
   );
   const factories = new Map();
   observer.setup({
+    /** @param {(context: {render: object}) => unknown} callback */
     extendStringSSRCollectors(callback) {
-      factories.set('string', ({ render }) => callback({ render }));
+      factories.set('string', (/** @type {{render: object}} */ { render }) =>
+        callback({ render }),
+      );
     },
+    /** @param {(context: {terminalMarker: string}) => unknown} callback */
     extendStreamSSR(callback) {
-      factories.set('stream', ({ render }) =>
+      factories.set('stream', (/** @type {{render: object}} */ { render }) =>
         callback({ ...render, terminalMarker: 'native-terminal' }),
       );
     },
@@ -729,6 +807,7 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
   // No replacement lifecycle or direct observer.onTerminal invocation.
   const { createSSRRenderLifecycle } = await import(lifecycleModule);
   await new Promise(resolve => setImmediate(resolve));
+  /** @type {{mode?: string, templateHasPlaceholder?: boolean, phase?: string, hasMarker?: boolean, status?: string, error?: string}[]} */
   const messages = [];
   /** @type {string[]} */
   const lines = [];
@@ -773,7 +852,7 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
           kind: 'script',
           source: 'template',
           template: '',
-          createAsset: url => ({ url }),
+          createAsset: (/** @type {string} */ url) => ({ url }),
         })[0],
         asset,
       );
@@ -793,6 +872,8 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
       assert.equal(lifecycle.terminal, terminal);
       assert.equal(lifecycle.terminal.error, failure);
       assert.equal(messages.length, 3);
+      assert.ok(messages[0] && messages[1] && messages[2]);
+      assert.ok(typeof messages[2].error === 'string');
       assert.equal(messages[0].mode, mode);
       assert.equal(messages[0].templateHasPlaceholder, true);
       assert.equal(messages[1].phase, mode === 'stream' ? 'shell' : 'complete');
@@ -822,6 +903,7 @@ test('diagnostic fixture observer is opt-in and reports original terminal errors
           monitors: getMonitors(),
         },
       });
+      assert.ok(messages[0]);
       assert.equal(messages[0].templateHasPlaceholder, false);
     }
     messages.length = 0;
@@ -1037,6 +1119,9 @@ test('both generated diagnostic files pass native workspace formatting and stric
     installDiagnosticObserver(
       root,
       { PATH: process.env['PATH'] },
+      /** @param {string} _command
+       * @param {string[]} args
+       * @param {{cwd: string, env: NodeJS.ProcessEnv}} options */
       (_command, args, options) => {
         const formatted = spawnSync(
           process.execPath,
@@ -1111,7 +1196,9 @@ test('diagnostic workflow uses explicit inputs even when its normal caller is wo
   const { parse } = await import('yaml');
   const workflow = parse(yaml);
   const steps = workflow.jobs['accept-release'].steps;
-  const coordinator = steps.find(step => step.id === 'erp-acceptance');
+  const coordinator = steps.find(
+    (/** @type {{id?: string}} */ step) => step.id === 'erp-acceptance',
+  );
   for (const name of names) {
     assert.equal(workflow.on.workflow_dispatch.inputs[name].required, true);
     assert.equal(workflow.on.workflow_call.inputs[name].default, '');
@@ -1175,6 +1262,8 @@ test('diagnostic workflow uses explicit inputs even when its normal caller is wo
     diagnostic_producer_run_attempt: '2',
     diagnostic_bundle_artifact_id: '33',
   };
+  /** @param {string} expression
+   * @param {typeof normal | typeof diagnostic} inputs */
   const enabled = (expression, inputs) =>
     Function(
       'inputs',
@@ -1194,7 +1283,7 @@ test('diagnostic workflow uses explicit inputs even when its normal caller is wo
   for (const expression of [
     workflow.jobs.seal.if,
     workflow.jobs['renderer-features'].if,
-    steps.find(step =>
+    steps.find((/** @type {{with?: {path?: string}}} */ step) =>
       step.with?.path
         ?.split('\n')
         .includes(workflow.env.BLEEDINGDEV_RELEASE_ACCEPTANCE_RECEIPT),

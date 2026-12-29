@@ -684,10 +684,14 @@ export async function verifySupportConsumer({
               if (!has(owner.manifest, block, name)) continue;
               /** @type {string|undefined} */
               const range = owner.manifest[block]?.[name];
+              /** @type {string|undefined} */
+              const version = protocol.cohort[name];
               assert(
                 typeof range === 'string' &&
                   semver.validRange(range) !== null &&
-                  semver.satisfies(protocol.cohort[name], range),
+                  typeof version === 'string' &&
+                  version !== '' &&
+                  semver.satisfies(version, range),
                 `${name}: upstream ${block} range does not admit selected support version`,
               );
             }

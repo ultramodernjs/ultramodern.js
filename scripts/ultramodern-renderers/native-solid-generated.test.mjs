@@ -7,6 +7,8 @@ const binding = {
   manifestSha256: 'b'.repeat(64),
   frameworkCohortDigest: 'c'.repeat(64),
 };
+/** @typedef {import('./native-solid-generated.mjs').SolidResult} SolidResult */
+/** @returns {SolidResult} */
 const completed = () => ({
   gate: 'solid-generated-installed-consumer',
   sourceRevision: binding.sourceRevision,
@@ -91,14 +93,15 @@ test('the generated Solid row requires the completed strict/browser result', () 
       value => value === true,
     ),
   );
-  for (const field of [
+  const fields = /** @type {const} */ ([
     'retainedSsrNodes',
     'nativeAction',
     'nativeNavigation',
     'deferredHydration',
     'overlappingRequestIsolation',
     'serverAbortAndLoaderCleanup',
-  ]) {
+  ]);
+  for (const field of fields) {
     const result = completed();
     result.browser[field] = false;
     assert.throws(() => verifyGeneratedSolidResult(result, binding));
@@ -116,19 +119,22 @@ for (const version of ['1.8.0', '1.8.2'])
   });
 
 test('Solid 1, retired release candidates, stale manifests and absent generated entry/type evidence cannot qualify', () => {
-  for (const mutate of [
+  /** @type {Array<(result:SolidResult)=>void>} */
+  const mutations = [
     result => {
       result.tuple['solid-js'] = '1.9.17';
     },
-    ...['2.0.0-rc.15', '2.0.0-rc.22'].map(version => result => {
-      for (const name of [
-        'solid-js',
-        '@solidjs/web',
-        '@solidjs/signals',
-        '@solidjs/compiler',
-      ])
-        result.tuple[name] = version;
-    }),
+    ...['2.0.0-rc.15', '2.0.0-rc.22'].map(
+      version => /** @param {SolidResult} result */ result => {
+        for (const name of [
+          'solid-js',
+          '@solidjs/web',
+          '@solidjs/signals',
+          '@solidjs/compiler',
+        ])
+          result.tuple[name] = version;
+      },
+    ),
     result => {
       result.tuple['@solidjs/signals'] = '2.0.0-rc.22';
     },
@@ -147,7 +153,8 @@ test('Solid 1, retired release candidates, stale manifests and absent generated 
     result => {
       result.types.entries[0] = '../foreign.ts';
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const result = completed();
     mutate(result);
     assert.throws(() => verifyGeneratedSolidResult(result, binding));
@@ -155,7 +162,8 @@ test('Solid 1, retired release candidates, stale manifests and absent generated 
 });
 
 test('buffered delivery, missing abort observations and document reload fail closed', () => {
-  for (const mutate of [
+  /** @type {Array<(result:SolidResult)=>void>} */
+  const mutations = [
     result => {
       result.browser.completion.lateChunk = 1;
     },
@@ -171,7 +179,8 @@ test('buffered delivery, missing abort observations and document reload fail clo
     result => {
       result.browser.deliveredEntryRequests = [];
     },
-  ]) {
+  ];
+  for (const mutate of mutations) {
     const result = completed();
     mutate(result);
     assert.throws(() => verifyGeneratedSolidResult(result, binding));

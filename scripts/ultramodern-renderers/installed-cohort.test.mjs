@@ -12,11 +12,13 @@ import {
   verifyInstalledPackage,
 } from './installed-cohort.mjs';
 
+/** @param {string} text */
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 const packed = {
   'package.json': '{"name":"@bleedingdev/modern-js-runtime","version":"1.0.0"}',
   'dist/index.js': 'export const runtime = 1;\n',
 };
+/** @satisfies {{artifacts: [import('./installed-cohort.mjs').InstalledArtifact]}} */
 const cohort = {
   artifacts: [
     {
@@ -32,6 +34,7 @@ const cohort = {
   ],
 };
 
+/** @param {import('node:test').TestContext} t @param {{link?:string,spec?:string}} [options] */
 function app(
   t,
   { link, spec = 'npm:@bleedingdev/modern-js-runtime@1.0.0' } = {},
@@ -157,11 +160,13 @@ test('package inventory omits nested dependency directories without omitting pac
   assert.equal(checkInstalledCohort({ appRoot: root, cohort }), 2);
 });
 
-for (const [name, relative] of [
+/** @type {[string, string][]} */
+const symlinkCases = [
   ['file', 'dist/index.js'],
   ['directory', 'dist'],
   ['dependency directory', 'node_modules'],
-]) {
+];
+for (const [name, relative] of symlinkCases) {
   test(`package inventory rejects a symlink ${name}`, t => {
     const { root, installed } = app(t);
     const target = path.join(installed, relative);
@@ -179,18 +184,21 @@ test('package evidence rechecks files after reading the directory inventory', t 
   const { root, installed } = app(t);
   const file = path.join(installed, 'dist/index.js');
   const originalRead = fs.readdirSync;
-  t.mock.method(fs, 'readdirSync', (directory, options) => {
+  /** @param {string} directory @param {{withFileTypes:true}} options */
+  const replaceAfterRead = (directory, options) => {
     const entries = originalRead(directory, options);
     if (directory === path.dirname(file)) {
       fs.unlinkSync(file);
       fs.symlinkSync(path.join(root, 'package.json'), file);
     }
     return entries;
-  });
+  };
+  t.mock.method(fs, 'readdirSync', replaceAfterRead);
   assert.throws(() => readInstalledPackageFiles(installed), /symlink/u);
 });
 
-for (const [name, change, message] of [
+/** @type {[string, (installed:string) => void, RegExp][]} */
+const changes = [
   [
     'injected file',
     installed => fs.writeFileSync(path.join(installed, 'extra.js'), 'injected'),
@@ -201,7 +209,8 @@ for (const [name, change, message] of [
     installed => fs.unlinkSync(path.join(installed, 'dist/index.js')),
     /is missing dist\/index\.js/u,
   ],
-]) {
+];
+for (const [name, change, message] of changes) {
   test(`package verification rejects ${name} changes`, t => {
     const { root, installed } = app(t);
     change(installed);
@@ -215,6 +224,7 @@ for (const [name, change, message] of [
 test('package verification binds recorded sizes as well as hashes', t => {
   const { installed } = app(t);
   const artifact = structuredClone(cohort.artifacts[0]);
+  assert(artifact.files[0]);
   artifact.files[0].size += 1;
   assert.throws(
     () => verifyInstalledPackage(installed, artifact),

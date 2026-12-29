@@ -3,8 +3,14 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** @param {string | NodeJS.ArrayBufferView} bytes */
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
+/**
+ * @param {string} root
+ * @param {unknown} relative
+ * @returns {string}
+ */
 export function confinedPath(root, relative) {
   assert(typeof relative === 'string' && relative.length > 0);
   assert(!path.isAbsolute(relative), 'Emitted paths must be relative');
@@ -27,12 +33,24 @@ export function confinedPath(root, relative) {
         `Proof path contains a symlink: ${candidate}`,
       );
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+      if (
+        typeof error !== 'object' ||
+        error === null ||
+        !('code' in error) ||
+        error.code !== 'ENOENT'
+      ) {
+        throw error;
+      }
     }
   }
   return target;
 }
 
+/**
+ * @param {string} file
+ * @param {string} root
+ * @returns {{ path: string, byteLength: number, sha256: string }}
+ */
 export function fileEvidence(file, root) {
   confinedPath(root, path.relative(root, file));
   assert(fs.lstatSync(file).isFile(), 'Evidence must bind an ordinary file');

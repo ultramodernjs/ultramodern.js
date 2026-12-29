@@ -3,6 +3,10 @@ const test = require('node:test');
 
 const { parseCliArgs, rejectInlineOptionValues } = require('../cli-kit');
 
+/**
+ * @param {string[]} argv
+ * @param {{ ignoreTerminator?: boolean }} overrides
+ */
 const parseSample = (argv, overrides = {}) =>
   parseCliArgs(argv, {
     defaults: {

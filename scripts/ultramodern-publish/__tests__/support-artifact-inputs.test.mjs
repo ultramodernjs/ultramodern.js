@@ -40,6 +40,7 @@ const callerOwnedTempDir = process.env[ownedTempKey];
 /** @type {Map<string,ArrayBuffer>} */
 const upstreamBytes = new Map();
 const R = '@tanstack/react-router';
+const routerVersion = required(p.cohort[R]);
 const source = 'a'.repeat(40);
 const producer = {
   repository: p.repository,
@@ -242,7 +243,7 @@ test('full byte-backed admission returns immutable canonical pins and checks pac
     assert.throws(() => {
       Object.assign(pin.upstream, { request: 'https://evil.invalid' });
     });
-    assert.equal(pin.version, p.cohort[name]);
+    assert.equal(pin.version, required(p.cohort[name]));
   }
   assert(Object.isFrozen(pins));
   assert(f.downloads.includes(f.descriptor.manifest.request));
@@ -255,7 +256,7 @@ function dtsOwner(f) {
       manifest.dependencies = {
         [name]: required(f.descriptor.packages[name]).request,
       };
-      manifest.peerDependencies = { [name]: p.cohort[name] };
+      manifest.peerDependencies = { [name]: required(p.cohort[name]) };
     }),
     supportPackages: [name],
   };
@@ -288,7 +289,7 @@ test('DTS-only admission reconstructs the shipped archive and fetches only its i
 test('DTS-only admission rejects re-sealed tar padding even with identical files', async () => {
   const f = fixture();
   const name = 'rsbuild-plugin-dts';
-  const filename = p.assetFilename(name, p.cohort[name]);
+  const filename = p.assetFilename(name, required(p.cohort[name]));
   const tar = gunzipSync(f.payload(filename));
   const bytes = gzipSync(Buffer.concat([tar, Buffer.alloc(512)]));
   f.payloads.set(filename, bytes);
@@ -370,7 +371,7 @@ for (const [label, mutate] of Object.entries(evidenceMutations))
 /** @type {Record<string,(m:Manifest)=>void>} */
 const packedOwnersMutations = {
   request: m => {
-    required(m.dependencies)[R] = p.cohort[R];
+    required(m.dependencies)[R] = routerVersion;
   },
   peer: m => {
     required(m.peerDependencies)[R] = '^1.170.46';
@@ -379,7 +380,7 @@ const packedOwnersMutations = {
     delete required(m.dependencies)[R];
   },
   'conflicting dev authority': m => {
-    m.devDependencies = { [R]: p.cohort[R] };
+    m.devDependencies = { [R]: routerVersion };
   },
   optional: m => {
     m.peerDependenciesMeta = { [R]: { optional: true } };
@@ -413,7 +414,7 @@ test('authenticated transport may use another gzip provider but must preserve ev
 
 test('re-sealing gzip and metadata cannot hide changed canonical tar content', async () => {
   const f = fixture();
-  const filename = p.assetFilename(R, p.cohort[R]);
+  const filename = p.assetFilename(R, routerVersion);
   const tar = gunzipSync(f.payload(filename));
   const source = Buffer.from('"@tanstack/router-core": "1.171.39"');
   const index = tar.indexOf(source);
@@ -431,7 +432,7 @@ test('re-sealing gzip and metadata cannot hide changed canonical tar content', a
 
 test('transport corruption with unchanged descriptor fails SHA512, and abort is honored', async () => {
   const f = fixture();
-  f.payloads.set(p.assetFilename(R, p.cohort[R]), Buffer.from('corrupt'));
+  f.payloads.set(p.assetFilename(R, routerVersion), Buffer.from('corrupt'));
   await assert.rejects(verifySupportInputs(f), /SHA512 mismatch/);
   const controller = new AbortController();
   controller.abort(new Error('cancelled'));
@@ -445,9 +446,9 @@ test('a partial root must still host every selected framework peer', async () =>
   const f = fixture();
   const packed = owner(f, manifest => {
     manifest.dependencies = {
-      [R]: f.descriptor.packages[R].request,
+      [R]: required(f.descriptor.packages[R]).request,
     };
-    manifest.peerDependencies = { [R]: p.cohort[R] };
+    manifest.peerDependencies = { [R]: routerVersion };
   });
   packed.supportPackages = [R];
   await assert.rejects(
@@ -459,7 +460,8 @@ test('a partial root must still host every selected framework peer', async () =>
 test('authenticated descriptor is a frozen snapshot, not mutable caller authority', async () => {
   const f = fixture();
   const authority = await authSupportDescriptor(f);
-  f.descriptor.packages[R].request = 'https://evil.invalid/substitute.tgz';
+  required(f.descriptor.packages[R]).request =
+    'https://evil.invalid/substitute.tgz';
   assert(Object.isFrozen(authority.descriptor.packages[R]));
   const pins = await verifyPackedSupportInputs({
     authority,
@@ -478,7 +480,7 @@ test('framework semver peers need no implementation URL', async () => {
   const packed = frameworkOwner(f);
   const pins = await verifySupportInputs({ ...f, owningPackages: [packed] });
   assert(pins[R] !== undefined);
-  assert.equal(pins[R].version, p.cohort[R]);
+  assert.equal(pins[R].version, routerVersion);
 });
 
 test('root direct URL authority does not need redundant peers', async () => {
@@ -488,7 +490,7 @@ test('root direct URL authority does not need redundant peers', async () => {
   });
   const pins = await verifySupportInputs({ ...f, owningPackages: [packed] });
   assert(pins[R] !== undefined);
-  assert.equal(pins[R].request, f.descriptor.packages[R].request);
+  assert.equal(pins[R].request, required(f.descriptor.packages[R]).request);
 });
 
 test('ambiguous packed input has no default role', async () => {
@@ -513,14 +515,14 @@ function frameworkOwner(f, mutate = () => {}) {
 /** @type {Record<string,(m:Manifest,f:Fixture)=>void>} */
 const frameworkPeersMutations = {
   'URL runtime dependency': (m, f) => {
-    m.dependencies = { [R]: f.descriptor.packages[R].request };
+    m.dependencies = { [R]: required(f.descriptor.packages[R]).request };
   },
   'semver runtime dependency': m => {
-    m.dependencies = { [R]: p.cohort[R] };
+    m.dependencies = { [R]: routerVersion };
   },
   'optional URL dependency': (m, f) => {
     m.optionalDependencies = {
-      [R]: f.descriptor.packages[R].request,
+      [R]: required(f.descriptor.packages[R]).request,
     };
   },
   'missing peer': m => {
@@ -530,7 +532,9 @@ const frameworkPeersMutations = {
     required(m.peerDependencies)[R] = '^1.170.46';
   },
   'URL peer': (m, f) => {
-    required(m.peerDependencies)[R] = f.descriptor.packages[R].request;
+    required(m.peerDependencies)[R] = required(
+      f.descriptor.packages[R],
+    ).request;
   },
   'optional peer': m => {
     m.peerDependenciesMeta = { [R]: { optional: true } };
@@ -561,7 +565,10 @@ for (const [label, mutate] of Object.entries(frameworkPeersMutations))
 
 test('framework dev-only exact URL or version is not required as a shipping dependency', async () => {
   const f = fixture();
-  for (const request of [f.descriptor.packages[R].request, p.cohort[R]]) {
+  for (const request of [
+    required(f.descriptor.packages[R]).request,
+    routerVersion,
+  ]) {
     const framework = frameworkOwner(f, manifest => {
       manifest.devDependencies = { [R]: request };
       delete required(manifest.peerDependencies)[R];
@@ -571,7 +578,7 @@ test('framework dev-only exact URL or version is not required as a shipping depe
       owningPackages: [framework],
     });
     assert(pins[R] !== undefined);
-    assert.equal(pins[R].request, f.descriptor.packages[R].request);
+    assert.equal(pins[R].request, required(f.descriptor.packages[R]).request);
   }
 });
 
@@ -626,7 +633,7 @@ test('only the owning Effect integration may declare a descriptor-bound optional
   const f = fixture();
   const name = '@effect/opentelemetry';
   const framework = frameworkOwner(f, manifest => {
-    manifest.peerDependencies = { [name]: p.cohort[name] };
+    manifest.peerDependencies = { [name]: required(p.cohort[name]) };
     manifest.peerDependenciesMeta = { [name]: { optional: true } };
   });
   framework.supportPackages = [name];

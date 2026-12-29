@@ -33,7 +33,7 @@ const registryEnvironment = () => ({
 
 function resolveSmokeVersion() {
   const exact = exactPlaywrightSpec.exec(browserSmokePlaywrightPackage);
-  return exact
+  return exact?.[1] !== undefined
     ? exact[1]
     : provisioning.resolvePlaywrightVersion(ensureBrowserSmokeRuntime());
 }
@@ -50,7 +50,7 @@ try {
   if (Boolean(values.install) === Boolean(values.resolve)) {
     throw new Error('Pass exactly one of --resolve or --install');
   }
-  if (values.resolve) {
+  if (values.resolve === true) {
     if (values.version !== undefined) {
       throw new Error('--version applies only to --install');
     }
@@ -71,9 +71,9 @@ try {
     const browsersPath = provisioning.browserCachePath({
       environment: registryEnvironment(),
     });
-    if (process.env.PLAYWRIGHT_BROWSERS_PATH !== browsersPath) {
+    if (process.env['PLAYWRIGHT_BROWSERS_PATH'] !== browsersPath) {
       throw new Error(
-        `PLAYWRIGHT_BROWSERS_PATH is ${String(process.env.PLAYWRIGHT_BROWSERS_PATH)}, not the ${browsersPath} the browser cache restores. Run --resolve earlier in the same job; it exports the path through GITHUB_ENV.`,
+        `PLAYWRIGHT_BROWSERS_PATH is ${String(process.env['PLAYWRIGHT_BROWSERS_PATH'])}, not the ${browsersPath} the browser cache restores. Run --resolve earlier in the same job; it exports the path through GITHUB_ENV.`,
       );
     }
     provisioning.installBrowsers({

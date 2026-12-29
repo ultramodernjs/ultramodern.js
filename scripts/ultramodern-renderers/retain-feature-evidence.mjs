@@ -10,7 +10,9 @@ import {
 } from './feature-gates.mjs';
 
 /** Retain only the exact runtime files named by a passing feature receipt. */
+/** @param {string} receiptPath */
 export function retainFeatureEvidence(receiptPath) {
+  /** @type {{schema:string,schemaVersion:number,status:string,evidenceRoot:string,binding:import('./feature-gates.mjs').Binding,rows:Record<string,import('./feature-gates.mjs').FeatureRow>}} */
   const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
   assert.equal(
     receipt.schema,
@@ -26,6 +28,7 @@ export function retainFeatureEvidence(receiptPath) {
   assert.equal(typeof root, 'string');
   assert(path.isAbsolute(root));
   assert.equal(fs.realpathSync(root), path.resolve(root));
+  /** @type {Map<string,{relative:string,path:string,sha256:string}>} */
   const files = new Map();
   for (const [row, result] of Object.entries(receipt.rows)) {
     assertRendererFeatureRow(row, result, receipt.binding, {
@@ -60,7 +63,8 @@ export function retainFeatureEvidence(receiptPath) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const { values } = parseArgs({

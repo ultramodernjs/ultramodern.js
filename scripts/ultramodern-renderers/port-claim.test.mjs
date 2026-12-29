@@ -23,6 +23,7 @@ const leaseModule = fileURLToPath(
     import.meta.url,
   ),
 );
+/** @param {number} port */
 const claimFile = port =>
   path.join(
     process.platform === 'win32' ? os.tmpdir() : '/tmp',
@@ -30,13 +31,21 @@ const claimFile = port =>
     String(port),
   );
 
+/**
+ * @param {number} port
+ * @returns {Promise<net.Server>}
+ */
 const listen = port =>
   new Promise((resolve, reject) => {
     const server = net.createServer();
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => resolve(server));
   });
-const close = server => new Promise(resolve => server.close(resolve));
+/**
+ * @param {net.Server} server
+ * @returns {Promise<void>}
+ */
+const close = server => server[Symbol.asyncDispose]();
 
 /** A port this test owns exclusively, given back so the test can reclaim it. */
 async function unclaimedPort() {

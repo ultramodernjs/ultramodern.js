@@ -27,47 +27,64 @@ const PLACEHOLDER_VALUES = new Set([
   'to-be-filled',
 ]);
 
+/**
+ * @param {string} filePath
+ * @param {{ label?: string }} [options]
+ */
 const ensureFileExists = (filePath, { label = 'Required file' } = {}) => {
   if (!fs.existsSync(filePath)) {
     throw new Error(`${label} does not exist: ${filePath}`);
   }
 };
 
+/**
+ * @param {string} value
+ * @param {string} [baseDir]
+ */
 const resolvePath = (value, baseDir = process.cwd()) =>
   path.resolve(baseDir, value);
 
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
 const isPlainObject = value => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return false;
   }
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 };
 
+/** @type {(value: unknown, label: string) => void} */
 const assertPlainObject = (value, label) => {
   if (!isPlainObject(value)) {
     throw new Error(`${label} must be a JSON object`);
   }
 };
 
+/** @type {(value: unknown, label: string) => void} */
 const assertNonEmptyString = (value, label) => {
   if (typeof value !== 'string' || value.trim() !== value || value === '') {
     throw new Error(`${label} must be a non-empty trimmed string`);
   }
 };
 
+/** @type {(value: unknown, context: string) => asserts value is Record<string, unknown>} */
 const ensureObject = (value, context) => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`${context} must be an object`);
   }
 };
 
+/** @type {(value: unknown, context: string) => asserts value is unknown[]} */
 const ensureArray = (value, context) => {
   if (!Array.isArray(value)) {
     throw new Error(`${context} must be an array`);
   }
 };
 
+/** @type {(value: unknown, context: string) => asserts value is [unknown, ...unknown[]]} */
 const ensureNonEmptyArray = (value, context) => {
   ensureArray(value, context);
   if (value.length === 0) {
@@ -75,32 +92,37 @@ const ensureNonEmptyArray = (value, context) => {
   }
 };
 
+/** @type {(value: unknown, context: string) => asserts value is string} */
 const ensureString = (value, context) => {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new Error(`${context} must be a non-empty string`);
   }
 };
 
+/** @type {(value: unknown, context: string) => asserts value is boolean} */
 const ensureBoolean = (value, context) => {
   if (typeof value !== 'boolean') {
     throw new Error(`${context} must be a boolean`);
   }
 };
 
+/** @type {(value: unknown, context: string) => asserts value is number} */
 const ensureInteger = (value, context) => {
-  if (!Number.isInteger(value) || value < 0) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
     throw new Error(`${context} must be a non-negative integer`);
   }
 };
 
+/** @type {(value: unknown, context: string) => asserts value is number} */
 const ensurePositiveInteger = (value, context) => {
-  if (!Number.isInteger(value) || value <= 0) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
     throw new Error(`${context} must be a positive integer`);
   }
 };
 
 /**
  * Possibly-empty array whose items must all be non-empty strings.
+ * @type {(value: unknown, context: string) => asserts value is string[]}
  */
 const ensureStringArray = (value, context) => {
   ensureArray(value, context);
@@ -114,26 +136,37 @@ const ensureStringArray = (value, context) => {
 /**
  * Non-empty array whose items must all be non-empty strings, with indexed
  * error messages (mv-lane-policy style).
+ * @type {(value: unknown, context: string) => asserts value is [string, ...string[]]}
  */
 const ensureNonEmptyStringArray = (value, context) => {
   ensureNonEmptyArray(value, context);
   value.forEach((item, index) => ensureString(item, `${context}[${index}]`));
 };
 
+/**
+ * @param {readonly unknown[]} items
+ * @param {string} context
+ */
 const ensureUniqueIds = (items, context) => {
   const seen = new Set();
   items.forEach((item, index) => {
     ensureObject(item, `${context}[${index}]`);
-    ensureString(item.id, `${context}[${index}].id`);
-    if (seen.has(item.id)) {
-      throw new Error(`${context} contains duplicate id "${item.id}"`);
+    ensureString(item['id'], `${context}[${index}].id`);
+    if (seen.has(item['id'])) {
+      throw new Error(`${context} contains duplicate id "${item['id']}"`);
     }
-    seen.add(item.id);
+    seen.add(item['id']);
   });
 };
 
+/**
+ * @param {unknown} value
+ */
 const normalizeIdentifier = value => String(value).trim().toLowerCase();
 
+/**
+ * @param {unknown} value
+ */
 const isPlaceholderValue = value => {
   const normalized = normalizeIdentifier(value);
   return (
@@ -143,6 +176,7 @@ const isPlaceholderValue = value => {
   );
 };
 
+/** @type {(value: unknown, context: string) => asserts value is string} */
 const ensureNonPlaceholderString = (value, context) => {
   ensureString(value, context);
   if (isPlaceholderValue(value)) {
@@ -150,6 +184,9 @@ const ensureNonPlaceholderString = (value, context) => {
   }
 };
 
+/**
+ * @param {{ actual: unknown, expected: unknown, label: string }} version
+ */
 const ensureSchemaVersion = ({ actual, expected, label }) => {
   if (actual !== expected) {
     throw new Error(
@@ -160,6 +197,9 @@ const ensureSchemaVersion = ({ actual, expected, label }) => {
   }
 };
 
+/**
+ * @param {string} value
+ */
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 module.exports = {

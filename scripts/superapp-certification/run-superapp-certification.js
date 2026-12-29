@@ -8,20 +8,25 @@ const { runCommand, runCommandList } = require('../lib/process-kit');
 
 const defaultRunId = new Date().toISOString().replace(/[:.]/g, '-');
 
+/**
+ * @param {string[]} argv
+ */
 function parseArgs(argv) {
   const options = parseCliArgs(argv, {
     defaults: {
-      profile: process.env.SUPERAPP_CERTIFICATION_PROFILE || 'smoke',
+      profile: process.env['SUPERAPP_CERTIFICATION_PROFILE'] || 'smoke',
       outDir:
-        process.env.SUPERAPP_CERTIFICATION_OUT_DIR ||
+        process.env['SUPERAPP_CERTIFICATION_OUT_DIR'] ||
         path.join('.modern', 'superapp-certification', defaultRunId),
       dryRun: false,
       continueOnError: false,
       skipUpstreamDrift: false,
       driftOnly: false,
-      driftBase: process.env.SUPERAPP_CERTIFICATION_DRIFT_BASE || 'origin/main',
-      driftRemote: process.env.SUPERAPP_CERTIFICATION_DRIFT_REMOTE || 'origin',
-      driftBranch: process.env.SUPERAPP_CERTIFICATION_DRIFT_BRANCH || 'main',
+      driftBase:
+        process.env['SUPERAPP_CERTIFICATION_DRIFT_BASE'] || 'origin/main',
+      driftRemote:
+        process.env['SUPERAPP_CERTIFICATION_DRIFT_REMOTE'] || 'origin',
+      driftBranch: process.env['SUPERAPP_CERTIFICATION_DRIFT_BRANCH'] || 'main',
     },
     ignoreTerminator: true,
     options: {
@@ -61,16 +66,40 @@ function parseArgs(argv) {
     },
   });
 
-  if (!['smoke', 'release', 'nightly'].includes(options.profile)) {
+  const { profile, outDir, driftBase, driftRemote, driftBranch } = options;
+  if (
+    profile === undefined ||
+    !['smoke', 'release', 'nightly'].includes(profile)
+  ) {
     throw new Error(
-      `Invalid --profile "${options.profile}". Use smoke, release, or nightly.`,
+      `Invalid --profile "${options['profile']}". Use smoke, release, or nightly.`,
     );
   }
 
-  options.outDir = path.resolve(repoRoot, options.outDir);
-  return options;
+  if (
+    outDir === undefined ||
+    driftBase === undefined ||
+    driftRemote === undefined ||
+    driftBranch === undefined
+  ) {
+    throw new TypeError('Missing certification option value');
+  }
+  return {
+    ...options,
+    profile,
+    outDir: path.resolve(repoRoot, outDir),
+    driftBase,
+    driftRemote,
+    driftBranch,
+  };
 }
 
+/**
+ * @param {string} id
+ * @param {string} commandName
+ * @param {string[]} args
+ * @param {{ label?: string, cwd?: string, env?: NodeJS.ProcessEnv, profile?: string }} options
+ */
 function command(id, commandName, args, options = {}) {
   return {
     id,
@@ -83,6 +112,9 @@ function command(id, commandName, args, options = {}) {
   };
 }
 
+/**
+ * @param {string} profile
+ */
 function certificationCommands(profile) {
   const rstestArgs = ['exec', 'rstest', 'run', '-c', 'rstest.config.mts'];
   // Keep the profile option as a compatibility label for existing callers,
@@ -105,6 +137,10 @@ function certificationCommands(profile) {
   ];
 }
 
+/**
+ * @param {ReturnType<typeof certificationCommands>} commands
+ * @param {ReturnType<typeof parseArgs>} options
+ */
 function runCommands(commands, options) {
   return runCommandList(commands, {
     continueOnError: options.continueOnError,
@@ -115,6 +151,10 @@ function runCommands(commands, options) {
   });
 }
 
+/**
+ * @param {string[]} args
+ * @param {{ cwd?: string, stdio?: import('node:child_process').StdioOptions }} options
+ */
 function runGit(args, options = {}) {
   const result = runCommand('git', args, {
     cwd: options.cwd || repoRoot,
@@ -127,6 +167,9 @@ function runGit(args, options = {}) {
   };
 }
 
+/**
+ * @param {string} worktreeDir
+ */
 function cleanupWorktree(worktreeDir) {
   if (fs.existsSync(worktreeDir)) {
     runGit(['merge', '--abort'], { cwd: worktreeDir });
@@ -134,6 +177,9 @@ function cleanupWorktree(worktreeDir) {
   runGit(['worktree', 'remove', '--force', worktreeDir]);
 }
 
+/**
+ * @param {ReturnType<typeof parseArgs>} options
+ */
 function runMergeConflictCheck(options) {
   const startedAt = Date.now();
   const worktreeDir = path.join(
@@ -155,14 +201,11 @@ function runMergeConflictCheck(options) {
   };
 
   if (options.skipUpstreamDrift) {
-    result.reason = 'skip-merge-conflict-check';
-    return result;
+    return { ...result, reason: 'skip-merge-conflict-check' };
   }
 
   if (options.dryRun) {
-    result.status = 'planned';
-    result.reason = 'dry-run';
-    return result;
+    return { ...result, status: 'planned', reason: 'dry-run' };
   }
 
   fs.mkdirSync(options.outDir, { recursive: true });
@@ -222,6 +265,12 @@ function runMergeConflictCheck(options) {
   }
 }
 
+/**
+ * @param {ReturnType<typeof parseArgs>} options
+ * @param {ReturnType<typeof certificationCommands>} commands
+ * @param {ReturnType<typeof runCommands>} commandResults
+ * @param {ReturnType<typeof runMergeConflictCheck>} mergeConflictCheck
+ */
 function createQualification(
   options,
   commands,
@@ -272,6 +321,12 @@ function createQualification(
   };
 }
 
+/**
+ * @param {ReturnType<typeof parseArgs>} options
+ * @param {ReturnType<typeof certificationCommands>} commands
+ * @param {ReturnType<typeof runCommands>} commandResults
+ * @param {ReturnType<typeof runMergeConflictCheck>} mergeConflictCheck
+ */
 function writeSummary(options, commands, commandResults, mergeConflictCheck) {
   fs.mkdirSync(options.outDir, { recursive: true });
   const failedCommandCount = commandResults.filter(
@@ -325,7 +380,7 @@ function main() {
   const options = parseArgs(process.argv.slice(2));
   const commands = options.driftOnly
     ? []
-    : certificationCommands(options.profile);
+    : certificationCommands(options['profile']);
   const commandResults = runCommands(commands, options);
   const mergeConflictCheck = runMergeConflictCheck(options);
   const summary = writeSummary(

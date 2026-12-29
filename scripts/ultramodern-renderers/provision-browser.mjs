@@ -21,7 +21,9 @@ const root = path.resolve(
   '../..',
 );
 
-/** Resolve through declared owners, including a strict external pnpm store. */
+/** Resolve through declared owners, including a strict external pnpm store.
+ * @param {string} ownerRoot
+ */
 export function rendererBrowserTools(ownerRoot) {
   const owner = fs.realpathSync(ownerRoot);
   const manifestPath = path.join(owner, 'package.json');
@@ -42,7 +44,10 @@ export function rendererBrowserTools(ownerRoot) {
   };
 }
 
-/** Allow only this downloaded Chrome to create its normal Linux sandbox. */
+/** Allow only this downloaded Chrome to create its normal Linux sandbox.
+ * @param {string} executable
+ * @param {{environment?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, command?: (name: 'sudo', args: ['-n', 'apparmor_parser', '--replace', string], options: {stdio: 'inherit'}) => void}} [options]
+ */
 export function configureHostedRendererSandbox(
   executable,
   {
@@ -53,15 +58,15 @@ export function configureHostedRendererSandbox(
 ) {
   if (platform !== 'linux' || !isSupportedHostedJob(environment)) return;
   assert(
-    typeof environment.RUNNER_TEMP === 'string' &&
-      path.isAbsolute(environment.RUNNER_TEMP) &&
-      path.resolve(environment.RUNNER_TEMP) === environment.RUNNER_TEMP,
+    typeof environment['RUNNER_TEMP'] === 'string' &&
+      path.isAbsolute(environment['RUNNER_TEMP']) &&
+      path.resolve(environment['RUNNER_TEMP']) === environment['RUNNER_TEMP'],
     'RUNNER_TEMP must name the canonical job temporary directory',
   );
-  const temporaryRoot = fs.realpathSync(environment.RUNNER_TEMP);
+  const temporaryRoot = fs.realpathSync(environment['RUNNER_TEMP']);
   assert.equal(
     temporaryRoot,
-    environment.RUNNER_TEMP,
+    environment['RUNNER_TEMP'],
     'RUNNER_TEMP must be physical',
   );
   const binary = fs.realpathSync(executable);
@@ -92,7 +97,24 @@ export function configureHostedRendererSandbox(
   }
 }
 
-/** The job owns its cache; browser downloads never run as install side effects. */
+/**
+ * @typedef {{browser: string, buildId: string, platform: string, cacheDir: string, installDeps: boolean}} InstallOptions
+ * @typedef {{headless: boolean, executablePath: string, chromiumSandbox: boolean}} LaunchOptions
+ * @typedef {{
+ *   browsers: {
+ *     Browser: {CHROME: string},
+ *     detectBrowserPlatform: () => string | undefined,
+ *     install: (options: InstallOptions) => Promise<{executablePath: string}>,
+ *     computeExecutablePath: (options: InstallOptions) => string
+ *   },
+ *   chromium: {launch: (options: LaunchOptions) => Promise<{version: () => string, close: () => Promise<void>}>}
+ * }} BrowserTools
+ */
+
+/** The job owns its cache; browser downloads never run as install side effects.
+ * @param {{ownerRoot?: string, environment?: NodeJS.ProcessEnv}} [options]
+ * @param {{resolveTools?: (ownerRoot: string) => BrowserTools, configureSandbox?: typeof configureHostedRendererSandbox}} [dependencies]
+ */
 export async function provisionRendererBrowser(
   { ownerRoot = path.join(root, 'tests'), environment = process.env } = {},
   {
@@ -101,15 +123,15 @@ export async function provisionRendererBrowser(
   } = {},
 ) {
   assert(
-    typeof environment.RUNNER_TEMP === 'string' &&
-      path.isAbsolute(environment.RUNNER_TEMP),
+    typeof environment['RUNNER_TEMP'] === 'string' &&
+      path.isAbsolute(environment['RUNNER_TEMP']),
     'RUNNER_TEMP must name the actual job temporary directory',
   );
-  const temporaryRoot = fs.realpathSync(environment.RUNNER_TEMP);
+  const temporaryRoot = fs.realpathSync(environment['RUNNER_TEMP']);
   const { browsers, chromium } = resolveTools(ownerRoot);
   const platform = browsers.detectBrowserPlatform();
   assert(
-    supportedPlatforms.has(platform),
+    platform !== undefined && supportedPlatforms.has(platform),
     `Unsupported CfT platform: ${platform}`,
   );
   const cacheDir = path.join(
@@ -139,20 +161,19 @@ export async function provisionRendererBrowser(
     `Browser was not installed: ${expected}`,
   );
   configureSandbox(expected, { environment });
-  let browser;
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: expected,
+    chromiumSandbox: true,
+  });
   try {
-    browser = await chromium.launch({
-      headless: true,
-      executablePath: expected,
-      chromiumSandbox: true,
-    });
     assert.equal(
       browser.version(),
       rendererBrowserVersion,
       'The installed renderer browser must match the fixed exact build',
     );
   } finally {
-    await browser?.close();
+    await browser.close();
   }
   return {
     executable_path: expected,
@@ -161,6 +182,10 @@ export async function provisionRendererBrowser(
   };
 }
 
+/**
+ * @param {Record<string, string>} outputs
+ * @param {string | undefined} filename
+ */
 export function writeRendererBrowserOutputs(outputs, filename) {
   assert(
     filename,
@@ -173,12 +198,13 @@ export function writeRendererBrowserOutputs(outputs, filename) {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 )
   provisionRendererBrowser()
     .then(outputs =>
-      writeRendererBrowserOutputs(outputs, process.env.GITHUB_OUTPUT),
+      writeRendererBrowserOutputs(outputs, process.env['GITHUB_OUTPUT']),
     )
     .catch(error => {
       console.error(error);

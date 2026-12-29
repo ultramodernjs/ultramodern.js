@@ -9,14 +9,32 @@ const { writeJsonFile } = require('../lib/fs-kit');
 const repoRoot = path.resolve(__dirname, '../..');
 const dimensions = [...SUPERAPP_READINESS_DIMENSIONS];
 
+/**
+ * @typedef {{ status?: unknown, dimensions?: unknown[], id?: unknown, detail?: unknown, reason?: unknown, message?: unknown }} NestedEvidence
+ * @typedef {{ id: string, status?: string, exitCode?: number, label?: string, command?: string, args?: string[], durationMs?: number, profile?: string }} Command
+ * @typedef {{ status?: string }} Drift
+ * @typedef {{ suite?: string, dimensions?: unknown[], commands?: Command[], upstreamDrift?: Drift, evidence?: NestedEvidence[], status?: string, dryRun?: boolean, failedCount?: number, failedCommandCount?: number, unexpectedErrorCount?: number, budgetFailures?: unknown[], checkCount?: number, requestCount?: number }} Summary
+ * @typedef {{ file: string, summary: Summary | undefined, readError?: string }} SummaryFile
+ * @typedef {{ id: string, dimensions: string[], status: string, source: string, parentId?: string, detail: object, reason?: string }} Evidence
+ */
+
+/** @param {string | undefined} value */
+function resolvePath(value) {
+  if (value === undefined) throw new TypeError('Missing readiness path');
+  return path.resolve(repoRoot, value);
+}
+
+/**
+ * @param {string[]} argv
+ */
 function parseArgs(argv) {
   const options = parseCliArgs(argv, {
     defaults: {
       inputDir:
-        process.env.SUPERAPP_READINESS_INPUT_DIR ||
+        process.env['SUPERAPP_READINESS_INPUT_DIR'] ||
         path.join('.modern', 'superapp-certification'),
       outDir:
-        process.env.SUPERAPP_READINESS_OUT_DIR ||
+        process.env['SUPERAPP_READINESS_OUT_DIR'] ||
         path.join('.modern', 'superapp-certification'),
       summaries: [],
     },
@@ -38,14 +56,16 @@ function parseArgs(argv) {
     },
   });
 
-  options.inputDir = path.resolve(repoRoot, options.inputDir);
-  options.outDir = path.resolve(repoRoot, options.outDir);
-  options.summaries = options.summaries.map(summary =>
-    path.resolve(repoRoot, summary),
-  );
-  return options;
+  return {
+    inputDir: resolvePath(options.inputDir),
+    outDir: resolvePath(options.outDir),
+    summaries: options.summaries.map(resolvePath),
+  };
 }
 
+/**
+ * @param {string} rootDir
+ */
 function walkSummaryFiles(rootDir) {
   if (!fs.existsSync(rootDir)) {
     return [];
@@ -55,6 +75,7 @@ function walkSummaryFiles(rootDir) {
   const stack = [rootDir];
   while (stack.length > 0) {
     const current = stack.pop();
+    if (current === undefined) break;
     const entries = fs.readdirSync(current, { withFileTypes: true });
     for (const entry of entries) {
       const entryPath = path.join(current, entry.name);
@@ -68,11 +89,15 @@ function walkSummaryFiles(rootDir) {
   return files.sort((left, right) => left.localeCompare(right));
 }
 
+/**
+ * @param {ReturnType<typeof parseArgs>} options
+ */
 function readSummaries(options) {
   const files = new Set([
     ...walkSummaryFiles(options.inputDir),
     ...options.summaries,
   ]);
+  /** @type {SummaryFile[]} */
   const summaries = [];
   for (const file of files) {
     try {
@@ -91,7 +116,11 @@ function readSummaries(options) {
   return summaries;
 }
 
+/**
+ * @param {string} id
+ */
 function commandDimensions(id) {
+  /** @type {[RegExp, string[]][]} */
   const mappings = [
     [/^(lint|changeset|package-json|dependencies)$/, ['contract']],
     [/superapp-(erp|portfolio)-smoke/, ['integration']],
@@ -106,8 +135,12 @@ function commandDimensions(id) {
     .flatMap(([, mapped]) => mapped);
 }
 
+/**
+ * @param {Summary} summary
+ */
 function suiteDimensions(summary) {
   const suite = String(summary?.suite || '');
+  /** @type {[RegExp, string[]][]} */
   const mappings = [
     [/security/, ['security']],
     [/mf|module-federation/, ['module-federation']],
@@ -122,13 +155,27 @@ function suiteDimensions(summary) {
     .flatMap(([, mapped]) => mapped);
 }
 
+/**
+ * @param {unknown} dimension
+ * @returns {dimension is string}
+ */
+function isDimension(dimension) {
+  return typeof dimension === 'string' && dimensions.includes(dimension);
+}
+
+/**
+ * @param {Summary} summary
+ */
 function summaryDimensions(summary) {
   const explicitDimensions = Array.isArray(summary?.dimensions)
-    ? summary.dimensions.filter(dimension => dimensions.includes(dimension))
+    ? summary.dimensions.filter(isDimension)
     : [];
   return [...new Set([...explicitDimensions, ...suiteDimensions(summary)])];
 }
 
+/**
+ * @param {Command} command
+ */
 function normalizeCommandStatus(command) {
   if (command.status === 'planned') {
     return 'planned';
@@ -139,6 +186,9 @@ function normalizeCommandStatus(command) {
   return command.exitCode === 0 ? 'passed' : 'failed';
 }
 
+/**
+ * @param {Summary} summary
+ */
 function normalizeSummaryStatus(summary) {
   const failureCount =
     Number(summary.failedCount || 0) +
@@ -154,14 +204,17 @@ function normalizeSummaryStatus(summary) {
   if (summary.status === 'unknown' || summary.status === 'skipped') {
     return 'skipped';
   }
-  if (summary.dryRun) {
+  if (Boolean(summary.dryRun)) {
     return 'planned';
   }
   return 'passed';
 }
 
+/**
+ * @param {Drift | undefined} upstreamDrift
+ */
 function normalizeDriftStatus(upstreamDrift) {
-  if (!upstreamDrift) {
+  if (upstreamDrift === undefined || !Boolean(upstreamDrift)) {
     return 'missing';
   }
   if (upstreamDrift.status === 'planned') {
@@ -176,6 +229,9 @@ function normalizeDriftStatus(upstreamDrift) {
   return 'failed';
 }
 
+/**
+ * @param {NestedEvidence} entry
+ */
 function normalizeNestedEvidenceStatus(entry) {
   switch (entry?.status) {
     case 'passed':
@@ -195,9 +251,13 @@ function normalizeNestedEvidenceStatus(entry) {
   }
 }
 
+/**
+ * @param {NestedEvidence} entry
+ * @param {Summary} summary
+ */
 function nestedEvidenceDimensions(entry, summary) {
   const explicitDimensions = Array.isArray(entry?.dimensions)
-    ? entry.dimensions.filter(dimension => dimensions.includes(dimension))
+    ? entry.dimensions.filter(isDimension)
     : [];
   if (explicitDimensions.length > 0) {
     return [...new Set(explicitDimensions)];
@@ -205,6 +265,9 @@ function nestedEvidenceDimensions(entry, summary) {
   return summaryDimensions(summary);
 }
 
+/**
+ * @param {NestedEvidence} entry
+ */
 function nestedEvidenceReason(entry) {
   if (typeof entry?.reason === 'string' && entry.reason.length > 0) {
     return entry.reason;
@@ -215,16 +278,24 @@ function nestedEvidenceReason(entry) {
   return undefined;
 }
 
+/**
+ * @param {Summary} summary
+ * @param {string} relativeSource
+ * @param {string} parentId
+ */
 function nestedEvidenceFromSummary(summary, relativeSource, parentId) {
   if (!Array.isArray(summary?.evidence)) {
     return [];
   }
   return summary.evidence
-    .filter(entry => entry && typeof entry === 'object')
+    .filter(entry => entry !== null && typeof entry === 'object')
     .map((entry, index) => {
       const status = normalizeNestedEvidenceStatus(entry);
       const detail =
-        entry.detail && typeof entry.detail === 'object' ? entry.detail : {};
+        entry.detail !== null && typeof entry.detail === 'object'
+          ? entry.detail
+          : {};
+      /** @type {Evidence} */
       const item = {
         id:
           typeof entry.id === 'string' && entry.id.length > 0
@@ -237,7 +308,7 @@ function nestedEvidenceFromSummary(summary, relativeSource, parentId) {
         detail,
       };
       const reason = nestedEvidenceReason(entry);
-      if (reason) {
+      if (reason !== undefined) {
         item.reason = reason;
       } else if (status === 'skipped') {
         item.reason = 'Nested evidence skipped without a reason.';
@@ -246,10 +317,15 @@ function nestedEvidenceFromSummary(summary, relativeSource, parentId) {
     });
 }
 
+/**
+ * @param {SummaryFile[]} summaries
+ * @param {string} inputDir
+ */
 function evidenceFromSummaries(summaries, inputDir) {
+  /** @type {Evidence[]} */
   const evidence = [];
   for (const item of summaries) {
-    if (!item.summary) {
+    if (item.summary === undefined || !Boolean(item.summary)) {
       evidence.push({
         id: `read-error:${path.basename(item.file)}`,
         dimensions: [],
@@ -318,6 +394,9 @@ function evidenceFromSummaries(summaries, inputDir) {
   return evidence;
 }
 
+/**
+ * @param {Evidence[]} items
+ */
 function dimensionStatus(items) {
   if (items.some(item => item.status === 'failed')) {
     return 'failed';
@@ -337,6 +416,9 @@ function dimensionStatus(items) {
   return 'missing';
 }
 
+/**
+ * @param {Evidence[]} evidence
+ */
 function createReadiness(evidence) {
   const byDimension = Object.fromEntries(
     dimensions.map(dimension => {
@@ -370,10 +452,15 @@ function createReadiness(evidence) {
   };
 }
 
+/**
+ * @param {ReturnType<typeof writeReport>} report
+ */
 function markdownReport(report) {
   const rows = dimensions
     .map(dimension => {
       const item = report.readiness.dimensions[dimension];
+      if (item === undefined)
+        throw new Error(`Missing readiness dimension: ${dimension}`);
       return `| ${dimension} | ${item.status} | ${item.evidenceCount} | ${item.evidence.join(', ') || '-'} |`;
     })
     .join('\n');
@@ -395,6 +482,12 @@ ${sources || '- none'}
 `;
 }
 
+/**
+ * @param {ReturnType<typeof parseArgs>} options
+ * @param {SummaryFile[]} summaries
+ * @param {Evidence[]} evidence
+ * @param {ReturnType<typeof createReadiness>} readiness
+ */
 function writeReport(options, summaries, evidence, readiness) {
   fs.mkdirSync(options.outDir, { recursive: true });
   const report = {
@@ -418,7 +511,7 @@ function writeReport(options, summaries, evidence, readiness) {
 function main() {
   const options = parseArgs(process.argv.slice(2));
   const summaries = readSummaries(options);
-  const evidence = evidenceFromSummaries(summaries, options.inputDir);
+  const evidence = evidenceFromSummaries(summaries, options['inputDir']);
   const readiness = createReadiness(evidence);
   writeReport(options, summaries, evidence, readiness);
   if (readiness.overallStatus === 'not_ready') {

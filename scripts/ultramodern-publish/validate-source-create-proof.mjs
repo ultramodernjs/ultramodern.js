@@ -17,12 +17,14 @@ const defaultReceiptPath = path.join(
   '.modern/bleedingdev-publish/acceptance-receipt.json',
 );
 
+/** @param {readonly string[]} argv @param {string} option */
 function hasValueOption(argv, option) {
   return argv.some(
     argument => argument === option || argument.startsWith(`${option}=`),
   );
 }
 
+/** @param {readonly string[]} argv @param {NodeJS.ProcessEnv} [env] */
 function sourceCreateProofArgs(argv, env = process.env) {
   const normalized = argv[0] === '--' ? argv.slice(1) : [...argv];
   if (
@@ -48,7 +50,9 @@ function sourceCreateProofArgs(argv, env = process.env) {
   normalized.push('--scale-profile', 'erp-10');
 
   const hasWorkflowIdentity =
-    env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID && env.GITHUB_RUN_ATTEMPT;
+    Boolean(env['GITHUB_REPOSITORY']) &&
+    Boolean(env['GITHUB_RUN_ID']) &&
+    Boolean(env['GITHUB_RUN_ATTEMPT']);
   if (!hasValueOption(normalized, '--run-identity') && !hasWorkflowIdentity) {
     normalized.push('--run-identity', 'local:source-create-proof');
   }
@@ -64,7 +68,8 @@ async function main(
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
 ) {
   try {

@@ -208,7 +208,7 @@ function assertPinnedRegistryChronologyEntry(
 }
 
 /**
- * @param {RegistryMetadata} metadata
+ * @param {Partial<RegistryMetadata>} metadata
  * @param {string} packageName
  */
 function registryVersionChronology(metadata, packageName) {
@@ -221,7 +221,8 @@ function registryVersionChronology(metadata, packageName) {
   assertPlainObject(metadata.versions, `${packageName} registry versions`);
   assertPlainObject(metadata.time, `${packageName} registry time metadata`);
   const versionNames = Object.keys(metadata.versions).sort();
-  const timeVersionNames = Object.keys(metadata.time)
+  const times = metadata.time;
+  const timeVersionNames = Object.keys(times)
     .filter(name => name !== 'created' && name !== 'modified')
     .sort();
   const versionNameSet = new Set(versionNames);
@@ -240,11 +241,11 @@ function registryVersionChronology(metadata, packageName) {
     );
   }
   const created = parseRegistryTimestamp(
-    metadata.time['created'],
+    times['created'],
     `${packageName} registry creation time`,
   );
   const modified = parseRegistryTimestamp(
-    metadata.time['modified'],
+    times['modified'],
     `${packageName} registry modification time`,
   );
   if (created > modified) {
@@ -263,7 +264,7 @@ function registryVersionChronology(metadata, packageName) {
           `${packageName}@${version} registry version identity is inconsistent`,
         );
       }
-      const publishedAt = metadata.time[version];
+      const publishedAt = times[version];
       const timestamp = parseRegistryTimestamp(
         publishedAt,
         `${packageName}@${version} registry publication time`,
@@ -368,7 +369,7 @@ function historicalProvenanceExpectation(expectation) {
  * from the trusted repository and workflow for every later version. Shared by
  * the cohort source-commit gate and sidecar reuse; returns the per-version
  * evidence so each caller applies its own identity rule.
- * @param {{expectation: ProvenanceExpectation, metadata: RegistryMetadata, packageName: string, policy: ChronologyPolicy}} request
+ * @param {{expectation: ProvenanceExpectation, metadata: Partial<RegistryMetadata>, packageName: string, policy: ChronologyPolicy}} request
  * @param {ChronologyDependencies} [dependencies]
  */
 async function verifyRegistryProvenanceChronology(

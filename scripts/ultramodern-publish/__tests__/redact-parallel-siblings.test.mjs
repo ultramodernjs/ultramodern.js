@@ -28,7 +28,9 @@ let react;
 let server;
 
 before(async () => {
-  await reconstructSidecarRecipe(sidecarProfileRecipes('tanstack-redact')[0], {
+  const [recipe] = sidecarProfileRecipes('tanstack-redact');
+  assert.ok(recipe);
+  await reconstructSidecarRecipe(recipe, {
     materializeTo: root,
   });
   react = await load('react/index.js');

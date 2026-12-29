@@ -911,6 +911,8 @@ export async function runSidecarQualificationCli(
     },
     options: { out: {}, receipt: {} },
   });
+  if (typeof bundle !== 'string' || typeof receipt !== 'string')
+    throw new TypeError('Sidecar output and receipt paths must be strings');
   const out = resolveSidecarOutput(bundle);
   const receiptPath = resolveSidecarOutput(receipt);
   const verified = verifySidecarBundle(out, { env });

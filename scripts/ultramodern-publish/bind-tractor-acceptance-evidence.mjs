@@ -9,9 +9,9 @@ export function bindTractorAcceptanceEvidence({
   cwd = process.cwd(),
   environment = process.env,
 } = {}) {
-  const tractorRef = environment.TRACTOR_REF;
-  const runAttempt = environment.GITHUB_RUN_ATTEMPT;
-  const githubOutput = environment.GITHUB_OUTPUT;
+  const tractorRef = environment['TRACTOR_REF'];
+  const runAttempt = environment['GITHUB_RUN_ATTEMPT'];
+  const githubOutput = environment['GITHUB_OUTPUT'];
   if (typeof tractorRef !== 'string' || !/^[0-9a-f]{40}$/u.test(tractorRef)) {
     throw new Error('TRACTOR_REF must be an immutable commit SHA');
   }
@@ -57,7 +57,8 @@ export function bindTractorAcceptanceEvidence({
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   bindTractorAcceptanceEvidence();

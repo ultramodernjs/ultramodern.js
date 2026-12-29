@@ -8,10 +8,15 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const sidecarRecipes = require('../../../ultramodern-supply/sidecars.json');
-const manifestProducerRecipe = sidecarRecipes.find(
-  recipe => recipe.id === 'mf-rspack',
-);
-const runtimeRecipe = sidecarRecipes.find(recipe => recipe.id === 'mf-runtime');
+/** @param {string} id */
+function requiredRecipe(id) {
+  const recipe = sidecarRecipes.find(item => item.id === id);
+  assert.ok(recipe, `Missing sidecar recipe: ${id}`);
+  return recipe;
+}
+const manifestProducerRecipe = requiredRecipe('mf-rspack');
+const runtimeRecipe = requiredRecipe('mf-runtime');
+
 const generatorRequire = createRequire(
   path.resolve(
     __dirname,
@@ -46,6 +51,11 @@ function tempRoot() {
   );
 }
 
+/**
+ * @param {string} appId
+ * @param {string} version
+ * @param {string} buildMarker
+ */
 function deliveryRecord(appId, version, buildMarker) {
   return {
     appId,
@@ -60,6 +70,11 @@ function deliveryRecord(appId, version, buildMarker) {
   };
 }
 
+/**
+ * @param {string} appId
+ * @param {string} version
+ * @param {string} buildMarker
+ */
 function stampedBlock(appId, version, buildMarker) {
   return deliveryUnitContractBlock(deliveryRecord(appId, version, buildMarker));
 }
@@ -75,6 +90,13 @@ function writeJson(root, relative, value) {
   fs.writeFileSync(filename, JSON.stringify(value));
 }
 
+/** @typedef {{id:string, kind:string, path:string, renderer:string, deliveryUnit:{version:string, buildMarker:string}, surfaceProfile?:string, api?:{prefix:string, stem:string, protocol?:string}}} FixtureApp */
+/**
+ * @param {string} root
+ * @param {FixtureApp} app
+ * @param {string} sourceRevision
+ * @param {string} buildMarker
+ */
 function writeBuiltApp(root, app, sourceRevision, buildMarker) {
   const appRoot = path.join(root, app.path);
   const sdkDirectory = path.resolve(
@@ -187,8 +209,15 @@ function writeBuiltApp(root, app, sourceRevision, buildMarker) {
   return { appRoot, source, finalized, manifest, ownerRequire };
 }
 
+/**
+ * @param {string} root
+ * @param {string} renderer
+ * @param {string} version
+ * @param {string} buildMarker
+ */
 function writeStampedShell(root, renderer, version, buildMarker) {
   const topology = {
+    /** @type {FixtureApp & {package:string}} */
     shell: {
       id: 'shell',
       kind: 'shell',
@@ -212,6 +241,7 @@ function writeStampedShell(root, renderer, version, buildMarker) {
     ['topology/reference-topology.json', topology],
     ['topology/local-overlays/development.json', { ports: { shell: 4100 } }],
   ]) {
+    assert.ok(typeof relative === 'string');
     const filename = path.join(root, relative);
     fs.mkdirSync(path.dirname(filename), { recursive: true });
     fs.writeFileSync(filename, JSON.stringify(value));
@@ -219,11 +249,13 @@ function writeStampedShell(root, renderer, version, buildMarker) {
   return topology;
 }
 
-for (const [renderer, stamps] of [
+/** @type {[string, [string,string]][]} */
+const rendererStamps = [
   ['react', ['d4fd0d4b2cf41285', '3147bf6cfd2d1e34']],
   ['solid', ['0aafabca82637866', '81cf44c0986972c5']],
   ['octane', ['e100cf585da1e1ac', 'fbc7c05363280d9e']],
-]) {
+];
+for (const [renderer, stamps] of rendererStamps) {
   test(`browser smoke retains stamped ${renderer} identity across source and release versions`, async t => {
     const { readSmokeContract } = await import(
       '../../browser-smoke/contract.mjs'
@@ -238,6 +270,7 @@ for (const [renderer, stamps] of [
       // This adapter consumes stamps; renderer/version hashing belongs to the
       // generator and must not be reconstructed by the smoke tool.
       const stamp = stamps[index];
+      assert.ok(stamp);
       const topology = writeStampedShell(root, renderer, version, stamp);
       const compiledMarker = (index === 0 ? 'f' : '1').repeat(64);
       const { finalized } = writeBuiltApp(
@@ -247,6 +280,7 @@ for (const [renderer, stamps] of [
         compiledMarker,
       );
       const { contract } = readSmokeContract(root);
+      assert.ok(contract.apps[0]);
       assert.equal(
         Object.hasOwn(contract.apps[0].deliveryUnit, 'appId'),
         false,
@@ -290,7 +324,8 @@ for (const [renderer, stamps] of [
   });
 }
 
-for (const [label, change, expected] of [
+/** @type {[string, (built:ReturnType<typeof writeBuiltApp>)=>void, RegExp][]} */
+const shellChanges = [
   [
     'foreign source revision',
     built => {
@@ -344,7 +379,8 @@ for (const [label, change, expected] of [
     },
     /captured application profile or router bindings/u,
   ],
-]) {
+];
+for (const [label, change, expected] of shellChanges) {
   test(`browser smoke rejects finalized shell ${label}`, async t => {
     const { readSmokeContract } = await import(
       '../../browser-smoke/contract.mjs'
@@ -430,6 +466,10 @@ test('browser smoke compares executed shell SSR with its coherent finalized comp
   );
 });
 
+/**
+ * @param {string} root
+ * @param {{apiOnly?:boolean, uiOnly?:boolean, marker?:string, sourceRevision?:string, platform?:string, pluginVersion?:string, runtimeVersion?:string}} [options]
+ */
 async function writeVerticalRelease(
   root,
   {
@@ -442,6 +482,7 @@ async function writeVerticalRelease(
     runtimeVersion = runtimeRecipe.fork.version,
   } = {},
 ) {
+  /** @type {FixtureApp & {marker:{appId:string,build:string}}} */
   const app = {
     id: 'inventory',
     kind: uiOnly ? 'shell' : 'vertical',
@@ -464,16 +505,16 @@ async function writeVerticalRelease(
   const producerRoot = `${app.path}/node_modules/@module-federation/modern-js-v3`;
   writeJson(root, `${producerRoot}/package.json`, {
     name: '@module-federation/modern-js-v3',
-    version: sidecarRecipes.find(recipe => recipe.id === 'mf-modern-js-v3')
-      .upstream.version,
+    version: requiredRecipe('mf-modern-js-v3').upstream.version,
+
     main: 'index.js',
   });
   fs.writeFileSync(path.join(root, producerRoot, 'index.js'), '');
   const enhancedRoot = `${producerRoot}/node_modules/@module-federation/enhanced`;
   writeJson(root, `${enhancedRoot}/package.json`, {
     name: '@module-federation/enhanced',
-    version: sidecarRecipes.find(recipe => recipe.id === 'mf-enhanced').upstream
-      .version,
+    version: requiredRecipe('mf-enhanced').upstream.version,
+
     exports: { './rspack': './rspack.js' },
   });
   fs.writeFileSync(path.join(root, enhancedRoot, 'rspack.js'), '');
@@ -485,12 +526,13 @@ async function writeVerticalRelease(
   });
   fs.writeFileSync(path.join(root, rspackRoot, 'plugin.js'), '');
   const built = writeBuiltApp(root, app, sourceRevision, 'f'.repeat(64));
-  const finalized = marker
-    ? stampUltramodernBuildArtifactIdentity(built.finalized, {
-        buildMarker: marker,
-        sourceRevision,
-      })
-    : built.finalized;
+  const finalized =
+    marker !== undefined
+      ? stampUltramodernBuildArtifactIdentity(built.finalized, {
+          buildMarker: marker,
+          sourceRevision,
+        })
+      : built.finalized;
   const outputRoot = path.join(built.appRoot, '.output');
   const workerd = platform === 'workerd';
   const paths = workerd
@@ -583,7 +625,7 @@ async function writeVerticalRelease(
       releaseVersion: finalized.deliveryUnit.version,
       sourceRevision,
     },
-    ...(ui
+    ...(ui !== undefined && ui !== null
       ? {
           ui: {
             rendererIdentity: ui.rendererIdentity,
@@ -698,7 +740,7 @@ test('browser smoke preserves and validates the topology declared UI-only surfac
   topology.shell.surfaceProfile = 'ui-only';
   writeJson(root, 'topology/reference-topology.json', topology);
   assert.equal(
-    readSmokeContract(root).contract.apps[0].surfaceProfile,
+    readSmokeContract(root).contract.apps[0]?.surfaceProfile,
     'ui-only',
   );
   topology.shell.surfaceProfile = 'foreign-profile';
@@ -723,6 +765,8 @@ test('browser smoke reads the canonical public Cloudflare compiler manifest with
   const identity = releaseIdentity(root, built.app, 'workerd', {
     verifyRuntime: false,
   });
+  assert.ok(identity.surfaces.frontend);
+  assert.ok(identity.surfaces.api);
   assert.equal(identity.surfaces.frontend.buildMarker, built.manifest.buildId);
   assert.equal(identity.surfaces.api.buildMarker, built.manifest.buildId);
   const original = fs.readFileSync(
@@ -806,10 +850,15 @@ for (const { uiOnly, surfaceProfile } of [
       target: 'cloudflare',
       identity: built.envelope.identity,
       ui: built.envelope.ui,
-      artifacts: built.envelope.artifacts.map(({ logicalPath, runtime }) => ({
-        logicalPath,
-        runtime,
-      })),
+      artifacts: built.envelope.artifacts.map(
+        /** @param {{logicalPath:string,runtime:string}} artifact */ ({
+          logicalPath,
+          runtime,
+        }) => ({
+          logicalPath,
+          runtime,
+        }),
+      ),
       surfaces: shellSurfaces,
     };
     built.envelope =
@@ -959,7 +1008,8 @@ test('browser smoke rejects incomplete API/backend declarations', async t => {
     built.ownerRequire(
       '@modern-js/app-tools-extensions/release-envelope/canonical',
     );
-  for (const [change, diagnostic] of [
+  /** @type {[(value:{surfaces:{apiBackend?:string[],backendFederation?:{manifest:string,container:string}}})=>void, RegExp][]} */
+  const incompleteDeclarations = [
     [
       value => {
         value.surfaces.apiBackend = ['api.js'];
@@ -975,7 +1025,8 @@ test('browser smoke rejects incomplete API/backend declarations', async t => {
       },
       /must be declared together/u,
     ],
-  ]) {
+  ];
+  for (const [change, diagnostic] of incompleteDeclarations) {
     const value = structuredClone(built.envelope);
     change(value);
     value.envelopeDigest = digestMicroVerticalReleaseEnvelopePayload(
@@ -1032,7 +1083,8 @@ test('browser smoke binds the native manifest producer separately from the runti
     '',
   );
   assert.deepEqual(
-    releaseIdentity(root, built.app, 'node').surfaces.frontend.moduleFederation,
+    releaseIdentity(root, built.app, 'node').surfaces.frontend
+      ?.moduleFederation,
     [
       {
         packageName: '@module-federation/runtime',
@@ -1040,14 +1092,14 @@ test('browser smoke binds the native manifest producer separately from the runti
       },
     ],
   );
-  const recipes = sidecarRecipes;
-  const recipe = recipes.find(item => item.id === 'mf-rspack');
+  const recipe = manifestProducerRecipe;
+
   writeJson(producerRoot, 'package.json', {
-    ...recipes.find(item => item.id === 'mf-modern-js-v3').fork,
+    ...requiredRecipe('mf-modern-js-v3').fork,
     main: 'index.js',
   });
   writeJson(enhancedRoot, 'package.json', {
-    ...recipes.find(item => item.id === 'mf-enhanced').fork,
+    ...requiredRecipe('mf-enhanced').fork,
     exports: { './rspack': './rspack.js' },
   });
   writeJson(rspackRoot, 'package.json', {
@@ -1055,7 +1107,8 @@ test('browser smoke binds the native manifest producer separately from the runti
     exports: { './plugin': './plugin.js' },
   });
   assert.deepEqual(
-    releaseIdentity(root, built.app, 'node').surfaces.frontend.moduleFederation,
+    releaseIdentity(root, built.app, 'node').surfaces.frontend
+      ?.moduleFederation,
     [
       {
         packageName: '@module-federation/runtime',
@@ -1152,11 +1205,12 @@ test('browser smoke rejects absent stamps and inconsistent stamped app identitie
     'd4fd0d4b2cf41285',
   );
   const stamp = topology.shell.deliveryUnit;
+  /** @param {unknown} deliveryUnit */
   const save = deliveryUnit => {
-    topology.shell.deliveryUnit = deliveryUnit;
+    const shell = { ...topology.shell, deliveryUnit };
     fs.writeFileSync(
       path.join(root, 'topology/reference-topology.json'),
-      JSON.stringify(topology),
+      JSON.stringify({ ...topology, shell }),
     );
   };
   for (const invalid of [undefined, [], {}, { ...stamp, buildMarker: ' \t' }]) {
@@ -1179,7 +1233,7 @@ test('browser smoke rejects absent stamps and inconsistent stamped app identitie
     );
   }
   save({ ...stamp, appId: 'shell' });
-  assert.equal(readSmokeContract(root).contract.apps[0].marker.appId, 'shell');
+  assert.equal(readSmokeContract(root).contract.apps[0]?.marker.appId, 'shell');
 });
 
 test('browser smoke reads canonical topology, overlay and app security choices', async t => {
@@ -1664,6 +1718,7 @@ test('Node browser continuation pins prior observations and rejects stale identi
     projectDir: root,
     contractPath: path.join(root, 'topology/reference-topology.json'),
     artifactDir: path.join(root, 'prior-artifacts'),
+    /** @type {{appId:string}[]} */
     skipped: [],
     targetRuntimes: { inventory: 'node' },
     results: [
@@ -1698,24 +1753,31 @@ test('Node browser continuation pins prior observations and rejects stale identi
       .digest('hex'),
   );
   assert.deepEqual(accepted.results, prior.results);
-  for (const mutate of [
+  /** @type {((value:typeof prior)=>void)[]} */
+  const priorChanges = [
     value => {
       value.skipped = [{ appId: 'inventory' }];
     },
     value => {
+      assert.ok(value.results[0]);
       value.results.push(value.results[0]);
     },
     value => {
-      value.results[0].assertions.find(
+      assert.ok(value.results[0]);
+      const marker = value.results[0].assertions.find(
         item => item.type === 'browser-ui-marker',
-      ).actual = '0'.repeat(64);
+      );
+      assert.ok(marker && 'actual' in marker);
+      marker.actual = '0'.repeat(64);
     },
     value => {
+      assert.ok(value.results[0]);
       value.results[0].assertions = value.results[0].assertions.filter(
         item => item.type !== 'localized-router-navigation',
       );
     },
-  ]) {
+  ];
+  for (const mutate of priorChanges) {
     const rejected = structuredClone(prior);
     mutate(rejected);
     writeJson(root, 'prior.json', rejected);
@@ -2259,12 +2321,15 @@ test('strict runtime evidence fails closed when executed results omit required d
     }),
   );
   const contract = createContract();
-  contract.apps.push({
+  assert.ok(contract.apps[0]);
+  const inventory = {
     ...contract.apps[0],
     id: 'inventory',
     kind: 'vertical',
     path: 'verticals/inventory',
-  });
+  };
+  contract.apps.push(inventory);
+  /** @param {string} type */
   const pass = type => ({ status: 'pass', type });
   const results = [
     {
@@ -2328,7 +2393,8 @@ test('Node backend proof uses the live browser servers and rejects file-loaded f
       artifactDir: path.join(root, 'artifacts'),
       projectDir: root,
       spawnSyncImpl(_command, _args, { env }) {
-        assert.equal(env.ULTRAMODERN_NODE_PROOF_SERVER_MODE, 'existing');
+        assert.ok(env);
+        assert.equal(env['ULTRAMODERN_NODE_PROOF_SERVER_MODE'], 'existing');
         writeJson(
           root,
           '.codex/reports/node-backend-federation-proof/proof.json',
@@ -2357,6 +2423,7 @@ test('canonical backend proof shape contract rejects missing live correlation wh
   const valid = createNodeBackendProofResult();
   assert.equal(validateNodeBackendFederationProofResult(valid).ok, true);
 
+  /** @type {Partial<typeof valid>} */
   const forged = structuredClone(valid);
   delete forged.releaseEnvelope;
   delete forged.liveArtifacts;
@@ -2391,6 +2458,7 @@ test('canonical backend proof shape contract rejects missing live correlation wh
 
   for (const logicalPath of ['/api/index.js', 'api/nested/../../outside.js']) {
     const unsafeArtifactPath = createNodeBackendProofResult();
+    assert.ok(unsafeArtifactPath.liveApi.apiBackendArtifacts[0]);
     unsafeArtifactPath.liveApi.apiBackendArtifacts[0].logicalPath = logicalPath;
     assert.equal(
       validateNodeBackendFederationProofResult(unsafeArtifactPath).ok,
@@ -2426,9 +2494,10 @@ test('Node backend proof correlates loopback transport separately from exact pub
     failures: [],
     ok: true,
   });
-  for (const mutate of [
+  /** @type {((proof:typeof valid)=>void)[]} */
+  const transportChanges = [
     proof => {
-      delete proof.liveArtifacts.manifest.transportUrl;
+      Reflect.deleteProperty(proof.liveArtifacts.manifest, 'transportUrl');
     },
     proof => {
       proof.liveArtifacts.container.transportUrl = proof.containerEntry;
@@ -2471,7 +2540,8 @@ test('Node backend proof correlates loopback transport separately from exact pub
     proof => {
       proof.liveApi.url += '#readiness';
     },
-  ]) {
+  ];
+  for (const mutate of transportChanges) {
     const forged = structuredClone(valid);
     mutate(forged);
     assert.equal(validateNodeBackendFederationProofResult(forged).ok, false);
@@ -2482,33 +2552,39 @@ test('Node backend proof accepts native RPC operations only when live URL, envel
   const { validateNodeBackendFederationProofResult } = await import(
     '../../browser-smoke/backend-proof-contract.mjs'
   );
-  const valid = createNodeBackendProofResult();
-  valid.liveApi = {
-    method: 'RPC',
-    protocol: 'rpc',
-    serialization: 'json',
-    group: 'inventory',
-    route: '/inventory-api/rpc',
-    url: 'http://127.0.0.1:3021/inventory-api/rpc',
-    operations: [
-      { method: 'list', itemId: 'starter-inventory', status: 'pass' },
-      { method: 'get', itemId: 'starter-inventory', status: 'pass' },
-      {
-        method: 'get',
-        errorTag: 'InventoryNotFoundRpc',
-        missingId: '__missing__',
-        status: 'pass',
-      },
-    ],
-    envelopeDigest: valid.releaseEnvelope.envelopeDigest,
-    apiBackendArtifacts: valid.liveApi.apiBackendArtifacts,
-    status: 'pass',
+  const base = createNodeBackendProofResult();
+  const valid = {
+    ...base,
+    liveApi: {
+      method: 'RPC',
+      protocol: 'rpc',
+      serialization: 'json',
+      group: 'inventory',
+      route: '/inventory-api/rpc',
+      url: 'http://127.0.0.1:3021/inventory-api/rpc',
+      operations: [
+        { method: 'list', itemId: 'starter-inventory', status: 'pass' },
+        { method: 'get', itemId: 'starter-inventory', status: 'pass' },
+        {
+          method: 'get',
+          errorTag: 'InventoryNotFoundRpc',
+          missingId: '__missing__',
+          status: 'pass',
+        },
+      ],
+      envelopeDigest: base.releaseEnvelope.envelopeDigest,
+      apiBackendArtifacts: base.liveApi.apiBackendArtifacts,
+      status: 'pass',
+    },
   };
+  assert.ok(valid.smokeChecks[0]);
   valid.smokeChecks[0].method = 'POST';
   valid.smokeChecks[0].route = '/inventory-api/rpc';
   assert.equal(validateNodeBackendFederationProofResult(valid).ok, true);
-  for (const mutate of [
+  /** @type {((proof:typeof valid)=>void)[]} */
+  const rpcChanges = [
     proof => {
+      assert.ok(proof.liveApi.operations[2]);
       proof.liveApi.operations[2].errorTag = 'OtherNotFoundRpc';
     },
     proof => {
@@ -2520,7 +2596,8 @@ test('Node backend proof accepts native RPC operations only when live URL, envel
     proof => {
       proof.liveApi.apiBackendArtifacts = [];
     },
-  ]) {
+  ];
+  for (const mutate of rpcChanges) {
     const forged = structuredClone(valid);
     mutate(forged);
     assert.equal(validateNodeBackendFederationProofResult(forged).ok, false);
@@ -2550,6 +2627,7 @@ test('workerd RPC response evidence requires the declared POST result without in
       'result.items.0.id': 'starter-inventory',
     },
   };
+  /** @param {unknown} body */
   const evidence = body => {
     const bytes = Buffer.from(JSON.stringify(body));
     return {
@@ -2656,11 +2734,8 @@ test('workerd correlation accepts reordered exact identity and binds each mixed-
   );
   const root = tempRoot();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const write = (relative, value) => {
-    const file = path.join(root, relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(value));
-  };
+  const write = writeJson.bind(null, root);
+
   const worker = 'fixture-inventory';
   const digest = 'a'.repeat(64);
   const identity = {
@@ -2782,6 +2857,7 @@ test('workerd correlation accepts reordered exact identity and binds each mixed-
     },
   };
   write(reportPath, report);
+  assert.ok(report.executions[0]);
   assert.notEqual(
     JSON.stringify(report.executions[0].identity),
     JSON.stringify(location.envelope.identity),
@@ -2792,9 +2868,9 @@ test('workerd correlation accepts reordered exact identity and binds each mixed-
     2,
   );
   for (const invalidIdentity of [
-    ...Object.keys(identity).map(field => ({
+    ...Object.entries(identity).map(([field, value]) => ({
       ...identity,
-      [field]: `${identity[field]}-changed`,
+      [field]: `${value}-changed`,
     })),
     { ...identity, extra: 'unbound' },
     Object.fromEntries(
@@ -2804,8 +2880,12 @@ test('workerd correlation accepts reordered exact identity and binds each mixed-
     [identity],
   ]) {
     const changed = structuredClone(report);
-    changed.executions[0].identity = invalidIdentity;
-    write(reportPath, changed);
+    assert.ok(changed.executions[0]);
+    const execution = { ...changed.executions[0], identity: invalidIdentity };
+    write(reportPath, {
+      ...changed,
+      executions: [execution, ...changed.executions.slice(1)],
+    });
     assert.throws(
       () => verifyWorkerdRuntimeCorrelation(root, app, location),
       /workerd execution identity is invalid/u,

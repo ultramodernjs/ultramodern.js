@@ -13,6 +13,16 @@ import { validateCreateTemplateFiles } from './types.mjs';
 
 const { readJsonFile } = fsKit;
 
+/**
+ * @typedef {{sourceName:string, targetName:string, packageDir?:string}} PublishItem
+ * @typedef {{packages:readonly {targetName:string}[], aliases?:Record<string,string>, dependencyGraph?:Record<string,readonly string[]> | undefined}} DependencyManifest
+ * @typedef {{packages:readonly PublishItem[], aliases:Record<string,string>}} Cohort
+ * @typedef {PublishItem & {packageDir:string, version:string}} StagedItem
+ */
+
+/**
+ * @param {Cohort} manifest
+ */
 function validateFullCohortManifest(manifest) {
   const legacyCreate = manifest.packages.find(
     item =>
@@ -20,7 +30,7 @@ function validateFullCohortManifest(manifest) {
       item.targetName === retiredBleedingdevCreateTargetName,
   );
   if (
-    legacyCreate ||
+    legacyCreate !== undefined ||
     Object.hasOwn(manifest.aliases, incorporatedModernCreateSourceName) ||
     Object.values(manifest.aliases).includes(retiredBleedingdevCreateTargetName)
   ) {
@@ -59,9 +69,14 @@ function validateFullCohortManifest(manifest) {
   }
 }
 
+/**
+ * @param {Record<string,unknown>} packageJson
+ * @param {string} packageName
+ * @param {string} blockName
+ */
 function validateNoWorkspaceProtocol(packageJson, packageName, blockName) {
   const block = packageJson[blockName];
-  if (!block || typeof block !== 'object') {
+  if (block === null || typeof block !== 'object') {
     return;
   }
 
@@ -74,6 +89,9 @@ function validateNoWorkspaceProtocol(packageJson, packageName, blockName) {
   }
 }
 
+/**
+ * @param {Cohort & {packages:readonly StagedItem[]}} manifest
+ */
 function validatePublishManifest(manifest) {
   validateFullCohortManifest(manifest);
   for (const item of manifest.packages) {
@@ -110,10 +128,15 @@ function validatePublishManifest(manifest) {
   }
 }
 
+/**
+ * @param {string} dependencyName
+ * @param {unknown} specifier
+ * @param {DependencyManifest} manifest
+ */
 function dependencyTargetForSpecifier(dependencyName, specifier, manifest) {
   const targetNames = new Set(manifest.packages.map(item => item.targetName));
   const aliasedTarget = manifest.aliases?.[dependencyName];
-  if (targetNames.has(aliasedTarget)) {
+  if (aliasedTarget !== undefined && targetNames.has(aliasedTarget)) {
     return aliasedTarget;
   }
   if (targetNames.has(dependencyName)) {
@@ -124,10 +147,15 @@ function dependencyTargetForSpecifier(dependencyName, specifier, manifest) {
   }
 
   const match = /^npm:(?<packageName>@[^/]+\/[^@]+|[^@]+)@/u.exec(specifier);
-  const packageName = match?.groups?.packageName;
-  return packageName && targetNames.has(packageName) ? packageName : undefined;
+  const packageName = match?.groups?.['packageName'];
+  return packageName !== undefined && targetNames.has(packageName) ? packageName : undefined;
 }
 
+/**
+ * @param {Record<string,unknown>} packageJson
+ * @param {string} targetName
+ * @param {DependencyManifest} manifest
+ */
 function packageDependenciesFromPackageJson(
   packageJson,
   targetName,
@@ -143,19 +171,24 @@ function packageDependenciesFromPackageJson(
         .map(([dependencyName, specifier]) =>
           dependencyTargetForSpecifier(dependencyName, specifier, manifest),
         )
-        .filter(
-          dependencyTarget =>
-            dependencyTarget !== undefined && dependencyTarget !== targetName,
-        ),
+        .filter(dependencyTarget => dependencyTarget !== undefined)
+        .filter(dependencyTarget => dependencyTarget !== targetName),
     ),
   ].sort((left, right) => left.localeCompare(right));
 }
 
+/**
+ * @param {PublishItem} item
+ * @param {DependencyManifest} manifest
+ */
 function publishDependenciesForItem(item, manifest) {
-  if (manifest.dependencyGraph) {
+  if (manifest.dependencyGraph != null) {
     return manifest.dependencyGraph[item.targetName] ?? [];
   }
 
+  if (item.packageDir === undefined) {
+    throw new Error(`Missing package directory for ${item.targetName}`);
+  }
   const packageJsonPath = path.join(repoRoot, item.packageDir, 'package.json');
   if (!fs.existsSync(packageJsonPath)) {
     return [];
@@ -168,6 +201,10 @@ function publishDependenciesForItem(item, manifest) {
   );
 }
 
+/**
+ * @param {readonly StagedItem[]} packages
+ * @param {DependencyManifest} manifest
+ */
 function createPackageDependencyGraph(packages, manifest) {
   return Object.fromEntries(
     [...packages]
@@ -182,6 +219,11 @@ function createPackageDependencyGraph(packages, manifest) {
   );
 }
 
+/**
+ * @template {PublishItem} T
+ * @param {readonly T[]} packages
+ * @param {DependencyManifest} [manifest]
+ */
 function orderPublishItems(packages, manifest = { aliases: {}, packages }) {
   const sourceOrderedPackages = [...packages].sort((left, right) => {
     if (left.sourceName === ultramodernCreateSourceName) {
@@ -197,8 +239,10 @@ function orderPublishItems(packages, manifest = { aliases: {}, packages }) {
   );
   const visiting = new Set();
   const visited = new Set();
+  /** @type {T[]} */
   const ordered = [];
 
+  /** @param {T} item */
   const visit = item => {
     if (visited.has(item.targetName)) {
       return;
@@ -212,7 +256,7 @@ function orderPublishItems(packages, manifest = { aliases: {}, packages }) {
     visiting.add(item.targetName);
     for (const dependencyTarget of publishDependenciesForItem(item, manifest)) {
       const dependency = byTargetName.get(dependencyTarget);
-      if (dependency) {
+      if (dependency !== undefined) {
         visit(dependency);
       }
     }
@@ -229,7 +273,7 @@ function orderPublishItems(packages, manifest = { aliases: {}, packages }) {
     manifest.aliases?.[ultramodernCreateSourceName] ??
       ultramodernCreateSourceName,
   );
-  if (createItem && ordered.at(-1) !== createItem) {
+  if (createItem !== undefined && ordered.at(-1) !== createItem) {
     throw new Error(
       `${createItem.targetName} must publish last, but another cohort package depends on it`,
     );

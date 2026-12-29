@@ -48,9 +48,9 @@ export function verifyPayloads({ protocol, descriptor, payloads }) {
     }),
   );
   for (const [name, item] of Object.entries(descriptor.packages)) {
-    const pkg = inspectArchive(
-      payloads.get(assetFilename(name, item.version)),
-    ).packageJson;
+    const archive = payloads.get(assetFilename(name, item.version));
+    assert(archive !== undefined, `${name}: missing release payload`);
+    const pkg = inspectArchive(archive).packageJson;
     assert.equal(pkg.name, name);
     assert.equal(pkg.version, item.version);
   }

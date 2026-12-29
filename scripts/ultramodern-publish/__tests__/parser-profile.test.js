@@ -6,6 +6,12 @@ const test = require('node:test');
 const { pathToFileURL } = require('node:url');
 
 const supplyRoot = path.resolve(__dirname, '../../ultramodern-supply');
+/**
+ * @typedef {{id: string, fork: {name: string, version: string}, upstream: {name: string},
+ *   provenance: object, artifacts: string[], license: string,
+ *   patch?: {path: string, sha256: string}}} Recipe
+ */
+/** @param {string} name @returns {Recipe[]} */
 const readCatalog = name =>
   JSON.parse(fs.readFileSync(path.join(supplyRoot, name), 'utf8'));
 
@@ -20,25 +26,41 @@ test('parser selects candidate braces but validates the entire catalog', async t
   fs.copyFileSync(path.join(__dirname, '../sidecar-profiles.mjs'), modulePath);
   const active = readCatalog('sidecars.json');
   const candidates = readCatalog('sidecar-candidates-20261116.json');
+  /** @param {Recipe[]} value */
   const writeCandidates = value =>
     fs.writeFileSync(
       path.join(supply, 'sidecar-candidates-20261116.json'),
       JSON.stringify(value),
     );
   fs.writeFileSync(path.join(supply, 'sidecars.json'), JSON.stringify(active));
-  candidates.find(recipe => recipe.id === 'braces').fork.version = '9.9.9';
+  const braces = candidates.find(recipe => recipe.id === 'braces');
+  assert.ok(braces);
+  braces.fork.version = '9.9.9';
   writeCandidates(candidates);
-  const { sidecarProfileRecipes } = await import(pathToFileURL(modulePath));
+  const { sidecarProfileRecipes } = await import(
+    pathToFileURL(modulePath).href
+  );
+  /** @type {Recipe[]} */
+  const selected = sidecarProfileRecipes('parser');
   assert.deepEqual(
-    sidecarProfileRecipes('parser').map(({ id, fork }) => [id, fork.version]),
+    selected.map(({ id, fork }) => [id, fork.version]),
     [['braces', '9.9.9']],
   );
-  const redact = list => list.find(recipe => recipe.id === 'tanstack-redact');
-  for (const [label, mutate, expected] of [
+  /** @param {Recipe[]} list */
+  const redact = list => {
+    const recipe = list.find(item => item.id === 'tanstack-redact');
+    assert.ok(recipe);
+    return recipe;
+  };
+  /** @type {Array<[string, (list: Recipe[]) => Recipe[], RegExp]>} */
+  const cases = [
     ['missing identity', list => list.slice(1), /Candidate recipe set/u],
     [
       'duplicate identity',
-      list => [...list.slice(0, -1), list[0]],
+      list => {
+        assert.ok(list[0]);
+        return [...list.slice(0, -1), list[0]];
+      },
       /Candidate recipe set/u,
     ],
     [
@@ -84,7 +106,9 @@ test('parser selects candidate braces but validates the entire catalog', async t
     [
       'unsafe patch',
       list => {
-        redact(list).patch.path = '../unreviewed.patch';
+        const { patch } = redact(list);
+        assert.ok(patch);
+        patch.path = '../unreviewed.patch';
         return list;
       },
       /Invalid direct candidate patch descriptor/u,
@@ -92,12 +116,15 @@ test('parser selects candidate braces but validates the entire catalog', async t
     [
       'unauthenticated patch',
       list => {
-        redact(list).patch.sha256 = 'not-a-sha256';
+        const { patch } = redact(list);
+        assert.ok(patch);
+        patch.sha256 = 'not-a-sha256';
         return list;
       },
       /Invalid direct candidate patch descriptor/u,
     ],
-  ]) {
+  ];
+  for (const [label, mutate, expected] of cases) {
     writeCandidates(mutate(structuredClone(candidates)));
     assert.throws(() => sidecarProfileRecipes('parser'), expected, label);
   }

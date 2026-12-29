@@ -13,9 +13,10 @@ const requireHtml = createRequire(
 );
 const { Window } = await import(requireHtml.resolve('happy-dom'));
 const root = fs.mkdtempSync(
-  path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'redact-hydration-'),
+  path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'redact-hydration-'),
 );
 const window = new Window({ settings: { disableJavaScriptEvaluation: true } });
+/** @type {string[]} */
 const installed = [];
 for (const key of Object.getOwnPropertyNames(window)) {
   if (key in globalThis) continue;
@@ -25,33 +26,46 @@ for (const key of Object.getOwnPropertyNames(window)) {
   });
   installed.push(key);
 }
+/** @type {(type: string | symbol, props?: {fallback: unknown} | null, ...children: unknown[]) => unknown} */
 let h;
+/** @type {symbol} */
 let Suspense;
+/** @type {(container: Element, children: unknown, options: {onRecoverableError(error: unknown): void}) => {unmount(): void}} */
 let hydrateRoot;
 
 before(async () => {
   const materializeTo = path.join(root, 'candidate');
-  await reconstructSidecarRecipe(sidecarProfileRecipes('tanstack-redact')[0], {
+  const [recipe] = sidecarProfileRecipes('tanstack-redact');
+  assert.ok(recipe);
+  await reconstructSidecarRecipe(recipe, {
     materializeTo,
   });
+  /** @param {string} file */
   const load = file =>
-    import(pathToFileURL(path.join(materializeTo, 'dist', file)));
+    import(pathToFileURL(path.join(materializeTo, 'dist', file)).href);
   ({ createElement: h, Suspense } = await load('react/index.js'));
   ({ hydrateRoot } = await load('dom/client.js'));
 });
 
 after(() => {
-  for (const key of installed) delete globalThis[key];
+  for (const key of installed)
+    assert.ok(Reflect.deleteProperty(globalThis, key));
   window.close();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {string} html
+ * @param {unknown} children
+ */
 function hydrate(t, html, children) {
   const container = window.document.createElement('div');
   window.document.body.append(container);
   container.innerHTML = html;
   const input = container.querySelector('input');
   input.value = 'typed before hydration';
+  /** @type {unknown[]} */
   const errors = [];
   const tree = hydrateRoot(container, children, {
     onRecoverableError: error => errors.push(error),

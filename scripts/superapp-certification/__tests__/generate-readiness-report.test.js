@@ -15,6 +15,10 @@ const scriptPath = path.join(
 const makeTempDir = () =>
   fs.mkdtempSync(path.join(os.tmpdir(), 'superapp-readiness-'));
 
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {Record<string, unknown>} summary
+ */
 function generateReport(t, summary) {
   const root = makeTempDir();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -34,6 +38,7 @@ function generateReport(t, summary) {
     { cwd: repoRoot, encoding: 'utf8' },
   );
   assert.equal(result.status, 0, result.stderr);
+  /** @type {{ readiness: { overallStatus: string, dimensions: Record<string, { status: string, evidence: string[] }> }, evidence: { id: string, status: string, dimensions: string[], reason?: string, parentId?: string, source: string, detail: unknown }[] }} */
   const report = JSON.parse(
     fs.readFileSync(path.join(outDir, 'latest.json'), 'utf8'),
   );
@@ -48,9 +53,10 @@ test('warnings across all dimensions give provisional readiness', t => {
   });
   assert.equal(report.readiness.overallStatus, 'provisional');
   for (const dimension of SUPERAPP_READINESS_DIMENSIONS) {
-    assert.equal(report.readiness.dimensions[dimension].status, 'warning');
+    assert.equal(report.readiness.dimensions[dimension]?.status, 'warning');
   }
   const artifact = report.evidence.find(item => item.id === 'custom-artifact');
+  assert.ok(artifact);
   assert.equal(artifact.status, 'warning');
   assert.deepEqual(artifact.dimensions, SUPERAPP_READINESS_DIMENSIONS);
 });
@@ -88,14 +94,14 @@ test('nested skips override warnings only for affected dimensions', t => {
     deployCloudflare: false,
     requiredFlag: '--deploy-cloudflare',
   });
-  assert.equal(report.readiness.dimensions.integration.status, 'skipped');
-  assert.equal(report.readiness.dimensions.browser.status, 'skipped');
+  assert.equal(report.readiness.dimensions['integration']?.status, 'skipped');
+  assert.equal(report.readiness.dimensions['browser']?.status, 'skipped');
   assert.equal(
-    report.readiness.dimensions['module-federation'].status,
+    report.readiness.dimensions['module-federation']?.status,
     'warning',
   );
   assert.ok(
-    report.readiness.dimensions.integration.evidence.includes(
+    report.readiness.dimensions['integration']?.evidence.includes(
       'cloudflare-deploy-proof',
     ),
   );
@@ -123,12 +129,13 @@ test('certification runner fails loudly when a certification command fails', () 
         env: {
           ...process.env,
           CI: 'true',
-          PATH: `${binDir}${path.delimiter}${process.env.PATH || ''}`,
+          PATH: `${binDir}${path.delimiter}${process.env['PATH'] || ''}`,
         },
       },
     );
 
     assert.equal(result.status, 1, result.stderr || result.stdout);
+    /** @type {{ status: string, qualified: boolean, commands: { exitCode: number }[], qualification: { reasons: string[] } }} */
     const summary = JSON.parse(
       fs.readFileSync(path.join(outDir, 'summary.json'), 'utf8'),
     );

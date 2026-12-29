@@ -48,7 +48,9 @@ let renders;
 let setters;
 
 before(async () => {
-  await reconstructSidecarRecipe(sidecarProfileRecipes('tanstack-redact')[0], {
+  const [recipe] = sidecarProfileRecipes('tanstack-redact');
+  assert.ok(recipe);
+  await reconstructSidecarRecipe(recipe, {
     materializeTo: root,
   });
   /** @param {string} file */

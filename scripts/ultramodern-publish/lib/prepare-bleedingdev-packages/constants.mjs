@@ -27,25 +27,31 @@ const trustedPublishRepositories = Object.freeze([
   'BleedingDev/ultramodern.js',
 ]);
 
+/**
+ * @param {unknown} repository
+ */
 function isTrustedPublishRepository(repository) {
-  return trustedPublishRepositories.includes(repository);
+  return typeof repository === 'string' && trustedPublishRepositories.includes(repository);
 }
 
+/**
+ * @param {Record<string, unknown>} env
+ */
 function isTrustedPublishRepositoryContext(env) {
   return (
-    isTrustedPublishRepository(env.GITHUB_REPOSITORY) &&
-    env.GITHUB_REPOSITORY_ID === trustedPublishRepositoryId
+    isTrustedPublishRepository(env['GITHUB_REPOSITORY']) &&
+    env['GITHUB_REPOSITORY_ID'] === trustedPublishRepositoryId
   );
 }
 
 function packageMetadataRepository(env = process.env) {
-  if (env.GITHUB_REPOSITORY === undefined) return trustedPublishRepository;
+  if (env['GITHUB_REPOSITORY'] === undefined) return trustedPublishRepository;
   if (!isTrustedPublishRepositoryContext(env)) {
     throw new Error(
       'Package metadata requires the original trusted GitHub repository identity',
     );
   }
-  return env.GITHUB_REPOSITORY;
+  return env['GITHUB_REPOSITORY'];
 }
 
 const trustedPublishRef = 'refs/heads/main-ultramodern';

@@ -12,6 +12,7 @@ const nativePackages = [
   '@solidjs/compiler',
 ];
 const solidVersion = '2.0.6';
+/** @type {Readonly<Record<string,string>>} */
 const installedTuple = Object.freeze({
   ...Object.fromEntries(nativePackages.map(name => [name, solidVersion])),
   '@solidjs/compiler': '2.0.5',
@@ -21,7 +22,19 @@ const installedTuple = Object.freeze({
   'seroval-plugins': '1.9.4',
 });
 
-/** Only the completed original strict-build/browser proof may supply this row. */
+/**
+ * Only the completed original strict-build/browser proof may supply this row.
+ * @typedef {{sourceRevision:string,manifestSha256:string,frameworkCohortDigest:string}} Binding
+ * @typedef {{earlyChunk?:number|undefined,lateChunk?:number|undefined,gapMs?:number|undefined}} StreamProof
+ * @typedef {{gate:string,sourceRevision:string,manifestSha256:string,cohortDigest:string,installedCopies:number,
+ * tuple:Record<string,string>,types:{entries:string[],generatedDigests:Record<string,string>,
+ * bundle:{diagnostic:string,owners:Record<string,{root:string,resources:string[]}>}},
+ * browser:{retainedSsrNodes:boolean,deferredHydration:boolean,nativeAction:boolean,nativeNavigation:boolean,
+ * overlappingRequestIsolation:boolean,completion:StreamProof,cancellation:StreamProof,
+ * serverAbortAndLoaderCleanup:boolean,documentReload:boolean,blockedEntryRequests:string[],deliveredEntryRequests:string[]}}} SolidResult
+ * @param {SolidResult} result
+ * @param {Binding} binding
+ */
 export function verifyGeneratedSolidResult(result, binding) {
   assert.equal(result.gate, 'solid-generated-installed-consumer');
   assert.equal(result.sourceRevision, binding.sourceRevision);
@@ -44,13 +57,15 @@ export function verifyGeneratedSolidResult(result, binding) {
   );
   for (const entry of types.entries) {
     assert(!path.isAbsolute(entry) && !entry.split(/[\\/]/u).includes('..'));
-    assert.match(types.generatedDigests[entry], /^[a-f0-9]{64}$/u);
+    const digest = types.generatedDigests[entry];
+    assert(digest !== undefined);
+    assert.match(digest, /^[a-f0-9]{64}$/u);
   }
   const bundle = types.bundle;
   assert.equal(typeof bundle?.diagnostic, 'string');
   for (const name of nativePackages.slice(0, 3)) {
     const owner = bundle.owners[name];
-    assert(path.isAbsolute(owner?.root));
+    assert(owner !== undefined && path.isAbsolute(owner.root));
     assert(Array.isArray(owner.resources) && owner.resources.length > 0);
   }
   const browser = result.browser;
@@ -68,13 +83,17 @@ export function verifyGeneratedSolidResult(result, binding) {
     requestIsolation: browser.overlappingRequestIsolation === true,
     incrementalStreaming:
       Number.isInteger(completion?.earlyChunk) &&
+      completion.earlyChunk !== undefined &&
       completion.earlyChunk > 0 &&
       Number.isInteger(completion.lateChunk) &&
+      completion.lateChunk !== undefined &&
       completion.lateChunk > completion.earlyChunk &&
       Number.isFinite(completion.gapMs) &&
+      completion.gapMs !== undefined &&
       completion.gapMs >= 250,
     cancellation:
       Number.isInteger(cancellation?.earlyChunk) &&
+      cancellation.earlyChunk !== undefined &&
       cancellation.earlyChunk > 0 &&
       cancellation.lateChunk === undefined &&
       cancellation.gapMs === undefined &&
@@ -95,7 +114,10 @@ export function verifyGeneratedSolidResult(result, binding) {
   return checks;
 }
 
-/** Rebuild and exercise the actual cohort-installed public Solid workspace. */
+/** Rebuild and exercise the actual cohort-installed public Solid workspace.
+ * @param {{renderer:string,signal?:AbortSignal,manifestPath:string,binding:Binding,consumerRoot:string,
+ * receiptPath:string,log:string,browserDependencyRoot:string,browserExecutable?:string}} context
+ */
 export async function runPackedGeneratedSolidProof(context) {
   assert.equal(context.renderer, 'solid');
   context.signal?.throwIfAborted();
@@ -107,10 +129,10 @@ export async function runPackedGeneratedSolidProof(context) {
     'Generated Solid proof used another cohort',
   );
   assert(
-    process.env.OWNED_TEMP_DIR,
+    process.env['OWNED_TEMP_DIR'],
     'Generated Solid proof requires an owned release run',
   );
-  const leaseRoot = fs.realpathSync(process.env.OWNED_TEMP_DIR);
+  const leaseRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
   const appRoot = fs.realpathSync(context.consumerRoot);
   confinedPath(leaseRoot, path.relative(leaseRoot, appRoot));
   const receiptPath = path.resolve(context.receiptPath);
@@ -138,7 +160,7 @@ export async function runPackedGeneratedSolidProof(context) {
       manifestPath: context.manifestPath,
       browserRoot: context.browserDependencyRoot,
       browserExecutable: context.browserExecutable,
-      signal: context.signal,
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
     });
     context.signal?.throwIfAborted();
     const checks = verifyGeneratedSolidResult(result, binding);
@@ -171,7 +193,10 @@ export async function runPackedGeneratedSolidProof(context) {
     });
     return receipt;
   } catch (error) {
-    fs.appendFileSync(log, `${error.stack ?? error}\n`);
+    fs.appendFileSync(
+      log,
+      `${error instanceof Error ? (error.stack ?? error) : error}\n`,
+    );
     throw error;
   }
 }

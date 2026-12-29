@@ -335,9 +335,9 @@ function describeFailure(error) {
     .filter(item => failureField(item, 'code') === 'ERR_ASSERTION')
     .map(item => assertionSource({ stack: failureField(item, 'stack') }))
     .filter(source => source !== undefined);
-  const message = String(failureField(error, 'message') ?? error).split(
+  const [message = ''] = String(failureField(error, 'message') ?? error).split(
     '\n',
-  )[0];
+  );
   return {
     summary:
       sources[0] !== undefined ? `${sources[0].location}: ${message}` : message,
@@ -652,6 +652,7 @@ async function accept() {
           log: 'create-install',
         });
         const packageRoot = path.join(createRoot, 'node_modules', targetName);
+        assert(cohort, 'Expected a prepared release cohort');
         checkInstalledCohort({ appRoot: createRoot, cohort });
         createBin = path.join(
           packageRoot,
@@ -752,6 +753,7 @@ async function accept() {
       ready = await step(
         `${renderer} installed = packed`,
         async () => {
+          assert(cohort, 'Expected a prepared release cohort');
           checkInstalledCohort({ appRoot, cohort });
           apps[renderer] = { workspace, appRoot };
         },
@@ -808,6 +810,7 @@ async function accept() {
               env,
               log: `${renderer}-node-install`,
             });
+            assert(cohort, 'Expected a prepared release cohort');
             checkInstalledCohort({ appRoot: nodeDeployRoot, cohort });
           },
           ready,
@@ -958,26 +961,21 @@ async function accept() {
           { evidenceRoot: logs },
         );
       });
-    /** @type {Record<string, Promise<unknown>>} */
+    /** @type {Record<string, Promise<void>>} */
     const gates = {};
     const chains = renderers.map(renderer => {
-      /** @type {{promise: Promise<unknown>, settle: (() => void) | undefined}} */
       const installed = settled();
-      /** @type {{promise: Promise<unknown>, settle: (() => void) | undefined}} */
       const specs = settled();
-      const markInstalled = installed.settle;
-      const markSpecs = specs.settle;
       assert(
-        typeof markInstalled === 'function' && typeof markSpecs === 'function',
+        typeof installed.settle === 'function' &&
+          typeof specs.settle === 'function',
       );
       gates[`${renderer} installed`] = installed.promise;
       gates[`${renderer} specs`] = specs.promise;
-      return prepareRenderer(renderer, { settle: markInstalled }).finally(
-        () => {
-          markInstalled();
-          markSpecs();
-        },
-      );
+      return prepareRenderer(renderer, installed).finally(() => {
+        installed.settle();
+        specs.settle();
+      });
     });
     await Promise.all([
       ...chains,

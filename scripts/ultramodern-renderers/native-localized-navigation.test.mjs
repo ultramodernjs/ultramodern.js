@@ -201,6 +201,7 @@ test('derives distinct Solid and Octane tuples from verified packed requests and
     peerDependencies: { ...cohort },
   };
   const coreVersion = cohort['@tanstack/router-core'];
+  assert(coreVersion, 'The native cohort must pin Router Core.');
   /** @type {import('./native-localized-navigation.mjs').NavigationRenderer & {packageJson:{dependencies:Record<string,string>}}} */
   const solid = {
     targetName: '@bleedingdev/modern-js-renderer-solid',

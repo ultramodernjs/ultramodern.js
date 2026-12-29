@@ -85,7 +85,7 @@ import { addVertical, createWorkspace } from './workspace.mjs';
  * @typedef {{apps: readonly {id:string,kind:string,config:{source:{siteUrl:{defaultLocalhostPort:number,envFallbackOrder:readonly string[]}}},deploy:{cloudflare:{publicUrlEnv:string}}}[]}} LocalDeployment
  * @typedef {{name?: string, version?: string, integrity?: string}} RegistryTool
  * @typedef {{mode: string, registryUrl: string}} Registry
- * @typedef {Registry & {release: Release & Parameters<typeof assertGeneratedCohort>[1] & Parameters<typeof verifyRegistryCohort>[0]['release'], outPath: string, options: {
+ * @typedef {Registry & {release: Release & Parameters<typeof createAcceptanceReceipt>[0]['release'] & Parameters<typeof assertGeneratedCohort>[1] & Parameters<typeof verifyRegistryCohort>[0]['release'], outPath: string, options: {
  *   createPackage?: string, selectedProfile: {id: string, verticalCount: number},
  *   verticals: readonly string[], projectName: string, deployCloudflare: boolean
  * }}} Profile
@@ -1129,7 +1129,7 @@ function configureAcceptanceWorkspaceGit(projectDir, env, runImpl = run) {
  * @param {Env} env
  */
 function snapshotAcceptanceWorkspaceSource(projectDir, env, runImpl = run) {
-  /** @param {string[]} args */
+  /** @param {string[]} args @param {import('node:child_process').StdioOptions} [stdio] */
   const git = (args, stdio = 'pipe') =>
     runImpl('git', args, { cwd: projectDir, env, stdio });
 

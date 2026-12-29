@@ -13,14 +13,14 @@ test('candidate profiles cover the active graph exactly once without rewriting i
     '../../ultramodern-supply/sidecars.json',
   );
   const before = fs.readFileSync(file, 'utf8');
+  /** @type {{id: string}[]} */
+  const active = JSON.parse(before);
   const candidates = ['mf-cohort', 'tanstack-redact', 'parser'].flatMap(
     sidecarProfileRecipes,
   );
   assert.deepEqual(
     candidates.map(recipe => recipe.id).sort(),
-    JSON.parse(before)
-      .map(recipe => recipe.id)
-      .sort(),
+    active.map(recipe => recipe.id).sort(),
   );
   assertRecipeGraph(candidates);
   assert.equal(fs.readFileSync(file, 'utf8'), before);

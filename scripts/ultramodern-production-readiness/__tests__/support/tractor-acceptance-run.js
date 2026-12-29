@@ -18,6 +18,8 @@ function supportArtifactsDescriptor() {
   return structuredClone(createManifest.ultramodern.supportArtifacts);
 }
 
+/** @param {string} filePath
+ * @param {unknown} value */
 function writeJson(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, `${JSON.stringify(value)}\n`);
@@ -25,6 +27,8 @@ function writeJson(filePath, value) {
 
 // Raw evidence the downstream `scripts/proof-public-workflow.mjs` writes.
 function visibleWorkflowEvidence() {
+  /** @template {object} T
+   * @param {T} fields */
   const pass = fields => ({ status: 'pass', ...fields });
   return {
     assertions: [
@@ -100,7 +104,10 @@ function visibleWorkflowEvidence() {
 
 // What the Node proof's server-rendered SSR validation returns.
 function nodeSsrEvidence() {
+  /** @param {string[]} types */
   const assertions = types => types.map(type => ({ status: 'pass', type }));
+  /** @param {string} appId
+   * @param {string} noJavaScriptType */
   const result = (appId, noJavaScriptType) => {
     const shell = appId === 'shell-super-app';
     const httpAssertionTypes = [
@@ -120,9 +127,17 @@ function nodeSsrEvidence() {
     ];
     const noJavaScriptAssertions = assertions(noJavaScriptAssertionTypes);
     if (shell) {
-      const find = type =>
-        noJavaScriptAssertions.find(assertion => assertion.type === type);
-      find('no-js-distributed-ssr-route').route = '/en/tractors/example';
+      /** @param {string} type */
+      const find = type => {
+        const match = noJavaScriptAssertions.find(
+          assertion => assertion.type === type,
+        );
+        assert.ok(match);
+        return match;
+      };
+      Object.assign(find('no-js-distributed-ssr-route'), {
+        route: '/en/tractors/example',
+      });
       Object.assign(find('no-js-shell-composition-boundary'), {
         declaredRemoteIds: verticalIds,
         matchedRemoteBoundaries: verticalIds.map(remoteId => ({
@@ -134,7 +149,7 @@ function nodeSsrEvidence() {
           remoteId,
           triedBoundaryIds: [
             remoteId,
-            `vertical${remoteId[0].toUpperCase()}${remoteId.slice(1)}`,
+            `vertical${remoteId.charAt(0).toUpperCase()}${remoteId.slice(1)}`,
           ],
         })),
       });
@@ -159,6 +174,7 @@ function nodeSsrEvidence() {
 }
 
 // A clean Tractor checkout whose one framework dependency is catalog-managed.
+/** @param {string} workspace */
 function writeTractorWorkspace(workspace) {
   writeJson(path.join(workspace, 'package.json'), {
     packageManager: 'pnpm@11.24.0',
@@ -187,6 +203,8 @@ function writeTractorWorkspace(workspace) {
 }
 
 // What `pnpm install` leaves behind for the exact release cohort.
+/** @param {string} workspace
+ * @param {ReturnType<typeof import('../../../ultramodern-publish/lib/source-create-proof/release-manifest.mjs').readReleaseManifest>} release */
 function installReleaseCohort(workspace, release) {
   writeJson(
     path.join(
@@ -204,6 +222,7 @@ function installReleaseCohort(workspace, release) {
   );
 }
 
+/** @param {{manifestPath: string, mode?: string, nodeSsr?: ReturnType<typeof nodeSsrEvidence>, root: string}} input */
 async function runTractorAcceptanceFixture({
   manifestPath,
   mode = 'published',
@@ -239,6 +258,8 @@ async function runTractorAcceptanceFixture({
   const pnpmExecutable = path.join(root, 'bin/pnpm');
   writeTractorWorkspace(workspace);
 
+  /** @param {string} command
+   * @param {readonly string[]} args */
   const runImpl = (command, args) => {
     if (command === 'node' && args[0] === '--version') {
       return release.tools.node;
@@ -249,6 +270,7 @@ async function runTractorAcceptanceFixture({
       !args.includes('ultramodern')
     ) {
       const generated = args[args.indexOf('dlx') + 3];
+      assert.ok(generated);
       fs.mkdirSync(generated, { recursive: true });
       writeJson(path.join(generated, 'package.json'), {
         devDependencies: {
@@ -302,7 +324,9 @@ async function runTractorAcceptanceFixture({
       );
     }
     if (command === process.execPath) {
-      writeJson(args[args.indexOf('--out') + 1], visibleWorkflowEvidence());
+      const output = args[args.indexOf('--out') + 1];
+      assert.ok(output);
+      writeJson(output, visibleWorkflowEvidence());
     }
     return '';
   };
