@@ -21,8 +21,8 @@ const compilerProvider = require(
 test('generated Worker widget passes the shipped strict compiler policy', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-widget-policy-'));
   try {
-    const descriptor = (
-      coordinate: typeof generatedWorkerCoordinates.host,
+    const descriptor = <T extends typeof generatedWorkerCoordinates.host>(
+      coordinate: T,
     ) => ({
       ...coordinate,
       renderer: 'octane',
@@ -51,7 +51,8 @@ test('generated Worker widget passes the shipped strict compiler policy', () => 
         ].map(name => [name, '1.0.0']),
       ),
     });
-    const remote = fixture.applications[2]!;
+    const remote = fixture.applications[2];
+    assert.ok(remote && 'exposes' in remote.app);
     for (const [relative, content] of Object.entries({
       ...Object.fromEntries(
         Object.entries(remote.files).map(([file, value]) => [
@@ -114,7 +115,7 @@ test('generated Worker widget passes the shipped strict compiler policy', () => 
           env: { ...process.env, TSRS_CHECKER_ASSIGNMENT: 'go' },
         },
       );
-      if (result.error) throw result.error;
+      if (result.error !== undefined) throw result.error;
       expect({
         status: result.status,
         output: `${result.stdout}${result.stderr}`,
@@ -215,7 +216,7 @@ test('complete generated Worker configs pass the shipped strict compiler policy'
           env: { ...process.env, TSRS_CHECKER_ASSIGNMENT: 'go' },
         },
       );
-      if (result.error) throw result.error;
+      if (result.error !== undefined) throw result.error;
       expect({
         status: result.status,
         output: `${result.stdout}${result.stderr}`,
@@ -285,7 +286,7 @@ test.each([
             },
           },
         );
-        if (result.error) throw result.error;
+        if (result.error !== undefined) throw result.error;
         return {
           status: result.status,
           output: `${result.stdout}${result.stderr}`,

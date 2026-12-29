@@ -559,6 +559,30 @@ function observeComposition(node, { contextSelector }) {
   };
 }
 
+/** @param {ReturnType<typeof observeComposition>} observation
+ * @param {Canonical} canonical
+ * @param {string} appId
+ * @returns {asserts observation is ReturnType<typeof observeComposition> & Canonical & {appId:string,host:Canonical & {appId:string}}}
+ */
+function assertCompositionContext(observation, canonical, appId) {
+  assert.deepEqual(observation.match, observation.host.match);
+  assert.deepEqual(observation.host, {
+    appId,
+    ...canonical,
+    match: observation.match,
+  });
+  assert.deepEqual(
+    {
+      appId: observation.appId,
+      pathname: observation.pathname,
+      publicHref: observation.publicHref,
+      language: observation.language,
+      greeting: observation.greeting,
+    },
+    { appId, ...canonical },
+  );
+}
+
 /** Each declared composition coordinate has its own direct server document. */
 /** @param {{newPage():Promise<CompositionPage>}} context @param {string} hostOrigin @param {(Omit<Route,'context'> & {context?:Canonical})[]} routes @param {string} hostAppId */
 export async function verifyWorkerCompositionRoutes(
@@ -677,22 +701,7 @@ export async function verifyWorkerCompositionRoutes(
           'true',
           'The nearest match is absent from the genuine native current matches.',
         );
-        assert.deepEqual(observation.match, observation.host.match);
-        assert.deepEqual(observation.host, {
-          appId: hostAppId,
-          ...route.context,
-          match: observation.match,
-        });
-        assert.deepEqual(
-          {
-            appId: observation.appId,
-            pathname: observation.pathname,
-            publicHref: observation.publicHref,
-            language: observation.language,
-            greeting: observation.greeting,
-          },
-          { appId: hostAppId, ...route.context },
-        );
+        assertCompositionContext(observation, route.context, hostAppId);
         assert.equal(observation.owner, 'host');
         assert.equal(observation.border, 'rgb(13, 117, 83)');
         await element
@@ -1520,20 +1529,24 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     '@modern-js/federation-runtime/renderer-contract',
     '@modern-js/federation-runtime',
   );
-  /** @type {typeof import('../../../packages/runtime/renderer-core/src/worker-federation/contract.ts')} */
+  /** @type {typeof import('@modern-js/renderer-core/worker-federation')} */
   const { readWorkerFederationPublication } = publicModule(
     hostRequire,
     '@modern-js/renderer-core/worker-federation',
     '@modern-js/renderer-core',
   );
-  /** @type {typeof import('../../../packages/runtime/renderer-octane/src/manifest.ts')} */
+  /**
+   * @typedef {{resource:string,canonicalId:string,transformKind:string,assets:readonly string[],emittedSourceSha256:string}} CompiledSource
+   * @typedef {{sourceModules:readonly CompiledSource[],assets:readonly {file:string,sha256:string}[]}} CompiledManifest
+   * @type {{validateOctaneModuleManifest(value:unknown,identity:import('@modern-js/renderer-core/identity').RendererIdentity,buildId?:string):CompiledManifest,octaneModuleManifestFileName(entryName:string):string}}
+   */
   const { validateOctaneModuleManifest, octaneModuleManifestFileName } =
     publicModule(
       hostRequire,
       '@modern-js/renderer-octane/manifest',
       '@modern-js/renderer-octane',
     );
-  /** @type {typeof import('../../../packages/solutions/app-tools-extensions/src/cloudflare/native-renderer.ts')} */
+  /** @type {typeof import('@modern-js/app-tools-extensions/cloudflare/native-renderer')} */
   const { readNativeRendererWorkerResources } = publicModule(
     toolingRequire,
     '@modern-js/app-tools-extensions/cloudflare/native-renderer',
@@ -1543,7 +1556,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     host.manifest.metaData.ultramodernRenderer,
   );
   assert.equal(hostContract.profile.renderer, 'octane');
-  /** @typedef {Pick<import('../../../packages/runtime/renderer-core/src/server/worker.ts').NativeWorkerEntryResources,'workerFederation'|'workerFederationServices'|'workerFederationManifestUrl'>} FederationFields */
+  /** @typedef {Pick<import('@modern-js/renderer-core/server').NativeWorkerEntryResources,'workerFederation'|'workerFederationServices'|'workerFederationManifestUrl'>} FederationFields */
   /** @type {Map<string,FederationFields>} */
   const resources = new Map();
   const sharedCounter = fs.realpathSync(plan.sharedCounterPath);
@@ -1827,7 +1840,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
   let browserLifetime;
   const failures = [];
   /** @typedef {Awaited<ReturnType<typeof verifyWorkerFixtureBrowser>>} BrowserProof */
-  /** @type {{mode:Plan['mode'],positive:BrowserProof[],concurrent:BrowserProof[],routes:Awaited<ReturnType<typeof verifyWorkerCompositionRoutes>>,hops:(Hop & {requests:FaultState['requests']})[],faults:{mode:string,elapsedMs:number,proof:BrowserProof,requests:FaultState['requests'],activeRequests:number,cancellations:number}[],counterCompilations:typeof counterCompilations,requestDigests?:(string|undefined)[]}|undefined} */
+  /** @type {{mode:Plan['mode'],positive:BrowserProof[],concurrent:BrowserProof[],routes:Awaited<ReturnType<typeof verifyWorkerCompositionRoutes>>,hops:(Hop & {requests:FaultState['requests']})[],faults:{mode:string,elapsedMs:number,proof:BrowserProof,requests:FaultState['requests'],activeRequests:number,cancellations:number}[],counterCompilations:typeof counterCompilations,requestDigests?:string[]}|undefined} */
   let result;
   const cleanupErrors = [];
   try {
@@ -2041,9 +2054,10 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
       nativeRequests.length,
       'Independent native documents reused an encoded request identity.',
     );
-    result.requestDigests = nativeRequests.map(
-      request => request.requestSha256,
-    );
+    result.requestDigests = nativeRequests.map(request => {
+      assert(typeof request.requestSha256 === 'string');
+      return request.requestSha256;
+    });
     for (const mode of [
       'unavailable',
       'headers-hang',

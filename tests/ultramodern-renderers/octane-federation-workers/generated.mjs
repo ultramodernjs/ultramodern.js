@@ -10,6 +10,7 @@ import { createOctaneWorkerFederationFixtures } from './fixtures.mjs';
 /**
  * @typedef {import('./fixtures.mjs').WorkerService} WorkerService
  * @typedef {{host:WorkerService[],remoteA:WorkerService[]}} Services
+ * @typedef {Required<Pick<import('@modern-js/app-tools-extensions/config').CloudflareWorkerServiceBindingConfig,'binding'|'service'|'fragments'>>} FragmentBinding
  * @typedef {{id:string,moduleFederationName:string,directory:string}} Coordinate
  * @typedef {{origins:string[],services:Services,dependencies:Record<string,string>}} Overlay
  */
@@ -70,7 +71,7 @@ export function generatedWorkerDeploymentInput(app, services) {
 }
 
 /** Opt routes into current topology bindings; generation also reads this before remotes exist.
- * @param {{deploy?:{worker?:{services?:WorkerService[]}}}} config @param {{id:string,moduleFederationName:string}[]} remotes */
+ * @param {{deploy?:{worker?:{services?:FragmentBinding[]}}}} config @param {{id:string,moduleFederationName:string}[]} remotes */
 export function authorGeneratedWorkerRoutes(config, remotes) {
   if (remotes.length === 0) return config;
   const services = config.deploy?.worker?.services ?? [];

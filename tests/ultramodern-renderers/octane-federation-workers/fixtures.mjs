@@ -335,7 +335,9 @@ export default function Widget(props: RemoteProps) {
 `;
 
 /** Ordinary authored applications; deployment coordinates come from the real compiler plan.
- * @param {{remoteOrigins:string[],services:WorkerService[],remoteServices:Record<string,WorkerService[]>|undefined,hostServiceSource?:string,deploymentSource?:string,sharedCounterPackage?:string,dependencies:Record<string,string>,host:WorkerApp,remotes:WorkerRemote[]}} input
+ * @template {WorkerApp} Host
+ * @template {WorkerRemote} Remote
+ * @param {{remoteOrigins:string[],services:WorkerService[],remoteServices:Record<string,WorkerService[]>|undefined,hostServiceSource?:string,deploymentSource?:string,sharedCounterPackage?:string|undefined,dependencies:Record<string,string>,host:Host,remotes:Remote[]}} input
  */
 export function createOctaneWorkerFederationFixtures({
   remoteOrigins,
@@ -413,13 +415,9 @@ export function createOctaneWorkerFederationFixtures({
       : 'presetUltramodernWorkspace';
     const { deployment, deliveryUnit } = app;
     if (authored) {
-      assert(deployment && deliveryUnit);
-      assert.match(
-        app.deployment?.workerName ?? '',
-        /^[a-z0-9][a-z0-9-]{0,62}$/u,
-      );
+      assert.match(deployment?.workerName ?? '', /^[a-z0-9][a-z0-9-]{0,62}$/u);
       assert.equal(
-        app.deliveryUnit?.packageName,
+        deliveryUnit?.packageName,
         app.packageName,
         'Authored Worker requires its original deliveryUnit package identity.',
       );
@@ -429,7 +427,7 @@ export function createOctaneWorkerFederationFixtures({
         'version',
         'sourceRevision',
       ])
-        assert.equal(typeof deliveryUnit[field], 'string');
+        assert.equal(typeof deliveryUnit?.[field], 'string');
     }
     const settings = {
       renderer: 'octane',
@@ -517,7 +515,7 @@ export function createOctaneWorkerFederationFixtures({
     }),
     'src/modern-app-env.d.ts': `export interface OctaneWorkerProofObservations { cleanups: Record<string, number>; mounts: Record<string, number> }\ndeclare global { var __octaneWorkerProof: OctaneWorkerProofObservations | undefined; }\n`,
   });
-  /** @param {WorkerRemote} app @param {string | undefined} origin @param {number} index */
+  /** @param {Remote} app @param {string | undefined} origin @param {number} index */
   const remote = (app, origin, index) => ({
     ...application(app, origin, remoteServices[app.id] ?? [], false),
     'module-federation.config.ts': `export default ${JSON.stringify({ name: app.moduleFederationName, exposes: app.exposes, ...(index === 0 ? { remotes: { [second.id]: `${second.moduleFederationName}@${remoteOrigins[1]}/mf-manifest.json` } } : {}) })};\n`,

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 
-/** Capture failures across the whole navigation proof and release every listener. */
-/** @param {import("puppeteer").Page} page @param {string} url */
+/** Capture failures across the whole navigation proof and release every listener.
+ * @typedef {Pick<import('puppeteer').PageEvents,'pageerror'|'console'|'requestfailed'|'response'>} ObservedEvents
+ * @typedef {<K extends keyof ObservedEvents>(event:K,listener:(value:ObservedEvents[K])=>void)=>unknown} Subscribe
+ * @param {{on:Subscribe,off:Subscribe}} page
+ * @param {string} url
+ */
 export function observeLocalizedNavigationErrors(page, url) {
   /** @type {string[]} */
   const errors = [];
   const origin = new URL(url).origin;
-  /** @type {{pageerror:(error:unknown)=>void, console:(message:import("puppeteer").ConsoleMessage)=>void, requestfailed:(request:import("puppeteer").HTTPRequest)=>void,response:(response:import("puppeteer").HTTPResponse)=>void}} */
+  /** @type {{[K in keyof ObservedEvents]:(value:ObservedEvents[K])=>void}} */
   const listeners = {
     pageerror: error => errors.push(`pageerror: ${String(error)}`),
     console: message => {
@@ -42,10 +46,20 @@ export function observeLocalizedNavigationErrors(page, url) {
   };
 }
 
-/** Finish the native destination and its requests before intentionally replacing a document. */
-/** @param {import("puppeteer").Page} page @param {{item?:string}} [options] */
+/**
+ * @typedef {{waitForNetworkIdle(options:{idleTime:number}):Promise<unknown>}} NetworkIdle
+ * @typedef {NetworkIdle & {waitForFunction(test:(item:string)=>boolean,options:object,item:string):Promise<unknown>}} ItemPage
+ * @typedef {NetworkIdle & {waitForSelector(selector:string):Promise<unknown>}} AboutPage
+ */
+
+/** Finish the native destination and its requests before intentionally replacing a document.
+ * @template {string|undefined} [T=undefined]
+ * @param {T extends ''|undefined ? AboutPage : ItemPage} page
+ * @param {{item?:T}} [options]
+ */
 export async function settleLocalizedNavigation(page, { item } = {}) {
   if (item !== undefined && item !== '') {
+    assert('waitForFunction' in page);
     await page.waitForFunction(
       expected => {
         const rendered = document.querySelector(
@@ -60,7 +74,10 @@ export async function settleLocalizedNavigation(page, { item } = {}) {
       {},
       item,
     );
-  } else await page.waitForSelector('[data-testid="navigation-about"]');
+  } else {
+    assert('waitForSelector' in page);
+    await page.waitForSelector('[data-testid="navigation-about"]');
+  }
   await page.waitForNetworkIdle({ idleTime: 500 });
 }
 

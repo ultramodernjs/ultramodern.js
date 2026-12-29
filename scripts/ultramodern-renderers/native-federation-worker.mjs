@@ -54,7 +54,7 @@ const requiredFaults = [
  * @typedef {{ssrBeforeHydration:boolean,exactNodeAdoption:boolean}} ConsumerProof
  * @typedef {{mode:string,positive:ConsumerProof[],concurrent:ConsumerProof[],requestDigests:string[],counterCompilations:unknown[],
  * routes:{adopted:boolean,nestedDisposed:boolean,observed:(RouteContext & {host:RouteContext})[]}[],
- * hops:{routes:unknown[],requests:{method:string,status:number}[]}[],
+ * hops:{routes:unknown[],requests:{method:string,status?:number}[]}[],
  * faults:{mode:string,activeRequests:number,cancellations:number,proof:{browserRecovery:boolean,ssrElapsedMs:number},requests:{mode:string,method:string,mutation?:unknown}[]}[]}} WorkerProof
  * @param {WorkerProof} result */
 export function verifyPackedWorkerProofResult(result) {
