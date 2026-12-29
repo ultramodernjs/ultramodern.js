@@ -1,5 +1,5 @@
 export const MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION =
-  /** @type {const} */ (5);
+  /** @type {const} */ (6);
 
 export const MICROVERTICAL_RELEASE_ENVELOPE_KIND = /** @type {const} */ (
   'ultramodern-target-microvertical-release-envelope'
