@@ -139,6 +139,25 @@ jobs:
       - name: Test native compatibility
         run: pnpm run validate:native-compatibility --prepared
 
+      # The ordinary integration shards cover the positive cases. When a PR
+      # changes the Node deployment boundary, prove that switching the target
+      # or removing a server feature also makes the corresponding test fail.
+      - name: Verify standalone Node deployment controls
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" HEAD -- \
+            packages/solutions/app-tools/src/{commands/deploy.ts,plugins/deploy} \
+            packages/solutions/app-tools-extensions/src/deploy-output \
+            tests/integration/{custom-dist-path,deploy} tests/behaviors/deploy; then
+            exit 0
+          fi
+          for contract in absolute-dist-root-node node-csr node-ssr-bff node-static-cache-control; do
+            pnpm verify:behavior --behavior "deploy/$contract" --concurrency 1 --format text
+          done
+
       # Explicit manual handoff only, after every normal check. PR, merge-queue
       # and reusable release runs never rewrite canonical correction patches.
       - name: Qualify runtime source and write canonical patches
