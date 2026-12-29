@@ -1140,6 +1140,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/server/core/tests/plugins/ssrCacheSharing.test.ts","owner":"bleedingdev","reason":"2026-12-29: Start the mocked SSR cache clock at a fixed instant so stale refresh sharing depends only on the tested lifetime and not the host clock.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/ssr/nossr.test.tsx","owner":"bleedingdev","reason":"2026-12-29: Assert the synchronous static fallback render in the test call itself without creating an unrelated promise.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/ssr/utils.test.ts","owner":"bleedingdev","reason":"2026-12-29: Keep attribute serialization assertions synchronous so failures surface directly at string conversion.","dispositions":["inline-patch"]},
     {"path":"packages/server/bff-core/tests/operators/http.test.ts","owner":"bleedingdev","reason":"2026-12-29: Verify HTTP decorator metadata synchronously without implying the installed asynchronous runner has executed.","dispositions":["inline-patch"]},
@@ -4583,6 +4584,7 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/server/core/tests/plugins/ssrCacheSharing.test.ts` | bleedingdev | 2026-12-29: Start the mocked SSR cache clock at a fixed instant so stale refresh sharing depends only on the tested lifetime and not the host clock. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/ssr/nossr.test.tsx` | bleedingdev | 2026-12-29: Assert the synchronous static fallback render in the test call itself without creating an unrelated promise. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/ssr/utils.test.ts` | bleedingdev | 2026-12-29: Keep attribute serialization assertions synchronous so failures surface directly at string conversion. | `inline-patch` |
 | `packages/server/bff-core/tests/operators/http.test.ts` | bleedingdev | 2026-12-29: Verify HTTP decorator metadata synchronously without implying the installed asynchronous runner has executed. | `inline-patch` |

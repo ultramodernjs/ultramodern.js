@@ -206,7 +206,7 @@ describe('Effect batch fallback behavior', () => {
           return jsonResponse({
             protocolVersion: 2,
             batchId: payload.batchId,
-            receivedAt: Date.now(),
+            receivedAt: payload.sentAt,
             items: [
               jsonBatchItem(read, {
                 source: 'batch',
@@ -267,7 +267,7 @@ describe('Effect batch fallback behavior', () => {
           return jsonResponse({
             protocolVersion: 2,
             batchId: payload.batchId,
-            receivedAt: Date.now(),
+            receivedAt: payload.sentAt,
             items: [
               jsonBatchItem(mutation, {
                 source: 'batch',

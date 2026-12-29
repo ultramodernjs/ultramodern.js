@@ -992,7 +992,12 @@ describe('production native Node Fetch dispatch', () => {
     expect(hit.headers.get('link')).toBe('</host.css>; rel=preload; as=style');
   });
 
-  it.each([
+  const ageHeaders = {
+    '50': { age: '50' },
+    '60': { age: '60' },
+    'date-50': { date: 'Fri, 15 Jan 2027 07:59:10 GMT' },
+  };
+  it.each<[string, keyof typeof ageHeaders | undefined, number | undefined]>([
     ['public, max-age=10', undefined, 10_000],
     ['public, max-age=30, s-maxage=5', undefined, 5_000],
     ['public, max-age=0', undefined, undefined],
@@ -1019,15 +1024,7 @@ describe('production native Node Fetch dispatch', () => {
                   new Headers({
                     'content-type': 'text/html',
                     'cache-control': cacheControl,
-                    ...(age === undefined
-                      ? {}
-                      : age.startsWith('date-')
-                        ? {
-                            date: new Date(
-                              Date.now() - Number(age.slice(5)) * 1000,
-                            ).toUTCString(),
-                          }
-                        : { age }),
+                    ...(age === undefined ? {} : ageHeaders[age]),
                   }),
                 ),
             },

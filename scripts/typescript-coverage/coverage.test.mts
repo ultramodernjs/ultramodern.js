@@ -578,6 +578,8 @@ for (const mode of ['projects', 'strict'] as const) {
       const child = `${folder}/tsconfig.json`;
       const card = `${folder}/card/index.tsx`;
       const entry = `${folder}/index.ts`;
+      const loading = `${folder}/load.ts`;
+      const server = `${folder}/server.ts`;
       const paths =
         owner === 'components'
           ? { '@/*': ['./*'] }
@@ -587,6 +589,7 @@ for (const mode of ['projects', 'strict'] as const) {
         child,
         JSON.stringify({
           compilerOptions: { composite: true, paths, jsx: 'react-jsx' },
+          include: ['index.ts', 'card'],
         }),
       );
       writeFileSync(
@@ -597,8 +600,12 @@ for (const mode of ['projects', 'strict'] as const) {
         entry,
         `import { owner } from '${name}';\nexport const actual: '${owner}' = owner;`,
       );
-      inputs.push(child, card, entry);
-      groups.push([resolve(card), resolve(entry)]);
+      // Server entry points outside the child include still execute under
+      // its import map. The re-export also reaches the dynamic import.
+      writeFileSync(loading, `export const load = () => import('${name}');`);
+      writeFileSync(server, "export { load } from './load';");
+      inputs.push(child, card, entry, loading, server);
+      groups.push([card, entry, loading, server].map(file => resolve(file)));
     }
     const task = plan(inventory(inputs), executable)[mode].find(
       p => p.directory === root,
