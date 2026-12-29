@@ -74,7 +74,7 @@ if (packed !== undefined)
 const owner = `octane-mf-dev-${process.pid}`;
 const browserSession = `mfdev-${process.pid}-${randomUUID().slice(0, 8)}`;
 const browserConfig = path.join(temporary, `${browserSession}.json`);
-/** @type {ReturnType<typeof ownedBrowserInvocation> | undefined} */
+/** @type {ReturnType<typeof ownedBrowserInvocation<NodeJS.ProcessEnv>> | undefined} */
 let browserInvocation;
 let browserTemporary;
 const cancellation = new AbortController();

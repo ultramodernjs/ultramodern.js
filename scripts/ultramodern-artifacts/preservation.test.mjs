@@ -158,10 +158,11 @@ function assertGoldenParity(
  */
 function fixtureArchives(f) {
   return new Map(
-    Object.entries(f.manifest.packages).map(([name, item]) => [
-      name,
-      f.payloads.get(native.assetFilename(name, item.version)),
-    ]),
+    Object.entries(f.manifest.packages).map(([name, item]) => {
+      const bytes = f.payloads.get(native.assetFilename(name, item.version));
+      assert(bytes !== undefined, `Missing fixture archive for ${name}`);
+      return [name, bytes];
+    }),
   );
 }
 

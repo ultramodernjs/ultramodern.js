@@ -476,14 +476,16 @@ test('emitted names, resources, variables and two service bindings stay intact',
     workers.map(worker => worker.name),
     ['host', 'remote-a', 'remote-b'],
   );
-  assert.deepEqual(workers[0].serviceBindings, {
+  const [host] = workers;
+  assert(host?.assets !== undefined);
+  assert.deepEqual(host.serviceBindings, {
     REMOTE_A: 'remote-a',
     REMOTE_B: 'remote-b',
   });
-  assert.deepEqual(workers[0].bindings, { appId: 'host' });
-  assert.equal(workers[0].modulesRoot, applications[0].outputRoot);
-  assert.equal(workers[0].modules.length, 2);
-  assert.equal(workers[0].assets.binding, 'ASSETS');
+  assert.deepEqual(host.bindings, { appId: 'host' });
+  assert.equal(host.modulesRoot, applications[0]?.outputRoot);
+  assert.equal(host.modules.length, 2);
+  assert.equal(host.assets.binding, 'ASSETS');
 });
 
 test('an undeployed remote, duplicate binding or duplicate Worker name fails closed', t => {
@@ -509,7 +511,9 @@ test('an undeployed remote, duplicate binding or duplicate Worker name fails clo
 test('every emitted binding name is retained, including __proto__, with duplicates rejected', t => {
   const { applications } = fixtures(t);
   applications[0].wrangler.services[0].binding = '__proto__';
-  const bindings = workerFederationOptions(applications)[0].serviceBindings;
+  const [host] = workerFederationOptions(applications);
+  assert(host !== undefined);
+  const bindings = host.serviceBindings;
   assert.equal(Object.getPrototypeOf(bindings), Object.prototype);
   assert(Object.hasOwn(bindings, '__proto__'));
   assert.equal(
@@ -655,10 +659,12 @@ test('a named fault Worker forwards through a real target binding without editin
       },
     ],
   });
-  assert.equal(workers[0].serviceBindings.REMOTE_A, 'fault-a');
-  assert.equal(workers[0].serviceBindings.REMOTE_B, 'remote-b');
-  assert.deepEqual(workers[3].serviceBindings, { TARGET: 'remote-a' });
-  assert.equal(workers[3].modules[0].path, scriptPath);
+  const [host, , , fault] = workers;
+  assert(host !== undefined && fault !== undefined);
+  assert.equal(host.serviceBindings['REMOTE_A'], 'fault-a');
+  assert.equal(host.serviceBindings['REMOTE_B'], 'remote-b');
+  assert.deepEqual(fault.serviceBindings, { TARGET: 'remote-a' });
+  assert.equal(fault.modules[0]?.path, scriptPath);
   assert.equal(applications[0].wrangler.services[0].service, 'remote-a');
   assert.equal(
     fs.readFileSync(
@@ -1383,7 +1389,11 @@ test('Worker bridges use the reserved compiled origins and forward native bytes 
   const portLease = await leasePorts(names.length);
   t.after(() => portLease.release());
   const bridgePorts = Object.fromEntries(
-    names.map((name, index) => [name, portLease.ports[index]]),
+    names.map((name, index) => {
+      const port = portLease.ports[index];
+      assert(port !== undefined, `No reserved port for ${name}`);
+      return [name, port];
+    }),
   );
   const requests = [];
   let disposals = 0;

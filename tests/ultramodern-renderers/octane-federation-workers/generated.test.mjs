@@ -61,13 +61,17 @@ const result = () => ({
       warnings: [],
     })),
   },
-  publications: generatedWorkerCoordinates.remotes.map((app, index) => ({
-    id: app.id,
-    origin: origins[index + 1],
-    publicPath: `${origins[index + 1]}/`,
-    remoteEntry: `${origins[index + 1]}/remoteEntry.js`,
-    assets: [`${origins[index + 1]}/main.js`],
-  })),
+  publications: generatedWorkerCoordinates.remotes.map((app, index) => {
+    const origin = origins[index + 1];
+    assert(origin !== undefined, `Missing publication origin for ${app.id}`);
+    return {
+      id: app.id,
+      origin,
+      publicPath: `${origin}/`,
+      remoteEntry: `${origin}/remoteEntry.js`,
+      assets: [`${origin}/main.js`],
+    };
+  }),
   positive: Array.from({ length: 2 }, browserProof),
   concurrent: Array.from({ length: 4 }, browserProof),
   requestDigests: Array.from({ length: 4 }, (_, index) =>

@@ -595,7 +595,7 @@ export function createNativeConsumer(
       `[native-compatibility] ${target}: ${target === 'upstream' ? upstreamCommit : 'built fork artifacts'}`,
     );
     /** @param {string[]} args
-     * @param {NodeJS.ProcessEnv} env */
+     * @param {Partial<NodeJS.ProcessEnv>} env */
     const startCommand = (args, env) => {
       const child = spawn(
         process.execPath,

@@ -84,9 +84,15 @@ export function fixture(artifactProtocol = nativeProtocol) {
       ];
     }),
   );
-  const { octane } = packages;
-  assert(octane);
-  const manifest = { protocol, producer, packages: { ...packages, octane } };
+  const { octane, '@tanstack/router-core': routerCore } = packages;
+  assert(octane && routerCore);
+  /** @type {typeof packages & {octane: typeof octane, '@tanstack/router-core': typeof routerCore}} */
+  const artifacts = {
+    ...packages,
+    octane,
+    '@tanstack/router-core': routerCore,
+  };
+  const manifest = { protocol, producer, packages: artifacts };
   /** @type {typeof manifest & {manifest: import('../../ultramodern-artifacts/transport.mjs').Pin}} */
   const descriptor = descriptorFor(manifest);
   payloads.set(manifestFilename, manifestBytes(manifest));

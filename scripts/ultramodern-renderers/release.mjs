@@ -243,7 +243,7 @@ async function awaitNativeFederation(run) {
     activeNativeFederation.delete(run);
   }
 }
-/** @type {{env: NodeJS.ProcessEnv, stop?: () => Promise<void>} | undefined} */
+/** @type {{env: Record<string, string | undefined>, stop?: () => Promise<void>} | undefined} */
 let registry;
 async function stopAll() {
   for (const child of children) child.kill('SIGTERM');
@@ -895,7 +895,7 @@ async function accept() {
         ),
       );
     };
-    /** @type {Partial<Record<keyof typeof rendererFeatureRowProofs, unknown>>} */
+    /** @type {Partial<Record<keyof typeof rendererFeatureRowProofs, ReturnType<typeof assertRendererFeatureRow>>>} */
     const rows = {};
     const binding =
       cohort === undefined ? undefined : rendererFeatureBinding(cohort);
@@ -912,6 +912,10 @@ async function accept() {
     /** @param {keyof typeof rendererFeatureRowProofs} row */
     const runFeatureRow = row =>
       step(row, async () => {
+        assert(
+          binding !== undefined,
+          'Renderer proof requires a release cohort',
+        );
         const [renderer, module, exported] = rendererFeatureRowProofs[row];
         if (apps[renderer] === undefined)
           throw new Error(`The installed ${renderer} consumer is unavailable`);
@@ -1173,6 +1177,10 @@ async function accept() {
               },
             );
           }
+          assert(
+            binding !== undefined,
+            'Renderer receipt requires a release cohort',
+          );
           writeRendererFeatureReceipt({
             receiptPath: path.resolve(requiredFeatureOption('feature-receipt')),
             registryUrl: acceptanceRegistryUrl,

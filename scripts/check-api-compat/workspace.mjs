@@ -8,6 +8,7 @@ import { parse } from 'yaml';
  * @typedef {Record<string, string>} Dependencies
  * @typedef {PackageEntries & {
  *   name: string, private?: boolean, publishConfig?: PackageEntries,
+ *   main?: string, bin?: string | Record<string, string>,
  *   dependencies?: Dependencies, devDependencies?: Dependencies,
  *   peerDependencies?: Dependencies, optionalDependencies?: Dependencies
  * }} Manifest

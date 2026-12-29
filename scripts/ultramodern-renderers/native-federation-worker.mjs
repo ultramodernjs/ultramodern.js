@@ -263,12 +263,13 @@ export async function runWorkerCompilationCommand(command, args, options) {
   }
 }
 
-const workerSourceEnvironment = () =>
-  Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => !name.toUpperCase().startsWith('GIT_'),
-    ),
-  );
+const workerSourceEnvironment = () => {
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) {
+    if (name.toUpperCase().startsWith('GIT_')) delete env[name];
+  }
+  return env;
+};
 
 /** @typedef {{directory:string,context:{workRoot:string},signal:AbortSignal}} SourceWorkspace
  * @param {string[]} args @param {SourceWorkspace & {label:string}} options */

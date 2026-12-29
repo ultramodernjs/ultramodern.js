@@ -38,7 +38,7 @@ const packedHelpers =
       )
     : undefined;
 const packed =
-  packedHelpers === undefined
+  packedHelpers === undefined || packedInput === undefined
     ? undefined
     : {
         helpers: packedHelpers,

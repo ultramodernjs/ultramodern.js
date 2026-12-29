@@ -127,7 +127,7 @@ async function registerArtifact(directory, kind) {
 /**
  * @param {string} directory
  * @param {string[]} arguments_
- * @param {NodeJS.ProcessEnv} [env]
+ * @param {Partial<NodeJS.ProcessEnv>} [env]
  */
 function nodeProcess(directory, arguments_, env) {
   cancellation.signal.throwIfAborted();
@@ -321,7 +321,7 @@ async function writeApp(directory, files) {
 /**
  * @param {string} directory
  * @param {'build'} command
- * @param {NodeJS.ProcessEnv} [env]
+ * @param {Partial<NodeJS.ProcessEnv>} [env]
  */
 async function ultramodern(directory, command, env) {
   if (command === 'build')

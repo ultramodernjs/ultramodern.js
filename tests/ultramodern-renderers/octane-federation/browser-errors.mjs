@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 
 /** Keep proof browser ownership independent of machine-wide CLI defaults.
- * @param {{env:Record<string,string|undefined>,configPath:string,executable?:string,session:string}} options
+ * @template {Record<string, string | undefined>} Env
+ * @param {{env:Env,configPath:string,executable?:string,session:string}} options
  */
 export function ownedBrowserInvocation({
   env,
@@ -19,6 +20,12 @@ export function ownedBrowserInvocation({
     /^[A-Za-z0-9_-]+$/u.test(session),
     'Use a unique proof browser session',
   );
+  const clean = { ...env };
+  for (const key of Object.keys(clean)) {
+    if (key.startsWith('AGENT_BROWSER_')) delete clean[key];
+  }
+  /** @type {{[K in keyof Env as K extends `AGENT_BROWSER_${string}` ? never : K]: Env[K]}} */
+  const inherited = clean;
   return {
     args: [
       '--engine',
@@ -31,11 +38,7 @@ export function ownedBrowserInvocation({
       session,
     ],
     env: {
-      ...Object.fromEntries(
-        Object.entries(env).filter(
-          ([key]) => !key.startsWith('AGENT_BROWSER_'),
-        ),
-      ),
+      ...inherited,
       AGENT_BROWSER_CONFIG: configPath,
       AGENT_BROWSER_ENGINE: 'chrome',
       AGENT_BROWSER_HEADED: 'false',

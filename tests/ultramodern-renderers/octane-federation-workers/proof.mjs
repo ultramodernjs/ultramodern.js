@@ -1548,7 +1548,7 @@ export async function runWorkerFixtureProof(plan, { signal } = {}) {
     mode: plan.mode,
     generatorPackageRoot: plan.generatorPackageRoot,
     consumerRoot: plan.generatorConsumerRoot,
-    cohort: packed?.cohort,
+    ...(packed === undefined ? {} : { cohort: packed.cohort }),
   });
   const faultPath = path.join(plan.root, 'octane-worker-fault.mjs');
   fs.writeFileSync(faultPath, workerFederationFaultSource, { flag: 'wx' });
