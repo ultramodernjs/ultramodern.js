@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1791,
-  "totalHunks": 7000,
-  "totalChangedLines": 138308,
+  "totalHunks": 7002,
+  "totalChangedLines": 138280,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -3751,7 +3751,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts",
       "hunks": 1,
-      "changedLines": 687
+      "changedLines": 675
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/core/server/streamDisconnect.test.ts",
@@ -3946,7 +3946,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/deferredScriptOutputCoordinator.test.ts",
       "hunks": 1,
-      "changedLines": 553
+      "changedLines": 549
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/fixtures/htmlTemplate/template.html",
@@ -4036,7 +4036,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/serverRender/requestHandler.test.tsx",
       "hunks": 1,
-      "changedLines": 816
+      "changedLines": 798
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/serverRender/workerLifecycle.test.tsx",
@@ -4916,7 +4916,7 @@
     {
       "file": "packages/server/core/tests/serverBase.test.ts",
       "hunks": 2,
-      "changedLines": 234
+      "changedLines": 232
     },
     {
       "file": "packages/server/core/tests/tsconfig.json",
@@ -7155,8 +7155,8 @@
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts",
-      "hunks": 10,
-      "changedLines": 153
+      "hunks": 12,
+      "changedLines": 161
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts",
