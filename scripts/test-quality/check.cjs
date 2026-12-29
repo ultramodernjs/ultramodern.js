@@ -2,6 +2,7 @@ const { execFileSync } = require('node:child_process');
 const { readFileSync } = require('node:fs');
 const { findings } = require('./rules.cjs');
 
+/** @param {...string} args */
 function git(...args) {
   return execFileSync('git', args, {
     encoding: 'utf8',
@@ -9,6 +10,7 @@ function git(...args) {
   });
 }
 
+/** @param {string} file */
 function isTest(file) {
   return (
     /\.[cm]?[jt]sx?$/u.test(file) &&
@@ -17,6 +19,7 @@ function isTest(file) {
   );
 }
 
+/** @param {string} base */
 function addedFindings(base) {
   const changes = git(
     'diff',
@@ -31,8 +34,12 @@ function addedFindings(base) {
   for (let i = 0; i < changes.length - 1; ) {
     const status = changes[i++];
     const oldFile = changes[i++];
+    if (status === undefined || oldFile === undefined)
+      throw new Error('Incomplete git diff record');
     const file = status.startsWith('R') ? changes[i++] : oldFile;
+    if (file === undefined) throw new Error('Missing rename destination');
     if (!isTest(file)) continue;
+    /** @type {Map<string, number>} */
     const previous = new Map();
     if (status !== 'A' && isTest(oldFile)) {
       for (const { rule, fingerprint } of findings(
@@ -48,8 +55,9 @@ function addedFindings(base) {
       readFileSync(file, 'utf8'),
     )) {
       const key = `${rule}:${fingerprint}`;
-      if (previous.get(key) > 0) {
-        previous.set(key, previous.get(key) - 1);
+      const count = previous.get(key) ?? 0;
+      if (count > 0) {
+        previous.set(key, count - 1);
       } else {
         violations.push(`${file}:${line}: ${rule}: ${message}`);
       }
@@ -60,7 +68,7 @@ function addedFindings(base) {
 
 try {
   const [flag, ref, ...rest] = process.argv.slice(2);
-  if (flag !== '--base' || !ref || rest.length)
+  if (flag !== '--base' || ref === undefined || ref === '' || rest.length !== 0)
     throw new Error(
       'Usage: node scripts/test-quality/check.cjs --base <git-ref>',
     );
@@ -71,11 +79,12 @@ try {
     `${ref}^{commit}`,
   ).trim();
   const violations = addedFindings(base);
-  if (violations.length) {
+  if (violations.length > 0) {
     console.error(violations.join('\n'));
     process.exitCode = 1;
   }
-} catch (error) {
+} catch (cause) {
+  const error = cause instanceof Error ? cause : new Error(String(cause));
   console.error(error.message);
   process.exitCode = 2;
 }

@@ -30,8 +30,20 @@ const DEFAULT_DENYLIST = Object.freeze([
   'delivery-unit',
 ]);
 
+/**
+ * @typedef {{file: string, specifier: string}} Edge
+ * @typedef {Edge & {markers: string[], targets?: string[]}} Violation
+ * @typedef {Edge & {target: string, owner: string, reason: string}} Bridge
+ * @typedef {{rootDir: string, headRef?: string | undefined}} SourceTree
+ * @typedef {{baseRef?: string, upstreamRef?: string}} Refs
+ * @typedef {{rootDir?: string, baseRef?: string, files?: readonly string[] | undefined, denylist?: readonly string[]}} ScanInputs
+ * @typedef {import('@babel/core').types.Node} BabelNode
+ * @typedef {import('@babel/core').types.File} SourceAst
+ */
+/** @param {string} value */
 const toPosixPath = value => value.split(path.sep).join('/');
 
+/** @param {{rootDir: string, args: string[], allowFailure?: boolean}} options */
 const runGit = ({ rootDir, args, allowFailure = false }) => {
   const result = runCommand('git', ['--literal-pathspecs', ...args], {
     env: createRepositoryGitEnv(),
@@ -42,12 +54,12 @@ const runGit = ({ rootDir, args, allowFailure = false }) => {
   });
   const status = result.processStatus;
 
-  if (result.error) {
+  if (result.error !== undefined) {
     throw new Error(`git ${args.join(' ')} failed: ${result.error.message}`);
   }
   if (!allowFailure && status !== 0) {
     const stderr = result.stderr.trim();
-    const suffix = stderr ? `: ${stderr}` : '';
+    const suffix = stderr !== '' ? `: ${stderr}` : '';
     throw new Error(`git ${args.join(' ')} failed${suffix}`);
   }
 
@@ -57,14 +69,17 @@ const runGit = ({ rootDir, args, allowFailure = false }) => {
   };
 };
 
+/** @param {Edge} violation */
 const normalizeViolation = violation => ({
   file: toPosixPath(violation.file),
   specifier: violation.specifier,
 });
 
+/** @param {Edge} violation */
 const violationKey = violation =>
   `${violation.file}\u0000${violation.specifier}`;
 
+/** @template {Edge} T @param {readonly T[]} violations */
 const sortViolationRecords = violations =>
   [...violations].sort(
     (left, right) =>
@@ -72,12 +87,14 @@ const sortViolationRecords = violations =>
       left.specifier.localeCompare(right.specifier),
   );
 
+/** @param {string} rootDir @param {string} [headRef] */
 const listPackageSourceFiles = (rootDir, headRef) => {
   const result = runGit({
     rootDir,
-    args: headRef
-      ? ['ls-tree', '-r', '--name-only', '-z', headRef, '--', 'packages']
-      : ['ls-files', '-z', '--', 'packages'],
+    args:
+      headRef !== undefined && headRef !== ''
+        ? ['ls-tree', '-r', '--name-only', '-z', headRef, '--', 'packages']
+        : ['ls-files', '-z', '--', 'packages'],
   });
 
   return result.stdout
@@ -85,10 +102,15 @@ const listPackageSourceFiles = (rootDir, headRef) => {
     .filter(Boolean)
     .map(toPosixPath)
     .filter(file => SOURCE_FILE_PATTERN.test(file))
-    .filter(file => headRef || fs.existsSync(path.join(rootDir, file)))
+    .filter(
+      file =>
+        (headRef !== undefined && headRef !== '') ||
+        fs.existsSync(path.join(rootDir, file)),
+    )
     .sort();
 };
 
+/** @param {SourceTree & Refs & {files?: readonly string[] | undefined}} options */
 const listUpstreamOwnedPackageSourceFiles = ({
   rootDir,
   baseRef = DEFAULT_BASE_REF,
@@ -99,7 +121,7 @@ const listUpstreamOwnedPackageSourceFiles = ({
   headRef,
 }) => {
   const resolvedBase = resolveCommitSha({ rootDir, ref: baseRef });
-  if (!resolvedBase) {
+  if (resolvedBase === null || resolvedBase === '') {
     throw new Error(
       `Import ownership base ${String(baseRef)} does not resolve to a commit.`,
     );
@@ -116,21 +138,21 @@ const listUpstreamOwnedPackageSourceFiles = ({
       file =>
         SOURCE_FILE_PATTERN.test(inventory.ownership.get(file) ?? file) &&
         (inventory.ownership.has(file) ||
-          inventory.packageForFile(file)?.upstream) &&
-        (!files || files.includes(file)),
+          inventory.packageForFile(file)?.upstream === true) &&
+        (files === undefined || files.includes(file)),
     )
     .sort();
 };
 
-const findDenylistMatches = ({ specifier, denylist = DEFAULT_DENYLIST }) => {
+/** @param {{specifier: string, denylist?: readonly string[]}} options */
+const findDenylistMatches = ({ specifier, denylist = DEFAULT_DENYLIST }) =>
   // Legacy unresolved edges retain exact markers; a name substring is never
   // package ownership. Resolved edges use the measured package/source identity.
-  return denylist.filter(marker =>
+  denylist.filter(marker =>
     marker.startsWith('@')
       ? specifier === marker || specifier.startsWith(`${marker}/`)
       : specifier.split('/').includes(marker),
   );
-};
 
 const NATIVE_REQUEST_PACKAGE = 'packages/server/create-request';
 const NATIVE_REQUEST_SPECIFIER = '@modern-js/create-request';
@@ -203,6 +225,7 @@ const RETIRED_REQUEST_POLICY_NAMES = new Set([
   'requestContext',
 ]);
 
+/** @param {string} content @param {string} file */
 const parseSourceAst = (content, file) => {
   const { parseSync } = require('@babel/core');
   try {
@@ -212,7 +235,7 @@ const parseSourceAst = (content, file) => {
       configFile: false,
       sourceType: 'unambiguous',
       parserOpts: {
-        plugins: ['typescript', ...(file.endsWith('x') ? ['jsx'] : [])],
+        plugins: file.endsWith('x') ? ['typescript', 'jsx'] : ['typescript'],
       },
     });
   } catch {
@@ -220,15 +243,21 @@ const parseSourceAst = (content, file) => {
   }
 };
 
-const astName = node =>
-  node?.type === 'Identifier'
+/** @overload @param {import('@babel/core').types.Identifier | import('@babel/core').types.StringLiteral} node @returns {string} */
+/** @overload @param {BabelNode} node @returns {string | null} */
+/** @param {BabelNode} node */
+function astName(node) {
+  return node?.type === 'Identifier'
     ? node.name
     : node?.type === 'StringLiteral'
       ? node.value
       : null;
+}
 
+/** @param {SourceAst} ast */
 const collectModuleReferences = ast => {
   const { types: babelTypes } = require('@babel/core');
+  /** @type {{node: BabelNode, specifier: string | null}[]} */
   const references = [];
   babelTypes.traverseFast(ast, node => {
     let source;
@@ -237,12 +266,12 @@ const collectModuleReferences = ast => {
       node.type === 'ExportNamedDeclaration' ||
       node.type === 'ExportAllDeclaration'
     ) {
-      if (!node.source) return;
+      if (node.source === null || node.source === undefined) return;
       source = node.source;
     } else if (node.type === 'ImportExpression') {
       source = node.source;
     } else if (node.type === 'TSImportType') {
-      source = node.source ?? node.argument;
+      source = node.source ?? ('argument' in node ? node.argument : undefined);
     } else if (
       node.type === 'TSImportEqualsDeclaration' &&
       node.moduleReference.type === 'TSExternalModuleReference'
@@ -263,7 +292,8 @@ const collectModuleReferences = ast => {
         source?.type === 'StringLiteral'
           ? source.value
           : source?.type === 'TemplateLiteral' &&
-              source.expressions.length === 0
+              source.expressions.length === 0 &&
+              source.quasis[0] !== undefined
             ? (source.quasis[0].value.cooked ?? source.quasis[0].value.raw)
             : null,
     });
@@ -271,9 +301,10 @@ const collectModuleReferences = ast => {
   return references;
 };
 
+/** @param {string} content */
 const hasOnlyNativeRequestBindings = (content, file = 'index.ts') => {
   const ast = parseSourceAst(content, file);
-  if (!ast) return false;
+  if (ast === null) return false;
   const references = collectModuleReferences(ast).filter(
     reference => reference.specifier === NATIVE_REQUEST_SPECIFIER,
   );
@@ -303,6 +334,7 @@ const hasOnlyNativeRequestBindings = (content, file = 'index.ts') => {
   );
 };
 
+/** @param {SourceAst} ast */
 const publicBindings = ast => {
   const { types: babelTypes } = require('@babel/core');
   const bindings = [];
@@ -318,7 +350,7 @@ const publicBindings = ast => {
       wildcardSources.push(astName(node.source));
     }
     if (node.type !== 'ExportNamedDeclaration') continue;
-    if (node.declaration) {
+    if (node.declaration !== null && node.declaration !== undefined) {
       const declaration = node.declaration;
       const typeOnly =
         declaration.type === 'TSTypeAliasDeclaration' ||
@@ -340,8 +372,14 @@ const publicBindings = ast => {
   return { bindings, wildcardSources };
 };
 
+/** @param {SourceAst} ast */
 const containsRetiredRequestPolicy = ast => {
   const { types: babelTypes } = require('@babel/core');
+  /** @param {BabelNode} node */
+  const isRetiredName = node => {
+    const name = astName(node);
+    return name !== null && RETIRED_REQUEST_POLICY_NAMES.has(name);
+  };
   let found = false;
   babelTypes.traverseFast(ast, node => {
     if (
@@ -352,10 +390,10 @@ const containsRetiredRequestPolicy = ast => {
     }
     // Quoted/computed property keys are code, unlike unrelated string values.
     if (
-      RETIRED_REQUEST_POLICY_NAMES.has(astName(node.key)) ||
+      ('key' in node && isRetiredName(node.key)) ||
       ((node.type === 'MemberExpression' ||
         node.type === 'OptionalMemberExpression') &&
-        RETIRED_REQUEST_POLICY_NAMES.has(astName(node.property)))
+        isRetiredName(node.property))
     ) {
       found = true;
     }
@@ -363,14 +401,17 @@ const containsRetiredRequestPolicy = ast => {
   return found;
 };
 
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = value =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/** @param {unknown} value @param {string[]} keys @returns {value is Record<string, unknown>} */
 const hasKeys = (value, keys) =>
   isRecord(value) &&
   Object.keys(value).length === keys.length &&
   keys.every(key => Object.hasOwn(value, key));
 
+/** @param {unknown} value @returns {(string | null)[]} */
 const stringLeaves = value => {
   if (typeof value === 'string') return [value];
   if (!isRecord(value) && !Array.isArray(value)) return [null];
@@ -378,23 +419,25 @@ const stringLeaves = value => {
   return children.length > 0 ? children.flatMap(stringLeaves) : [null];
 };
 
+/** @param {{manifest: unknown, sources: Record<string, string>}} target
+ * @param {{dependencies: Set<string>, sources: Set<string>}} native */
 const isNativeCreateRequestSurface = ({ manifest, sources }, native) => {
-  if (!isRecord(manifest) || manifest.name !== NATIVE_REQUEST_SPECIFIER) {
+  if (!isRecord(manifest) || manifest['name'] !== NATIVE_REQUEST_SPECIFIER) {
     return false;
   }
   if (
-    !hasKeys(manifest.exports, ['.', './client', './server']) ||
-    !hasKeys(manifest.typesVersions, ['*']) ||
-    !hasKeys(manifest.typesVersions['*'], ['.', 'client', 'server'])
+    !hasKeys(manifest['exports'], ['.', './client', './server']) ||
+    !hasKeys(manifest['typesVersions'], ['*']) ||
+    !hasKeys(manifest['typesVersions']['*'], ['.', 'client', 'server'])
   ) {
     return false;
   }
   const targets = [
-    manifest.main,
-    manifest.types,
+    manifest['main'],
+    manifest['types'],
     manifest['modern:source'],
-    ...stringLeaves(manifest.exports),
-    ...stringLeaves(manifest.typesVersions),
+    ...stringLeaves(manifest['exports']),
+    ...stringLeaves(manifest['typesVersions']),
   ];
   if (
     targets.some(
@@ -436,7 +479,7 @@ const isNativeCreateRequestSurface = ({ manifest, sources }, native) => {
   }
   for (const [file, content] of Object.entries(sources)) {
     const ast = parseSourceAst(content, file);
-    if (!ast || containsRetiredRequestPolicy(ast)) return false;
+    if (ast === null || containsRetiredRequestPolicy(ast)) return false;
     for (const { specifier } of collectModuleReferences(ast)) {
       if (specifier === null) return false;
       if (findDenylistMatches({ specifier }).length > 0) return false;
@@ -464,7 +507,7 @@ const isNativeCreateRequestSurface = ({ manifest, sources }, native) => {
     if (file === 'node.ts' || file === 'browser.ts') {
       const exports = publicBindings(ast);
       if (
-        !exports ||
+        exports === null ||
         exports.bindings.some(
           binding =>
             !NATIVE_REQUEST_BINDINGS.has(binding.name) &&
@@ -484,7 +527,7 @@ const isNativeCreateRequestSurface = ({ manifest, sources }, native) => {
     if (file === 'types.ts') {
       const exports = publicBindings(ast);
       if (
-        !exports ||
+        exports === null ||
         exports.wildcardSources.length > 0 ||
         exports.bindings.some(
           binding =>
@@ -498,15 +541,17 @@ const isNativeCreateRequestSurface = ({ manifest, sources }, native) => {
   return true;
 };
 
+/** @param {SourceTree} options */
 const readNativeRequestTarget = ({ rootDir, headRef }) => {
+  /** @param {string} file */
   const read = file =>
-    headRef
+    headRef !== undefined && headRef !== ''
       ? runGit({ rootDir, args: ['show', `${headRef}:${file}`] }).stdout
       : fs.readFileSync(path.join(rootDir, file), 'utf8');
   const manifest = JSON.parse(read(`${NATIVE_REQUEST_PACKAGE}/package.json`));
   const prefix = `${NATIVE_REQUEST_PACKAGE}/src/`;
   let files;
-  if (headRef) {
+  if (headRef !== undefined && headRef !== '') {
     const tree = runGit({
       rootDir,
       args: ['ls-tree', '-r', '-z', headRef, '--', prefix],
@@ -517,8 +562,9 @@ const readNativeRequestTarget = ({ rootDir, headRef }) => {
       .map(record => {
         const [metadata, file] = record.split('\t');
         if (
-          !metadata.startsWith('100644 ') &&
-          !metadata.startsWith('100755 ')
+          metadata === undefined ||
+          file === undefined ||
+          (!metadata.startsWith('100644 ') && !metadata.startsWith('100755 '))
         ) {
           throw new Error('Native request source must be an ordinary file.');
         }
@@ -526,7 +572,10 @@ const readNativeRequestTarget = ({ rootDir, headRef }) => {
       });
   } else {
     files = fs
-      .readdirSync(path.join(rootDir, prefix), { recursive: true })
+      .readdirSync(path.join(rootDir, prefix), {
+        recursive: true,
+        encoding: 'utf8',
+      })
       .map(file => `${prefix}${toPosixPath(file)}`)
       .filter(file => {
         const stat = fs.lstatSync(path.join(rootDir, file));
@@ -544,15 +593,20 @@ const readNativeRequestTarget = ({ rootDir, headRef }) => {
   };
 };
 
+/** @param {SourceTree & {baseRef: string}} options */
 const isNativeCreateRequestPackage = ({ rootDir, baseRef, headRef }) => {
   try {
     const base = readNativeRequestTarget({ rootDir, headRef: baseRef });
     const dependencies = new Set(Object.keys(base.manifest.dependencies));
     for (const [file, content] of Object.entries(base.sources)) {
       const ast = parseSourceAst(content, file);
-      if (!ast) return false;
+      if (ast === null) return false;
       for (const { specifier } of collectModuleReferences(ast)) {
-        if (specifier && !specifier.startsWith('.')) {
+        if (
+          specifier !== null &&
+          specifier !== '' &&
+          !specifier.startsWith('.')
+        ) {
           const dependency = packageName(specifier);
           if (Object.hasOwn(base.manifest.devDependencies ?? {}, dependency))
             dependencies.add(dependency);
@@ -582,6 +636,7 @@ const isNativeCreateRequestPackage = ({ rootDir, baseRef, headRef }) => {
   }
 };
 
+/** @param {ScanInputs & {headRef?: string | undefined, upstreamRef?: string}} options */
 const scanUpstreamOwnedForkImports = ({
   rootDir = process.cwd(),
   baseRef = DEFAULT_BASE_REF,
@@ -595,13 +650,13 @@ const scanUpstreamOwnedForkImports = ({
   rootDir = resolveRepositoryTopLevel({ rootDir });
   const targetRef = headRef ?? 'HEAD';
   const resolvedHead = resolveCommitSha({ rootDir, ref: targetRef });
-  if (!resolvedHead) {
+  if (resolvedHead === null || resolvedHead === '') {
     throw new Error(
       `Import target ${String(targetRef)} does not resolve to a commit.`,
     );
   }
   const resolvedBase = resolveCommitSha({ rootDir, ref: baseRef });
-  if (!resolvedBase) {
+  if (resolvedBase === null || resolvedBase === '') {
     throw new Error(
       `Import ownership base ${String(baseRef)} does not resolve to a commit.`,
     );
@@ -611,7 +666,7 @@ const scanUpstreamOwnedForkImports = ({
     args: ['merge-base', '--is-ancestor', resolvedBase, resolvedHead],
   });
   const resolvedUpstream = resolveCommitSha({ rootDir, ref: upstreamRef });
-  if (!resolvedUpstream)
+  if (resolvedUpstream === null || resolvedUpstream === '')
     throw new Error(
       'Import reviewed upstream provenance does not resolve to a commit.',
     );
@@ -634,16 +689,21 @@ const scanUpstreamOwnedForkImports = ({
     file =>
       SOURCE_FILE_PATTERN.test(inventory.ownership.get(file) ?? file) &&
       (inventory.ownership.has(file) ||
-        inventory.packageForFile(file)?.upstream) &&
-      (!files || files.includes(file)),
+        inventory.packageForFile(file)?.upstream === true) &&
+      (files === undefined || files.includes(file)),
   );
+  /** @type {Violation[]} */
   const violations = [];
+  /** @type {boolean | undefined} */
   let nativeRequestPackage;
 
   upstreamOwnedFiles.forEach(file => {
     const content = inventory.read(file);
+    if (content === null)
+      throw new Error(`Missing governed import source: ${file}`);
     const ast = parseSourceAst(content, file);
-    if (!ast) throw new Error(`Cannot parse governed import source: ${file}`);
+    if (ast === null)
+      throw new Error(`Cannot parse governed import source: ${file}`);
     const specifiers = [
       ...new Set(
         collectModuleReferences(ast)
@@ -653,6 +713,7 @@ const scanUpstreamOwnedForkImports = ({
     ];
 
     specifiers.forEach(specifier => {
+      /** @type {{forkOwned: boolean, marker: string, package: string | null, target: string}[]} */
       const targets = inventory.resolve(specifier, file);
       const forkTargets = targets.filter(target => target.forkOwned);
       let markers =
@@ -710,6 +771,7 @@ const scanUpstreamOwnedForkImports = ({
   };
 };
 
+/** @param {Refs & {denylist?: readonly string[], violations: readonly Edge[], bridges?: readonly Bridge[]}} options */
 const createAllowlistSnapshot = ({
   baseRef = DEFAULT_BASE_REF,
   upstreamRef = baseRef === DEFAULT_BASE_REF
@@ -729,13 +791,25 @@ const createAllowlistSnapshot = ({
   violations: sortViolationRecords(violations).map(normalizeViolation),
 });
 
+/** @param {unknown} value @returns {value is Bridge} */
+const hasBridgeFields = value =>
+  hasKeys(value, ['file', 'specifier', 'target', 'owner', 'reason']) &&
+  Object.values(value).every(
+    field => typeof field === 'string' && field.trim().length > 0,
+  );
+
+/** @param {string} allowlistPath @param {SourceTree | {headRef?: undefined, rootDir?: string}} [options]
+ * @returns {ReturnType<typeof createAllowlistSnapshot>} */
 const readAllowlist = (allowlistPath, { rootDir, headRef } = {}) => {
-  if (!headRef && !fs.existsSync(allowlistPath)) {
+  if (
+    (headRef === undefined || headRef === '') &&
+    !fs.existsSync(allowlistPath)
+  ) {
     throw new Error(`Allowlist does not exist: ${allowlistPath}`);
   }
 
   const allowlist = JSON.parse(
-    headRef
+    headRef !== undefined && headRef !== ''
       ? runGit({
           rootDir,
           args: [
@@ -762,10 +836,7 @@ const readAllowlist = (allowlistPath, { rootDir, headRef } = {}) => {
   const bridgeKeys = new Set();
   for (const bridge of allowlist.bridges) {
     if (
-      !hasKeys(bridge, ['file', 'specifier', 'target', 'owner', 'reason']) ||
-      Object.values(bridge).some(
-        value => typeof value !== 'string' || value.trim().length === 0,
-      ) ||
+      !hasBridgeFields(bridge) ||
       [bridge.file, bridge.specifier, bridge.target].some(value =>
         /[*?\\]/.test(value),
       ) ||
@@ -792,6 +863,7 @@ const readAllowlist = (allowlistPath, { rootDir, headRef } = {}) => {
   };
 };
 
+/** @param {ScanInputs & {allowlistPath?: string}} options */
 const writeAllowlist = ({
   rootDir = process.cwd(),
   baseRef = DEFAULT_BASE_REF,
@@ -829,6 +901,7 @@ const writeAllowlist = ({
   };
 };
 
+/** @template {Edge} T @param {{currentViolations: readonly T[], allowlistViolations: readonly Edge[]}} options */
 const diffViolations = ({ currentViolations, allowlistViolations }) => {
   const currentByKey = new Map(
     currentViolations.map(violation => [violationKey(violation), violation]),
@@ -851,6 +924,7 @@ const diffViolations = ({ currentViolations, allowlistViolations }) => {
   };
 };
 
+/** @param {ScanInputs & {allowlistPath?: string, headRef?: string | undefined}} options */
 const checkForkImportBoundary = ({
   rootDir = process.cwd(),
   baseRef = DEFAULT_BASE_REF,
@@ -868,7 +942,11 @@ const checkForkImportBoundary = ({
     headRef,
   });
   const recordedBase = resolveCommitSha({ rootDir, ref: allowlist.baseRef });
-  if (!recordedBase || recordedBase !== current.baseRef) {
+  if (
+    recordedBase === null ||
+    recordedBase === '' ||
+    recordedBase !== current.baseRef
+  ) {
     throw new Error(
       'Import allowlist ownership base does not match the measured base.',
     );
@@ -877,16 +955,22 @@ const checkForkImportBoundary = ({
     rootDir,
     ref: allowlist.upstreamRef,
   });
-  if (!recordedUpstream || recordedUpstream !== current.upstreamRef)
+  if (
+    recordedUpstream === null ||
+    recordedUpstream === '' ||
+    recordedUpstream !== current.upstreamRef
+  )
     throw new Error(
       'Import allowlist reviewed upstream provenance does not match the measured source.',
     );
   const bridges = allowlist.bridges;
   if (bridges.length > 0) {
-    const ledger = headRef
-      ? runGit({ rootDir, args: ['show', `${headRef}:FORK-DIVERGENCE.md`] })
-          .stdout
-      : fs.readFileSync(path.join(rootDir, 'FORK-DIVERGENCE.md'), 'utf8');
+    const ledger =
+      headRef !== undefined && headRef !== ''
+        ? runGit({ rootDir, args: ['show', `${headRef}:FORK-DIVERGENCE.md`] })
+            .stdout
+        : fs.readFileSync(path.join(rootDir, 'FORK-DIVERGENCE.md'), 'utf8');
+    /** @type {readonly {path: string, owner: string, disposition: string, problems: readonly unknown[]}[]} */
     const evidence = parseLedgerEvidenceRows(ledger);
     for (const bridge of bridges) {
       if (
@@ -907,17 +991,19 @@ const checkForkImportBoundary = ({
       }
     }
   }
+  /** @type {Bridge[]} */
   const accepted = [];
   current.violations = current.violations.filter(violation => {
-    if (!violation.targets?.length) return true;
+    const { targets } = violation;
+    if (targets === undefined || targets.length === 0) return true;
     const matching = bridges.filter(
       bridge =>
         bridge.file === violation.file &&
         bridge.specifier === violation.specifier &&
-        violation.targets.includes(bridge.target),
+        targets.includes(bridge.target),
     );
     if (
-      !violation.targets.every(target =>
+      !targets.every(target =>
         matching.some(bridge => bridge.target === target),
       )
     )
@@ -945,14 +1031,17 @@ const checkForkImportBoundary = ({
   };
 };
 
+/** @param {Edge & {markers?: readonly string[]}} violation */
 const formatViolation = violation => {
-  const markers = violation.markers?.length
-    ? ` [${violation.markers.join(', ')}]`
-    : '';
+  const markers =
+    violation.markers !== undefined && violation.markers.length > 0
+      ? ` [${violation.markers.join(', ')}]`
+      : '';
 
   return `- ${violation.file} -> ${violation.specifier}${markers}`;
 };
 
+/** @param {ReturnType<typeof checkForkImportBoundary>} report */
 const formatBoundaryReport = report => {
   const lines = [
     `[ultramodern-boundary] checked ${String(
