@@ -22,7 +22,7 @@ class MockRequest {
 describe('cache function', () => {
   beforeEach(() => {
     rs.useFakeTimers();
-    clearStore();
+    return clearStore();
   });
 
   afterEach(() => {
@@ -423,10 +423,6 @@ describe('cache function', () => {
   });
 
   describe('LRU cache size limits', () => {
-    beforeEach(() => {
-      clearStore();
-    });
-
     it('should limit cache based on data size', async () => {
       configureCache({ maxSize: 3 * CacheSize.KB });
 
@@ -624,15 +620,6 @@ describe('cache function', () => {
   });
 
   describe('getKey', () => {
-    beforeEach(() => {
-      rs.useFakeTimers();
-      clearStore();
-    });
-
-    afterEach(() => {
-      rs.useRealTimers();
-    });
-
     it('should use getKey to generate custom cache key', async () => {
       const mockFn = rs
         .fn()
@@ -694,15 +681,6 @@ describe('cache function', () => {
   });
 
   describe('cache statistics', () => {
-    beforeEach(() => {
-      rs.useFakeTimers();
-      clearStore();
-    });
-
-    afterEach(() => {
-      rs.useRealTimers();
-    });
-
     it('should call onCache with hit status when cache hit', async () => {
       const mockFn = rs.fn().mockResolvedValue('test data');
       const onCacheMock = rs.fn();
@@ -814,11 +792,6 @@ describe('cache function', () => {
   });
 
   describe('unstable_shouldDisable', () => {
-    beforeEach(() => {
-      rs.useFakeTimers();
-      clearStore();
-    });
-
     afterEach(() => {
       rs.useRealTimers();
       configureCache({ maxSize: CacheSize.GB });
@@ -970,101 +943,96 @@ describe('cache function', () => {
 
   describe('unstable_shouldCache', () => {
     beforeEach(() => {
-      rs.useFakeTimers();
-      clearStore();
+      expect.hasAssertions();
     });
 
-    afterEach(() => {
-      rs.useRealTimers();
-    });
-
-    it('should not cache when unstable_shouldCache returns false', async () => {
-      const mockFn = rs.fn().mockResolvedValue('test data');
-      const cachedFn = cache(mockFn, {
-        maxAge: CacheTime.MINUTE,
-        unstable_shouldCache: () => false,
-      });
-
+    it('should not cache when unstable_shouldCache returns false', () => {
       const handler = withRequestCache(async () => {
+        const mockFn = rs.fn().mockResolvedValue('test data');
+        const cachedFn = cache(mockFn, {
+          maxAge: CacheTime.MINUTE,
+          unstable_shouldCache: () => false,
+        });
+
         await cachedFn('param1');
         await cachedFn('param1');
+
+        expect(mockFn).toHaveBeenCalledTimes(2);
       });
 
-      await handler();
-
-      expect(mockFn).toHaveBeenCalledTimes(2);
+      return handler();
     });
 
-    it('should cache when unstable_shouldCache returns true', async () => {
-      const mockFn = rs.fn().mockResolvedValue('test data');
-      const cachedFn = cache(mockFn, {
-        maxAge: CacheTime.MINUTE,
-        unstable_shouldCache: () => true,
-      });
-
+    it('should cache when unstable_shouldCache returns true', () => {
       const handler = withRequestCache(async () => {
+        const mockFn = rs.fn().mockResolvedValue('test data');
+        const cachedFn = cache(mockFn, {
+          maxAge: CacheTime.MINUTE,
+          unstable_shouldCache: () => true,
+        });
+
         await cachedFn('param1');
         await cachedFn('param1');
+
+        expect(mockFn).toHaveBeenCalledTimes(1);
       });
 
-      await handler();
-
-      expect(mockFn).toHaveBeenCalledTimes(1);
+      return handler();
     });
 
-    it('should receive correct parameters in unstable_shouldCache', async () => {
-      const mockFn = rs.fn().mockResolvedValue('test data');
-      const shouldCacheMock = rs.fn().mockReturnValue(true);
-
-      const cachedFn = cache(mockFn, {
-        maxAge: CacheTime.MINUTE,
-        unstable_shouldCache: shouldCacheMock,
-      });
-
+    it('should receive correct parameters in unstable_shouldCache', () => {
       const handler = withRequestCache(async () => {
+        const mockFn = rs.fn().mockResolvedValue('test data');
+        const shouldCacheMock = rs.fn().mockReturnValue(true);
+
+        const cachedFn = cache(mockFn, {
+          maxAge: CacheTime.MINUTE,
+          unstable_shouldCache: shouldCacheMock,
+        });
+
         await cachedFn('param1', { value: 42 });
+
+        expect(shouldCacheMock).toHaveBeenCalledTimes(1);
+        expect(shouldCacheMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            params: ['param1', { value: 42 }],
+            result: 'test data',
+          }),
+        );
       });
 
-      await handler();
-
-      expect(shouldCacheMock).toHaveBeenCalledTimes(1);
-      expect(shouldCacheMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          params: ['param1', { value: 42 }],
-          result: 'test data',
-        }),
-      );
+      return handler();
     });
 
-    it('should support async unstable_shouldCache function', async () => {
-      const mockFn = rs.fn().mockResolvedValue('test data');
-      const cachedFn = cache(mockFn, {
-        maxAge: CacheTime.MINUTE,
-        unstable_shouldCache: async () => Promise.resolve(false),
-      });
-
+    it('should support async unstable_shouldCache function', () => {
       const handler = withRequestCache(async () => {
+        const mockFn = rs.fn().mockResolvedValue('test data');
+        const cachedFn = cache(mockFn, {
+          maxAge: CacheTime.MINUTE,
+          unstable_shouldCache: () => Promise.resolve(false),
+        });
+
         await cachedFn('param1');
         await cachedFn('param1');
+
+        expect(mockFn).toHaveBeenCalledTimes(2);
       });
 
-      await handler();
-
-      expect(mockFn).toHaveBeenCalledTimes(2);
+      return handler();
     });
 
-    it('should only cache if result meets the condition', async () => {
-      const mockFn = rs
-        .fn()
-        .mockResolvedValueOnce({ status: 'error', data: 'bad' })
-        .mockResolvedValueOnce({ status: 'ok', data: 'good' });
-
-      const cachedFn = cache(mockFn, {
-        maxAge: CacheTime.MINUTE,
-        unstable_shouldCache: ({ result }) => result.status === 'ok',
-      });
-
+    it('should only cache if result meets the condition', () => {
       const handler = withRequestCache(async () => {
+        const mockFn = rs
+          .fn()
+          .mockResolvedValueOnce({ status: 'error', data: 'bad' })
+          .mockResolvedValueOnce({ status: 'ok', data: 'good' });
+
+        const cachedFn = cache(mockFn, {
+          maxAge: CacheTime.MINUTE,
+          unstable_shouldCache: ({ result }) => result.status === 'ok',
+        });
+
         const result1 = await cachedFn('param');
         expect(result1).toEqual({ status: 'error', data: 'bad' });
 
@@ -1073,27 +1041,27 @@ describe('cache function', () => {
 
         const result3 = await cachedFn('param');
         expect(result3).toEqual({ status: 'ok', data: 'good' });
+
+        expect(mockFn).toHaveBeenCalledTimes(2);
       });
 
-      await handler();
-
-      expect(mockFn).toHaveBeenCalledTimes(2);
+      return handler();
     });
 
-    it('should respect unstable_shouldCache false in stale revalidation', async () => {
-      const mockFn = rs
-        .fn()
-        .mockResolvedValueOnce('cached')
-        .mockResolvedValueOnce('rejected')
-        .mockResolvedValueOnce('new');
-
-      const cachedFn = cache(mockFn, {
-        maxAge: CacheTime.SECOND,
-        revalidate: CacheTime.SECOND,
-        unstable_shouldCache: ({ result }) => result !== 'rejected',
-      });
-
+    it('should respect unstable_shouldCache false in stale revalidation', () => {
       const handler = withRequestCache(async () => {
+        const mockFn = rs
+          .fn()
+          .mockResolvedValueOnce('cached')
+          .mockResolvedValueOnce('rejected')
+          .mockResolvedValueOnce('new');
+
+        const cachedFn = cache(mockFn, {
+          maxAge: CacheTime.SECOND,
+          revalidate: CacheTime.SECOND,
+          unstable_shouldCache: ({ result }) => result !== 'rejected',
+        });
+
         await cachedFn('test');
 
         rs.advanceTimersByTime(CacheTime.SECOND + 10);
@@ -1102,10 +1070,11 @@ describe('cache function', () => {
 
         rs.advanceTimersByTime(CacheTime.SECOND + 10);
         await cachedFn('test');
+
+        expect(mockFn).toHaveBeenCalledTimes(3);
       });
 
-      await handler();
-      expect(mockFn).toHaveBeenCalledTimes(3);
+      return handler();
     });
   });
 });

@@ -1589,17 +1589,24 @@ describe('client data proxies', () => {
 
   it('cancels a pending action body when the request aborts', async () => {
     const controller = new AbortController();
+    const secondRead = Promise.withResolvers<void>();
     let cancelled: unknown;
     const request = new Request('https://example.test/products', {
       method: 'POST',
-      body: new ReadableStream<Uint8Array>({
-        start(source) {
-          source.enqueue(new TextEncoder().encode('partial'));
+      body: new ReadableStream<Uint8Array>(
+        {
+          start(source) {
+            source.enqueue(new TextEncoder().encode('partial'));
+          },
+          pull() {
+            secondRead.resolve();
+          },
+          cancel(reason) {
+            cancelled = reason;
+          },
         },
-        cancel(reason) {
-          cancelled = reason;
-        },
-      }),
+        { highWaterMark: 0 },
+      ),
       duplex: 'half',
       signal: controller.signal,
     } as RequestInit);
@@ -1611,7 +1618,7 @@ describe('client data proxies', () => {
       }) as typeof fetch,
     });
     const action = proxy.action({ request });
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await Promise.race([secondRead.promise, action]);
     controller.abort(new Error('superseded'));
     await expect(action).rejects.toThrow('superseded');
     expect(cancelled).toBeInstanceOf(Error);
@@ -1657,7 +1664,8 @@ describe('client data proxies', () => {
       body: form,
       signal: controller.signal,
     });
-    rstest.spyOn(request, 'blob').mockReturnValue(new Promise(() => {}));
+    const body = Promise.withResolvers<Blob>();
+    const blob = rstest.spyOn(request, 'blob').mockReturnValue(body.promise);
     let fetched = false;
     const proxy = createDataClient('products', identity, {
       fetch: (async () => {
@@ -1666,9 +1674,12 @@ describe('client data proxies', () => {
       }) as typeof fetch,
     });
     const action = proxy.action({ request });
-    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(blob).toHaveBeenCalledTimes(1);
     controller.abort(new Error('superseded'));
     await expect(action).rejects.toThrow('superseded');
+    expect(fetched).toBe(false);
+    body.resolve(new Blob(['late upload']));
+    await body.promise;
     expect(fetched).toBe(false);
   });
 
@@ -1685,7 +1696,6 @@ describe('client data proxies', () => {
     await expect(readDataResponse(response, expected)).rejects.toThrow(
       /HTTP 502/,
     );
-    await new Promise(resolve => setTimeout(resolve, 0));
     expect(cancelled).toBeInstanceOf(Error);
   });
 
@@ -1721,7 +1731,7 @@ describe('client data proxies', () => {
         type: 'application/octet-stream',
       }),
     );
-    let entered = false;
+    const listening = Promise.withResolvers<void>();
     const proxy = createDataClient('products', identity, {
       fetch: (async (input, init) => {
         const request = input as Request;
@@ -1734,14 +1744,14 @@ describe('client data proxies', () => {
           1, 2, 3,
         ]);
         expect(request.headers.get('x-csrf-token')).toBe('csrf');
-        entered = true;
-        return new Promise<Response>((_resolve, reject) =>
-          init!.signal!.addEventListener(
-            'abort',
-            () => reject(init!.signal!.reason),
-            { once: true },
-          ),
+        const response = Promise.withResolvers<Response>();
+        init!.signal!.addEventListener(
+          'abort',
+          () => response.reject(init!.signal!.reason),
+          { once: true },
         );
+        listening.resolve();
+        return response.promise;
       }) as typeof fetch,
     });
     const pending = proxy.action({
@@ -1752,7 +1762,7 @@ describe('client data proxies', () => {
         signal: controller.signal,
       }),
     });
-    while (!entered) await new Promise(resolve => setTimeout(resolve, 0));
+    await Promise.race([listening.promise, pending]);
     controller.abort(new DOMException('cancelled form', 'AbortError'));
     await expect(pending).rejects.toThrow('cancelled form');
   });

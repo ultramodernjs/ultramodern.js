@@ -1,4 +1,4 @@
-const plugin = require('tailwindcss/plugin');
+/** @typedef {Record<string, Record<string, string>>} Styles */
 
 module.exports = {
   purge: ['./src/**/*.{js,jsx,ts,tsx}'],
@@ -19,7 +19,8 @@ module.exports = {
   },
 
   plugins: [
-    plugin(function ({ addUtilities }) {
+    /** @param {{ addUtilities: (styles: Styles) => void }} api */
+    function ({ addUtilities }) {
       addUtilities({
         '.content-auto': {
           'content-visibility': 'auto',
@@ -28,9 +29,10 @@ module.exports = {
           'text-shadow': '0 2px 4px rgba(0,0,0,0.1)',
         },
       });
-    }),
+    },
 
-    plugin(function ({ addComponents }) {
+    /** @param {{ addComponents: (styles: Styles) => void }} api */
+    function ({ addComponents }) {
       addComponents({
         '.btn': {
           padding: '0.5rem 1rem',
@@ -39,6 +41,6 @@ module.exports = {
           transition: 'all 0.2s',
         },
       });
-    }),
+    },
   ],
 };

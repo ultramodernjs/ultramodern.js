@@ -1140,6 +1140,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/server/utils/tests/tsconfig.json","owner":"bleedingdev","reason":"2026-12-29: Check import assignments and ESM together in the server compiler fixtures while keeping bundler resolution and emitted require coverage.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts","owner":"bleedingdev","reason":"2026-12-29: Await the previous cache store's cleanup before each test and return request-scoped assertions to the test runner.","dispositions":["inline-patch"]},
     {"path":"packages/server/utils/tests/fixtures/es-example/server/index.js","owner":"bleedingdev","reason":"2026-12-29: Return the ES fixture's server label directly from its shared alias.","dispositions":["inline-patch"]},
     {"path":"packages/server/utils/tests/fixtures/es-example/shared/runtime/server.js","owner":"bleedingdev","reason":"2026-12-29: Return the ES runtime marker without an extra block in the emitted fixture.","dispositions":["inline-patch"]},
     {"path":"packages/server/utils/tests/fixtures/ts-example/api/js-alias.ts","owner":"bleedingdev","reason":"2026-12-29: Return the JS-suffix alias value directly while preserving the original specifier.","dispositions":["inline-patch"]},
@@ -4564,6 +4566,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/server/utils/tests/tsconfig.json` | bleedingdev | 2026-12-29: Check import assignments and ESM together in the server compiler fixtures while keeping bundler resolution and emitted require coverage. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-server.test.ts` | bleedingdev | 2026-12-29: Await the previous cache store's cleanup before each test and return request-scoped assertions to the test runner. | `inline-patch` |
 | `packages/server/utils/tests/fixtures/es-example/server/index.js` | bleedingdev | 2026-12-29: Return the ES fixture's server label directly from its shared alias. | `inline-patch` |
 | `packages/server/utils/tests/fixtures/es-example/shared/runtime/server.js` | bleedingdev | 2026-12-29: Return the ES runtime marker without an extra block in the emitted fixture. | `inline-patch` |
 | `packages/server/utils/tests/fixtures/ts-example/api/js-alias.ts` | bleedingdev | 2026-12-29: Return the JS-suffix alias value directly while preserving the original specifier. | `inline-patch` |

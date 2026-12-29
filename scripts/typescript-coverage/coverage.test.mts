@@ -99,40 +99,79 @@ test('host recommendations never exempt Effect code, declarations or new environ
   );
 });
 
-test('removed TS options cannot hide source errors, or replace the original config failure', async () => {
-  const compiler = createRequire(import.meta.url)('../tsrs-dts/compiler.cjs');
-  const directory = mkdtempSync(resolve('.audit-test-'));
-  try {
-    writeFileSync(join(directory, 'one.ts'), 'const x: never = 1;');
+for (const { title, code, message, options, files } of [
+  {
+    title:
+      'removed TS options cannot hide source errors, or replace the original config failure',
+    code: 5102,
+    message: /baseUrl/u,
+    options: { baseUrl: './' },
+    files: ['example.ts'],
+  },
+  {
+    title:
+      'a missing explicit input cannot hide TypeScript or Effect errors in listed files',
+    code: 6053,
+    message: /missing\.ts.*not found/u,
+    options: {},
+    files: ['example.ts', 'missing.ts'],
+  },
+]) {
+  test(title, async t => {
+    const { executable } = createRequire(import.meta.url)(
+      '../tsrs-dts/compiler.cjs',
+    );
+    const dir = mkdtempSync('packages/server/bff-effect/.audit-test-');
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const source = `${dir}/example.ts`;
+    const config = `${dir}/tsconfig.json`;
     writeFileSync(
-      join(directory, 'tsconfig.json'),
+      source,
+      [
+        'import { log } from "effect/Effect";',
+        'export const invalid: never = 1;',
+        'log("unhandled");',
+        'export const valid = log("returned");',
+      ].join('\n'),
+    );
+    const compilerOptions = { module: 'Preserve', types: [] };
+    writeFileSync(
+      config,
       JSON.stringify({
-        compilerOptions: { baseUrl: './', types: [] },
-        files: ['one.ts'],
+        compilerOptions: { ...compilerOptions, ...options },
+        files,
       }),
     );
-    const result = await compile(
-      {
-        directory,
-        name: 'project/obsolete',
-        config: { extends: './tsconfig.json', compilerOptions: {} },
-      },
-      compiler.executable,
-      directory,
-      0,
+    const { projects } = plan(
+      inventory([config, source, 'demo.tsrx']),
+      executable,
     );
-    assert.notEqual(result.status, 0);
-    assert.ok(
-      result.diagnostics.some(d => d.code === 5102 && d.supplemental !== true),
+    const project = projects[0]!;
+    const failed = await compile(project, executable, dir, 0);
+    assert.equal(failed.status, 2);
+    assert.ok(failed.files.has(source));
+    const primary = failed.diagnostics.filter(d => d.code === code);
+    assert.equal(primary.length, 1);
+    assert.match(primary[0]!.message, message);
+    assert.notEqual(primary[0]!.supplemental, true);
+    const errors = failed.diagnostics.filter(d => d.file === source);
+    assert.deepEqual(
+      errors.map(d => [d.line, d.code, d.severity, d.supplemental]),
+      [
+        [2, 2322, 'error', true],
+        [3, 377001, 'error', true],
+      ],
     );
-    assert.ok(
-      result.diagnostics.some(d => d.code === 2322 && d.supplemental === true),
+    writeFileSync(join(dir, 'missing.ts'), 'export {};');
+    writeFileSync(config, JSON.stringify({ compilerOptions, files }));
+    const intact = await compile(project, executable, dir, 1);
+    assert.deepEqual(
+      intact.diagnostics.filter(d => d.file === source),
+      errors.map(({ supplemental, ...d }) => d),
     );
     assert.equal(semanticOptions({}, [sample]), undefined);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
+  });
+}
 
 test('coverage requires a specific error on the inserted line, not a file listing', () => {
   const proof = probe('one.ts', 'export {};', 7, './helper.ts');
