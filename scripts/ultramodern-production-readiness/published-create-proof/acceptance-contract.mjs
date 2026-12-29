@@ -17,6 +17,13 @@ const releaseAcceptanceVerticalCount = 10;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const SOURCE_REVISION_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 
+// `build` identifies the receipt stage. The generated `build` script only
+// compiles a local workspace; it cannot produce a promotable deployment.
+const releaseBuildScripts = Object.freeze({
+  build: 'node:build',
+  'cloudflare-build': 'cloudflare:build',
+});
+
 const staticAcceptanceResultIds = Object.freeze([
   'registry-cohort-integrity',
   'native-create',
@@ -1092,6 +1099,7 @@ export {
   operationalIndependenceEvidencePath,
   operationalIndependenceResultId,
   projectRuntimeArtifactBinding,
+  releaseBuildScripts,
   releaseIdentityCoherence,
   rendererReleaseCoherence,
   requiredAcceptanceResultIds,

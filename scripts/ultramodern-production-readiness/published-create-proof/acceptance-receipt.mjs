@@ -9,6 +9,7 @@ import {
   operationalIndependenceEvidencePath,
   operationalIndependenceResultId,
   projectRuntimeArtifactBinding,
+  releaseBuildScripts,
   requiredAcceptanceResultIds,
   requiredAcceptanceResultIdsForMode,
   runtimeIdentityBinding,
@@ -296,7 +297,7 @@ function finalizeAcceptanceReceipt(receipt, error) {
   for (const result of receipt.results) {
     if (result.status === 'pending') {
       result.status = 'not-run';
-      result.reason = Boolean(error)
+      result.reason = error
         ? 'A preceding required acceptance result failed.'
         : 'The required acceptance result was not executed.';
     }
@@ -304,7 +305,7 @@ function finalizeAcceptanceReceipt(receipt, error) {
   const allPassed = receipt.results.every(result => result.status === 'pass');
   receipt.status = allPassed ? 'passed' : 'failed';
   receipt.passed = allPassed;
-  receipt.error = Boolean(error) ? errorMessage(error) : null;
+  receipt.error = error ? errorMessage(error) : null;
   return receipt;
 }
 
@@ -483,10 +484,22 @@ function assertRuntimeIdentity(receipt, runtimeModuleFederation) {
       `Acceptance receipt ${platform} MicroVertical identity contains duplicate app ids`,
     );
   }
-  runtimeIdentityBinding(
+  const identities = runtimeIdentityBinding(
     { apps: receipt.binding.runtimeIdentity.node },
     { apps: receipt.binding.runtimeIdentity.workerd },
   );
+  const operational = receipt.results.find(
+    result => result.id === operationalIndependenceResultId,
+  );
+  if (operational?.status === 'pass') {
+    const revision = operational.details?.['baselineRevision'];
+    assertCondition(
+      runtimePlatforms.every(platform =>
+        identities[platform].every(app => app['sourceRevision'] === revision),
+      ),
+      'Acceptance receipt runtime identities must match the operational C0 revision',
+    );
+  }
   const runtimeIdentityResults = Object.fromEntries(
     ['node', 'workerd'].map(platform => [
       platform,
@@ -806,6 +819,13 @@ function assertAcceptanceReceipt(
         `Required acceptance result ${result.id} has empty or skipped proof details`,
       );
       assertRuntimeResultDetails(result, receipt.mode);
+      if (result.id === 'build' || result.id === 'cloudflare-build') {
+        const command = `pnpm ${releaseBuildScripts[result.id]}`;
+        assertCondition(
+          result.details['command'] === command,
+          `Acceptance receipt ${result.id} must prove ${command}`,
+        );
+      }
       if (result.id === 'dependency-closure-audit') {
         const identities = result.details['closureIdentities'];
         assertCondition(

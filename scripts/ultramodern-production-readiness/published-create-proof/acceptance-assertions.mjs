@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isBrowserProducer } from '../browser-smoke/contract.mjs';
 import { readNodeBackendArtifactEvidence } from '../browser-smoke/runtime-evidence.mjs';
 import { readJsonFile } from './constants.mjs';
 import { createSharedContractVersionAssertion } from './topology.mjs';
@@ -361,8 +363,38 @@ function assertBackendAcceptance(artifacts, verticalNames) {
   };
 }
 
-/** @param {unknown} report @param {readonly string[]} verticalNames */
-function assertBrowserRuntimeAcceptance(report, verticalNames) {
+// The Node runtime proof precedes Cloudflare compilation. Pin the executed
+// entry and its release evidence, including the consumer-only shell, so the
+// second deployment cannot replace or remove them before the C1 proof.
+/** @param {string} projectDir @param {readonly {id:string,path:string}[]} apps */
+function captureNodeDeployment(projectDir, apps) {
+  /** @param {string} file */
+  const digest = file =>
+    createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const files = apps.flatMap(app =>
+    [
+      'index.js',
+      'package.json',
+      'renderer-build.json',
+      'release/microvertical-release-envelope.json',
+    ].map(relative => {
+      const file = path.join(projectDir, app.path, '.output/node', relative);
+      return { file, sha256: digest(file) };
+    }),
+  );
+  return () => {
+    for (const { file, sha256 } of files) {
+      assertCondition(
+        fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() === true &&
+          digest(file) === sha256,
+        `Cloudflare deployment did not preserve the Node C0 artifact: ${file}`,
+      );
+    }
+  };
+}
+
+/** @param {unknown} report @param {readonly (Parameters<typeof isBrowserProducer>[0] & {kind:string})[]} apps */
+function assertBrowserRuntimeAcceptance(report, apps) {
   assertCondition(
     isRecord(report) && report['shellRuntime'] === 'workerd',
     'Browser shell runtime must be workerd',
@@ -402,27 +434,31 @@ function assertBrowserRuntimeAcceptance(report, verticalNames) {
       assertions: result['assertions'],
     };
   });
-  const resultById = new Map(results.map(result => [result.appId, result]));
-  assertCondition(
-    resultById.size === results.length,
-    'Browser/runtime proof contains duplicate app targets',
+  const appsById = new Map(apps.map(app => [app.id, app]));
+  const verticalNames = apps
+    .filter(app => app.kind === 'vertical')
+    .map(app => app.id);
+  assertSameIds(
+    results.map(result => result.appId),
+    [...appsById.keys()],
+    'Browser/runtime app ids',
   );
   const shellResults = results.filter(
-    result => !verticalNames.includes(result.appId),
+    result => appsById.get(result.appId)?.kind === 'shell',
   );
   assertCondition(
-    shellResults[0] !== undefined &&
+    appsById.size === apps.length &&
+      shellResults[0] !== undefined &&
       shellResults.length === 1 &&
       results.length === verticalNames.length + 1,
     `Browser/runtime proof must contain one shell plus all ${verticalNames.length} vertical targets`,
   );
-  for (const vertical of verticalNames) {
-    assertCondition(
-      resultById.has(vertical),
-      `${vertical} browser/runtime proof is missing`,
-    );
-  }
   for (const result of results) {
+    const app = appsById.get(result.appId);
+    assertCondition(
+      app !== undefined,
+      `${result.appId} has no declared browser target`,
+    );
     assertCondition(
       result.status === 'pass',
       `${result.appId} browser/runtime result did not pass`,
@@ -436,10 +472,6 @@ function assertBrowserRuntimeAcceptance(report, verticalNames) {
         .map(assertion => assertion['type'])
         .join(', ')}`,
     );
-    assertCondition(
-      result.assertions.some(assertion => assertion['type'] === 'mf-manifest'),
-      `${result.appId} browser/runtime proof lacks an MF manifest assertion`,
-    );
     for (const requiredType of ['stylesheet-evidence']) {
       assertCondition(
         result.assertions.some(
@@ -450,7 +482,15 @@ function assertBrowserRuntimeAcceptance(report, verticalNames) {
         `${result.appId} browser/runtime proof lacks required ${requiredType} evidence`,
       );
     }
-    if (verticalNames.includes(result.appId)) {
+    if (isBrowserProducer(app)) {
+      assertCondition(
+        result.assertions.some(
+          assertion => assertion['type'] === 'mf-manifest',
+        ),
+        `${result.appId} browser/runtime proof lacks an MF manifest assertion`,
+      );
+    }
+    if (app.kind === 'vertical') {
       assertCondition(
         result.assertions.some(
           assertion => assertion['type'] === 'effect-readiness',
@@ -552,5 +592,6 @@ export {
   assertModuleFederationAcceptance,
   assertTopologyAcceptance,
   assertWorkspaceCheckContract,
+  captureNodeDeployment,
   readWorkspaceAcceptanceArtifacts,
 };

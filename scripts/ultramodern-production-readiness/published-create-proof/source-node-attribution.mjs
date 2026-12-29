@@ -13,6 +13,10 @@ const snapshotMessage = 'test: snapshot generated ERP-10 application source';
 const mfTypesCommand = '$ ultramodern-create ultramodern mf-types';
 const performanceCommand =
   '$ ultramodern-create ultramodern performance-readiness';
+const nodeDeployOutput = [
+  ['static-directory', 'Static directory: .output/node/static'],
+  ['node-preview', 'You can preview this build by node .output/node/index.js'],
+];
 
 /**
  * @param {boolean} condition
@@ -75,19 +79,13 @@ function validateApps(apps, platform = 'node') {
       `${app.id} must have a unique workspace-relative path`,
     );
     paths.add(appPath);
-    const target = platform === 'cloudflare' ? 'cloudflare-dist' : 'dist';
-    const build =
-      platform === 'cloudflare'
-        ? 'cross-env MODERNJS_DEPLOY=cloudflare ultramodern build'
-        : 'ultramodern build';
     const verify =
       platform === 'cloudflare'
         ? ` && ultramodern-create ultramodern cloudflare-output-verify --app ${app.id}`
         : '';
     assertCondition(
-      typeof app.buildScript === 'string' &&
-        app.buildScript ===
-          `pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app ${app.id} --target ${target} --sync-route-metadata && ${build} && pnpm --dir ../.. exec ultramodern-create ultramodern public-surface --app ${app.id} --target ${target} && cross-env MODERNJS_DEPLOY=${platform} ultramodern deploy --skip-build${verify}`,
+      app.buildScript ===
+        `pnpm --dir ../.. exec ultramodern-create ultramodern routes-generate --app ${app.id} --manifest-only && ultramodern build --deploy-target ${platform} && ultramodern deploy --skip-build --deploy-target ${platform}${verify}`,
       `${app.id} build script must use the native ${platform} build/deploy chain`,
     );
     if (app.kind === 'vertical') {
@@ -134,8 +132,8 @@ function parsePriorNodeBuildAttribution(
   const shell = apps.find(app => app.kind === 'shell');
   assertCondition(shell !== undefined, 'missing shell');
   const rootStages = rootBuildScript.split(/\s+&&\s+/u);
-  const verticalStage = 'pnpm -r --filter "./verticals/*" run build';
-  const shellStage = `pnpm --filter "./${shell.path}" run build`;
+  const verticalStage = 'pnpm -r --filter "./verticals/*" run node:build';
+  const shellStage = `pnpm --filter "./${shell.path}" run node:build`;
   const verticalIndex = rootStages.indexOf(verticalStage);
   assertCondition(
     verticalIndex >= 0 &&
@@ -193,14 +191,14 @@ function parsePriorNodeBuildAttribution(
   );
   const buildLines = priorLines.filter(item => item.line > rootBuild.line);
   for (const item of buildLines) {
-    const payload = item.text.replace(/^[^\s]+ build: /u, '').trimStart();
+    const payload = item.text.replace(/^[^\s]+ node:build: /u, '').trimStart();
     assertCondition(
-      !/^(?:error(?:\s|:)|failed(?:\s|:|$)|ERR_PNPM_|ELIFECYCLE|Command failed:|Exit status [1-9]|Process exited with code [1-9])/iu.test(
+      !/^(?:error(?:\s|:)|failed(?:\s|:|$)|\[?ERR_PNPM_|ELIFECYCLE|Command failed:|Exit status [1-9]|Process exited with code [1-9])/iu.test(
         payload,
       ),
       `build failed at line ${item.line}`,
     );
-    const prefixed = /^([^\s]+) build(?:\$ |: Done$)/u.exec(item.text);
+    const prefixed = /^([^\s]+) node:build(?:\$ |: Done$)/u.exec(item.text);
     if (prefixed !== null) {
       assertCondition(
         apps.some(app => app.kind === 'vertical' && app.path === prefixed[1]),
@@ -213,29 +211,26 @@ function parsePriorNodeBuildAttribution(
     .map(app => {
       const start = uniqueLine(
         buildLines,
-        item => item.text.startsWith(`${app.path} build$ `),
+        item => item.text.startsWith(`${app.path} node:build$ `),
         `${app.id} command`,
       );
       assertCondition(
-        start.text === `${app.path} build$ ${app.buildScript}`,
+        start.text === `${app.path} node:build$ ${app.buildScript}`,
         `${app.id} logged build script differs from its manifest`,
       );
       const done = uniqueLine(
         buildLines,
-        item => item.text === `${app.path} build: Done`,
+        item => item.text === `${app.path} node:build: Done`,
         `${app.id} terminal Done`,
       );
       assertCondition(
         start.line < done.line,
         `${app.id} Done precedes its command`,
       );
-      const outputLines = [
-        ['static-directory', 'Static directory: .output/static'],
-        ['node-preview', 'You can preview this build by node .output/index'],
-      ].map(([kind, text]) => {
+      const outputLines = nodeDeployOutput.map(([kind, text]) => {
         const output = uniqueLine(
           buildLines,
-          item => item.text === `${app.path} build: ${text}`,
+          item => item.text === `${app.path} node:build: ${text}`,
           `${app.id} ${kind}`,
         );
         assertCondition(
@@ -286,10 +281,7 @@ function parsePriorNodeBuildAttribution(
       followingCommands[1]?.text === performanceCommand,
     'shell must complete before the subsequent root mf-types and performance commands',
   );
-  const shellOutput = [
-    ['static-directory', 'Static directory: .output/static'],
-    ['node-preview', 'You can preview this build by node .output/index'],
-  ].map(([kind, text]) => {
+  const shellOutput = nodeDeployOutput.map(([kind, text]) => {
     const output = uniqueLine(
       shellLines,
       item => item.text === text,
