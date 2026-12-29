@@ -1,10 +1,19 @@
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
 import { createCloudflarePreset } from '@modern-js/app-tools-extensions/cloudflare';
+import { Effect, Layer, Schema } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
-const directories: string[] = [];
+const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+/** Presets implement only the steps they need. */
+const runStep = (step: (() => Promise<void>) | undefined) =>
+  step === undefined ? Effect.void : Effect.promise(() => step());
+
 const identityHeader = 'x-ultramodern-renderer-identity';
 const buildMarker = 'a'.repeat(64);
 
@@ -20,6 +29,10 @@ type FixtureRoute = {
   isStream?: unknown;
   isSPA?: boolean;
 };
+
+/** The identity a Worker attached to its response. */
+const identityOf = (response: Response) =>
+  decodeJson(response.headers.get(identityHeader) ?? '');
 
 function buildMetadata() {
   const identity = (entryName: string) => ({
@@ -79,7 +92,7 @@ function streamResponse(contentType) {
 }
 `;
 
-async function fixture(
+const fixture = (
   options: {
     includeBuild?: boolean;
     rawBuild?: string;
@@ -89,56 +102,64 @@ async function fixture(
     mutatePublicRoute?: (route: FixtureRoute) => void;
     nativeResources?: unknown;
   } = {},
-) {
-  const appDirectory = await fs.mkdtemp(
-    path.join(os.tmpdir(), 'cloudflare-renderer-identity-'),
-  );
-  directories.push(appDirectory);
-  const distDirectory = path.join(appDirectory, 'dist');
-  const write = async (filename: string, bytes: string) => {
-    const target = path.join(distDirectory, filename);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, bytes);
-  };
-  const build = buildMetadata();
-  options.mutate?.(build);
-  if (options.includeBuild !== false)
-    await write(
-      'renderer-build.json',
-      options.rawBuild ?? JSON.stringify(build),
+) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const appDirectory = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: 'cloudflare-renderer-identity-',
+    });
+    const distDirectory = path.join(appDirectory, 'dist');
+    const write = (filename: string, bytes: string) =>
+      Effect.gen(function* () {
+        const target = path.join(distDirectory, filename);
+        yield* fileSystem.makeDirectory(path.dirname(target), {
+          recursive: true,
+        });
+        yield* fileSystem.writeFileString(target, bytes);
+      });
+    const build = buildMetadata();
+    options.mutate?.(build);
+    if (options.includeBuild !== false)
+      yield* write(
+        'renderer-build.json',
+        options.rawBuild ?? (yield* encodeJson(build)),
+      );
+    const routes: FixtureRoute[] = ['main', 'other'].map(entryName => ({
+      entryName,
+      urlPath: entryName === 'main' ? '/' : '/other',
+      entryPath: `html/${entryName}/index.html`,
+      isSSR: true,
+      worker: `worker/${entryName}.js`,
+    }));
+    yield* write(
+      'routes-manifest.json',
+      yield* encodeJson({ routeAssets: {} }),
     );
-  const routes: FixtureRoute[] = ['main', 'other'].map(entryName => ({
-    entryName,
-    urlPath: entryName === 'main' ? '/' : '/other',
-    entryPath: `html/${entryName}/index.html`,
-    isSSR: true,
-    worker: `worker/${entryName}.js`,
-  }));
-  await write('routes-manifest.json', JSON.stringify({ routeAssets: {} }));
-  await write('loadable-stats.json', '{}');
-  for (const route of routes)
-    await write(route.entryPath, '<html><head></head><body></body></html>');
-  if (options.includePublicAsset === true) {
-    await write('public/favicon.ico', 'native public asset bytes');
-    const publicRoute: FixtureRoute = {
-      urlPath: '/favicon.ico',
-      isSPA: true,
-      isSSR: false,
-      entryPath: 'public/favicon.ico',
-    };
-    options.mutatePublicRoute?.(publicRoute);
-    routes.push(publicRoute);
-  }
-  options.mutateRoutes?.(routes);
-  await write('route.json', JSON.stringify({ routes }));
-  if (options.nativeResources !== undefined)
-    await write(
-      'worker/native-renderer.json',
-      JSON.stringify(options.nativeResources),
-    );
-  await write(
-    'worker/main.js',
-    `${streamWorker}
+    yield* write('loadable-stats.json', '{}');
+    for (const route of routes)
+      yield* write(route.entryPath, '<html><head></head><body></body></html>');
+    if (options.includePublicAsset === true) {
+      yield* write('public/favicon.ico', 'native public asset bytes');
+      const publicRoute: FixtureRoute = {
+        urlPath: '/favicon.ico',
+        isSPA: true,
+        isSSR: false,
+        entryPath: 'public/favicon.ico',
+      };
+      options.mutatePublicRoute?.(publicRoute);
+      routes.push(publicRoute);
+    }
+    options.mutateRoutes?.(routes);
+    yield* write('route.json', yield* encodeJson({ routes }));
+    if (options.nativeResources !== undefined)
+      yield* write(
+        'worker/native-renderer.json',
+        yield* encodeJson(options.nativeResources),
+      );
+    yield* write(
+      'worker/main.js',
+      `${streamWorker}
 exports.requestHandler = (_request, options) => new Response(
   '<html><head></head><body>document:' + options.resource.entryName + '</body></html>',
   { headers: { 'content-type': 'text/html', 'x-worker-policy': 'preserved' } },
@@ -153,134 +174,153 @@ exports.handleAction = async request => new Response(await request.text(), {
   headers: { 'content-type': 'text/plain', 'x-worker-policy': 'action' },
 });
 `,
-  );
-  await write(
-    'worker/other.js',
-    `${streamWorker}\nexports.fetch = () => streamResponse('text/html');\n`,
-  );
-  const outputDirectory = path.join(
-    appDirectory,
-    '.output',
-    '.cloudflare-test',
-  );
-  const preset = createCloudflarePreset({
-    appContext: {
-      deployOutput: { target: 'cloudflare', stagingDirectory: outputDirectory },
-      apiOnly: false,
+    );
+    yield* write(
+      'worker/other.js',
+      `${streamWorker}\nexports.fetch = () => streamResponse('text/html');\n`,
+    );
+    const outputDirectory = path.join(
       appDirectory,
-      distDirectory,
-      serverPlugins: [],
-    },
-    modernConfig: {},
-    api: { isPluginExists: () => false },
+      '.output',
+      '.cloudflare-test',
+    );
+    const preset = createCloudflarePreset({
+      appContext: {
+        deployOutput: {
+          target: 'cloudflare',
+          stagingDirectory: outputDirectory,
+        },
+        apiOnly: false,
+        appDirectory,
+        distDirectory,
+        serverPlugins: [],
+      },
+      modernConfig: {},
+      api: { isPluginExists: () => false },
+    });
+    yield* runStep(preset.prepare);
+    return {
+      build,
+      preset,
+      outputDirectory,
+    };
   });
-  await preset.prepare?.();
-  return {
-    build,
-    preset,
-    outputDirectory,
-  };
-}
 
-async function emittedWorker(input: Awaited<ReturnType<typeof fixture>>) {
-  await input.preset.writeOutput?.();
-  await input.preset.genEntry?.();
-  const module = await import(
-    pathToFileURL(path.join(input.outputDirectory, 'server/index.mjs')).href
-  );
-  const assets = {
-    fetch: async (request: Request) => {
-      const filename = path.join(
-        input.outputDirectory,
-        'public',
-        new URL(request.url).pathname,
-      );
-      try {
-        return new Response(await fs.readFile(filename));
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          'code' in error &&
-          error.code === 'ENOENT'
-        )
-          return new Response('missing', { status: 404 });
-        throw error;
-      }
-    },
-  };
-  return {
-    worker: module.default,
-    manifest: module.modernWorkerManifest,
-    assets,
-  };
-}
-
-afterEach(async () => {
-  await Promise.all(
-    directories
-      .splice(0)
-      .map(directory => fs.rm(directory, { recursive: true, force: true })),
-  );
-});
-
-it('binds generated entries to their exact built identities for document and action responses', async () => {
-  const input = await fixture();
-  const { worker, manifest, assets } = await emittedWorker(input);
-  expect(manifest.rendererIdentities).toEqual(input.build.entries);
-  const document = await worker.fetch(new Request('https://example.com/'), {
-    ASSETS: assets,
+const emittedWorker = (input: Effect.Success<ReturnType<typeof fixture>>) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const context = yield* Effect.context();
+    yield* runStep(input.preset.writeOutput);
+    yield* runStep(input.preset.genEntry);
+    const module = yield* Effect.promise(
+      () =>
+        import(
+          pathToFileURL(path.join(input.outputDirectory, 'server/index.mjs'))
+            .href
+        ),
+    );
+    const assets = {
+      fetch: (request: Request) =>
+        fileSystem
+          .readFile(
+            path.join(
+              input.outputDirectory,
+              'public',
+              new URL(request.url).pathname,
+            ),
+          )
+          .pipe(
+            Effect.map(bytes => new Response(new Uint8Array(bytes))),
+            Effect.catchReason('PlatformError', 'NotFound', () =>
+              Effect.succeed(new Response('missing', { status: 404 })),
+            ),
+            Effect.runPromiseWith(context),
+          ),
+    };
+    const worker: {
+      fetch: (
+        request: Request,
+        env: { ASSETS: typeof assets },
+      ) => Promise<Response>;
+    } = module.default;
+    return {
+      worker,
+      manifest: module.modernWorkerManifest,
+      assets,
+    };
   });
-  expect(document.status).toBe(200);
-  expect(JSON.parse(document.headers.get(identityHeader))).toEqual(
-    input.build.entries.main,
-  );
-  expect(document.headers.get('x-worker-policy')).toBe('preserved');
-  expect(await document.text()).toContain('document:main');
-  const action = await worker.fetch(
-    new Request('https://example.com/', {
-      method: 'POST',
-      headers: { 'x-rsc-action': 'fixture-action' },
-      body: 'unchanged action input',
-    }),
-    { ASSETS: assets },
-  );
-  expect(action.status).toBe(207);
-  expect(JSON.parse(action.headers.get(identityHeader))).toEqual(
-    input.build.entries.main,
-  );
-  expect(action.headers.get('x-worker-policy')).toBe('action');
-  expect(await action.text()).toBe('unchanged action input');
-});
 
-it('serves native public routes without assigning an application renderer identity', async () => {
-  const input = await fixture({ includePublicAsset: true });
-  const { worker, manifest, assets } = await emittedWorker(input);
-  expect(manifest.rendererIdentities).toEqual(input.build.entries);
-  const asset = await worker.fetch(
-    new Request('https://example.com/favicon.ico'),
-    { ASSETS: assets },
-  );
-  expect(asset.status).toBe(200);
-  expect(asset.headers.get(identityHeader)).toBeNull();
-  expect(await asset.text()).toBe('native public asset bytes');
-  const document = await worker.fetch(new Request('https://example.com/'), {
-    ASSETS: assets,
-  });
-  expect(JSON.parse(document.headers.get(identityHeader))).toEqual(
-    input.build.entries.main,
-  );
-  expect(await document.text()).toContain('document:main');
-});
+it('binds generated entries to their exact built identities for document and action responses', () =>
+  Effect.gen(function* () {
+    const input = yield* fixture();
+    const { worker, manifest, assets } = yield* emittedWorker(input);
+    expect(manifest.rendererIdentities).toEqual(input.build.entries);
+    const document = yield* Effect.promise(() =>
+      worker.fetch(new Request('https://example.com/'), {
+        ASSETS: assets,
+      }),
+    );
+    expect(document.status).toBe(200);
+    expect(yield* identityOf(document)).toEqual(input.build.entries.main);
+    expect(document.headers.get('x-worker-policy')).toBe('preserved');
+    expect(yield* Effect.promise(() => document.text())).toContain(
+      'document:main',
+    );
+    const action = yield* Effect.promise(() =>
+      worker.fetch(
+        new Request('https://example.com/', {
+          method: 'POST',
+          headers: { 'x-rsc-action': 'fixture-action' },
+          body: 'unchanged action input',
+        }),
+        { ASSETS: assets },
+      ),
+    );
+    expect(action.status).toBe(207);
+    expect(yield* identityOf(action)).toEqual(input.build.entries.main);
+    expect(action.headers.get('x-worker-policy')).toBe('action');
+    expect(yield* Effect.promise(() => action.text())).toBe(
+      'unchanged action input',
+    );
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-it('accepts a native public route whose URL was remapped by publicRoutes', async () => {
-  const input = await fixture({
-    includePublicAsset: true,
-    mutatePublicRoute(route) {
-      route.urlPath = '/custom-public-path';
-    },
-  });
-  await input.preset.writeOutput?.();
-});
+it('serves native public routes without assigning an application renderer identity', () =>
+  Effect.gen(function* () {
+    const input = yield* fixture({ includePublicAsset: true });
+    const { worker, manifest, assets } = yield* emittedWorker(input);
+    expect(manifest.rendererIdentities).toEqual(input.build.entries);
+    const asset = yield* Effect.promise(() =>
+      worker.fetch(new Request('https://example.com/favicon.ico'), {
+        ASSETS: assets,
+      }),
+    );
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get(identityHeader)).toBeNull();
+    expect(yield* Effect.promise(() => asset.text())).toBe(
+      'native public asset bytes',
+    );
+    const document = yield* Effect.promise(() =>
+      worker.fetch(new Request('https://example.com/'), {
+        ASSETS: assets,
+      }),
+    );
+    expect(yield* identityOf(document)).toEqual(input.build.entries.main);
+    expect(yield* Effect.promise(() => document.text())).toContain(
+      'document:main',
+    );
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
+
+it('accepts a native public route whose URL was remapped by publicRoutes', () =>
+  Effect.gen(function* () {
+    const input = yield* fixture({
+      includePublicAsset: true,
+      mutatePublicRoute(route) {
+        route.urlPath = '/custom-public-path';
+      },
+    });
+    yield* runStep(input.preset.writeOutput);
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
 const apiRoute = (): FixtureRoute => ({
   urlPath: '/main-api',
@@ -290,14 +330,15 @@ const apiRoute = (): FixtureRoute => ({
   isSSR: false,
 });
 
-it('accepts the BFF API route without assigning a renderer identity', async () => {
-  const input = await fixture({
-    mutateRoutes(routes) {
-      routes.push(apiRoute());
-    },
-  });
-  await input.preset.writeOutput?.();
-});
+it('accepts the BFF API route without assigning a renderer identity', () =>
+  Effect.gen(function* () {
+    const input = yield* fixture({
+      mutateRoutes(routes) {
+        routes.push(apiRoute());
+      },
+    });
+    yield* runStep(input.preset.writeOutput);
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
 it.each([
   { name: 'renderer entry', patch: { entryName: 'unbuilt' } },
@@ -307,14 +348,18 @@ it.each([
   { name: 'worker dispatch', patch: { worker: 'worker/main.js' } },
   { name: 'server bundle', patch: { bundle: 'bundles/main.js' } },
   { name: 'stream marker', patch: { isStream: true } },
-])('rejects an API-looking route with $name', async row => {
-  const input = await fixture({
-    mutateRoutes(routes) {
-      routes.push({ ...apiRoute(), ...row.patch });
-    },
-  });
-  await expect(input.preset.writeOutput?.()).rejects.toThrow();
-});
+])('rejects an API-looking route with $name', row =>
+  Effect.gen(function* () {
+    const input = yield* fixture({
+      mutateRoutes(routes) {
+        routes.push({ ...apiRoute(), ...row.patch });
+      },
+    });
+    yield* Effect.promise(() =>
+      expect(input.preset.writeOutput?.()).rejects.toThrow(),
+    );
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
+);
 
 it.each([
   { name: 'missing SSR entry', isSSR: true, entryName: undefined },
@@ -322,23 +367,27 @@ it.each([
   { name: 'null entry', isSSR: false, entryName: null },
   { name: 'nonstring entry', isSSR: false, entryName: 1 },
   { name: 'unknown entry', isSSR: false, entryName: 'unbuilt' },
-])('rejects an application route with $name', async row => {
-  const input = await fixture({
-    includePublicAsset: true,
-    mutateRoutes(routes) {
-      const main = routes[0];
-      if (main === undefined) throw new Error('Missing main fixture route');
-      Object.assign(main, {
-        entryName: row.entryName,
-        isSSR: row.isSSR,
-      });
-      delete main.worker;
-    },
-  });
-  await expect(input.preset.writeOutput?.()).rejects.toThrow(
-    'Cloudflare generated route has no built renderer identity',
-  );
-});
+])('rejects an application route with $name', row =>
+  Effect.gen(function* () {
+    const input = yield* fixture({
+      includePublicAsset: true,
+      mutateRoutes(routes) {
+        const main = routes[0];
+        if (main === undefined) throw new Error('Missing main fixture route');
+        Object.assign(main, {
+          entryName: row.entryName,
+          isSSR: row.isSSR,
+        });
+        delete main.worker;
+      },
+    });
+    yield* Effect.promise(() =>
+      expect(input.preset.writeOutput?.()).rejects.toThrow(
+        'Cloudflare generated route has no built renderer identity',
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
+);
 
 it.each([
   { name: 'SSR marker', patch: { isSSR: true } },
@@ -368,110 +417,135 @@ it.each([
   },
   { name: 'missing file', patch: { entryPath: 'public/missing.ico' } },
   { name: 'directory path', patch: { entryPath: 'public/' } },
-])('rejects a public-looking route with $name', async row => {
-  const input = await fixture({
-    includePublicAsset: true,
-    mutatePublicRoute(route) {
-      Object.assign(route, row.patch);
-    },
-  });
-  await expect(input.preset.writeOutput?.()).rejects.toThrow();
-});
+])('rejects a public-looking route with $name', row =>
+  Effect.gen(function* () {
+    const input = yield* fixture({
+      includePublicAsset: true,
+      mutatePublicRoute(route) {
+        Object.assign(route, row.patch);
+      },
+    });
+    yield* Effect.promise(() =>
+      expect(input.preset.writeOutput?.()).rejects.toThrow(),
+    );
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
+);
 
-it('decorates a pending native fetch stream without reading it and preserves cancellation and cookies', async () => {
-  const input = await fixture();
-  const { worker, assets } = await emittedWorker(input);
-  const runtime = (
-    await import(
-      pathToFileURL(path.join(input.outputDirectory, 'worker/other.js')).href
-    )
-  ).default;
-  const response = await worker.fetch(
-    new Request('https://example.com/other'),
-    {
-      ASSETS: assets,
-    },
-  );
-  const state = runtime.controls.latest;
-  expect(JSON.parse(response.headers.get(identityHeader))).toEqual(
-    input.build.entries.other,
-  );
-  expect(response.body).toBe(state.response.body);
-  expect(response.body.locked).toBe(false);
-  expect(state.pulls).toBe(0);
-  expect(response.status).toBe(202);
-  expect(response.statusText).toBe('Accepted by worker');
-  expect(response.headers.get('x-worker-policy')).toBe('preserved');
-  expect(response.headers.getSetCookie()).toEqual([
-    'first=one; Path=/',
-    'second=two; Path=/',
-  ]);
-  const reason = new Error('native consumer cancellation');
-  await response.body.cancel(reason);
-  expect(state.cancelled).toBe(reason);
-});
+it('decorates a pending native fetch stream without reading it and preserves cancellation and cookies', () =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const input = yield* fixture();
+    const { worker, assets } = yield* emittedWorker(input);
+    const runtime = (yield* Effect.promise(
+      () =>
+        import(
+          pathToFileURL(path.join(input.outputDirectory, 'worker/other.js'))
+            .href
+        ),
+    )).default;
+    const response = yield* Effect.promise(() =>
+      worker.fetch(new Request('https://example.com/other'), {
+        ASSETS: assets,
+      }),
+    );
+    const state = runtime.controls.latest;
+    expect(yield* identityOf(response)).toEqual(input.build.entries.other);
+    expect(response.body).toBe(state.response.body);
+    expect(response.body?.locked).toBe(false);
+    expect(state.pulls).toBe(0);
+    expect(response.status).toBe(202);
+    expect(response.statusText).toBe('Accepted by worker');
+    expect(response.headers.get('x-worker-policy')).toBe('preserved');
+    expect(response.headers.getSetCookie()).toEqual([
+      'first=one; Path=/',
+      'second=two; Path=/',
+    ]);
+    const reason = new Error('native consumer cancellation');
+    if (response.body === null) throw new Error('Missing response stream');
+    const { body } = response;
+    yield* Effect.promise(() => body.cancel(reason));
+    expect(state.cancelled).toBe(reason);
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-it('decorates native Flight dispatch without buffering or swallowing a late stream error', async () => {
-  const input = await fixture();
-  const { worker, assets } = await emittedWorker(input);
-  const runtime = (
-    await import(
-      pathToFileURL(path.join(input.outputDirectory, 'worker/main.js')).href
-    )
-  ).default;
-  const response = await worker.fetch(
-    new Request('https://example.com/', { headers: { 'x-rsc-tree': '1' } }),
-    { ASSETS: assets },
-  );
-  const state = runtime.controls.latest;
-  expect(runtime.controls.method).toBe('GET');
-  expect(runtime.controls.resource.entryName).toBe('main');
-  expect(runtime.controls.resource).not.toHaveProperty('htmlTemplate');
-  expect(JSON.parse(response.headers.get(identityHeader))).toEqual(
-    input.build.entries.main,
-  );
-  expect(response.headers.get('content-type')).toBe('text/x-component');
-  expect(response.body).toBe(state.response.body);
-  expect(state.pulls).toBe(0);
-  const reader = response.body.getReader();
-  state.controller.enqueue(new TextEncoder().encode('Flight shell'));
-  expect(new TextDecoder().decode((await reader.read()).value)).toBe(
-    'Flight shell',
-  );
-  const failure = new Error('native late Flight failure');
-  state.controller.error(failure);
-  await expect(reader.read()).rejects.toBe(failure);
-});
+it('decorates native Flight dispatch without buffering or swallowing a late stream error', () =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const input = yield* fixture();
+    const { worker, assets } = yield* emittedWorker(input);
+    const runtime = (yield* Effect.promise(
+      () =>
+        import(
+          pathToFileURL(path.join(input.outputDirectory, 'worker/main.js')).href
+        ),
+    )).default;
+    const response = yield* Effect.promise(() =>
+      worker.fetch(
+        new Request('https://example.com/', { headers: { 'x-rsc-tree': '1' } }),
+        { ASSETS: assets },
+      ),
+    );
+    const state = runtime.controls.latest;
+    expect(runtime.controls.method).toBe('GET');
+    expect(runtime.controls.resource.entryName).toBe('main');
+    expect(runtime.controls.resource).not.toHaveProperty('htmlTemplate');
+    expect(yield* identityOf(response)).toEqual(input.build.entries.main);
+    expect(response.headers.get('content-type')).toBe('text/x-component');
+    expect(response.body).toBe(state.response.body);
+    expect(state.pulls).toBe(0);
+    if (response.body === null) throw new Error('Missing Flight stream');
+    const reader = response.body.getReader();
+    state.controller.enqueue(new TextEncoder().encode('Flight shell'));
+    expect(
+      new TextDecoder().decode(
+        (yield* Effect.promise(() => reader.read())).value,
+      ),
+    ).toBe('Flight shell');
+    const failure = new Error('native late Flight failure');
+    state.controller.error(failure);
+    yield* Effect.promise(() => expect(reader.read()).rejects.toBe(failure));
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
 it.each(['missing-entry', 'entry-name', 'build-marker', 'protocol'])(
   'rejects a %s conflict instead of guessing a route identity',
-  async conflict => {
-    const input = await fixture({
-      mutate(build) {
-        if (conflict === 'missing-entry')
-          Reflect.deleteProperty(build.entries, 'other');
-        if (conflict === 'entry-name') build.entries.other.entryName = 'main';
-        if (conflict === 'build-marker')
-          build.entries.other.buildId = 'b'.repeat(64);
-        if (conflict === 'protocol') build.entries.other.protocolVersion = 2;
-      },
-    });
-    await expect(input.preset.writeOutput?.()).rejects.toThrow();
-  },
+  conflict =>
+    Effect.gen(function* () {
+      const input = yield* fixture({
+        mutate(build) {
+          if (conflict === 'missing-entry')
+            Reflect.deleteProperty(build.entries, 'other');
+          if (conflict === 'entry-name') build.entries.other.entryName = 'main';
+          if (conflict === 'build-marker')
+            build.entries.other.buildId = 'b'.repeat(64);
+          if (conflict === 'protocol') build.entries.other.protocolVersion = 2;
+        },
+      });
+      yield* Effect.promise(() =>
+        expect(input.preset.writeOutput?.()).rejects.toThrow(),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
 );
 
-it('rejects malformed existing metadata and preserves output without a renderer manifest', async () => {
-  const invalid = await fixture({ rawBuild: '{malformed renderer metadata' });
-  await expect(invalid.preset.writeOutput?.()).rejects.toThrow(SyntaxError);
-  const legacy = await fixture({ includeBuild: false });
-  const { worker, manifest, assets } = await emittedWorker(legacy);
-  expect(manifest).not.toHaveProperty('rendererIdentities');
-  const response = await worker.fetch(new Request('https://example.com/'), {
-    ASSETS: assets,
-  });
-  expect(response.headers.get(identityHeader)).toBeNull();
-  expect(await response.text()).toContain('document:main');
-});
+it('rejects malformed existing metadata and preserves output without a renderer manifest', () =>
+  Effect.gen(function* () {
+    const invalid = yield* fixture({
+      rawBuild: '{malformed renderer metadata',
+    });
+    yield* Effect.promise(() =>
+      expect(invalid.preset.writeOutput?.()).rejects.toThrow(SyntaxError),
+    );
+    const legacy = yield* fixture({ includeBuild: false });
+    const { worker, manifest, assets } = yield* emittedWorker(legacy);
+    expect(manifest).not.toHaveProperty('rendererIdentities');
+    const response = yield* Effect.promise(() =>
+      worker.fetch(new Request('https://example.com/'), {
+        ASSETS: assets,
+      }),
+    );
+    expect(response.headers.get(identityHeader)).toBeNull();
+    expect(yield* Effect.promise(() => response.text())).toContain(
+      'document:main',
+    );
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
 describe('native worker resources', () => {
   const asSolid = (build: ReturnType<typeof buildMetadata>) => {
@@ -492,45 +566,56 @@ describe('native worker resources', () => {
     entries,
   });
 
-  it('fails deploy before emitting a Solid worker without its native build', async () => {
-    const input = await fixture({ mutate: asSolid });
-    await expect(input.preset.writeOutput?.()).rejects.toThrow(
-      'Cloudflare worker deploy of the solid renderer requires its native worker build for entry main. Set deploy.worker.ssr: true',
-    );
-  });
+  it('fails deploy before emitting a Solid worker without its native build', () =>
+    Effect.gen(function* () {
+      const input = yield* fixture({ mutate: asSolid });
+      yield* Effect.promise(() =>
+        expect(input.preset.writeOutput?.()).rejects.toThrow(
+          'Cloudflare worker deploy of the solid renderer requires its native worker build for entry main. Set deploy.worker.ssr: true',
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  it('inlines validated native document inputs for every Solid entry', async () => {
-    const nativeResources = resources({ main: entry, other: entry });
-    const input = await fixture({ mutate: asSolid, nativeResources });
-    await input.preset.writeOutput?.();
-    await input.preset.genEntry?.();
-    const manifest = JSON.parse(
-      await fs.readFile(
-        path.join(input.outputDirectory, 'server/modern-worker-manifest.json'),
-        'utf8',
-      ),
-    );
-    expect(manifest.nativeRenderer).toEqual(nativeResources);
-    for (const [file, inputValue] of [
-      ['renderer-build.json', input.build],
-      ['worker/native-renderer.json', nativeResources],
-    ] as const) {
-      expect(
-        JSON.parse(
-          await fs.readFile(
-            path.join(input.outputDirectory, 'server', file),
-            'utf8',
+  it('inlines validated native document inputs for every Solid entry', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const nativeResources = resources({ main: entry, other: entry });
+      const input = yield* fixture({ mutate: asSolid, nativeResources });
+      yield* runStep(input.preset.writeOutput);
+      yield* runStep(input.preset.genEntry);
+      const manifest = yield* decodeJson(
+        yield* fileSystem.readFileString(
+          path.join(
+            input.outputDirectory,
+            'server/modern-worker-manifest.json',
           ),
         ),
-      ).toEqual(inputValue);
-      await expect(
-        fs.stat(path.join(input.outputDirectory, 'public', file)),
-      ).rejects.toThrow('ENOENT');
-    }
-    await expect(
-      fs.stat(path.join(input.outputDirectory, 'worker/native-renderer.json')),
-    ).rejects.toThrow('ENOENT');
-  });
+      );
+      expect(manifest).toHaveProperty('nativeRenderer', nativeResources);
+      for (const [file, inputValue] of [
+        ['renderer-build.json', input.build],
+        ['worker/native-renderer.json', nativeResources],
+      ] as const) {
+        expect(
+          yield* decodeJson(
+            yield* fileSystem.readFileString(
+              path.join(input.outputDirectory, 'server', file),
+            ),
+          ),
+        ).toEqual(inputValue);
+        expect(
+          yield* fileSystem.exists(
+            path.join(input.outputDirectory, 'public', file),
+          ),
+        ).toBe(false);
+      }
+      expect(
+        yield* fileSystem.exists(
+          path.join(input.outputDirectory, 'worker/native-renderer.json'),
+        ),
+      ).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
   it.each([
     ['a missing entry', resources({ main: entry })],
@@ -543,10 +628,14 @@ describe('native worker resources', () => {
       'another renderer',
       { ...resources({ main: entry, other: entry }), renderer: 'react' },
     ],
-  ])('rejects resources with %s', async (_name, nativeResources) => {
-    const input = await fixture({ mutate: asSolid, nativeResources });
-    await expect(input.preset.writeOutput?.()).rejects.toThrow(
-      'native renderer worker resources',
-    );
-  });
+  ])('rejects resources with %s', (_name, nativeResources) =>
+    Effect.gen(function* () {
+      const input = yield* fixture({ mutate: asSolid, nativeResources });
+      yield* Effect.promise(() =>
+        expect(input.preset.writeOutput?.()).rejects.toThrow(
+          'native renderer worker resources',
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
+  );
 });
