@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1799,
-  "totalHunks": 7055,
-  "totalChangedLines": 138528,
+  "totalFiles": 1800,
+  "totalHunks": 7052,
+  "totalChangedLines": 138499,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -3760,8 +3760,8 @@
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/document/cli.test.tsx",
-      "hunks": 11,
-      "changedLines": 151
+      "hunks": 12,
+      "changedLines": 153
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/document/debug.test.tsx",
@@ -3926,7 +3926,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/router/utils.test.ts",
       "hunks": 4,
-      "changedLines": 306
+      "changedLines": 293
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/ssr/beforeTemplate.test.ts",
@@ -4351,7 +4351,7 @@
     {
       "file": "packages/server/bff-core/tests/client/generateClient.test.ts",
       "hunks": 18,
-      "changedLines": 394
+      "changedLines": 385
     },
     {
       "file": "packages/server/bff-core/tests/fixtures/function/lambda/normal/origin/index.ts",
@@ -4801,17 +4801,17 @@
     {
       "file": "packages/server/core/tests/adapters/static.test.ts",
       "hunks": 1,
-      "changedLines": 211
+      "changedLines": 209
     },
     {
       "file": "packages/server/core/tests/adapters/staticCache.test.ts",
       "hunks": 1,
-      "changedLines": 307
+      "changedLines": 305
     },
     {
       "file": "packages/server/core/tests/adapters/staticRange.test.ts",
       "hunks": 1,
-      "changedLines": 107
+      "changedLines": 105
     },
     {
       "file": "packages/server/core/tests/adapters/utils.test.ts",
@@ -5116,7 +5116,7 @@
     {
       "file": "packages/server/prod-server/tests/logger.test.ts",
       "hunks": 1,
-      "changedLines": 200
+      "changedLines": 198
     },
     {
       "file": "packages/server/prod-server/tests/runtimeLifecycle.test.ts",
@@ -5126,7 +5126,7 @@
     {
       "file": "packages/server/prod-server/tests/staticCache.test.ts",
       "hunks": 1,
-      "changedLines": 90
+      "changedLines": 88
     },
     {
       "file": "packages/server/prod-server/tsconfig.json",
@@ -6045,8 +6045,8 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/analyze/utils.test.ts",
-      "hunks": 12,
-      "changedLines": 152
+      "hunks": 10,
+      "changedLines": 156
     },
     {
       "file": "packages/solutions/app-tools/tests/builder/__snapshots__/index.test.ts.snap",
@@ -6195,8 +6195,8 @@
     },
     {
       "file": "packages/solutions/app-tools/tests/onPrepareCleanup.test.ts",
-      "hunks": 16,
-      "changedLines": 75
+      "hunks": 13,
+      "changedLines": 82
     },
     {
       "file": "packages/solutions/app-tools/tests/plugins/initialize.test.ts",
@@ -6691,7 +6691,7 @@
     {
       "file": "packages/toolkit/mcp-apps/tests/entries.test.ts",
       "hunks": 1,
-      "changedLines": 108
+      "changedLines": 106
     },
     {
       "file": "packages/toolkit/mcp-apps/tests/fixtures/Local.tsx",
@@ -7165,6 +7165,11 @@
     },
     {
       "file": "packages/toolkit/runtime-utils/tests/merge.test.ts",
+      "hunks": 1,
+      "changedLines": 4
+    },
+    {
+      "file": "packages/toolkit/runtime-utils/tests/node/fileReader.test.ts",
       "hunks": 1,
       "changedLines": 4
     },
@@ -8731,7 +8736,7 @@
     {
       "file": "packages/toolkit/utils/tests/compatRequire.test.ts",
       "hunks": 7,
-      "changedLines": 371
+      "changedLines": 365
     },
     {
       "file": "packages/toolkit/utils/tests/compiledYamlExports.test.ts",
@@ -8956,7 +8961,7 @@
     {
       "file": "packages/toolkit/utils/tests/tryResolve.test.ts",
       "hunks": 1,
-      "changedLines": 40
+      "changedLines": 34
     },
     {
       "file": "packages/toolkit/utils/tests/tsconfig.json",
