@@ -1,12 +1,19 @@
+import { ok } from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
 import { createEffectEndpointContractHash } from '@modern-js/bff-effect/effect';
 import type { ServerPluginAPI } from '@modern-js/server-core';
 import { disposeServerRuntime } from '@modern-js/server-runtime-extensions/runtime-lifecycle';
 import { describe, expect, rs, test } from '@rstest/core';
+import { Clock, Effect, Layer, Schema } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
 import effectServerPlugin from '../src/effect-server';
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 
 function setupEffectServer(api: ServerPluginAPI) {
   const plugin = effectServerPlugin();
@@ -61,21 +68,24 @@ describe('Effect server runtime ownership', () => {
       } as unknown as ServerPluginAPI),
     ).toThrow('Effect BFF server plugin requires Effect');
   });
-  test('shares one public Effect runtime across prefixes and disposes once', async () => {
-    const appDirectory = await fs.promises.mkdtemp(
-      path.join(os.tmpdir(), 'modern-effect-server-shared-'),
-    );
-    const lifecycleMarker = Symbol.for(
-      `modernjs.effect-server.shared.${path.basename(appDirectory)}`,
-    );
-    const lifecycle = { initialized: 0, disposed: 0 };
-    const testGlobal = globalThis as typeof globalThis & {
-      [lifecycleMarker]?: typeof lifecycle;
-    };
-    const serverBase = {};
-    const middlewares: Middleware[] = [];
-    const entryFile = path.join(appDirectory, 'api', 'effect.mjs');
-    const entrySource = `
+  test('shares one public Effect runtime across prefixes and disposes once', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'modern-effect-server-shared-',
+      });
+      const lifecycleMarker = Symbol.for(
+        `modernjs.effect-server.shared.${path.basename(appDirectory)}`,
+      );
+      const lifecycle = { initialized: 0, disposed: 0 };
+      const testGlobal = globalThis as typeof globalThis & {
+        [lifecycleMarker]?: typeof lifecycle;
+      };
+      const serverBase = {};
+      const middlewares: Middleware[] = [];
+      const entryFile = path.join(appDirectory, 'api', 'effect.mjs');
+      const entrySource = `
 import {
   defineEffectBff,
   Effect,
@@ -88,7 +98,7 @@ import {
   useEffectContext,
 } from '@modern-js/bff-effect/effect';
 
-const marker = Symbol.for(${JSON.stringify(lifecycleMarker.description)});
+const marker = Symbol.for(${yield* encodeJson(lifecycleMarker.description)});
 const api = HttpApi.make('SharedPrefixApi').add(
   HttpApiGroup.make('shared').add(
     HttpApiEndpoint.get('value', '/value', {
@@ -132,15 +142,23 @@ export const { api: effectApi, layer: effectLayer } = runtime;
 export { effectApi as api, effectLayer as layer };
 `;
 
-    try {
-      testGlobal[lifecycleMarker] = lifecycle;
-      await fs.promises.symlink(
-        path.resolve(__dirname, '../node_modules'),
-        path.join(appDirectory, 'node_modules'),
-        'dir',
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          delete testGlobal[lifecycleMarker];
+        }),
       );
-      await fs.promises.mkdir(path.dirname(entryFile), { recursive: true });
-      await fs.promises.writeFile(entryFile, entrySource);
+      testGlobal[lifecycleMarker] = lifecycle;
+      yield* Effect.promise(() =>
+        fs.promises.symlink(
+          path.resolve(__dirname, '../node_modules'),
+          path.join(appDirectory, 'node_modules'),
+          'dir',
+        ),
+      );
+      yield* fileSystem.makeDirectory(path.dirname(entryFile), {
+        recursive: true,
+      });
+      yield* fileSystem.writeFileString(entryFile, entrySource);
       using _mode = rs.stubEnv('NODE_ENV', 'production');
       const api = {
         getServerContext: () => ({
@@ -154,58 +172,75 @@ export { effectApi as api, effectLayer as layer };
           bff: { effect: { entry: entryFile } },
         }),
       } as unknown as ServerPluginAPI;
-      const adapter = createServerHarness(api);
-      const invoke = async (middleware: Middleware, prefix: string) => {
-        const response = (await middleware.handler(
-          {
-            env: { binding: 'edge-compatible' },
-            req: {
-              method: 'GET',
-              path: `${prefix}/value`,
-              raw: new Request(`https://example.com${prefix}/value`),
-            },
-          },
-          () => Promise.resolve(),
-        )) as Response;
-        return response.json();
-      };
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const adapter = yield* Effect.acquireRelease(
+            Effect.sync(() => createServerHarness(api)),
+            server => Effect.promise(server.dispose),
+          );
+          const invoke = (middleware: Middleware, prefix: string) =>
+            Effect.gen(function* () {
+              const response = yield* Effect.promise(() =>
+                middleware.handler(
+                  {
+                    env: { binding: 'edge-compatible' },
+                    req: {
+                      method: 'GET',
+                      path: `${prefix}/value`,
+                      raw: new Request(`https://example.com${prefix}/value`),
+                    },
+                  },
+                  () => Promise.resolve(),
+                ),
+              );
+              ok(response instanceof Response);
+              return yield* Effect.promise(() => response.json());
+            });
 
-      await adapter.prepare({ prefix: ['/api', '/api/internal'] });
-      await expect(invoke(middlewares[0]!, '/api/internal')).resolves.toEqual({
-        value: 'shared-runtime',
-        requestPath: '/value',
-        middlewarePath: '/api/internal/value',
-        method: 'GET',
-        binding: 'edge-compatible',
-      });
-      await expect(invoke(middlewares[1]!, '/api')).resolves.toEqual({
-        value: 'shared-runtime',
-        requestPath: '/value',
-        middlewarePath: '/api/value',
-        method: 'GET',
-        binding: 'edge-compatible',
-      });
-      expect(lifecycle).toEqual({ initialized: 1, disposed: 0 });
+          yield* Effect.promise(() =>
+            adapter.prepare({ prefix: ['/api', '/api/internal'] }),
+          );
+          expect(yield* invoke(middlewares[0]!, '/api/internal')).toEqual({
+            value: 'shared-runtime',
+            requestPath: '/value',
+            middlewarePath: '/api/internal/value',
+            method: 'GET',
+            binding: 'edge-compatible',
+          });
+          expect(yield* invoke(middlewares[1]!, '/api')).toEqual({
+            value: 'shared-runtime',
+            requestPath: '/value',
+            middlewarePath: '/api/value',
+            method: 'GET',
+            binding: 'edge-compatible',
+          });
+          expect(lifecycle).toEqual({ initialized: 1, disposed: 0 });
 
-      await disposeServerRuntime(serverBase);
-      await disposeServerRuntime(serverBase);
-      await adapter.dispose();
+          yield* Effect.promise(() => disposeServerRuntime(serverBase));
+          expect(lifecycle).toEqual({ initialized: 1, disposed: 1 });
+          yield* Effect.promise(() => disposeServerRuntime(serverBase));
+        }),
+      );
       expect(lifecycle).toEqual({ initialized: 1, disposed: 1 });
-    } finally {
-      delete testGlobal[lifecycleMarker];
-      await fs.promises.rm(appDirectory, { recursive: true, force: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  test('validates an external built producer and mounted batches using its version after source removal', async () => {
-    const appDirectory = await fs.promises.mkdtemp(
-      path.join(os.tmpdir(), 'modern-effect-server-policy-'),
-    );
-    const producerDirectory = await fs.promises.mkdtemp(
-      path.join(os.tmpdir(), 'modern-effect-producer-'),
-    );
-    const entryFile = path.join(producerDirectory, 'dist', 'api', 'effect.mjs');
-    const entrySource = `
+  test('validates an external built producer and mounted batches using its version after source removal', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'modern-effect-server-policy-',
+      });
+      const producerDirectory = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'modern-effect-producer-',
+      });
+      const entryFile = path.join(
+        producerDirectory,
+        'dist',
+        'api',
+        'effect.mjs',
+      );
+      const entrySource = `
 import {
   defineEffectBff,
   Effect,
@@ -233,21 +268,24 @@ export const { api: effectApi, layer: effectLayer } = runtime;
 export { effectApi as api, effectLayer as layer };
 `;
 
-    try {
-      await fs.promises.symlink(
-        path.resolve(__dirname, '../node_modules'),
-        path.join(producerDirectory, 'node_modules'),
-        'dir',
+      yield* Effect.promise(() =>
+        fs.promises.symlink(
+          path.resolve(__dirname, '../node_modules'),
+          path.join(producerDirectory, 'node_modules'),
+          'dir',
+        ),
       );
-      await fs.promises.mkdir(path.dirname(entryFile), { recursive: true });
-      await fs.promises.writeFile(entryFile, entrySource);
-      await fs.promises.writeFile(
+      yield* fileSystem.makeDirectory(path.dirname(entryFile), {
+        recursive: true,
+      });
+      yield* fileSystem.writeFileString(entryFile, entrySource);
+      yield* fileSystem.writeFileString(
         path.join(appDirectory, 'package.json'),
-        JSON.stringify({ name: 'consumer', version: '99.0.0' }),
+        yield* encodeJson({ name: 'consumer', version: '99.0.0' }),
       );
-      await fs.promises.writeFile(
+      yield* fileSystem.writeFileString(
         path.join(producerDirectory, 'package.json'),
-        JSON.stringify({ name: 'producer', version: '7.2.0' }),
+        yield* encodeJson({ name: 'producer', version: '7.2.0' }),
       );
       using _mode = rs.stubEnv('NODE_ENV', 'production');
 
@@ -272,32 +310,33 @@ export { effectApi as api, effectLayer as layer };
             },
           }),
         }) as unknown as ServerPluginAPI;
-      const createHeaders = (routePath: string) => {
-        const operationId = 'crm.producer:value';
-        return {
-          'x-modernjs-bff-envelope': JSON.stringify({
-            requestId: 'crm.producer',
-          }),
-          'x-operation-id': operationId,
-          'x-modernjs-bff-operation-context': JSON.stringify({
-            requestId: 'crm.producer',
-            operationId,
-            method: 'GET',
-            routePath,
-            schemaHash: createEffectEndpointContractHash(
-              {
-                apiId: 'MountedPolicyApi',
-                groupName: 'mounted',
-                endpointName: 'value',
-                method: 'GET',
-                routePath,
-              },
-              'crm.producer',
-            ),
-            operationVersion: 7,
-          }),
-        };
-      };
+      const createHeaders = (routePath: string) =>
+        Effect.gen(function* () {
+          const operationId = 'crm.producer:value';
+          return {
+            'x-modernjs-bff-envelope': yield* encodeJson({
+              requestId: 'crm.producer',
+            }),
+            'x-operation-id': operationId,
+            'x-modernjs-bff-operation-context': yield* encodeJson({
+              requestId: 'crm.producer',
+              operationId,
+              method: 'GET',
+              routePath,
+              schemaHash: createEffectEndpointContractHash(
+                {
+                  apiId: 'MountedPolicyApi',
+                  groupName: 'mounted',
+                  endpointName: 'value',
+                  method: 'GET',
+                  routePath,
+                },
+                'crm.producer',
+              ),
+              operationVersion: 7,
+            }),
+          };
+        });
       const invoke = (
         middleware: Middleware,
         request: Request,
@@ -315,93 +354,132 @@ export { effectApi as api, effectLayer as layer };
           () => Promise.resolve(),
         ) as Promise<Response>;
 
-      const defaultMiddlewares: Middleware[] = [];
-      const defaultAdapter = createServerHarness(createApi(defaultMiddlewares));
-      await defaultAdapter.prepare({ prefix: [] });
-      const defaultResponse = await invoke(
-        defaultMiddlewares[0]!,
-        new Request('https://example.com/api/value', {
-          headers: createHeaders('/api/value'),
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const defaultMiddlewares: Middleware[] = [];
+          const defaultAdapter = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              createServerHarness(createApi(defaultMiddlewares)),
+            ),
+            adapter => Effect.promise(adapter.dispose),
+          );
+          yield* Effect.promise(() => defaultAdapter.prepare({ prefix: [] }));
+          const defaultHeaders = yield* createHeaders('/api/value');
+          const defaultResponse = yield* Effect.promise(() =>
+            invoke(
+              defaultMiddlewares[0]!,
+              new Request('https://example.com/api/value', {
+                headers: defaultHeaders,
+              }),
+              '/api/value',
+            ),
+          );
+          expect(defaultResponse.status).toBe(200);
+          yield* Effect.promise(() =>
+            expect(defaultResponse.json()).resolves.toBe('mounted-policy'),
+          );
         }),
-        '/api/value',
       );
-      expect(defaultResponse.status).toBe(200);
-      await expect(defaultResponse.json()).resolves.toBe('mounted-policy');
-      await defaultAdapter.dispose();
 
-      const nestedMiddlewares: Middleware[] = [];
-      const nestedAdapter = createServerHarness(createApi(nestedMiddlewares));
-      await nestedAdapter.prepare({
-        prefix: ['/api', '/api/internal'],
-      });
-      const routePath = '/api/internal/value';
-      const batchResponse = await invoke(
-        nestedMiddlewares[0]!,
-        new Request('https://example.com/api/internal/_data/batch', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const nestedMiddlewares: Middleware[] = [];
+          const nestedAdapter = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              createServerHarness(createApi(nestedMiddlewares)),
+            ),
+            adapter => Effect.promise(adapter.dispose),
+          );
+          yield* Effect.promise(() =>
+            nestedAdapter.prepare({
+              prefix: ['/api', '/api/internal'],
+            }),
+          );
+          const routePath = '/api/internal/value';
+          const body = yield* encodeJson({
             protocolVersion: 2,
             batchId: 'mounted-policy-batch',
-            sentAt: Date.now(),
+            sentAt: yield* Clock.currentTimeMillis,
             items: [
               {
                 id: 'mounted-item',
                 path: routePath,
                 method: 'GET',
-                headers: createHeaders(routePath),
+                headers: yield* createHeaders(routePath),
               },
             ],
-          }),
+          });
+          const batchResponse = yield* Effect.promise(() =>
+            invoke(
+              nestedMiddlewares[0]!,
+              new Request('https://example.com/api/internal/_data/batch', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body,
+              }),
+              '/api/internal/_data/batch',
+            ),
+          );
+          expect(batchResponse.status).toBe(200);
+          yield* Effect.promise(() =>
+            expect(batchResponse.json()).resolves.toMatchObject({
+              items: [{ id: 'mounted-item', status: 200 }],
+            }),
+          );
         }),
-        '/api/internal/_data/batch',
       );
-      expect(batchResponse.status).toBe(200);
-      await expect(batchResponse.json()).resolves.toMatchObject({
-        items: [{ id: 'mounted-item', status: 200 }],
-      });
-      await nestedAdapter.dispose();
 
-      const wildcardMiddlewares: Middleware[] = [];
-      const wildcardAdapter = createServerHarness(
-        createApi(wildcardMiddlewares, {
-          enabled: true,
-          allowUnknownOperations: true,
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const wildcardMiddlewares: Middleware[] = [];
+          const wildcardAdapter = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              createServerHarness(
+                createApi(wildcardMiddlewares, {
+                  enabled: true,
+                  allowUnknownOperations: true,
+                }),
+              ),
+            ),
+            adapter => Effect.promise(adapter.dispose),
+          );
+          yield* Effect.promise(() =>
+            wildcardAdapter.prepare({
+              prefix: '/api',
+              enableHandleWeb: true,
+            }),
+          );
+          let nextCalls = 0;
+          const wildcardResult = yield* Effect.promise(() =>
+            wildcardMiddlewares[0]!.handler(
+              {
+                env: {},
+                req: {
+                  method: 'GET',
+                  path: '/page',
+                  raw: new Request('https://example.com/page'),
+                },
+              },
+              async () => {
+                nextCalls += 1;
+              },
+            ),
+          );
+          expect(wildcardResult).toBeUndefined();
+          expect(nextCalls).toBe(1);
         }),
       );
-      await wildcardAdapter.prepare({
-        prefix: '/api',
-        enableHandleWeb: true,
-      });
-      let nextCalls = 0;
-      const wildcardResult = await wildcardMiddlewares[0]!.handler(
-        {
-          env: {},
-          req: {
-            method: 'GET',
-            path: '/page',
-            raw: new Request('https://example.com/page'),
-          },
-        },
-        async () => {
-          nextCalls += 1;
-        },
-      );
-      expect(wildcardResult).toBeUndefined();
-      expect(nextCalls).toBe(1);
-      await wildcardAdapter.dispose();
-    } finally {
-      await fs.promises.rm(appDirectory, { recursive: true, force: true });
-      await fs.promises.rm(producerDirectory, { recursive: true, force: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  test('applies source.globalVars when it loads a source entry in development', async () => {
-    const appDirectory = await fs.promises.mkdtemp(
-      path.join(os.tmpdir(), 'modern-effect-server-global-vars-'),
-    );
-    const entryFile = path.join(appDirectory, 'api', 'index.ts');
-    const entrySource = `
+  test('applies source.globalVars when it loads a source entry in development', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'modern-effect-server-global-vars-',
+      });
+      const entryFile = path.join(appDirectory, 'api', 'index.ts');
+      const entrySource = `
 import {
   defineEffectBff,
   Effect,
@@ -430,23 +508,26 @@ const runtime = defineEffectBff({
 export const { api: effectApi, layer: effectLayer } = runtime;
 export { effectApi as api, effectLayer as layer };
 `;
-    const middlewares: Middleware[] = [];
-    const serverBase = {};
+      const middlewares: Middleware[] = [];
+      const serverBase = {};
 
-    try {
-      await fs.promises.mkdir(
+      yield* fileSystem.makeDirectory(
         path.join(appDirectory, 'node_modules/@modern-js'),
         {
           recursive: true,
         },
       );
-      await fs.promises.symlink(
-        path.resolve(__dirname, '../node_modules/@modern-js/bff-effect'),
-        path.join(appDirectory, 'node_modules/@modern-js/bff-effect'),
-        'dir',
+      yield* Effect.promise(() =>
+        fs.promises.symlink(
+          path.resolve(__dirname, '../node_modules/@modern-js/bff-effect'),
+          path.join(appDirectory, 'node_modules/@modern-js/bff-effect'),
+          'dir',
+        ),
       );
-      await fs.promises.mkdir(path.dirname(entryFile), { recursive: true });
-      await fs.promises.writeFile(entryFile, entrySource);
+      yield* fileSystem.makeDirectory(path.dirname(entryFile), {
+        recursive: true,
+      });
+      yield* fileSystem.writeFileString(entryFile, entrySource);
       using _mode = rs.stubEnv('NODE_ENV', 'development');
       const api = {
         getServerContext: () => ({
@@ -463,34 +544,40 @@ export { effectApi as api, effectLayer as layer };
           },
         }),
       } as unknown as ServerPluginAPI;
-      const adapter = createServerHarness(api);
-      await adapter.prepare({ prefix: '/api' });
+      const adapter = yield* Effect.acquireRelease(
+        Effect.sync(() => createServerHarness(api)),
+        server => Effect.promise(server.dispose),
+      );
+      yield* Effect.promise(() => adapter.prepare({ prefix: '/api' }));
 
-      const response = (await middlewares[0]!.handler(
-        {
-          env: {},
-          req: {
-            method: 'GET',
-            path: '/api/marker',
-            raw: new Request('https://example.com/api/marker'),
+      const response = (yield* Effect.promise(() =>
+        middlewares[0]!.handler(
+          {
+            env: {},
+            req: {
+              method: 'GET',
+              path: '/api/marker',
+              raw: new Request('https://example.com/api/marker'),
+            },
           },
-        },
-        () => Promise.resolve(),
+          () => Promise.resolve(),
+        ),
       )) as Response;
       expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toBe('dev-build-marker');
-      await adapter.dispose();
-    } finally {
-      await fs.promises.rm(appDirectory, { recursive: true, force: true });
-    }
-  });
+      yield* Effect.promise(() =>
+        expect(response.json()).resolves.toBe('dev-build-marker'),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  test('propagates terminal runtime disposal failures through the server lifecycle', async () => {
-    const appDirectory = await fs.promises.mkdtemp(
-      path.join(os.tmpdir(), 'modern-effect-server-dispose-'),
-    );
-    const entryFile = path.join(appDirectory, 'api', 'effect.mjs');
-    const entrySource = `
+  test('propagates terminal runtime disposal failures through the server lifecycle', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'modern-effect-server-dispose-',
+      });
+      const entryFile = path.join(appDirectory, 'api', 'effect.mjs');
+      const entrySource = `
 import {
   defineEffectBff,
   Effect,
@@ -526,17 +613,20 @@ const runtime = defineEffectBff({
 export const { api: effectApi, layer: effectLayer } = runtime;
 export { effectApi as api, effectLayer as layer };
 `;
-    const middlewares: Middleware[] = [];
-    const serverBase = {};
+      const middlewares: Middleware[] = [];
+      const serverBase = {};
 
-    try {
-      await fs.promises.symlink(
-        path.resolve(__dirname, '../node_modules'),
-        path.join(appDirectory, 'node_modules'),
-        'dir',
+      yield* Effect.promise(() =>
+        fs.promises.symlink(
+          path.resolve(__dirname, '../node_modules'),
+          path.join(appDirectory, 'node_modules'),
+          'dir',
+        ),
       );
-      await fs.promises.mkdir(path.dirname(entryFile), { recursive: true });
-      await fs.promises.writeFile(entryFile, entrySource);
+      yield* fileSystem.makeDirectory(path.dirname(entryFile), {
+        recursive: true,
+      });
+      yield* fileSystem.writeFileString(entryFile, entrySource);
       using _mode = rs.stubEnv('NODE_ENV', 'production');
       const api = {
         getServerContext: () => ({
@@ -551,57 +641,62 @@ export { effectApi as api, effectLayer as layer };
         }),
       } as unknown as ServerPluginAPI;
       const adapter = createServerHarness(api);
-      await adapter.prepare({ prefix: '/api' });
+      yield* Effect.promise(() => adapter.prepare({ prefix: '/api' }));
 
-      const response = (await middlewares[0]!.handler(
-        {
-          env: {},
-          req: {
-            method: 'GET',
-            path: '/api/value',
-            raw: new Request('https://example.com/api/value'),
+      const response = (yield* Effect.promise(() =>
+        middlewares[0]!.handler(
+          {
+            env: {},
+            req: {
+              method: 'GET',
+              path: '/api/value',
+              raw: new Request('https://example.com/api/value'),
+            },
           },
-        },
-        () => Promise.resolve(),
+          () => Promise.resolve(),
+        ),
       )) as Response;
       expect(response.status).toBe(200);
 
       const disposal = disposeServerRuntime(serverBase);
-      await expect(disposal).rejects.toBeInstanceOf(AggregateError);
-      await expect(disposal).rejects.toMatchObject({
-        errors: [expect.anything()],
-      });
-    } finally {
-      await fs.promises.rm(appDirectory, { recursive: true, force: true });
-    }
-  });
+      yield* Effect.promise(() =>
+        expect(disposal).rejects.toBeInstanceOf(AggregateError),
+      );
+      yield* Effect.promise(() =>
+        expect(disposal).rejects.toMatchObject({
+          errors: [expect.anything()],
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  test('retires a concurrently loading runtime before publishing middleware', async () => {
-    const appDirectory = await fs.promises.mkdtemp(
-      path.join(os.tmpdir(), 'modern-effect-server-retire-'),
-    );
-    const gateMarker = Symbol.for(
-      `modernjs.effect-server.retire.${path.basename(appDirectory)}`,
-    );
-    const {
-      promise: loadGate,
-      resolve: releaseLoad,
-    }: { promise: Promise<void>; resolve: () => void } =
-      Promise.withResolvers<void>();
-    const {
-      promise: started,
-      resolve: reportStarted,
-    }: { promise: Promise<void>; resolve: () => void } =
-      Promise.withResolvers<void>();
-    const testGlobal = globalThis as typeof globalThis & {
-      [gateMarker]?: {
-        loadGate: Promise<void>;
-        reportStarted: () => void;
+  test('retires a concurrently loading runtime before publishing middleware', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'modern-effect-server-retire-',
+      });
+      const gateMarker = Symbol.for(
+        `modernjs.effect-server.retire.${path.basename(appDirectory)}`,
+      );
+      const {
+        promise: loadGate,
+        resolve: releaseLoad,
+      }: { promise: Promise<void>; resolve: () => void } =
+        Promise.withResolvers<void>();
+      const {
+        promise: started,
+        resolve: reportStarted,
+      }: { promise: Promise<void>; resolve: () => void } =
+        Promise.withResolvers<void>();
+      const testGlobal = globalThis as typeof globalThis & {
+        [gateMarker]?: {
+          loadGate: Promise<void>;
+          reportStarted: () => void;
+        };
       };
-    };
-    let nodeEnv: ReturnType<typeof rs.stubEnv> | undefined;
-    const entryFile = path.join(appDirectory, 'api', 'effect.mjs');
-    const entrySource = `
+      const entryFile = path.join(appDirectory, 'api', 'effect.mjs');
+      const entrySource = `
 import {
   defineEffectBff,
   Effect,
@@ -613,7 +708,7 @@ import {
   Schema,
 } from '@modern-js/bff-effect/effect';
 
-const gate = globalThis[Symbol.for(${JSON.stringify(gateMarker.description)})];
+const gate = globalThis[Symbol.for(${yield* encodeJson(gateMarker.description)})];
 gate.reportStarted();
 await gate.loadGate;
 const api = HttpApi.make('RetiredLoadApi').add(
@@ -631,18 +726,27 @@ const runtime = defineEffectBff({
 export const { api: effectApi, layer: effectLayer } = runtime;
 export { effectApi as api, effectLayer as layer };
 `;
-    const middlewares: Middleware[] = [];
+      const middlewares: Middleware[] = [];
 
-    try {
-      testGlobal[gateMarker] = { loadGate, reportStarted };
-      await fs.promises.symlink(
-        path.resolve(__dirname, '../node_modules'),
-        path.join(appDirectory, 'node_modules'),
-        'dir',
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          releaseLoad();
+          delete testGlobal[gateMarker];
+        }),
       );
-      await fs.promises.mkdir(path.dirname(entryFile), { recursive: true });
-      await fs.promises.writeFile(entryFile, entrySource);
-      nodeEnv = rs.stubEnv('NODE_ENV', 'production');
+      testGlobal[gateMarker] = { loadGate, reportStarted };
+      yield* Effect.promise(() =>
+        fs.promises.symlink(
+          path.resolve(__dirname, '../node_modules'),
+          path.join(appDirectory, 'node_modules'),
+          'dir',
+        ),
+      );
+      yield* fileSystem.makeDirectory(path.dirname(entryFile), {
+        recursive: true,
+      });
+      yield* fileSystem.writeFileString(entryFile, entrySource);
+      using _mode = rs.stubEnv('NODE_ENV', 'production');
       const adapter = createServerHarness({
         getServerContext: () => ({
           appDirectory,
@@ -656,19 +760,15 @@ export { effectApi as api, effectLayer as layer };
       } as unknown as ServerPluginAPI);
 
       const registering = adapter.prepare({ prefix: '/api' });
-      await started;
-      await adapter.dispose();
+      yield* Effect.promise(() => started);
+      yield* Effect.promise(() => adapter.dispose());
       releaseLoad();
 
-      await expect(registering).rejects.toThrow(
-        'Cannot initialize a retired Effect server.',
+      yield* Effect.promise(() =>
+        expect(registering).rejects.toThrow(
+          'Cannot initialize a retired Effect server.',
+        ),
       );
       expect(middlewares).toEqual([]);
-    } finally {
-      releaseLoad();
-      nodeEnv?.[Symbol.dispose]();
-      delete testGlobal[gateMarker];
-      await fs.promises.rm(appDirectory, { recursive: true, force: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 });

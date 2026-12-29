@@ -1,49 +1,57 @@
 import * as asyncHooks from 'node:async_hooks';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import os from 'node:os';
-import path from 'node:path';
 import vm from 'node:vm';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
+import { Effect, Layer, Schema } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
+
+const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 describe('canonical worker runtime integration', () => {
-  test('worker consumer builds through canonical packages without a direct effect dependency', async () => {
-    const { createRsbuild, rspack } = await import('@rsbuild/core');
-    const appDir = await fs.promises.mkdtemp(
-      path.join(os.tmpdir(), 'modern-plugin-bff-effect-edge-consumer-'),
-    );
-
-    try {
+  test('worker consumer builds through canonical packages without a direct effect dependency', () =>
+    Effect.gen(function* () {
+      const { createRsbuild, rspack } = yield* Effect.promise(
+        () => import('@rsbuild/core'),
+      );
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'modern-plugin-bff-effect-edge-consumer-',
+      });
       const srcDir = path.join(appDir, 'src');
-      await fs.promises.mkdir(srcDir, { recursive: true });
-      await fs.promises.writeFile(
+      yield* fileSystem.makeDirectory(srcDir, { recursive: true });
+      const manifest = yield* encodeJson({
+        private: true,
+        name: 'effect-edge-consumer-no-direct-effect',
+        dependencies: {
+          '@modern-js/bff-effect': 'workspace:*',
+          '@modern-js/plugin-bff-extensions': 'workspace:*',
+        },
+      });
+      yield* fileSystem.writeFileString(
         path.join(appDir, 'package.json'),
-        JSON.stringify(
-          {
-            private: true,
-            name: 'effect-edge-consumer-no-direct-effect',
-            dependencies: {
-              '@modern-js/bff-effect': 'workspace:*',
-              '@modern-js/plugin-bff-extensions': 'workspace:*',
-            },
-          },
-          null,
-          2,
-        ),
+        manifest,
       );
       const require = createRequire(import.meta.url);
       const scopeDirectory = path.join(appDir, 'node_modules', '@modern-js');
-      await fs.promises.mkdir(scopeDirectory, { recursive: true });
+      yield* fileSystem.makeDirectory(scopeDirectory, { recursive: true });
       for (const packageName of ['bff-effect', 'plugin-bff-extensions']) {
         const installedRoot = path.dirname(
           require.resolve(`@modern-js/${packageName}/package.json`),
         );
-        await fs.promises.symlink(
-          installedRoot,
-          path.join(scopeDirectory, packageName),
-          process.platform === 'win32' ? 'junction' : 'dir',
+        yield* Effect.promise(() =>
+          fs.promises.symlink(
+            installedRoot,
+            path.join(scopeDirectory, packageName),
+            process.platform === 'win32' ? 'junction' : 'dir',
+          ),
         );
       }
-      await fs.promises.writeFile(
+      yield* fileSystem.writeFileString(
         path.join(srcDir, 'worker.ts'),
         `import {
   createEffectBffEdgeHandler,
@@ -88,35 +96,37 @@ export default {
 `,
       );
 
-      const rsbuild = await createRsbuild({
-        cwd: appDir,
-        rsbuildConfig: {
-          source: {
-            entry: {
-              worker: path.join(srcDir, 'worker.ts'),
+      const rsbuild = yield* Effect.promise(() =>
+        createRsbuild({
+          cwd: appDir,
+          rsbuildConfig: {
+            source: {
+              entry: {
+                worker: path.join(srcDir, 'worker.ts'),
+              },
             },
-          },
-          output: {
-            distPath: {
-              root: path.join(appDir, 'dist'),
+            output: {
+              distPath: {
+                root: path.join(appDir, 'dist'),
+              },
+              target: 'web-worker',
             },
-            target: 'web-worker',
-          },
-          performance: {
-            chunkSplit: {
-              strategy: 'all-in-one',
+            performance: {
+              chunkSplit: {
+                strategy: 'all-in-one',
+              },
             },
-          },
-          tools: {
-            htmlPlugin: false,
-            rspack: {
-              output: {
-                library: { type: 'self', name: 'edgeWorker' },
+            tools: {
+              htmlPlugin: false,
+              rspack: {
+                output: {
+                  library: { type: 'self', name: 'edgeWorker' },
+                },
               },
             },
           },
-        },
-      });
+        }),
+      );
 
       const buildWarnings: string[] = [];
       rsbuild.onAfterBuild(({ stats }) => {
@@ -135,7 +145,9 @@ export default {
         );
       });
 
-      await expect(rsbuild.build()).resolves.toBeDefined();
+      yield* Effect.promise(() =>
+        expect(rsbuild.build()).resolves.toBeDefined(),
+      );
 
       expect(buildWarnings).not.toEqual(
         expect.arrayContaining([
@@ -145,14 +157,16 @@ export default {
         ]),
       );
 
-      const workerSource = await fs.promises.readFile(
+      const workerSource = yield* fileSystem.readFileString(
         path.join(appDir, 'dist/static/js/worker.js'),
-        'utf8',
       );
       // Effect's crypto JSDoc names `node:crypto`; only executable code counts.
-      const { code: executableSource } = await rspack.experiments.swc.minify(
-        workerSource,
-        { compress: false, mangle: false, format: { comments: false } },
+      const { code: executableSource } = yield* Effect.promise(() =>
+        rspack.experiments.swc.minify(workerSource, {
+          compress: false,
+          mangle: false,
+          format: { comments: false },
+        }),
       );
 
       // Upstream Effect's FindMyWay tries a guarded `new Function` and builds
@@ -204,15 +218,14 @@ export default {
           default: { fetch(request: Request): Promise<Response> };
         }
       ).default;
-      const response = await worker.fetch(
-        new Request('https://edge.test/api/readiness'),
+      const response = yield* Effect.promise(() =>
+        worker.fetch(new Request('https://edge.test/api/readiness')),
       );
 
       expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toEqual({ ok: true });
+      yield* Effect.promise(() =>
+        expect(response.json()).resolves.toEqual({ ok: true }),
+      );
       expect(new Set(requestedBuiltins)).toEqual(new Set(['node:async_hooks']));
-    } finally {
-      await fs.promises.rm(appDir, { recursive: true, force: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 });

@@ -1,28 +1,27 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
 import type { ServerPluginAPI } from '@modern-js/server-core';
-import { afterEach, describe, expect, test } from '@rstest/core';
+import { describe, expect, rs, test } from '@rstest/core';
+import { Effect, Layer } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
 import { resolveEffectServerEntryFile } from '../src/effect-server/entry';
 
-const originalNodeEnv = process.env['NODE_ENV'];
-
-afterEach(() => {
-  process.env['NODE_ENV'] = originalNodeEnv;
-});
+const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 
 describe('resolveEffectServerEntryFile', () => {
-  test('runs an explicit TypeScript entry from output after sources have been removed', () => {
-    const appDirectory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'modern-effect-output-'),
-    );
-    try {
+  test('runs an explicit TypeScript entry from output after sources have been removed', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fs.makeTempDirectoryScoped({
+        prefix: 'modern-effect-output-',
+      });
       const distDirectory = path.join(appDirectory, 'dist');
       const builtEntry = path.join(distDirectory, 'api/custom.js');
-      fs.mkdirSync(path.dirname(builtEntry), { recursive: true });
-      fs.writeFileSync(builtEntry, 'module.exports = {};');
-      process.env['NODE_ENV'] = 'production';
+      yield* fs.makeDirectory(path.dirname(builtEntry), { recursive: true });
+      yield* fs.writeFileString(builtEntry, 'module.exports = {};');
       const api = {
         getServerContext: () => ({
           appDirectory,
@@ -33,25 +32,24 @@ describe('resolveEffectServerEntryFile', () => {
           bff: { effect: { entry: 'api/custom.ts' } },
         }),
       } as unknown as ServerPluginAPI;
+      using _mode = rs.stubEnv('NODE_ENV', 'production');
       expect(resolveEffectServerEntryFile(api)).toBe(
         builtEntry.replaceAll(path.sep, '/'),
       );
-    } finally {
-      fs.rmSync(appDirectory, { recursive: true, force: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  test('uses an API directory that already points into production output', () => {
-    const appDirectory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'modern-effect-entry-'),
-    );
-    try {
+  test('uses an API directory that already points into production output', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fs.makeTempDirectoryScoped({
+        prefix: 'modern-effect-entry-',
+      });
       const distDirectory = path.join(appDirectory, 'dist');
       const apiDirectory = path.join(distDirectory, 'api');
       const builtEntry = path.join(apiDirectory, 'index.js');
-      fs.mkdirSync(apiDirectory, { recursive: true });
-      fs.writeFileSync(builtEntry, 'module.exports = {};');
-      process.env['NODE_ENV'] = 'production';
+      yield* fs.makeDirectory(apiDirectory, { recursive: true });
+      yield* fs.writeFileString(builtEntry, 'module.exports = {};');
 
       const api = {
         getServerContext: () => ({
@@ -62,22 +60,22 @@ describe('resolveEffectServerEntryFile', () => {
         getServerConfig: () => ({}),
       } as unknown as ServerPluginAPI;
 
+      using _mode = rs.stubEnv('NODE_ENV', 'production');
       expect(resolveEffectServerEntryFile(api)).toBe(
         builtEntry.replaceAll(path.sep, '/'),
       );
-    } finally {
-      fs.rmSync(appDirectory, { recursive: true, force: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  test('preserves an explicit built entry outside the consuming app', () => {
-    const appDirectory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'modern-effect-consumer-'),
-    );
-    const producerDirectory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'modern-effect-producer-'),
-    );
-    try {
+  test('preserves an explicit built entry outside the consuming app', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fs.makeTempDirectoryScoped({
+        prefix: 'modern-effect-consumer-',
+      });
+      const producerDirectory = yield* fs.makeTempDirectoryScoped({
+        prefix: 'modern-effect-producer-',
+      });
       const builtEntry = path.join(
         producerDirectory,
         'dist',
@@ -85,9 +83,8 @@ describe('resolveEffectServerEntryFile', () => {
         'effect',
         'index.js',
       );
-      fs.mkdirSync(path.dirname(builtEntry), { recursive: true });
-      fs.writeFileSync(builtEntry, 'module.exports = {};');
-      process.env['NODE_ENV'] = 'production';
+      yield* fs.makeDirectory(path.dirname(builtEntry), { recursive: true });
+      yield* fs.writeFileString(builtEntry, 'module.exports = {};');
 
       const api = {
         getServerContext: () => ({
@@ -100,12 +97,9 @@ describe('resolveEffectServerEntryFile', () => {
         }),
       } as unknown as ServerPluginAPI;
 
+      using _mode = rs.stubEnv('NODE_ENV', 'production');
       expect(resolveEffectServerEntryFile(api)).toBe(
         builtEntry.replaceAll(path.sep, '/'),
       );
-    } finally {
-      fs.rmSync(appDirectory, { recursive: true, force: true });
-      fs.rmSync(producerDirectory, { recursive: true, force: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 });

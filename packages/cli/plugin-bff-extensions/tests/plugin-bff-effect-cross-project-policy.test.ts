@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import {
   collectEffectEndpoints,
   createEffectEndpointContractHash,
@@ -8,6 +9,7 @@ import {
   toOperationContractSources,
 } from '@modern-js/bff-effect/effect';
 import { resolveCrossProjectPolicy } from '@modern-js/server-runtime-extensions/bff-policy/node';
+import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import {
   HttpApi,
@@ -61,23 +63,30 @@ const resolvePolicy = (
     isCrossProjectServer: true,
   })!;
 
-const createPolicyHandler = (extraPolicy: Record<string, unknown> = {}) => {
-  const policy = resolvePolicy(extraPolicy);
-  return createHttpApiHandler({
-    api: pingApi,
-    layer: pingLayer,
-    validateRequest: request =>
-      checkCrossProjectPolicyForRequest(request, policy),
-  });
-};
+const createPolicyHandler = (extraPolicy: Record<string, unknown> = {}) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const policy = resolvePolicy(extraPolicy);
+      return createHttpApiHandler({
+        api: pingApi,
+        layer: pingLayer,
+        validateRequest: request =>
+          checkCrossProjectPolicyForRequest(request, policy),
+      });
+    }),
+    handler => Effect.promise(() => handler.dispose()),
+  );
 
-const validPolicyHeaders = (): Record<string, string> => {
+const json = Schema.fromJsonString(Schema.Unknown);
+const encodeJson = Schema.encodeEffect(json);
+
+const validPolicyHeaders = Effect.gen(function* () {
   const endpoint = collectEndpoints()[0]!;
   const schemaHash = createEffectEndpointContractHash(endpoint, REQUEST_ID);
   return {
-    'x-modernjs-bff-envelope': JSON.stringify({ requestId: REQUEST_ID }),
+    'x-modernjs-bff-envelope': yield* encodeJson({ requestId: REQUEST_ID }),
     'x-operation-id': `${REQUEST_ID}:GET:${endpoint.routePath}`,
-    'x-modernjs-bff-operation-context': JSON.stringify({
+    'x-modernjs-bff-operation-context': yield* encodeJson({
       requestId: REQUEST_ID,
       operationId: `${REQUEST_ID}:GET:${endpoint.routePath}`,
       method: 'GET',
@@ -86,151 +95,151 @@ const validPolicyHeaders = (): Record<string, string> => {
       operationVersion: 1,
     }),
   };
-};
+});
 
 describe('effect lane cross-project policy enforcement', () => {
-  test('denies requests without the cross-project envelope', async () => {
-    const handler = createPolicyHandler();
-
-    try {
-      const response = await handler.handler(
-        new Request('http://localhost/ping'),
+  test('denies requests without the cross-project envelope', () =>
+    Effect.gen(function* () {
+      const handler = yield* createPolicyHandler();
+      const response = yield* Effect.promise(() =>
+        handler.handler(new Request('http://localhost/ping')),
       );
       expect(response.status).toBe(403);
-      await expect(response.json()).resolves.toMatchObject({
+      expect(yield* Effect.promise(() => response.json())).toMatchObject({
         code: 'BFF_CROSS_PROJECT_POLICY_DENIED',
         reason: 'missing_envelope',
       });
-    } finally {
-      await handler.dispose();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
-  test('allows requests carrying a valid envelope and operation contract', async () => {
-    const handler = createPolicyHandler();
-
-    try {
-      const response = await handler.handler(
-        new Request('http://localhost/ping', {
-          headers: validPolicyHeaders(),
-        }),
+  test('allows requests carrying a valid envelope and operation contract', () =>
+    Effect.gen(function* () {
+      const handler = yield* createPolicyHandler();
+      const responseHeaders = yield* validPolicyHeaders;
+      const response = yield* Effect.promise(() =>
+        handler.handler(
+          new Request('http://localhost/ping', {
+            headers: responseHeaders,
+          }),
+        ),
       );
       expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toEqual({ ok: true });
-    } finally {
-      await handler.dispose();
-    }
-  });
+      expect(yield* Effect.promise(() => response.json())).toEqual({
+        ok: true,
+      });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
-  test('denies a valid client contract when it does not match the observed request method', () => {
-    const response = checkCrossProjectPolicyForRequest(
-      new Request('http://localhost/ping', {
-        method: 'POST',
-        headers: validPolicyHeaders(),
-      }),
-      resolvePolicy(),
-    );
+  test('denies a valid client contract when it does not match the observed request method', () =>
+    Effect.gen(function* () {
+      const response = checkCrossProjectPolicyForRequest(
+        new Request('http://localhost/ping', {
+          method: 'POST',
+          headers: yield* validPolicyHeaders,
+        }),
+        resolvePolicy(),
+      );
 
-    expect(response).toBeInstanceOf(Response);
-    expect(response!.status).toBe(403);
-    return expect(response!.json()).resolves.toMatchObject({
-      reason: 'operation_context_mismatch',
-    });
-  });
+      expect(response).toBeInstanceOf(Response);
+      ok(response);
+      expect(response.status).toBe(403);
+      expect(yield* Effect.promise(() => response.json())).toMatchObject({
+        reason: 'operation_context_mismatch',
+      });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
-  test('denies stale schema hashes (contract mismatch)', async () => {
-    const handler = createPolicyHandler();
+  test('denies stale schema hashes (contract mismatch)', () =>
+    Effect.gen(function* () {
+      const handler = yield* createPolicyHandler();
+      const headers = yield* validPolicyHeaders;
+      const details = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+      )(headers['x-modernjs-bff-operation-context']);
+      headers['x-modernjs-bff-operation-context'] = yield* encodeJson({
+        ...details,
+        schemaHash: 'deadbeef',
+      });
 
-    try {
-      const headers = validPolicyHeaders();
-      const details = JSON.parse(
-        headers['x-modernjs-bff-operation-context']!,
-      ) as Record<string, unknown>;
-      details['schemaHash'] = 'deadbeef';
-      headers['x-modernjs-bff-operation-context'] = JSON.stringify(details);
-
-      const response = await handler.handler(
-        new Request('http://localhost/ping', { headers }),
+      const response = yield* Effect.promise(() =>
+        handler.handler(new Request('http://localhost/ping', { headers })),
       );
       expect(response.status).toBe(403);
-      await expect(response.json()).resolves.toMatchObject({
+      expect(yield* Effect.promise(() => response.json())).toMatchObject({
         reason: 'operation_schema_hash_mismatch',
       });
-    } finally {
-      await handler.dispose();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
-  test('denies requests when no operation contracts were reflected', () => {
-    const policy = resolveCrossProjectPolicy({
-      crossProjectPolicy: { enabled: true },
-      handlers: [],
-      requestId: REQUEST_ID,
-      isCrossProjectServer: true,
-    })!;
+  test('denies requests when no operation contracts were reflected', () =>
+    Effect.gen(function* () {
+      const policy = resolveCrossProjectPolicy({
+        crossProjectPolicy: { enabled: true },
+        handlers: [],
+        requestId: REQUEST_ID,
+        isCrossProjectServer: true,
+      })!;
 
-    const response = checkCrossProjectPolicyForRequest(
-      new Request('http://localhost/ping', {
-        headers: validPolicyHeaders(),
-      }),
-      policy,
-    );
+      const response = checkCrossProjectPolicyForRequest(
+        new Request('http://localhost/ping', {
+          headers: yield* validPolicyHeaders,
+        }),
+        policy,
+      );
 
-    expect(response).toBeInstanceOf(Response);
-    expect(response!.status).toBe(403);
-    return expect(response!.json()).resolves.toMatchObject({
-      code: 'BFF_CROSS_PROJECT_POLICY_DENIED',
-      reason: 'operation_context_mismatch',
-    });
-  });
+      expect(response).toBeInstanceOf(Response);
+      ok(response);
+      expect(response.status).toBe(403);
+      expect(yield* Effect.promise(() => response.json())).toMatchObject({
+        code: 'BFF_CROSS_PROJECT_POLICY_DENIED',
+        reason: 'operation_context_mismatch',
+      });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
-  test('denies spoofed namespaces when bound to a verified identity', async () => {
-    const handler = createPolicyHandler({
-      allowedNamespaces: ['crm'],
-      verifyProducerIdentity: (headers: Record<string, unknown>) =>
-        typeof headers['x-verified-producer'] === 'string'
-          ? (headers['x-verified-producer'] as string)
-          : undefined,
-    });
-
-    try {
+  test('denies spoofed namespaces when bound to a verified identity', () =>
+    Effect.gen(function* () {
+      const handler = yield* createPolicyHandler({
+        allowedNamespaces: ['crm'],
+        verifyProducerIdentity: (headers: Record<string, unknown>) =>
+          typeof headers['x-verified-producer'] === 'string'
+            ? headers['x-verified-producer']
+            : undefined,
+      });
       // Client-asserted envelope claims "crm" but the verified channel says
       // "billing": the client-controlled header must not win.
-      const spoofed = await handler.handler(
-        new Request('http://localhost/ping', {
-          headers: {
-            ...validPolicyHeaders(),
-            'x-verified-producer': 'billing',
-          },
-        }),
+      const spoofedHeaders = yield* validPolicyHeaders;
+      const spoofed = yield* Effect.promise(() =>
+        handler.handler(
+          new Request('http://localhost/ping', {
+            headers: {
+              ...spoofedHeaders,
+              'x-verified-producer': 'billing',
+            },
+          }),
+        ),
       );
       expect(spoofed.status).toBe(403);
-      await expect(spoofed.json()).resolves.toMatchObject({
+      expect(yield* Effect.promise(() => spoofed.json())).toMatchObject({
         reason: 'producer_identity_mismatch',
       });
 
-      const verified = await handler.handler(
-        new Request('http://localhost/ping', {
-          headers: {
-            ...validPolicyHeaders(),
-            'x-verified-producer': 'crm',
-          },
-        }),
+      const verifiedHeaders = yield* validPolicyHeaders;
+      const verified = yield* Effect.promise(() =>
+        handler.handler(
+          new Request('http://localhost/ping', {
+            headers: {
+              ...verifiedHeaders,
+              'x-verified-producer': 'crm',
+            },
+          }),
+        ),
       );
       expect(verified.status).toBe(200);
-    } finally {
-      await handler.dispose();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
-  test('batched items cannot bypass the policy seam', async () => {
-    const handler = createPolicyHandler();
-
-    try {
+  test('batched items cannot bypass the policy seam', () =>
+    Effect.gen(function* () {
+      const handler = yield* createPolicyHandler();
       const batchPayload = {
         protocolVersion: 2,
         batchId: 'batch-policy-test',
-        sentAt: Date.now(),
+        sentAt: yield* Clock.currentTimeMillis,
         items: [
           {
             id: 'no-headers',
@@ -241,33 +250,47 @@ describe('effect lane cross-project policy enforcement', () => {
             id: 'with-headers',
             path: '/ping',
             method: 'GET',
-            headers: validPolicyHeaders(),
+            headers: yield* validPolicyHeaders,
           },
         ],
       };
 
-      const response = await handler.handler(
-        new Request('http://localhost/_data/batch', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(batchPayload),
-        }),
+      const body = yield* encodeJson(batchPayload);
+      const response = yield* Effect.promise(() =>
+        handler.handler(
+          new Request('http://localhost/_data/batch', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body,
+          }),
+        ),
       );
       expect(response.status).toBe(200);
-      const payload = (await response.json()) as {
-        items: Array<{
-          id: string;
-          status: number;
-          body?: { encoding: 'base64'; data: string };
-        }>;
-      };
+      const payload = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({
+          items: Schema.Array(
+            Schema.Struct({
+              id: Schema.String,
+              status: Schema.Number,
+              body: Schema.optional(
+                Schema.Struct({
+                  encoding: Schema.Literal('base64'),
+                  data: Schema.String,
+                }),
+              ),
+            }),
+          ),
+        }),
+      )(yield* Effect.promise(() => response.json()));
+      expect(payload.items).toHaveLength(2);
 
       const unauthenticated = payload.items.find(
         item => item.id === 'no-headers',
       );
       expect(unauthenticated?.status).toBe(403);
+      ok(unauthenticated?.body);
       expect(
-        JSON.parse(atob(unauthenticated?.body?.data || 'e30=')),
+        yield* Schema.decodeEffect(json)(atob(unauthenticated.body.data)),
       ).toMatchObject({
         reason: 'missing_envelope',
       });
@@ -276,92 +299,82 @@ describe('effect lane cross-project policy enforcement', () => {
         item => item.id === 'with-headers',
       );
       expect(authenticated?.status).toBe(200);
-    } finally {
-      await handler.dispose();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 });
 
 describe('custom createHandler factory policy enforcement', () => {
-  test('defineEffectBff policy binds the observed operation before interceptors', async () => {
-    const policy = resolvePolicy();
-    let interceptedRequests = 0;
-    const runtime = defineEffectBff({
-      api: pingApi,
-      layer: pingLayer,
-      interceptRequest: ({ request, next }) => {
-        interceptedRequests += 1;
-        return new URL(request.url).pathname === '/legacy'
-          ? Response.json({ source: 'interceptor' })
-          : next();
-      },
-    });
-    const loaded = await resolveEffectBffModuleHandler(
-      runtime as unknown as EffectApiModule,
-      {
-        validateRequest: request =>
-          checkCrossProjectPolicyForRequest(request, policy),
-      },
-    );
-
-    expect(loaded).not.toBeNull();
-    try {
-      const denied = await loaded!.handler(
-        new Request('http://localhost/legacy'),
-      );
-      expect(denied.status).toBe(403);
-      expect(interceptedRequests).toBe(0);
-
-      const intercepted = await loaded!.handler(
-        new Request('http://localhost/legacy', {
-          headers: validPolicyHeaders(),
-        }),
-      );
-      expect(intercepted.status).toBe(403);
-      await expect(intercepted.json()).resolves.toMatchObject({
-        reason: 'operation_context_mismatch',
+  test('defineEffectBff policy binds the observed operation before interceptors', () =>
+    Effect.gen(function* () {
+      const policy = resolvePolicy();
+      let interceptedRequests = 0;
+      const runtime = defineEffectBff({
+        api: pingApi,
+        layer: pingLayer,
+        interceptRequest: ({ request, next }) => {
+          interceptedRequests += 1;
+          return new URL(request.url).pathname === '/legacy'
+            ? Response.json({ source: 'interceptor' })
+            : next();
+        },
       });
-
-      const interceptedMalformedBody = await loaded!.handler(
-        new Request('http://localhost/legacy', {
-          method: 'POST',
-          headers: {
-            ...validPolicyHeaders(),
-            'content-type': 'application/json',
-          },
-          body: '{',
-        }),
+      const loaded = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          resolveEffectBffModuleHandler(runtime as unknown as EffectApiModule, {
+            validateRequest: request =>
+              checkCrossProjectPolicyForRequest(request, policy),
+          }),
+        ),
+        server =>
+          server?.dispose !== undefined
+            ? Effect.promise(server.dispose.bind(server))
+            : Effect.void,
       );
-      expect(interceptedMalformedBody.status).toBe(403);
-      await expect(interceptedMalformedBody.json()).resolves.toMatchObject({
-        reason: 'operation_context_mismatch',
-      });
-
-      const delegatedMalformedBody = await loaded!.handler(
-        new Request('http://localhost/ping', {
-          method: 'POST',
-          headers: {
-            ...validPolicyHeaders(),
-            'content-type': 'application/json',
-          },
-          body: '{',
-        }),
+      expect(loaded).not.toBeNull();
+      ok(loaded);
+      const headers = yield* validPolicyHeaders;
+      const malformed = {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: '{',
+      };
+      const denials: Array<[Request, string]> = [
+        [new Request('http://localhost/legacy'), 'missing_envelope'],
+        [
+          new Request('http://localhost/legacy', { headers }),
+          'operation_context_mismatch',
+        ],
+        [
+          new Request('http://localhost/legacy', malformed),
+          'operation_context_mismatch',
+        ],
+        [
+          new Request('http://localhost/ping', malformed),
+          'operation_context_mismatch',
+        ],
+      ];
+      for (const [request, reason] of denials) {
+        const result = loaded.handler(request);
+        const denied =
+          result instanceof Response
+            ? result
+            : yield* Effect.promise(() => result);
+        expect(denied.status).toBe(403);
+        expect(yield* Effect.promise(() => denied.json())).toMatchObject({
+          reason,
+        });
+        expect(interceptedRequests).toBe(0);
+      }
+      const result = loaded.handler(
+        new Request('http://localhost/ping', { headers }),
       );
-      expect(delegatedMalformedBody.status).toBe(403);
-      await expect(delegatedMalformedBody.json()).resolves.toMatchObject({
-        reason: 'operation_context_mismatch',
-      });
-
-      const delegated = await loaded!.handler(
-        new Request('http://localhost/ping', {
-          headers: validPolicyHeaders(),
-        }),
-      );
+      const delegated =
+        result instanceof Response
+          ? result
+          : yield* Effect.promise(() => result);
       expect(delegated.status).toBe(200);
-      await expect(delegated.json()).resolves.toEqual({ ok: true });
+      expect(yield* Effect.promise(() => delegated.json())).toEqual({
+        ok: true,
+      });
       expect(interceptedRequests).toBe(1);
-    } finally {
-      await loaded?.dispose?.();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 });
