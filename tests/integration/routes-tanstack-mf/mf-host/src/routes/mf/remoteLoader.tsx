@@ -172,7 +172,7 @@ export class RemoteErrorBoundary extends React.Component<
   RemoteErrorBoundaryProps,
   RemoteErrorBoundaryState
 > {
-  state: RemoteErrorBoundaryState = {
+  override state: RemoteErrorBoundaryState = {
     error: null,
     telemetry: null,
   };
@@ -185,12 +185,12 @@ export class RemoteErrorBoundary extends React.Component<
     };
   }
 
-  componentDidCatch(error: Error) {
+  override componentDidCatch(error: Error) {
     const classification = classifyRemoteLoadFailure(error);
     const telemetry = createModuleFederationFallbackTelemetry({
       appName: 'routes-tanstack-mf-host',
       classification,
-      entry: typeof window === 'undefined' ? undefined : window.location.href,
+      ...(typeof window === 'undefined' ? {} : { entry: window.location.href }),
       error,
       eventName: CLIENT_REMOTE_FALLBACK_EVENT,
       exportName: 'default',
@@ -202,7 +202,7 @@ export class RemoteErrorBoundary extends React.Component<
     void emitModuleFederationFallbackTelemetry({
       appName: telemetry.appName,
       classification,
-      entry: telemetry.entry,
+      ...(telemetry.entry !== undefined ? { entry: telemetry.entry } : {}),
       error,
       eventName: telemetry.eventName,
       exportName: 'default',
@@ -213,7 +213,7 @@ export class RemoteErrorBoundary extends React.Component<
     });
   }
 
-  render() {
+  override render() {
     if (this.state.error) {
       const classification = classifyRemoteLoadFailure(this.state.error);
       const telemetry =

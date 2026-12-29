@@ -3,9 +3,9 @@ import React, { useEffect } from 'react';
 
 const getMockImage = () => {
   const imageData =
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg==';
+    'iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg==';
   const blob = new Blob(
-    [Uint8Array.from(atob(imageData.split(',')[1]), c => c.charCodeAt(0))],
+    [Uint8Array.from(atob(imageData), c => c.charCodeAt(0))],
     { type: 'image/png' },
   );
 
@@ -13,30 +13,30 @@ const getMockImage = () => {
 };
 
 const Page = () => {
-  const [file, setFile] = React.useState<FileList | null>();
+  const [file, setFile] = React.useState<FileList | null>(null);
   const [fileName, setFileName] = React.useState<string>('');
   const setFileNameFromUploadResponse = (result: unknown) => {
     if (typeof result !== 'object' || result === null) {
       return;
     }
-    const response = result as Record<string, unknown>;
-    const directData =
-      typeof response.data === 'object' && response.data !== null
-        ? (response.data as Record<string, unknown>)
-        : undefined;
-    const nestedData =
-      directData &&
-      typeof directData.data === 'object' &&
-      directData.data !== null
-        ? (directData.data as Record<string, unknown>)
-        : undefined;
-    const fileNameValue =
-      typeof directData?.file_name === 'string'
-        ? directData.file_name
-        : typeof nestedData?.file_name === 'string'
-          ? nestedData.file_name
-          : '';
-    setFileName(fileNameValue);
+    const data = 'data' in result ? result.data : undefined;
+    if (typeof data === 'object' && data !== null) {
+      if ('file_name' in data && typeof data.file_name === 'string') {
+        setFileName(data.file_name);
+        return;
+      }
+      const nested = 'data' in data ? data.data : undefined;
+      if (
+        typeof nested === 'object' &&
+        nested !== null &&
+        'file_name' in nested &&
+        typeof nested.file_name === 'string'
+      ) {
+        setFileName(nested.file_name);
+        return;
+      }
+    }
+    setFileName('');
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -46,9 +46,9 @@ const Page = () => {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData();
-    if (file) {
-      for (let i = 0; i < file.length; i++) {
-        formData.append('images', file[i]);
+    if (file !== null) {
+      for (const image of Array.from(file)) {
+        formData.append('images', image);
       }
       await fetch('/bff-api/upload', {
         method: 'POST',
@@ -57,7 +57,7 @@ const Page = () => {
     }
   };
   const click = () => {
-    if (!file) {
+    if (file === null) {
       return;
     }
     upload({

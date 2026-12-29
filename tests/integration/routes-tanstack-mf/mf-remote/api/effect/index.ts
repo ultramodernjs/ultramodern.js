@@ -1,4 +1,3 @@
-// @effect-diagnostics asyncFunction:off strictBooleanExpressions:off
 import * as NodeSdk from '@effect/opentelemetry/NodeSdk';
 import { defineEffectBff } from '@modern-js/bff-effect/effect';
 import * as Effect from 'effect/Effect';
@@ -22,19 +21,6 @@ type TraceSpanSnapshot = {
   parentSpanId?: string;
 };
 
-type TraceHeaders = Record<string, string | undefined>;
-type TraceHandlerArgs = {
-  headers: TraceHeaders;
-  request: {
-    headers: TraceHeaders;
-  };
-};
-type TraceQueryArgs = {
-  query: {
-    traceId?: string;
-  };
-};
-
 const traceSpans: TraceSpanSnapshot[] = [];
 
 function toSpanSnapshot(span: FinishedSpan): TraceSpanSnapshot {
@@ -44,12 +30,14 @@ function toSpanSnapshot(span: FinishedSpan): TraceSpanSnapshot {
     name: span.name,
     traceId: spanContext.traceId,
     spanId: spanContext.spanId,
-    ...(parentSpanId ? { parentSpanId } : {}),
+    ...(parentSpanId !== undefined && parentSpanId !== ''
+      ? { parentSpanId }
+      : {}),
   };
 }
 
 function getTraceSpans(traceId?: string) {
-  if (!traceId) {
+  if (traceId === undefined || traceId === '') {
     return [...traceSpans];
   }
   return traceSpans.filter(span => span.traceId === traceId);
@@ -60,12 +48,8 @@ const traceSpanProcessor: TraceSpanProcessor = {
   onEnd: (span: FinishedSpan) => {
     traceSpans.push(toSpanSnapshot(span));
   },
-  forceFlush: async () => {
-    await Promise.resolve();
-  },
-  shutdown: async () => {
-    await Promise.resolve();
-  },
+  forceFlush: () => Promise.resolve(),
+  shutdown: () => Promise.resolve(),
 };
 
 const greetingsLayer = HttpApiBuilder.group(
@@ -81,14 +65,10 @@ const greetingsLayer = HttpApiBuilder.group(
 
     const handledTraceChild = handledHello.handle(
       'traceChild',
-      ({ headers, request }: TraceHandlerArgs) => {
+      ({ headers, request }) => {
         const locale = request.headers['accept-language'] ?? undefined;
-        const parentSpan = Option.match(
+        const parentSpan = Option.getOrUndefined(
           HttpTraceContext.w3c(Headers.fromInput(request.headers)),
-          {
-            onNone: () => undefined,
-            onSome: value => value,
-          },
         );
         return Effect.gen(function* () {
           yield* Effect.succeed('ok').pipe(
@@ -103,7 +83,7 @@ const greetingsLayer = HttpApiBuilder.group(
           return {
             status: 'ok' as const,
             traceparent: headers.traceparent,
-            ...(locale ? { locale } : {}),
+            ...(locale !== undefined && locale !== '' ? { locale } : {}),
           };
         }).pipe(
           Effect.withSpan('mf.remote.trace.run', {
@@ -116,7 +96,7 @@ const greetingsLayer = HttpApiBuilder.group(
 
     const handledTraceSpans = handledTraceChild.handle(
       'traceSpans',
-      ({ query }: TraceQueryArgs) =>
+      ({ query }) =>
         Effect.succeed({
           spans: getTraceSpans(query.traceId),
         }),

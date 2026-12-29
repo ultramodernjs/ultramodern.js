@@ -802,9 +802,8 @@ describe('routes-tanstack-mf', () => {
     expect(html).toContain('remote2-panel:pending');
   });
 
-  test('maps MF loader redirects and notFound responses through TanStack SSR', async () => {
-    await assertRedirectAndNotFoundHandoff(ports.host);
-  });
+  test('maps MF loader redirects and notFound responses through TanStack SSR', () =>
+    assertRedirectAndNotFoundHandoff(ports.host));
 
   test('exposes Effect BFF endpoints in the MF setup', async () => {
     for (const endpoint of [
@@ -920,26 +919,17 @@ describe('routes-tanstack-mf', () => {
     }
   });
 
-  test('supports remote component fetcher with host loader/action', async () => {
-    await assertRemoteComponentInteraction(page, ports.host, errors);
-  });
+  test('supports remote component fetcher with host loader/action', () =>
+    assertRemoteComponentInteraction(page, ports.host, errors));
 
-  test('routes native TanStack navigation from both remotes without reloading the host', async () => {
-    await assertRemoteNativeBridgeNavigation(page, ports.host, errors);
-  });
+  test('routes native TanStack navigation from both remotes without reloading the host', () =>
+    assertRemoteNativeBridgeNavigation(page, ports.host, errors));
 
-  test('captures browser -> host -> remote distributed otel trace', async () => {
-    await assertDistributedTraceFromBrowser(
-      page,
-      ports.host,
-      ports.remote,
-      errors,
-    );
-  });
+  test('captures browser -> host -> remote distributed otel trace', () =>
+    assertDistributedTraceFromBrowser(page, ports.host, ports.remote, errors));
 
-  test('propagates accept-language through host -> remote effect trace run', async () => {
-    await assertEffectLocalePropagation(page, ports.host, ports.remote, errors);
-  });
+  test('propagates accept-language through host -> remote effect trace run', () =>
+    assertEffectLocalePropagation(page, ports.host, ports.remote, errors));
 });
 
 describe('routes-tanstack-mf serve mode', () => {

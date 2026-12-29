@@ -223,10 +223,6 @@ try {
       : await mkdtemp(path.join(os.tmpdir(), 'ultramodern-solid-admission-'));
     ownsDirectory = true;
     await cp(fixtureSource, directory, { recursive: true });
-    await cp(
-      path.join(directory, 'package.template.json'),
-      path.join(directory, 'package.json'),
-    );
     await register(directory, 'temp');
     await writeFile(
       path.join(directory, '.npmrc'),

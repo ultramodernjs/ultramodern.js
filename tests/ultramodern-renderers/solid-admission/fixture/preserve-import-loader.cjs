@@ -1,4 +1,9 @@
+/**
+ * @this {Pick<import('@rsbuild/core').Rspack.LoaderContext<{ babelPath?: string }>, 'getOptions' | 'resourcePath'>}
+ * @param {string} source
+ */
 module.exports = function (source) {
+  /** @type {typeof import('@babel/core')} */
   const babel = require(this.getOptions().babelPath ?? '@babel/core');
   let matched = 0;
   const result = babel.transformSync(source, {
@@ -26,5 +31,6 @@ module.exports = function (source) {
   });
   if (matched !== 1)
     throw new Error('Solid rc22 native URL import contract changed');
+  if (result?.code == null) throw new Error('Babel emitted no Solid code');
   return result.code;
 };

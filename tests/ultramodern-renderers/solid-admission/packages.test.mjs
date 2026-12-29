@@ -65,6 +65,22 @@ test('the actual packed-consumer workspace plan includes bounded generator seria
       Object.entries(packages).map(([name, item]) => [name, item.integrity]),
     ),
   );
+  const consumer = JSON.parse(
+    await fs.readFile(path.join(directory, 'package.json'), 'utf8'),
+  );
+  const author = await read('../../package.json');
+  assert.equal(
+    consumer.dependencies['@tanstack/router-core'],
+    acceptedRouter.request,
+  );
+  for (const name of /** @type {const} */ ([
+    'solid-js',
+    '@solidjs/web',
+    '@solidjs/compiler',
+  ])) {
+    assert.equal(consumer.dependencies[name], admissionTuple[name], name);
+    assert.equal(author.devDependencies[name], admissionTuple[name], name);
+  }
   const workspace = JSON.parse(
     await fs.readFile(path.join(directory, 'pnpm-workspace.yaml'), 'utf8'),
   );
@@ -163,7 +179,11 @@ test('the verifier enforces the latest tuple and obsolete-runtime rejection in a
     ),
   );
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
-  await fs.writeFile(path.join(directory, 'package.json'), '{}');
+  const consumerManifest = path.join(directory, 'package.json');
+  const consumer = {
+    dependencies: { '@tanstack/router-core': acceptedRouter.request },
+  };
+  await fs.writeFile(consumerManifest, JSON.stringify(consumer));
   const manifests = new Map();
   /**
    * @param {string} name
@@ -222,6 +242,19 @@ test('the verifier enforces the latest tuple and obsolete-runtime rejection in a
   const graph = await assertNativePackageGraph(directory);
   for (const [name, version] of Object.entries(admissionTuple))
     assert.equal(graph.versions[name], version, name);
+  await fs.writeFile(
+    consumerManifest,
+    JSON.stringify({
+      dependencies: {
+        '@tanstack/router-core': `https://example.test/tanstack-router-core-${acceptedRouter.version}.tgz`,
+      },
+    }),
+  );
+  await assert.rejects(
+    assertNativePackageGraph(directory),
+    /Native router request drift/u,
+  );
+  await fs.writeFile(consumerManifest, JSON.stringify(consumer));
   const solidManifest = manifests.get('solid-js');
   const original = await fs.readFile(solidManifest, 'utf8');
   await fs.writeFile(

@@ -1,3 +1,4 @@
+/** @jsxImportSource @solidjs/web */
 import {
   hydrateApplication,
   readSolidDocumentBootstrap,
@@ -12,7 +13,7 @@ const { router, counters } = createDeferredRouter(
 );
 const transferred = router.state.matches.length;
 const root = document.getElementById('root');
-if (!root) throw new Error('Expected the owning native document root');
+if (root === null) throw new Error('Expected the owning native document root');
 const original = document.getElementById('deferred-value');
 const dispose = hydrateApplication(
   () => <ApplicationRouter router={router} />,
