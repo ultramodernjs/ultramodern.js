@@ -24,14 +24,9 @@ const {
   Link,
 } = reactRouter;
 
-let release;
-let entered;
-const gate = new Promise(resolve => {
-  release = resolve;
-});
-const started = new Promise(resolve => {
-  entered = resolve;
-});
+const { promise: gate, resolve: release } = Promise.withResolvers();
+const { promise: started, resolve: entered } = Promise.withResolvers();
+/** @type {string[]} */
 const events = [];
 const root = createRootRoute({ component: Outlet });
 const page = createRoute({
@@ -39,7 +34,7 @@ const page = createRoute({
   path: '/items/$id',
   validateSearch: search => ({ q: String(search.q ?? 'resolved') }),
   loader: async ({ params }) => {
-    entered();
+    entered(undefined);
     await gate;
     return { title: `Tractor ${params.id}` };
   },
@@ -98,7 +93,7 @@ try {
     mask: { to: '/en/items/$id', params: { id: '43' }, inheritSearch: true },
   });
   assert.equal(built.maskedLocation.searchStr, corrected ? '?q=resolved' : '');
-  release();
+  release(undefined);
   await loading;
   assert.equal(router.state.matches.at(-1).loaderData.title, 'Tractor 42');
   assert.deepEqual(events, ['enter:Tractor 42']);
@@ -112,7 +107,7 @@ try {
   assert.equal(router.state.status, 'idle');
   assert.equal(router.state.isLoading, false);
 } finally {
-  release();
+  release(undefined);
   await loading;
   history.destroy();
 }

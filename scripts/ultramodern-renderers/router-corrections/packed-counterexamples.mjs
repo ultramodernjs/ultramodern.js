@@ -4,10 +4,11 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { createMemoryHistory } = require('@tanstack/history');
 const format = process.argv[2];
-for (const [identity, corrected] of [
+const cases = /** @type {const} */ ([
   ['vanilla-router-core', false],
   ['@tanstack/router-core', true],
-]) {
+]);
+for (const [identity, corrected] of cases) {
   const core = format === 'cjs' ? require(identity) : await import(identity);
   const started = core.createControlledPromise();
   const gate = core.createControlledPromise();
@@ -33,6 +34,7 @@ for (const [identity, corrected] of [
     () => ({
       createMutableStore: core.createNonReactiveMutableStore,
       createReadonlyStore: core.createNonReactiveReadonlyStore,
+      /** @param {() => void} fn */
       batch: fn => fn(),
     }),
   );

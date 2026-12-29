@@ -1,7 +1,5 @@
 import { shared } from '../shared/index';
 
-const api = () => {
-  return `${shared}-relative`;
-};
+const api = () => `${shared}-relative`;
 
 export default api;

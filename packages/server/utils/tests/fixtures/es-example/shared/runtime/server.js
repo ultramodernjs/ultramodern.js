@@ -1,3 +1,1 @@
-export const useContext = () => {
-  return 'runtime';
-};
+export const useContext = () => 'runtime';

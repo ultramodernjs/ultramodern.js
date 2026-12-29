@@ -33,20 +33,20 @@ const main = () => {
     rootDir: process.cwd(),
   });
 
-  console.log(
+  process.stdout.write(
     `[boundary-guards] anti-pattern checks passed:\n${JSON.stringify(
       report,
       null,
       2,
-    )}`,
+    )}\n`,
   );
 };
 
 try {
   main();
 } catch (error) {
-  console.error(
-    `[boundary-guards] anti-pattern checks failed: ${error instanceof Error ? error.message : String(error)}`,
+  process.stderr.write(
+    `[boundary-guards] anti-pattern checks failed: ${error instanceof Error ? error.message : String(error)}\n`,
   );
-  process.exit(1);
+  process.exitCode = 1;
 }

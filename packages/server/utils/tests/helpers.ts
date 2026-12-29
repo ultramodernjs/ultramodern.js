@@ -84,9 +84,8 @@ export const defaults = {
   tools: toolsDefaults,
 };
 
-export const join = (...paths: string[]) => {
-  return normalizeOutputPath(path.join(...paths));
-};
+export const join = (...paths: string[]) =>
+  normalizeOutputPath(path.join(...paths));
 
 export const createIsolatedTsExample = async (
   prefix = 'server-utils-ts-example-',

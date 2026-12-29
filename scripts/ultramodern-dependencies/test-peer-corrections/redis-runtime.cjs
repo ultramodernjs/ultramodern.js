@@ -11,10 +11,10 @@ async function main() {
     assert.equal(await redis.get('counter'), '2');
     await new Promise((resolve, reject) =>
       redis.get('counter', (err, value) => {
-        if (err) return reject(err);
+        if (err !== null && err !== undefined) return reject(err);
         try {
           assert.equal(value, '2');
-          resolve();
+          resolve(undefined);
         } catch (error) {
           reject(error);
         }

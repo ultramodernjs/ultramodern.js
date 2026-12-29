@@ -95,7 +95,10 @@ export function checkBundle(distDir) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const distDir = path.resolve(process.argv[2] ?? 'dist');
   const violations = checkBundle(distDir);
-  for (const violation of violations) console.error(violation);
-  if (Boolean(violations.length)) process.exit(1);
-  console.log(`bundle-check: no React in ${distDir}`);
+  if (violations.length > 0) {
+    process.exitCode = 1;
+    process.stderr.write(`${violations.join('\n')}\n`);
+  } else {
+    process.stdout.write(`bundle-check: no React in ${distDir}\n`);
+  }
 }
