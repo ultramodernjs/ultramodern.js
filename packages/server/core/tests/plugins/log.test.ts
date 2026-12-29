@@ -1,5 +1,6 @@
 import { createServerBase, logPlugin } from '../../src';
-import type { ServerPlugin } from '../../src/types';
+import { initMonitorsPlugin } from '../../src/plugins/monitors';
+import type { Context, Next, ServerEnv, ServerPlugin } from '../../src/types';
 import { getDefaultAppContext, getDefaultConfig } from '../helpers';
 
 const createLoggedServer = () => {
@@ -10,9 +11,13 @@ const createLoggedServer = () => {
       api.onPrepare(() => {
         api.getServerContext().middlewares.push({
           name: 'test-monitors',
-          handler: async (c, next) => {
-            c.set('monitors', { debug } as any);
-            await next();
+          handler: (c: Context<ServerEnv>, next: Next) => {
+            c.get('monitors').push(event => {
+              if (event.type === 'log' && event.payload.level === 'debug') {
+                debug(event.payload.message);
+              }
+            });
+            return next();
           },
         });
       });
@@ -23,7 +28,7 @@ const createLoggedServer = () => {
     pwd: '',
     appContext: getDefaultAppContext(),
   });
-  server.addPlugins([monitorsPlugin, logPlugin()]);
+  server.addPlugins([initMonitorsPlugin(), monitorsPlugin, logPlugin()]);
   return { server, debug };
 };
 

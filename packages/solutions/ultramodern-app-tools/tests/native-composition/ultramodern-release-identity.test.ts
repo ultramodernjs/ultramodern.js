@@ -16,20 +16,20 @@ const withSourceRevision = <T>(
   revision: string | undefined,
   run: () => T,
 ): T => {
-  const previous = process.env.ULTRAMODERN_SOURCE_REVISION;
+  const previous = process.env['ULTRAMODERN_SOURCE_REVISION'];
   if (revision === undefined) {
-    delete process.env.ULTRAMODERN_SOURCE_REVISION;
+    delete process.env['ULTRAMODERN_SOURCE_REVISION'];
   } else {
-    process.env.ULTRAMODERN_SOURCE_REVISION = revision;
+    process.env['ULTRAMODERN_SOURCE_REVISION'] = revision;
   }
 
   try {
     return run();
   } finally {
     if (previous === undefined) {
-      delete process.env.ULTRAMODERN_SOURCE_REVISION;
+      delete process.env['ULTRAMODERN_SOURCE_REVISION'];
     } else {
-      process.env.ULTRAMODERN_SOURCE_REVISION = previous;
+      process.env['ULTRAMODERN_SOURCE_REVISION'] = previous;
     }
   }
 };
@@ -165,7 +165,7 @@ describe('UltraModern release identity', () => {
     } = createGitFixture({
       prefix: 'ultramodern-release-git-dir-',
     });
-    const previous = process.env.GIT_DIR;
+    const previous = process.env['GIT_DIR'];
     try {
       git(['init', '--quiet']);
       fs.writeFileSync(path.join(directory, 'source.txt'), 'source\n');
@@ -174,15 +174,15 @@ describe('UltraModern release identity', () => {
       const head = git(['rev-parse', 'HEAD']);
       fs.writeFileSync(path.join(directory, 'source.txt'), 'dirty source\n');
 
-      process.env.GIT_DIR = path.join(directory, 'missing-git-dir');
+      process.env['GIT_DIR'] = path.join(directory, 'missing-git-dir');
       expect(
         withSourceRevision(head, () =>
           resolveUltramodernSourceRevision(directory),
         ),
       ).toBe('workspace');
     } finally {
-      if (previous === undefined) delete process.env.GIT_DIR;
-      else process.env.GIT_DIR = previous;
+      if (previous === undefined) delete process.env['GIT_DIR'];
+      else process.env['GIT_DIR'] = previous;
       cleanup();
     }
   });

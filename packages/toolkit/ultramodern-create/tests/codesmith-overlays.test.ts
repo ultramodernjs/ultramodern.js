@@ -41,16 +41,17 @@ function createOverlayGenerator(
 ) {
   const generatorDir = path.join(
     tempRoot,
-    options.fail ? 'failing-overlay' : 'metadata-overlay',
+    options.fail === true ? 'failing-overlay' : 'metadata-overlay',
   );
   fs.mkdirSync(generatorDir, { recursive: true });
   fs.writeFileSync(
     path.join(generatorDir, 'package.json'),
     JSON.stringify(
       {
-        name: options.fail
-          ? 'test-failing-codesmith-overlay'
-          : 'test-metadata-codesmith-overlay',
+        name:
+          options.fail === true
+            ? 'test-failing-codesmith-overlay'
+            : 'test-metadata-codesmith-overlay',
         version: '0.0.0',
         main: './index.cjs',
       },
@@ -60,7 +61,7 @@ function createOverlayGenerator(
   );
   fs.writeFileSync(
     path.join(generatorDir, 'index.cjs'),
-    options.fail
+    options.fail === true
       ? "module.exports = async () => { throw new Error('overlay boom'); };\n"
       : `
 const fs = require('node:fs');

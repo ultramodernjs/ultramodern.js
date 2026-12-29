@@ -30,7 +30,7 @@ describe('serializeServerGlobalVars', () => {
         { BASE: 'base' },
         (config, context) => ({ ...config, CONTEXT: context }),
         config => {
-          config.MUTATED = 'mutated';
+          config['MUTATED'] = 'mutated';
         },
       ]),
     ).toEqual({

@@ -20,9 +20,9 @@ const commands = JSON.parse(
 
 test('documented acceptance does not duplicate API and contract checks', () => {
   const scripts = createWorkspaceRootPackageScripts();
-  assert.equal(scripts.check?.split('pnpm api:check:files').length, 2);
-  assert.equal(scripts.check?.split('pnpm contract:check').length, 2);
-  assert.equal(scripts.check?.includes('pnpm node:proof'), false);
+  assert.equal(scripts['check']?.split('pnpm api:check:files').length, 2);
+  assert.equal(scripts['check']?.split('pnpm contract:check').length, 2);
+  assert.equal(scripts['check']?.includes('pnpm node:proof'), false);
   assert.equal(scripts['node:proof'], undefined);
   assert.equal(scripts['node:backend-federation:generate'], undefined);
   assert.equal(

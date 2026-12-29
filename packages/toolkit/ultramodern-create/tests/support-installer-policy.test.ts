@@ -222,7 +222,7 @@ test.each(Object.entries(support.packages))(
       rootManifest,
     );
     for (const alternate of [
-      ...(nativeRegistryVersion(name)
+      ...(nativeRegistryVersion(name) !== undefined
         ? [{ catalog: { [name]: pin.request } }]
         : []),
       { catalog: { [name]: pin.version } },

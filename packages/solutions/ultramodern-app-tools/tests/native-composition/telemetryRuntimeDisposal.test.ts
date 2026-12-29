@@ -1,6 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { applyPlugins, type ProdServerOptions } from '@modern-js/prod-server';
-import { createServerBase, type ServerPlugin } from '@modern-js/server-core';
+import {
+  type Context,
+  createServerBase,
+  type ServerPlugin,
+} from '@modern-js/server-core';
 import {
   registerServerRuntimeDisposer,
   TelemetryRegistry,
@@ -24,13 +28,13 @@ async function createRuntime(
       api.onPrepare(() => {
         api.getServerContext().middlewares.push({
           name: 'runtime-response',
-          handler: c => {
+          handler: (c: Context) => {
             const monitors = c.get('monitors');
             captureLog?.(message => {
               monitors?.info(message);
             });
             monitors?.info(message);
-            return c.text(message);
+            return Promise.resolve(c.text(message));
           },
         });
       });
@@ -175,9 +179,10 @@ describe('telemetry runtime disposal', () => {
     const shutdownError = new Error('exporter shutdown failed');
     const shutdown = rstest
       .spyOn(TelemetryRegistry.prototype, 'shutdown')
-      .mockImplementation(async function () {
-        await originalShutdown.call(this);
-        throw shutdownError;
+      .mockImplementation(function (this: TelemetryRegistry) {
+        return originalShutdown.call(this).then(() => {
+          throw shutdownError;
+        });
       });
     const runtime = await createRuntime(new EventEmitter(), 'shutdown-failure');
     await expect(runtime.dispose()).rejects.toMatchObject({

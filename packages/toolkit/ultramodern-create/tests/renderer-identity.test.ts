@@ -26,7 +26,7 @@ function waitForFiles(directory: string, names: readonly string[]) {
     const finish = (error?: Error) => {
       clearTimeout(timer);
       watcher.close();
-      if (error) reject(error);
+      if (error !== undefined) reject(error);
       else resolve();
     };
     const check = () => {
@@ -150,7 +150,7 @@ export default defineConfig(async ({env,command}) => {
     const watcher = fs.watch(directory, check);
     check();
   });
-  ${error ? `throw new Error(${JSON.stringify(error)});` : `return {renderer: '${renderer}', source: {disableDefaultEntries: true, entries: {main: {entry: './src/entry.ts', disableMount: true}}}};`}
+  ${error !== undefined && error !== '' ? `throw new Error(${JSON.stringify(error)});` : `return {renderer: '${renderer}', source: {disableDefaultEntries: true, entries: {main: {entry: './src/entry.ts', disableMount: true}}}};`}
 });`,
     );
   };
@@ -821,7 +821,7 @@ test('checked metadata reconciles per-entry partitions without replaying authore
         changed.deliveryUnit[field] = value;
         for (const surface of Object.values(changed.surfaces))
           (surface as Record<string, unknown>)[field] = value;
-        if (changed.surfaces.ui && field === 'appId')
+        if (changed.surfaces.ui !== undefined && field === 'appId')
           changed.surfaces.ui.rendererIdentity.appId = value;
         assert.equal(validateUltramodernBuildArtifact(changed).ok, true);
         assert.throws(

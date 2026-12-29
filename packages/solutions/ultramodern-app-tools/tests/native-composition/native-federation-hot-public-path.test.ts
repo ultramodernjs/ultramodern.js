@@ -9,7 +9,7 @@ test('hot graph publication does not read the previous runtime hash', async () =
   const root = fs.realpathSync(
     fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         'native-hot-public-path-',
       ),
     ),
@@ -32,7 +32,7 @@ test('hot graph publication does not read the previous runtime hash', async () =
           browserManifest: 'mf-manifest.json',
         }),
         {
-          apply(current) {
+          apply(current: Rspack.Compiler) {
             current.hooks.thisCompilation.tap(
               'FixtureGraphManifest',
               compilation => {
@@ -57,12 +57,12 @@ test('hot graph publication does not read the previous runtime hash', async () =
         },
       ],
     });
-    if (!compiler) throw new Error('Fixture compiler was not created');
+    if (compiler == null) throw new Error('Fixture compiler was not created');
     const fixtureCompiler = compiler;
     const stats = await new Promise<Rspack.Stats>((resolve, reject) => {
       fixtureCompiler.run((error, result) => {
-        if (error) return reject(error);
-        if (!result || result.hasErrors())
+        if (error != null) return reject(error);
+        if (result == null || result.hasErrors())
           return reject(
             new Error(result?.toString() ?? 'Missing compiler stats'),
           );
@@ -82,7 +82,8 @@ test('hot graph publication does not read the previous runtime hash', async () =
     const source = emitted
       .match(/__webpack_require__\.p\s*=\s*[^;\n]+;/gu)
       ?.at(-1);
-    if (!source) throw new Error('Graph publicPath assignment was not emitted');
+    if (source === undefined || source === '')
+      throw new Error('Graph publicPath assignment was not emitted');
     // HMR can execute this module before installing the new native hash
     // getter. The graph coordinate must still match the compiled manifest.
     const runtime = { h: () => 'previous-runtime-hash', p: '' };
@@ -90,10 +91,12 @@ test('hot graph publication does not read the previous runtime hash', async () =
     expect(runtime.p).toBe(manifest.metaData.publicPath);
   } finally {
     try {
-      if (compiler) {
+      if (compiler != null) {
         const fixtureCompiler = compiler;
         await new Promise<void>((resolve, reject) => {
-          fixtureCompiler.close(error => (error ? reject(error) : resolve()));
+          fixtureCompiler.close(error =>
+            error != null ? reject(error) : resolve(),
+          );
         });
       }
     } finally {

@@ -302,7 +302,7 @@ describe('native prerender output', () => {
   let distDirectory: string;
   beforeEach(async () => {
     distDirectory = await fs.mkdtemp(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'um-prerender-'),
+      path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'um-prerender-'),
     );
   });
   afterEach(async () => {
@@ -315,6 +315,7 @@ describe('native prerender output', () => {
     routeTrees: new Map([['index', tree]]),
   });
 
+  if (route === undefined) throw new Error('Missing fixture route');
   it('writes the rendered document and matching loader payloads', async () => {
     const requests: string[] = [];
     const ssgMarkers: (string | null)[] = [];
@@ -328,7 +329,7 @@ describe('native prerender output', () => {
         requests.push(url.pathname + url.search);
         ssgMarkers.push(request.headers.get('x-modern-ssg-render'));
         const loader = url.searchParams.get('__loader');
-        if (!loader)
+        if (loader === null || loader === '')
           return new Response(
             '<!doctype html><html><head></head><body><div id="root">Item 42</div><script type="module" src="/static/js/index.js"></script></body></html>',
             { headers: { 'content-type': 'text/html; charset=utf-8' } },

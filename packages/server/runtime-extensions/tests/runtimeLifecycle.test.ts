@@ -108,7 +108,7 @@ describe('native lifecycle bridge', () => {
         name: 'fork-runtime-owner',
         setup(api) {
           api.onPrepare(() => {
-            observedOwner = api.getServerContext().serverBase;
+            observedOwner = api.getServerContext()['serverBase'];
             registerServerRuntimeDisposer(observedOwner!, dispose);
           });
         },
@@ -138,7 +138,7 @@ describe('native lifecycle bridge', () => {
         setup(api) {
           api.onPrepare(() => {
             registerServerRuntimeDisposer(
-              api.getServerContext().serverBase,
+              api.getServerContext()['serverBase'],
               dispose,
             );
           });

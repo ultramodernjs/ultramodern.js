@@ -9,7 +9,9 @@ it.each([false, true, undefined])(
   'matches SSG paths exactly with entry SSR=%s',
   async isSSR => {
     const pwd = path.join(__dirname, '../fixtures/render/ssr');
-    const [entry, page]: ServerRoute[] = require(path.join(pwd, 'route.json'));
+    const [entry, page]: [ServerRoute, ServerRoute] = require(
+      path.join(pwd, 'route.json'),
+    );
     const routes = [
       ...(isSSR === undefined ? [] : [{ ...entry, isSSR }]),
       { ...page, urlPath: '/blog', isSSR: false, isSSG: true },

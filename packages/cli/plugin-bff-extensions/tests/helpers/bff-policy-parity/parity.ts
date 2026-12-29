@@ -54,8 +54,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const createSchemaFixtureHandler = (): APIHandlerInfo['handler'] => {
   const handler = (input: unknown) => {
     const data =
-      isRecord(input) && isRecord(input.data) ? input.data : undefined;
-    const id = data?.id;
+      isRecord(input) && isRecord(input['data']) ? input['data'] : undefined;
+    const id = data?.['id'];
     if (typeof id === 'number') {
       return { type: 'HandleSuccess', value: { id } };
     }
@@ -104,9 +104,9 @@ export const createParityApiHandlerInfos = (): APIHandlerInfo[] => [
     handler: (input: unknown) => {
       const normalized = isRecord(input) ? input : {};
       return {
-        data: normalized.data ?? null,
-        query: normalized.query ?? {},
-        cookie: normalized.cookies ?? null,
+        data: normalized['data'] ?? null,
+        query: normalized['query'] ?? {},
+        cookie: normalized['cookies'] ?? null,
       };
     },
   },
@@ -118,7 +118,7 @@ export const createParityApiHandlerInfos = (): APIHandlerInfo[] => [
     filename: PARITY_FIXTURE_FILENAME,
     handler: (id: unknown, input: unknown) => ({
       id,
-      query: isRecord(input) ? (input.query ?? {}) : {},
+      query: isRecord(input) ? (input['query'] ?? {}) : {},
     }),
   },
   {
@@ -155,6 +155,9 @@ const getParityContracts = () =>
 export const createAdapterParityScenarios = (): AdapterParityScenario[] => {
   const contracts = getParityContracts();
   const helloContract = contracts['GET:/hello'];
+  if (helloContract === undefined) {
+    throw new Error('Missing parity contract for GET:/hello');
+  }
   const validEnvelope = envelopeHeader(PARITY_PRODUCER_REQUEST_ID);
   const validOperationId = helloContract.operationId;
   const context = { helloContract, validEnvelope, validOperationId };
@@ -225,19 +228,22 @@ export const assertParityResult = (
     }
   } else {
     const payload = isRecord(result.payload) ? result.payload : {};
-    if (payload.code !== 'BFF_CROSS_PROJECT_POLICY_DENIED') {
+    if (payload['code'] !== 'BFF_CROSS_PROJECT_POLICY_DENIED') {
       failures.push(
-        `denial code: expected "BFF_CROSS_PROJECT_POLICY_DENIED", received ${formatValue(payload.code)}`,
+        `denial code: expected "BFF_CROSS_PROJECT_POLICY_DENIED", received ${formatValue(payload['code'])}`,
       );
     }
-    if (payload.reason !== expected.reason) {
+    if (payload['reason'] !== expected.reason) {
       failures.push(
-        `denial reason: expected "${expected.reason}", received ${formatValue(payload.reason)}`,
+        `denial reason: expected "${expected.reason}", received ${formatValue(payload['reason'])}`,
       );
     }
-    if (typeof payload.message !== 'string' || payload.message.length === 0) {
+    if (
+      typeof payload['message'] !== 'string' ||
+      payload['message'].length === 0
+    ) {
       failures.push(
-        `denial message: expected non-empty string, received ${formatValue(payload.message)}`,
+        `denial message: expected non-empty string, received ${formatValue(payload['message'])}`,
       );
     }
   }

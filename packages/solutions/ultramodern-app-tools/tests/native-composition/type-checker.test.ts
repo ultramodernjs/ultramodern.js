@@ -17,13 +17,13 @@ async function verifyAppCohort(selection: 'automatic' | 'effect-go') {
   const appDirectory = path.join(root, 'app');
   const foreignDirectory = path.join(root, 'foreign/node_modules/typescript');
   const previous = {
-    EFFECT_TSGO_BIN: process.env.EFFECT_TSGO_BIN,
-    TSRS_BINARY: process.env.TSRS_BINARY,
+    EFFECT_TSGO_BIN: process.env['EFFECT_TSGO_BIN'],
+    TSRS_BINARY: process.env['TSRS_BINARY'],
   };
   let compiler: ReturnType<typeof rspack> | undefined;
   try {
-    delete process.env.EFFECT_TSGO_BIN;
-    delete process.env.TSRS_BINARY;
+    delete process.env['EFFECT_TSGO_BIN'];
+    delete process.env['TSRS_BINARY'];
     fs.mkdirSync(path.join(appDirectory, 'node_modules'), { recursive: true });
     fs.mkdirSync(foreignDirectory, { recursive: true });
     fs.writeFileSync(
@@ -132,7 +132,9 @@ async function verifyAppCohort(selection: 'automatic' | 'effect-go') {
       plugins: [checker!],
     });
     const stats = await new Promise<any>((resolve, reject) =>
-      compiler!.run((error, stats) => (error ? reject(error) : resolve(stats))),
+      compiler!.run((error, stats) =>
+        error != null ? reject(error) : resolve(stats),
+      ),
     );
     expect(stats.hasErrors()).toBe(true);
     expect(stats.toString({ all: false, errors: true })).toContain('TS2322');
@@ -141,9 +143,9 @@ async function verifyAppCohort(selection: 'automatic' | 'effect-go') {
       fs.realpathSync.native(path.join(appDirectory, 'checked.ts')),
     );
   } finally {
-    if (compiler)
+    if (compiler != null)
       await new Promise<void>((resolve, reject) =>
-        compiler!.close(error => (error ? reject(error) : resolve())),
+        compiler!.close(error => (error != null ? reject(error) : resolve())),
       );
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];

@@ -104,12 +104,14 @@ describe('immutable target-specific MicroVertical release envelope', () => {
     const backendContainer = envelope.artifacts.find(
       item => item.logicalPath === 'backend/backendRemoteEntry.mjs',
     );
-    expect(backendContainer?.sha256).toBe(
+    if (backendContainer === undefined || !('sha256' in backendContainer))
+      throw new Error('Missing hashed backend container');
+    expect(backendContainer.sha256).toBe(
       createHash('sha256')
         .update(files['backend/backendRemoteEntry.mjs'])
         .digest('hex'),
     );
-    expect(backendContainer?.byteLength).toBe(
+    expect(backendContainer.byteLength).toBe(
       Buffer.byteLength(files['backend/backendRemoteEntry.mjs']),
     );
     expect(canonicalSerializeMicroVerticalReleaseEnvelope(envelope)).toBe(
@@ -159,6 +161,8 @@ describe('immutable target-specific MicroVertical release envelope', () => {
     ).rejects.toThrow(/surfaces\.ssr.*at least one artifact path/iu);
 
     const duplicate = createInput(artifactRoot);
+    if (duplicate.artifacts[0] === undefined)
+      throw new Error('Missing fixture duplicate.artifacts[0]');
     duplicate.artifacts[0].logicalPath = 'ui/main.js';
     await expect(createMicroVerticalReleaseEnvelope(duplicate)).rejects.toThrow(
       /Duplicate artifact logicalPath.*ui\/main\.js/iu,
@@ -208,6 +212,8 @@ describe('immutable target-specific MicroVertical release envelope', () => {
       path.join(artifactRoot, 'api/escaped.mjs'),
     );
     const symlinkEscape = createInput(artifactRoot);
+    if (symlinkEscape.artifacts[3] === undefined)
+      throw new Error('Missing fixture symlinkEscape.artifacts[3]');
     symlinkEscape.artifacts[3].logicalPath = 'api/escaped.mjs';
     symlinkEscape.surfaces.apiBackend = ['api/escaped.mjs'];
     await expect(

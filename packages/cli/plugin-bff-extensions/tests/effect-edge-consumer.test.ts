@@ -120,7 +120,7 @@ export default {
 
       const buildWarnings: string[] = [];
       rsbuild.onAfterBuild(({ stats }) => {
-        if (!stats) {
+        if (stats === undefined) {
           return;
         }
         const statsJson = stats.toJson({ all: false, warnings: true });
@@ -196,11 +196,11 @@ export default {
           },
         },
       };
-      workerGlobal.self = workerGlobal;
+      workerGlobal['self'] = workerGlobal;
       const workerRealm = vm.createContext(workerGlobal);
       vm.runInContext(workerSource, workerRealm, { filename: 'worker.js' });
       const worker = (
-        workerRealm.edgeWorker as {
+        workerRealm['edgeWorker'] as {
           default: { fetch(request: Request): Promise<Response> };
         }
       ).default;

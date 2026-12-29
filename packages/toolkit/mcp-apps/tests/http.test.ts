@@ -105,7 +105,9 @@ it('reconstructs a consumed BFF JSON body and returns the transport Response dir
   });
 });
 
-afterEach(() => rs.restoreAllMocks());
+afterEach(() => {
+  rs.restoreAllMocks();
+});
 
 it('resolves injected options from BFF requests and isolates concurrent requests', async () => {
   rs.spyOn(globalThis, 'fetch').mockImplementation(async input => {
@@ -147,7 +149,7 @@ it('resolves injected options from BFF requests and isolates concurrent requests
     });
     const uiOptions = {
       manifest: `https://assets.example/${name}`,
-      mode: 'development',
+      mode: 'development' as const,
     };
     return contextStorage.run({ raw, uiOptions }, () =>
       POST({ data: { jsonrpc: '2.0', id: 1, method: 'tools/list' } }),

@@ -224,7 +224,7 @@ function firstFileTreeDifference(
     const firstBytes = first.get(relativePath);
     const secondBytes = second.get(relativePath);
 
-    if (!firstBytes || !secondBytes) {
+    if (firstBytes === undefined || secondBytes === undefined) {
       return `file set lookup failed for ${relativePath}`;
     }
 
@@ -277,7 +277,7 @@ test('generates byte-identical workspaces for a fixed shell and MicroVertical sp
           record =>
             record.executionId === child.executionId && record.event === 'exit',
         );
-        (exit ? durations : active).push(
+        (exit !== undefined ? durations : active).push(
           (exit?.time ?? capturedAt) - child.time,
         );
       }

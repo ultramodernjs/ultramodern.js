@@ -1,19 +1,23 @@
 import type { AppTools, CliPlugin } from '@modern-js/app-tools';
-import { createBuilderGenerator } from '@modern-js/app-tools/builder';
 import { createAsyncHook, createPluginManager } from '@modern-js/plugin';
 import type { CLIPluginAPI } from '@modern-js/plugin/cli';
 import { rstest } from '@rstest/core';
 import { composeReactRenderer } from '../../src/renderers/react/composition';
 
-rstest.mock('@modern-js/app-tools/builder', () => ({
-  createBuilderGenerator: rstest.fn(),
-}));
+type WorkerBuilder = {
+  build: () => Promise<void>;
+  removePlugins: (names: string[]) => void;
+};
+const createBuilderGenerator = rstest.hoisted(() =>
+  rstest.fn<() => Promise<() => Promise<WorkerBuilder>>>(),
+);
+rstest.mock('@modern-js/app-tools/builder', () => ({ createBuilderGenerator }));
 
 const getPlugin = () => {
   const plugin = composeReactRenderer().usePlugins?.find(
     candidate => candidate.name === '@modern-js/headless-cloudflare-worker',
   );
-  if (!plugin) {
+  if (plugin == null) {
     throw new Error('Headless Cloudflare worker plugin is missing.');
   }
   return plugin;
@@ -29,9 +33,9 @@ describe('headless Cloudflare worker build', () => {
     const build = rstest.fn(async () => {
       events.push('worker');
     });
-    rstest
-      .mocked(createBuilderGenerator)
-      .mockResolvedValue(async () => ({ build, removePlugins }) as never);
+    createBuilderGenerator.mockResolvedValue(
+      rstest.fn().mockResolvedValue({ build, removePlugins }),
+    );
     const releaseProbe: CliPlugin<AppTools> = {
       name: '@modern-js/ultramodern-release-envelope',
       setup(api) {
@@ -40,14 +44,14 @@ describe('headless Cloudflare worker build', () => {
         });
       },
     };
-    const manager = createPluginManager();
+    const manager = createPluginManager<CLIPluginAPI<AppTools>>();
     manager.addPlugins([getPlugin(), releaseProbe]);
     const plugins = manager.getPlugins();
     expect(plugins.map(plugin => plugin.name)).toEqual([
       '@modern-js/headless-cloudflare-worker',
       '@modern-js/ultramodern-release-envelope',
     ]);
-    const composedManager = createPluginManager();
+    const composedManager = createPluginManager<CLIPluginAPI<AppTools>>();
     composedManager.addPlugins([composeReactRenderer()]);
     const composedNames = composedManager
       .getPlugins()
@@ -69,7 +73,7 @@ describe('headless Cloudflare worker build', () => {
       onAfterBuild: onAfterBuild.tap,
     } as unknown as CLIPluginAPI<AppTools>;
     for (const plugin of plugins) {
-      await plugin.setup?.(api as never);
+      await plugin.setup?.(api);
     }
     await onAfterBuild.call();
 
@@ -80,11 +84,7 @@ describe('headless Cloudflare worker build', () => {
     const build = rstest.fn(async () => undefined);
     const removePlugins = rstest.fn(() => undefined);
     const createBuilder = rstest.fn(async () => ({ build, removePlugins }));
-    rstest
-      .mocked(createBuilderGenerator)
-      .mockResolvedValue(
-        createBuilder as Awaited<ReturnType<typeof createBuilderGenerator>>,
-      );
+    createBuilderGenerator.mockResolvedValue(createBuilder);
     const appContext = {
       apiOnly: true,
       appDirectory: '/app',
@@ -97,7 +97,7 @@ describe('headless Cloudflare worker build', () => {
     await plugin.setup?.({
       getAppContext: () => appContext,
       getNormalizedConfig: () => normalizedConfig,
-      onAfterBuild: handler => {
+      onAfterBuild: (handler: () => Promise<void>) => {
         onAfterBuild = handler;
       },
     } as unknown as CLIPluginAPI<AppTools>);
@@ -121,7 +121,7 @@ describe('headless Cloudflare worker build', () => {
   ])(
     'does not build a worker for $target with apiOnly=$apiOnly',
     async ({ apiOnly, target }) => {
-      rstest.mocked(createBuilderGenerator).mockClear();
+      createBuilderGenerator.mockClear();
       let onAfterBuild: (() => Promise<void>) | undefined;
       await getPlugin().setup?.({
         getAppContext: () => ({
@@ -129,7 +129,7 @@ describe('headless Cloudflare worker build', () => {
           deployTarget: { target, explicit: true },
         }),
         getNormalizedConfig: () => ({}),
-        onAfterBuild: handler => {
+        onAfterBuild: (handler: () => Promise<void>) => {
           onAfterBuild = handler;
         },
       } as unknown as CLIPluginAPI<AppTools>);

@@ -138,7 +138,7 @@ describe('production SSR manifest warmup', () => {
     const manifest = await getServerManifest(pwd, [route], monitors, {
       failOnError: true,
     });
-    expect(manifest.renderBundles?.main).toBe(renderBundle);
+    expect(manifest.renderBundles?.['main']).toBe(renderBundle);
     expect(manifest.loaderBundles).toEqual({});
     expect(manifest.loadableStats).toEqual({});
     expect(manifest.routeManifest).toEqual({});
@@ -193,7 +193,7 @@ describe('production SSR manifest warmup', () => {
         failOnError: true,
       },
     );
-    expect(manifest.renderBundles?.main).toBe(renderBundle);
+    expect(manifest.renderBundles?.['main']).toBe(renderBundle);
     expect(compatibleRequire).not.toHaveBeenCalledWith(
       path.join(pwd, staticRoute.bundle!),
       false,

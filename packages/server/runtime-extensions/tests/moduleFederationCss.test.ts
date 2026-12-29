@@ -15,8 +15,10 @@ const listen = async (server: Server) => {
     server.listen(0, '127.0.0.1', () => resolve());
   });
   const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : 0;
-  return `http://127.0.0.1:${String(port)}`;
+  if (address === null || typeof address === 'string') {
+    throw new Error('Expected a TCP address for the CSS server');
+  }
+  return `http://127.0.0.1:${address.port}`;
 };
 
 const closeServer = (server: Server) =>

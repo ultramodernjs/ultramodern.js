@@ -33,12 +33,13 @@ afterEach(() => {
     fs.rmSync(root, { recursive: true, force: true });
 });
 
-const gitEnv = () =>
-  Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => !name.toUpperCase().startsWith('GIT_'),
-    ),
-  );
+const gitEnv = () => {
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) {
+    if (name.toUpperCase().startsWith('GIT_')) delete env[name];
+  }
+  return env;
+};
 
 const record = (appId: string, buildMarker: string): DeliveryUnitRecord => ({
   schemaVersion: DELIVERY_UNIT_SCHEMA_VERSION,

@@ -104,7 +104,7 @@ function requestStream(url: string, protocol: 'http' | 'http2') {
 async function close(server: Server | Http2Server) {
   if ('closeAllConnections' in server) server.closeAllConnections();
   await new Promise<void>((resolve, reject) =>
-    server.close(error => (error ? reject(error) : resolve())),
+    server.close(error => (error !== undefined ? reject(error) : resolve())),
   );
 }
 
@@ -127,7 +127,7 @@ it('finishes stale cache revalidation after the HTTP response closes', async () 
       requestHandler: async request => {
         const context = await router.query(request);
         if (context instanceof Response) return context;
-        return new Response(context.loaderData.page);
+        return new Response(context.loaderData['page']);
       },
     }),
   );
@@ -207,7 +207,7 @@ describe.each(['http', 'http2'] as const)(
             cacheStatus === 'expired'
               ? JSON.stringify({ val: 'cached', cursor: Date.now() - 400_000 })
               : undefined;
-          if (previous) await container.set(cacheKey, previous);
+          if (previous !== undefined) await container.set(cacheKey, previous);
           const originalSet = container.set.bind(container);
           const setCache = rstest.spyOn(container, 'set');
           const finishCacheWrite = deferred<void>();
@@ -279,7 +279,9 @@ describe.each(['http', 'http2'] as const)(
               await expect
                 .poll(async () => {
                   const cached = await container.get(cacheKey);
-                  return cached ? JSON.parse(cached).val : undefined;
+                  return cached !== undefined
+                    ? JSON.parse(cached).val
+                    : undefined;
                 })
                 .toBe(firstChunk + lastChunk);
               expect(cancel).not.toHaveBeenCalled();

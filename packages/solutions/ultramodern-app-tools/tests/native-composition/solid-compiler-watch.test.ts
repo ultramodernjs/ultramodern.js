@@ -21,14 +21,14 @@ function receipts() {
   let pending: ((stats: Rspack.Stats) => void) | undefined;
   return {
     push(stats: Rspack.Stats) {
-      if (pending) {
+      if (pending != null) {
         const resolve = pending;
         pending = undefined;
         resolve(stats);
       } else values.push(stats);
     },
     async next(label: string) {
-      if (values.length) return values.shift()!;
+      if (values.length > 0) return values.shift()!;
       return new Promise<Rspack.Stats>((resolve, reject) => {
         const timer = setTimeout(() => {
           pending = undefined;
@@ -46,7 +46,7 @@ function receipts() {
 it('keeps one real watcher alive across initial syntax, discovery and missing lazy-module errors', async () => {
   const root = fs.realpathSync(
     fs.mkdtempSync(
-      path.join(process.env.OWNED_TEMP_DIR ?? os.tmpdir(), 'solid-watch-'),
+      path.join(process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(), 'solid-watch-'),
     ),
   );
   let dev: RsbuildDevServer | undefined;
@@ -66,11 +66,11 @@ it('keeps one real watcher alive across initial syntax, discovery and missing la
       '@modern-js/renderer-core',
     ])) {
       let directory = bindings.get(specifier);
-      if (!directory) {
+      if (directory === undefined || directory === '') {
         const hosting = metadata.frameworkPackages
           .map(owner => findHostingModuleDirectory(specifier, owner.directory))
           .find(Boolean);
-        if (!hosting)
+        if (hosting == null || hosting === '')
           throw new Error(`No installed native owner for ${specifier}`);
         directory = fs.realpathSync(path.join(hosting, specifier));
       }
@@ -134,11 +134,11 @@ it('keeps one real watcher alive across initial syntax, discovery and missing la
                   'compilers' in compiler ? compiler.compilers : [compiler];
                 expect(compilers).toHaveLength(1);
                 const actual = compilers[0];
-                if (!actual)
+                if (actual == null)
                   throw new Error('Actual Solid compiler is missing');
                 observedCompilers.push(actual);
                 const watchFileSystem = actual.watchFileSystem;
-                if (!watchFileSystem)
+                if (watchFileSystem == null)
                   throw new Error('Actual Solid watch filesystem is missing');
                 const nativeWatch = watchFileSystem.watch;
                 const unarmedStats: Rspack.Stats[] = [];
@@ -202,7 +202,8 @@ it('keeps one real watcher alive across initial syntax, discovery and missing la
     const assertReady = (stats: Rspack.Stats, key: string) => {
       expect(stats.hasErrors()).toBe(false);
       const asset = stats.compilation.getAsset(manifestName);
-      if (!asset) throw new Error('Successful Solid manifest is missing');
+      if (asset == null)
+        throw new Error('Successful Solid manifest is missing');
       const manifest = validateSolidModuleManifest(
         JSON.parse(asset.source.source().toString()),
         identity,

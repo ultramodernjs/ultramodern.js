@@ -300,9 +300,8 @@ test('generated React roots provide canonical framework peers and their pinned r
         'optionalDependencies',
         'peerDependencies',
       ]) {
-        const declarations = manifest[group]
-          ? packageRecord(manifest[group])
-          : {};
+        const declarations =
+          manifest[group] !== undefined ? packageRecord(manifest[group]) : {};
         for (const name of ['@tanstack/redact', 'rsbuild-redact-plugin']) {
           assert.equal(
             declarations[name],

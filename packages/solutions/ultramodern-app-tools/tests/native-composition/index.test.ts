@@ -94,7 +94,7 @@ async function initializeCliPlugins(
         metaName: 'modern-js',
         config: authoredConfig,
       });
-      if (!api)
+      if (api == null)
         throw new Error('Consumer config observer was not initialized.');
       const plugins = appContext.plugins;
       return {
@@ -116,7 +116,8 @@ async function initializeCliPlugins(
     config: userConfig,
     internalPlugins: [basePlugin, observer],
   });
-  if (!api) throw new Error('Consumer config observer was not initialized.');
+  if (api == null)
+    throw new Error('Consumer config observer was not initialized.');
   const plugins = result.getAppContext().plugins;
   return { api, appDirectory, userConfig, originalConfig, plugins };
 }
@@ -318,8 +319,8 @@ export const acceptance = {
   try {
     await new Promise<void>((resolve, reject) => {
       compiler.run((error, stats) => {
-        if (error) reject(error);
-        else if (!stats || stats.hasErrors()) {
+        if (error != null) reject(error);
+        else if (stats == null || stats.hasErrors()) {
           reject(
             new Error(
               stats?.toString({ all: false, errors: true }) ??
@@ -338,7 +339,7 @@ export const acceptance = {
     }
   } finally {
     await new Promise<void>((resolve, reject) =>
-      compiler.close(error => (error ? reject(error) : resolve())),
+      compiler.close(error => (error != null ? reject(error) : resolve())),
     );
   }
 }
@@ -416,7 +417,7 @@ describe('native UltraModern composition', () => {
           plugin => plugin.name === 'rendererHead',
         );
         expect(renderers).toHaveLength(rendererCount);
-        if (rendererCount) {
+        if (rendererCount !== 0) {
           expect(renderers).toEqual([
             {
               name: 'rendererHead',
@@ -474,7 +475,7 @@ describe('native UltraModern composition', () => {
         expect(serverResult.plugins[0]).toBe(consumerServer);
         expect(consumerServer).toEqual(originalServer);
         expect(policyPlugins.slice(1)).toEqual(
-          serverCount ? [{ name: serverPluginName }] : [],
+          Boolean(serverCount) ? [{ name: serverPluginName }] : [],
         );
         // The server policy registers once; the renderer identity plugin
         // fails closed on a duplicate, so recompose only the policy result.
@@ -601,9 +602,11 @@ describe('native UltraModern composition', () => {
         },
       };
       const config = presetUltramodern({
-        output: { precompress },
+        output: precompress === undefined ? {} : { precompress },
         builderPlugins: [consumerPlugin],
       });
+      if (config.builderPlugins === undefined)
+        throw new Error('Missing preset plugins');
       const rsbuild = await createRsbuild({
         rsbuildConfig: {
           mode: 'production',
@@ -611,6 +614,8 @@ describe('native UltraModern composition', () => {
         },
       });
       const [rspackConfig] = await rsbuild.initConfigs();
+      if (rspackConfig === undefined)
+        throw new Error('Missing fixture rspackConfig');
       const compression =
         rspackConfig.plugins?.filter(
           plugin => plugin?.constructor.name === 'CompressionPlugin',

@@ -155,9 +155,9 @@ process.stdout.write(JSON.stringify(factories.map(factory => ({ type: typeof fac
         type: string;
         name: string;
       }>;
-      expect(factories[0].name).toBe('@modern-js/ultramodern-server');
-      expect(factories[1].name).toBe('@modern-js/ultramodern-server');
-      expect(factories[2].name).toBe('@modern-js/ultramodern-app-tools');
+      expect(factories[0]?.name).toBe('@modern-js/ultramodern-server');
+      expect(factories[1]?.name).toBe('@modern-js/ultramodern-server');
+      expect(factories[2]?.name).toBe('@modern-js/ultramodern-app-tools');
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
     }

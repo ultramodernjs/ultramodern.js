@@ -31,7 +31,7 @@ function withFixture(run: (directory: string) => void): void {
   const directory = fs.realpathSync(
     fs.mkdtempSync(
       path.join(
-        process.env.OWNED_TEMP_DIR ?? os.tmpdir(),
+        process.env['OWNED_TEMP_DIR'] ?? os.tmpdir(),
         'ultramodern-installed-profile-',
       ),
     ),
@@ -193,12 +193,12 @@ describe('selected SDK profile admission', () => {
       expect(adapter).toMatchObject({
         federation: { library: 'module', ssr: true },
       });
-      expect(() =>
-        defineRendererAdapter({
-          ...adapter,
-          federation: undefined,
-        }),
-      ).toThrow('federation support contradicts its profile');
+      if (adapter.kind !== 'native') throw new Error('Expected native adapter');
+      const { federation, ...withoutFederation } = adapter;
+      expect(federation).toBeDefined();
+      expect(() => defineRendererAdapter(withoutFederation)).toThrow(
+        'federation support contradicts its profile',
+      );
       expect(() =>
         defineRendererAdapter({
           ...adapter,
@@ -298,7 +298,7 @@ describe('physical installed framework profile identities', () => {
         candidate.sourceExtensions,
       );
       expect(metadata.profile.minimumNode).toBe(candidate.minimumNode);
-      expect(metadata.frameworkPackages[0].directory).toBe(owner);
+      expect(metadata.frameworkPackages[0]?.directory).toBe(owner);
       expect(JSON.stringify(candidate)).toBe(before);
       expect(Object.isFrozen(metadata)).toBe(true);
       expect(Object.isFrozen(metadata.profile.dependencies)).toBe(true);

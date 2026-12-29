@@ -146,7 +146,7 @@ describe('effect lane cross-project policy enforcement', () => {
       const details = JSON.parse(
         headers['x-modernjs-bff-operation-context']!,
       ) as Record<string, unknown>;
-      details.schemaHash = 'deadbeef';
+      details['schemaHash'] = 'deadbeef';
       headers['x-modernjs-bff-operation-context'] = JSON.stringify(details);
 
       const response = await handler.handler(

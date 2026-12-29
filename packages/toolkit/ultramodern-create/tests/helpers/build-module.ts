@@ -151,7 +151,7 @@ process.stdout.write(JSON.stringify(await import(${JSON.stringify(outputUrl)})))
         encoding: 'utf8',
       },
     );
-    if (evaluated.error) throw evaluated.error;
+    if (evaluated.error !== undefined) throw evaluated.error;
     assert.equal(evaluated.status, 0, evaluated.stderr);
     return JSON.parse(evaluated.stdout) as Record<string, any>;
   } finally {

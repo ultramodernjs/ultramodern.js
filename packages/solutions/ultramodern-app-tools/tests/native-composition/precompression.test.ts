@@ -22,7 +22,7 @@ const ownArchive = gzipSync('a file the application ships itself');
 /** Production browser build of one compressible script and one public file. */
 const build = async (
   config: AppUserConfig,
-  environment: Record<string, string> = {},
+  environment: { MODERNJS_DEPLOY?: string } = {},
 ) => {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), 'um-precompression-')),
@@ -34,13 +34,22 @@ const build = async (
     path.join(root, 'index.js'),
     `console.log(${JSON.stringify('compressible fixture text '.repeat(2000))});`,
   );
+  const { builderPlugins } = presetUltramodern(config, {
+    environment: {
+      NODE_ENV: 'production',
+      MODERN_TARGET: 'browser',
+      ASSET_PREFIX: '/',
+      ...environment,
+    },
+  });
+  if (builderPlugins === undefined) throw new Error('Missing preset plugins');
   const rsbuild = await createRsbuild({
     cwd: root,
     rsbuildConfig: {
       mode: 'production',
       source: { entry: { index: './index.js' } },
       output: { filenameHash: false },
-      plugins: presetUltramodern(config, { environment }).builderPlugins,
+      plugins: builderPlugins,
     },
   });
   await rsbuild.build();

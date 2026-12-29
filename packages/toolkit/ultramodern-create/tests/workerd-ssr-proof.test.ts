@@ -470,7 +470,7 @@ function runProof(root: string, env: Record<string, string> = {}) {
     env: { ...process.env, ...env, ULTRAMODERN_WORKSPACE_ROOT: root },
     encoding: 'utf8',
   });
-  if (result.error) throw result.error;
+  if (result.error !== undefined) throw result.error;
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 

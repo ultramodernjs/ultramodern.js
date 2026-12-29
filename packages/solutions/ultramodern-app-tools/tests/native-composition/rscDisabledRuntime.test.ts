@@ -37,14 +37,18 @@ it.each([
   async ({ rsc, guarded }) => {
     const consumer: RsbuildPlugin = { name: 'consumer', setup() {} };
     const input: ComposerConfig = {
-      server: { rsc },
+      server: rsc === undefined ? {} : { rsc },
       builderPlugins: [consumer],
       html: { title: 'preserved' },
     };
     const result = await resolveComposerConfig(__dirname, input);
     expect(
       result.builderPlugins
-        ?.map(plugin => (plugin && 'name' in plugin ? plugin.name : undefined))
+        ?.map(plugin =>
+          typeof plugin === 'object' && plugin !== null && 'name' in plugin
+            ? plugin.name
+            : undefined,
+        )
         .slice(guarded ? -3 : -2),
     ).toEqual([
       // Makes the composed runtime packages resolvable from the app itself.

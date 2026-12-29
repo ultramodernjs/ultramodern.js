@@ -80,7 +80,7 @@ describe('renderer-build.json', () => {
       expect(written.worker).toEqual({ nativeDocuments: true, rsc: false });
       const read = await readRendererBuildManifest(dist, profile);
       expect(read.renderer).toBe('solid');
-      expect(read.entries.main).toEqual(built.identities.main);
+      expect(read.entries['main']).toEqual(built.identities.main);
     } finally {
       fs.rmSync(dist, { recursive: true, force: true });
     }

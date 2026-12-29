@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {
   mkdir,
   mkdtemp,
@@ -14,7 +15,6 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import {
   afterAll,
-  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -97,11 +97,13 @@ it('resolves files relative to their manifest and keeps UI metadata', async () =
     request: new Request('https://app.example/api/mcp'),
   });
   try {
-    expect(session.uris.local).toBe('ui://app/local');
-    const result = await session.client.readResource({
-      uri: session.uris.local,
-    });
-    expect(result.contents[0]).toMatchObject({
+    expect(session.uris['local']).toBe('ui://app/local');
+    const uri = session.uris['local'];
+    assert(uri !== undefined);
+    const result = await session.client.readResource({ uri });
+    const [content] = result.contents;
+    assert(content !== undefined && 'text' in content);
+    expect(content).toMatchObject({
       mimeType: 'text/html;profile=mcp-app',
       text: expect.stringContaining('<base href="https://app.example/">'),
       _meta: {
@@ -123,16 +125,18 @@ it('injects fixed MF configuration in the resource, without a tool result', asyn
     assetBase: 'https://cdn.example/project',
   });
   try {
-    const result = await session.client.readResource({
-      uri: session.uris.remote,
-    });
-    const html = String(result.contents[0].text);
+    const uri = session.uris['remote'];
+    assert(uri !== undefined);
+    const result = await session.client.readResource({ uri });
+    const [content] = result.contents;
+    assert(content !== undefined && 'text' in content);
+    const html = String(content.text);
     expect(html).toContain(
       '"entry":"https://cdn.example/project/static/mf-manifest.json"',
     );
     expect(html).toContain('"expose":"./Stats"');
     expect(html).toContain('"view":"remote"');
-    expect(result.contents[0]._meta).toMatchObject({
+    expect(content._meta).toMatchObject({
       ui: {
         csp: {
           connectDomains: ['https://cdn.example'],
@@ -146,20 +150,23 @@ it('injects fixed MF configuration in the resource, without a tool result', asyn
 });
 it('supports independent absolute remote entries and request HTTPS termination', async () => {
   const value = manifest();
-  value.remotes.app.entry = 'https://mf.example/mf-manifest.json';
+  assert(value.remotes['app'] !== undefined);
+  value.remotes['app'].entry = 'https://mf.example/mf-manifest.json';
   const session = await connect(value, {
     request: new Request('http://app.example/api/mcp', {
       headers: { 'x-forwarded-proto': 'https' },
     }),
   });
   try {
-    const result = await session.client.readResource({
-      uri: session.uris.remote,
-    });
-    expect(String(result.contents[0].text)).toContain(
+    const uri = session.uris['remote'];
+    assert(uri !== undefined);
+    const result = await session.client.readResource({ uri });
+    const [content] = result.contents;
+    assert(content !== undefined && 'text' in content);
+    expect(String(content.text)).toContain(
       '<base href="https://app.example/">',
     );
-    expect(result.contents[0]._meta).toMatchObject({
+    expect(content._meta).toMatchObject({
       ui: {
         csp: { connectDomains: ['https://app.example', 'https://mf.example'] },
       },
@@ -197,17 +204,20 @@ it('loads a hosted manifest and resolves relative HTML from its URL', async () =
     else response.writeHead(404).end();
   });
   await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve));
-  const address = http.address() as { port: number };
+  const address = http.address();
+  assert(address !== null && typeof address !== 'string');
   try {
     const session = await connect(
       `http://127.0.0.1:${address.port}/cards/ui-manifest.json`,
       {},
     );
     try {
-      const result = await session.client.readResource({
-        uri: session.uris.hosted,
-      });
-      expect(result.contents[0].text).toContain(
+      const uri = session.uris['hosted'];
+      assert(uri !== undefined);
+      const result = await session.client.readResource({ uri });
+      const [content] = result.contents;
+      assert(content !== undefined && 'text' in content);
+      expect(content.text).toContain(
         '<base href="https://cdn.example/assets/">',
       );
       expect(paths).toEqual(['/cards/ui-manifest.json', '/cards/ui/card.html']);
@@ -217,7 +227,7 @@ it('loads a hosted manifest and resolves relative HTML from its URL', async () =
   } finally {
     http.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
-      http.close(error => (error ? reject(error) : resolve())),
+      http.close(error => (error !== undefined ? reject(error) : resolve())),
     );
   }
 });
@@ -250,13 +260,13 @@ it('keeps request origins isolated when servers share a cached manifest', async 
       [first, 'https://first.example'],
       [second, 'https://second.example'],
     ] as const) {
-      const resource = await session.client.readResource({
-        uri: session.uris.remote,
-      });
-      expect(String(resource.contents[0].text)).toContain(
-        `<base href="${origin}/">`,
-      );
-      expect(String(resource.contents[0].text)).toContain(
+      const uri = session.uris['remote'];
+      assert(uri !== undefined);
+      const resource = await session.client.readResource({ uri });
+      const [content] = resource.contents;
+      assert(content !== undefined && 'text' in content);
+      expect(String(content.text)).toContain(`<base href="${origin}/">`);
+      expect(String(content.text)).toContain(
         `"entry":"${origin}/static/mf-manifest.json"`,
       );
     }
@@ -283,30 +293,33 @@ it.each([
 ])(
   'limits automatic HMR WebSocket permissions to development',
   async (mode, url, headers, expected) => {
-    const previous = process.env.NODE_ENV;
-    process.env.NODE_ENV = mode;
+    assert(mode === 'production' || mode === 'development');
+    const previous = process.env['NODE_ENV'];
+    process.env['NODE_ENV'] = mode;
     try {
       const session = await connect(manifest(), {
         request: new Request(url, { headers }),
         mode,
       });
       try {
-        const resource = await session.client.readResource({
-          uri: session.uris.local,
-        });
+        const uri = session.uris['local'];
+        assert(uri !== undefined);
+        const resource = await session.client.readResource({ uri });
+        const [content] = resource.contents;
+        assert(content !== undefined && 'text' in content);
         const domains = (
-          resource.contents[0]._meta as {
+          content._meta as {
             ui: { csp: { connectDomains: string[] } };
           }
         ).ui.csp.connectDomains;
-        if (expected) expect(domains).toContain(expected);
+        if (expected !== undefined) expect(domains).toContain(expected);
         else expect(domains.some(domain => /^wss?:/.test(domain))).toBe(false);
       } finally {
         await session.close();
       }
     } finally {
-      if (previous === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = previous;
+      if (previous === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = previous;
     }
   },
 );
@@ -331,10 +344,16 @@ describe('view page URLs', () => {
   it('resolves entry routes and encoded card paths against the application rather than the CDN', async () => {
     const value = manifest();
     value.assetBase = 'https://cdn.example/assets/';
-    value.views.home = { entry: 'main', url: '/home?tab=todo#today', ui: {} };
-    value.views.local.http = true;
-    value.views.remote.http = true;
-    value.views['my tasks/一'] = value.views.local;
+    value.views['home'] = {
+      entry: 'main',
+      url: '/home?tab=todo#today',
+      ui: {},
+    };
+    assert(value.views['remote'] !== undefined);
+    assert(value.views['local'] !== undefined);
+    value.views['local'].http = true;
+    value.views['remote'].http = true;
+    value.views['my tasks/一'] = value.views['local'];
     const views = await resolve(value, {
       request: new Request('http://100.96.5.42:8080/api/mcp', {
         headers: {
@@ -343,12 +362,16 @@ describe('view page URLs', () => {
         },
       }),
     });
-    expect(views.home.url).toBe('https://app.example/home?tab=todo#today');
+    assert(views['local'] !== undefined);
+    assert(views['remote'] !== undefined);
+    assert(views['my tasks/一'] !== undefined);
+    assert(views['home'] !== undefined);
+    expect(views['home'].url).toBe('https://app.example/home?tab=todo#today');
     expect(views['my tasks/一'].url).toBe(
       'https://app.example/mcp-views/my%20tasks%2F%E4%B8%80',
     );
-    expect(views.remote.url).toBe('https://app.example/mcp-views/remote');
-    expect(await views.local.render()).toContain(
+    expect(views['remote'].url).toBe('https://app.example/mcp-views/remote');
+    expect(await views['local'].render()).toContain(
       '<base href="https://cdn.example/assets/">',
     );
   });
@@ -360,7 +383,8 @@ describe('view page URLs', () => {
       request: new Request('http://internal.example/api/mcp'),
       publicBaseUrl: 'https://public.example',
     });
-    expect(views.home.url).toBe('https://public.example/');
+    assert(views['home'] !== undefined);
+    expect(views['home'].url).toBe('https://public.example/');
   });
 
   it('supports absolute entry URLs without a request or application origin', async () => {
@@ -368,22 +392,26 @@ describe('view page URLs', () => {
     value.views = {
       home: { entry: 'main', url: 'https://app.example/home', ui: {} },
     };
-    expect((await resolve(value)).home.url).toBe('https://app.example/home');
+    const home = (await resolve(value))['home'];
+    assert(home !== undefined);
+    expect(home.url).toBe('https://app.example/home');
   });
 
   it('keeps resource rendering available without an application origin and reports missing URL configuration on access', async () => {
     const value = manifest();
     value.assetBase = 'https://cdn.example/';
-    value.views.home = { entry: 'main', ui: {} };
-    value.views.local.http = true;
+    value.views['home'] = { entry: 'main', ui: {} };
+    assert(value.views['local'] !== undefined);
+    value.views['local'].http = true;
     const views = await resolve(value);
-    expect(await views.local.render()).toContain('<body>Hello</body>');
-    expect(() => views.local.url).toThrow(
+    const { home, local } = views;
+    assert(home !== undefined);
+    assert(local !== undefined);
+    expect(await local.render()).toContain('<body>Hello</body>');
+    expect(() => local.url).toThrow(
       'View URLs require a request or publicBaseUrl',
     );
-    expect(() => views.home.url).toThrow(
-      'Entry view home requires a configured URL',
-    );
+    expect(() => home.url).toThrow('Entry view home requires a configured URL');
   });
 
   it.each([
@@ -408,7 +436,9 @@ describe('view page URLs', () => {
       const value = manifest();
       value.views = { home: { entry: 'main', url: '/', ui: {} } };
       const views = await resolve(value, { publicBaseUrl });
-      expect(() => views.home.url).toThrow(
+      const { home } = views;
+      assert(home !== undefined);
+      expect(() => home.url).toThrow(
         'publicBaseUrl must be an application origin',
       );
     },
@@ -432,7 +462,7 @@ async function build(
   await prepare?.(appDirectory);
   const plugin = mcpAppsPlugin({
     mcpServers: servers,
-    plugin: pluginOptions,
+    ...(pluginOptions === undefined ? {} : { plugin: pluginOptions }),
   });
   type PluginApi = Parameters<NonNullable<typeof plugin.setup>>[0];
   await plugin.setup?.({
@@ -524,9 +554,9 @@ describe('plugin package MCP endpoints', () => {
 describe('optional card HTTP pages', () => {
   it('serves only opted-in cards while retaining resource rendering for all cards', async () => {
     const value = manifest();
-    value.views.enabled = { html: './ui/card.html', http: true, ui: {} };
-    value.views.disabled = { html: './ui/card.html', http: false, ui: {} };
-    value.views.home = { entry: 'main', url: '/', ui: {} };
+    value.views['enabled'] = { html: './ui/card.html', http: true, ui: {} };
+    value.views['disabled'] = { html: './ui/card.html', http: false, ui: {} };
+    value.views['home'] = { entry: 'main', url: '/', ui: {} };
     const filename = path.join(directory, `http-${crypto.randomUUID()}.json`);
     await writeFile(filename, JSON.stringify(value));
     const handler = createUiViewHandler({ manifest: filename });
@@ -550,10 +580,14 @@ describe('optional card HTTP pages', () => {
       manifest: filename,
       request: request('enabled'),
     });
-    expect(views.enabled.url).toBe('https://app.example/mcp-views/enabled');
-    expect(() => views.local.url).toThrow('requires http: true');
-    expect(() => views.disabled.url).toThrow('requires http: true');
-    expect(await views.local.render()).toContain('<body>Hello</body>');
+    const { disabled, local, enabled } = views;
+    assert(disabled !== undefined);
+    assert(local !== undefined);
+    assert(enabled !== undefined);
+    expect(enabled.url).toBe('https://app.example/mcp-views/enabled');
+    expect(() => local.url).toThrow('requires http: true');
+    expect(() => disabled.url).toThrow('requires http: true');
+    expect(await local.render()).toContain('<body>Hello</body>');
     const session = await connect(filename, { request: request('enabled') });
     try {
       expect(Object.keys(session.uris)).toEqual([
@@ -562,10 +596,12 @@ describe('optional card HTTP pages', () => {
         'enabled',
         'disabled',
       ]);
-      const result = await session.client.readResource({
-        uri: session.uris.local,
-      });
-      expect(String(result.contents[0].text)).toContain('<body>Hello</body>');
+      const uri = session.uris['local'];
+      assert(uri !== undefined);
+      const result = await session.client.readResource({ uri });
+      const [content] = result.contents;
+      assert(content !== undefined && 'text' in content);
+      expect(String(content.text)).toContain('<body>Hello</body>');
     } finally {
       await session.close();
     }
@@ -606,7 +642,10 @@ describe('optional card HTTP pages', () => {
             'not a declared resource',
           );
         },
-        { directory: 'custom-plugin', resources },
+        {
+          directory: 'custom-plugin',
+          ...(resources === undefined ? {} : { resources }),
+        },
       );
       expect(await readdir(result.output)).toEqual([
         'mcp.json',
@@ -703,14 +742,16 @@ it.each([
       }),
     });
     try {
-      const result = await session.client.readResource({
-        uri: session.uris.remote,
-      });
-      expect(result.contents[0].text).toContain(`<base href="${origin}/">`);
-      expect(result.contents[0].text).toContain(
+      const uri = session.uris['remote'];
+      assert(uri !== undefined);
+      const result = await session.client.readResource({ uri });
+      const [content] = result.contents;
+      assert(content !== undefined && 'text' in content);
+      expect(content.text).toContain(`<base href="${origin}/">`);
+      expect(content.text).toContain(
         `"entry":"${origin}/static/mf-manifest.json"`,
       );
-      expect(result.contents[0]._meta).toMatchObject({
+      expect(content._meta).toMatchObject({
         ui: {
           csp: {
             baseUriDomains: [origin],
@@ -733,13 +774,13 @@ it('keeps an explicit asset base ahead of forwarded hosts', async () => {
     }),
   });
   try {
-    const result = await session.client.readResource({
-      uri: session.uris.remote,
-    });
-    expect(result.contents[0].text).toContain(
-      '<base href="https://cdn.example/assets/">',
-    );
-    expect(result.contents[0].text).toContain(
+    const uri = session.uris['remote'];
+    assert(uri !== undefined);
+    const result = await session.client.readResource({ uri });
+    const [content] = result.contents;
+    assert(content !== undefined && 'text' in content);
+    expect(content.text).toContain('<base href="https://cdn.example/assets/">');
+    expect(content.text).toContain(
       '"entry":"https://cdn.example/assets/static/mf-manifest.json"',
     );
   } finally {
@@ -773,7 +814,7 @@ describe('MCP card tool failure rendering', () => {
       options.onAppCreated?.(app);
       if (!delivered.current) {
         delivered.current = true;
-        void app.ontoolresult?.(result, {} as never);
+        void app.ontoolresult?.(result);
       }
       return { app, isConnected: true, error: null };
     });
@@ -792,11 +833,13 @@ describe('MCP card tool failure rendering', () => {
       }: import('../src/ui/react').McpErrorViewProps) => {
         expect(failure).toBe(result);
         expect(mcpApp).toBe(app);
-        return createElement(
-          'div',
-          null,
-          String(failure.structuredContent?.message),
+        const details = failure.structuredContent;
+        assert(
+          typeof details === 'object' &&
+            details !== null &&
+            'message' in details,
         );
+        return createElement('div', null, String(details.message));
       },
     );
     const CustomView = createMcpView(

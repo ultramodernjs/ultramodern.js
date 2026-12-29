@@ -58,8 +58,10 @@ try {
     path.resolve(compositionRoot, '../../runtime/renderer-octane'),
     path.join(root, 'node_modules/@modern-js/renderer-octane'),
   );
+  const enhanced = findPackageJSON('@module-federation/enhanced', builderEntry);
+  assert.ok(enhanced);
   fs.symlinkSync(
-    path.dirname(findPackageJSON('@module-federation/enhanced', builderEntry)),
+    path.dirname(enhanced),
     path.join(root, 'node_modules/@module-federation/enhanced'),
   );
 
@@ -71,6 +73,7 @@ try {
   assert.throws(
     () => applicationRequire.resolve('@modern-js/app-tools'),
     error => {
+      assert.ok(error instanceof Error && 'code' in error);
       assert.equal(error.code, 'MODULE_NOT_FOUND');
       assert.ok(error.message.includes(unavailableAppTools));
       return true;
@@ -81,28 +84,32 @@ try {
   const { nativeModuleFederationPlugin } = applicationRequire(
     path.join(path.dirname(selected), 'native-module-federation.js'),
   );
+  /**
+   * @typedef {(chain: {
+   *   resolve: { alias: { set: (key: string, value: string) => void } },
+   *   plugin: (key: string) => { use: (Plugin: unknown, args: unknown[]) => void },
+   *   entryPoints: { entries: () => object }
+   * }, context: { environment: { name: string } }) => Promise<void>} ChainHook
+   */
+  /** @type {{ modifyBundlerChain?: ChainHook }} */
   const hooks = {};
-  const api = new Proxy(
-    {
-      getAppContext: () => ({
-        appDirectory: root,
-        internalDirectory: path.join(root, 'node_modules/.modern-js'),
-        command: 'dev',
-      }),
-      getNormalizedConfig: () => ({}),
+  const api = {
+    getAppContext: () => ({
+      appDirectory: root,
+      internalDirectory: path.join(root, 'node_modules/.modern-js'),
+      command: 'dev',
+    }),
+    getNormalizedConfig: () => ({}),
+    /** @param {ChainHook} hook */
+    modifyBundlerChain(hook) {
+      hooks.modifyBundlerChain = hook;
     },
-    {
-      get: (target, key) =>
-        key in target
-          ? target[key]
-          : hook => {
-              hooks[key] = hook;
-            },
-    },
-  );
+    modifyRspackConfig() {},
+  };
   nativeModuleFederationPlugin('octane').setup(api);
   const aliases = new Map();
   const plugins = new Map();
+  assert.ok(hooks.modifyBundlerChain);
   await hooks.modifyBundlerChain(
     {
       resolve: { alias: { set: (key, value) => aliases.set(key, value) } },

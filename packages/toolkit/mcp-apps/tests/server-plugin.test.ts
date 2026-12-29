@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import path from 'node:path';
 import { expect, it } from '@rstest/core';
 import serverPlugin from '../src/cli/server-plugin';
@@ -18,7 +19,11 @@ it.each([
   async (developmentManifest, mode, manifest) => {
     const middlewares: any[] = [];
     let prepare!: () => void;
-    serverPlugin({ developmentManifest }).setup({
+    const { setup } = serverPlugin(
+      developmentManifest === undefined ? {} : { developmentManifest },
+    );
+    assert(setup !== undefined);
+    setup({
       onPrepare: (callback: () => void) => {
         prepare = callback;
       },

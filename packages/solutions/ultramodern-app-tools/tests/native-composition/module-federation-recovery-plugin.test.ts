@@ -71,13 +71,13 @@ const nativeRuntimePaths = {
   ),
 };
 const ownedRoots: string[] = [];
-const priorSSREnvironment = process.env.MF_SSR_PRJ;
+const priorSSREnvironment = process.env['MF_SSR_PRJ'];
 
 afterEach(() => {
   for (const root of ownedRoots.splice(0))
     fs.rmSync(root, { recursive: true, force: true });
-  if (priorSSREnvironment === undefined) delete process.env.MF_SSR_PRJ;
-  else process.env.MF_SSR_PRJ = priorSSREnvironment;
+  if (priorSSREnvironment === undefined) delete process.env['MF_SSR_PRJ'];
+  else process.env['MF_SSR_PRJ'] = priorSSREnvironment;
 });
 
 function owningSourceFixture() {
@@ -156,7 +156,7 @@ async function captureRecoveryModifier(
     },
     getAppContext: () => ({ appDirectory }),
   } as unknown as CLIPluginAPI<AppTools>);
-  if (!modifier)
+  if (modifier == null)
     throw new Error('Recovery bundler-chain hook was not registered');
   return modifier;
 }
@@ -185,7 +185,7 @@ async function captureNativeModifier(
     onAfterBuild: rstest.fn(),
     onDevCompileDone: rstest.fn(),
   } as unknown as CLIPluginAPI<AppTools>);
-  if (!modifier)
+  if (modifier == null)
     throw new Error('Native SSR bundler-chain hook was not registered');
   return modifier;
 }
@@ -213,12 +213,12 @@ async function configureActualChain(
       mode: 'production',
       source: { entry: { main: entry } },
       output: { target, distPath: { root: path.join(root, 'output') } },
-      html: { htmlPlugin: false },
+      tools: { htmlPlugin: false },
       plugins: [bridge],
     },
   });
   const configs = await rsbuild.initConfigs();
-  if (!observed)
+  if (observed == null)
     throw new Error('Rsbuild did not supply its native Rspack chain');
   return { chain: observed, configs };
 }
@@ -238,7 +238,7 @@ describe('fork recovery at the actual native MF server boundary', () => {
   it('resolves and loads the real emitted runtime from its isolated owner while the app has no direct dependency', () => {
     const fixture = owningSourceFixture();
     const environment = { ...process.env };
-    delete environment.NODE_PATH;
+    delete environment['NODE_PATH'];
     const receipt = JSON.parse(
       execFileSync(
         process.execPath,
@@ -347,7 +347,7 @@ describe('fork recovery at the actual native MF server boundary', () => {
       ]);
       expect(ssrConfig.shared).toEqual({});
       expect(
-        configs[0].plugins!.some(
+        configs[0]?.plugins?.some(
           plugin =>
             plugin?.constructor ===
             (secondary

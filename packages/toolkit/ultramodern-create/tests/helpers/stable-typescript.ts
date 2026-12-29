@@ -17,9 +17,9 @@ function resolveStableTypeScriptCli(): string {
   const bin =
     typeof packageJson.bin === 'string'
       ? packageJson.bin
-      : packageJson.bin?.tsc;
+      : packageJson.bin?.['tsc'];
 
-  if (!bin) {
+  if (bin === undefined || bin === '') {
     throw new Error('The stable TypeScript package does not expose its CLI.');
   }
 
@@ -39,7 +39,7 @@ export function runStableTypeScript(
     },
   );
 
-  if (result.error) {
+  if (result.error !== undefined) {
     throw result.error;
   }
 

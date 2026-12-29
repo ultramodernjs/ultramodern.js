@@ -139,8 +139,8 @@ describe('telemetry registry', () => {
     );
     const health = registry.getExporterHealth();
     expect(health).toHaveLength(1);
-    expect(health[0].healthy).toBe(false);
-    expect(health[0].failures).toBeGreaterThan(0);
+    expect(health[0]?.healthy).toBe(false);
+    expect(health[0]?.failures).toBeGreaterThan(0);
     await registry.shutdown();
   });
 });

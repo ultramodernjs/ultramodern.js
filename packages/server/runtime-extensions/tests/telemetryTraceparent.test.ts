@@ -57,7 +57,7 @@ const waitForEnvelope = async (
   const startedAt = Date.now();
   for (;;) {
     const found = envelopes.find(item => item.name === name);
-    if (found) {
+    if (found !== undefined) {
       return found;
     }
     if (Date.now() - startedAt > timeoutMs) {
@@ -73,7 +73,7 @@ describe('telemetry envelope traceparent tagging (W3C strict)', () => {
 
     try {
       const config = getDefaultConfig();
-      (config as Record<string, any>).server = {
+      config.server = {
         telemetry: {
           enabled: true,
           // flush on every enqueue so the capture server sees envelopes

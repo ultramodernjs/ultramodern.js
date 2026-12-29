@@ -25,7 +25,6 @@ type PolicyMatrixScenario = {
   operationContext?: string | typeof OMIT;
   detail?: HeaderInput;
   config: CrossProjectPolicyConfig;
-  nodeEnv?: string;
   expected:
     | {
         kind: 'allow';
@@ -113,25 +112,7 @@ const buildHeaders = ({
   return result;
 };
 
-const withNodeEnv = <T>(nodeEnv: string | undefined, callback: () => T): T => {
-  if (!nodeEnv) {
-    return callback();
-  }
-
-  const previousNodeEnv = process.env.NODE_ENV;
-  process.env.NODE_ENV = nodeEnv;
-  try {
-    return callback();
-  } finally {
-    if (typeof previousNodeEnv === 'undefined') {
-      delete process.env.NODE_ENV;
-    } else {
-      process.env.NODE_ENV = previousNodeEnv;
-    }
-  }
-};
-
-const policyMatrix = [
+const policyMatrix: PolicyMatrixScenario[] = [
   {
     name: 'allow: full valid context with verified namespace and contract',
     headers: {
@@ -431,13 +412,14 @@ const policyMatrix = [
       reason: 'unknown_operation_contract',
     },
   },
-] satisfies PolicyMatrixScenario[];
+];
 
 describe('cross-project policy matrix', () => {
   for (const scenario of policyMatrix) {
     test(scenario.name, () => {
-      const violation = withNodeEnv(scenario.nodeEnv, () =>
-        evaluateCrossProjectPolicy(buildHeaders(scenario), scenario.config),
+      const violation = evaluateCrossProjectPolicy(
+        buildHeaders(scenario),
+        scenario.config,
       );
 
       if (scenario.expected.kind === 'allow') {

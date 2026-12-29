@@ -231,7 +231,8 @@ describe('public native selection through owning metadata and builder APIs', () 
         const resolve = request.resolve;
         rstest
           .spyOn(request, 'resolve')
-          .mockImplementation((specifier, options) => {
+          .mockImplementation((...args: Parameters<typeof resolve>) => {
+            const [specifier] = args;
             if (requests.has(specifier)) {
               attempted.push(specifier);
               throw Object.assign(
@@ -239,7 +240,7 @@ describe('public native selection through owning metadata and builder APIs', () 
                 { code: 'MODULE_NOT_FOUND' },
               );
             }
-            return resolve(specifier, options);
+            return resolve(...args);
           });
         return request;
       });

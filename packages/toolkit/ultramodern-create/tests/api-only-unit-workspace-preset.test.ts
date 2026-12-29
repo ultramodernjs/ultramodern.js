@@ -75,12 +75,12 @@ test('a generated API-only unit builds through presetUltramodernWorkspace and pa
       env: 'production',
       command: 'build',
     });
-    assert.equal(loaded.config.bff?.prefix, '/tax-api');
+    assert.equal(loaded.config.bff?.['prefix'], '/tax-api');
     assert.ok(
-      !loaded.config.plugins?.some(
+      loaded.config.plugins?.some(
         (plugin: { name: string }) =>
           plugin.name === 'ultramodern-zephyr-rspack-plugin',
-      ),
+      ) !== true,
     );
 
     const readiness = spawnSync(
