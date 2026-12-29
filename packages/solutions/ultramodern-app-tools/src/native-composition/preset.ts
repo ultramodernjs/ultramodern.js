@@ -185,27 +185,24 @@ const setReactRouterBridgeSafeAliases = (
     return;
   }
 
-  const productionEntry = path.join(
-    reactRouterPackageDir,
-    'dist/production/index.mjs',
-  );
-  const developmentEntry = path.join(
-    reactRouterPackageDir,
-    'dist/development/index.mjs',
-  );
-
-  chain.resolve.alias.set(
-    'react-router$',
-    isProd ? productionEntry : developmentEntry,
-  );
-  chain.resolve.alias.set(
-    'react-router/dist/production/index.js',
-    productionEntry,
-  );
-  chain.resolve.alias.set(
-    'react-router/dist/development/index.js',
-    developmentEntry,
-  );
+  // Keep the bridge and application on the same installed ESM entry. The
+  // package owns its export conditions and filenames (v8 uses .js, not .mjs).
+  for (const mode of ['production', 'development']) {
+    const resolver = new rspack.experiments.resolver.ResolverFactory({
+      conditionNames: [mode, 'import'],
+      symlinks: true,
+    });
+    const entry = resolver.sync(reactRouterPackageDir, 'react-router').path;
+    if (entry === undefined || entry === '') {
+      throw new Error(
+        `Cannot resolve the ${mode} react-router export in ${reactRouterPackageDir}.`,
+      );
+    }
+    if (mode === (isProd ? 'production' : 'development')) {
+      chain.resolve.alias.set('react-router$', entry);
+    }
+    chain.resolve.alias.set(`react-router/dist/${mode}/index.js`, entry);
+  }
 };
 
 /**

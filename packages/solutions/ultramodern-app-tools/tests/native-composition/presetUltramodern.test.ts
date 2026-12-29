@@ -373,9 +373,9 @@ export default defineConfig({
       resolve: { alias: aliases },
       plugins: new Set(),
     };
-    const run = () =>
+    const run = (isProd = true) =>
       configure(chain, {
-        isProd: true,
+        isProd,
         CHAIN_ID: { PLUGIN: { TS_CHECKER: 'checker' } },
       });
     const install = (directory: string, name: string) => {
@@ -383,7 +383,16 @@ export default defineConfig({
       fs.mkdirSync(target, { recursive: true });
       fs.writeFileSync(
         path.join(target, 'package.json'),
-        JSON.stringify({ name }),
+        JSON.stringify({
+          name,
+          type: 'module',
+          exports: { '.': { development: './dev.js', default: './prod.js' } },
+        }),
+      );
+      fs.writeFileSync(path.join(target, 'dev.js'), 'export const dev = true;');
+      fs.writeFileSync(
+        path.join(target, 'prod.js'),
+        'export const dev = false;',
       );
       return target;
     };
@@ -393,14 +402,20 @@ export default defineConfig({
       const dom = install(root, 'react-router-dom');
       const nested = install(dom, 'react-router');
       run();
-      expect(aliases.get('react-router$')).toBe(
-        path.join(nested, 'dist/production/index.mjs'),
-      );
+      expect(aliases.get('react-router$')).toBe(path.join(nested, 'prod.js'));
       const direct = install(root, 'react-router');
       run();
-      expect(aliases.get('react-router$')).toBe(
-        path.join(direct, 'dist/production/index.mjs'),
+      expect(aliases.get('react-router$')).toBe(path.join(direct, 'prod.js'));
+      expect(aliases.get('react-router/dist/production/index.js')).toBe(
+        path.join(direct, 'prod.js'),
       );
+      run(false);
+      expect(aliases.get('react-router$')).toBe(path.join(direct, 'dev.js'));
+      expect(aliases.get('react-router/dist/development/index.js')).toBe(
+        path.join(direct, 'dev.js'),
+      );
+      fs.unlinkSync(path.join(direct, 'dev.js'));
+      expect(() => run(false)).toThrow(/development react-router export/);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
