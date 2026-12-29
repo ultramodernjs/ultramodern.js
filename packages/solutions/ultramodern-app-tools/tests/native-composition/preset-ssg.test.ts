@@ -176,6 +176,22 @@ it.each(['plain', 'node', 'cloudflare'] as const)(
   },
 );
 
+it('compiles only the Node prerenderer for an explicit assets-only site', async () => {
+  const config = workspace({
+    output: { ssg: true },
+    deploy: { worker: { mode: 'assets-only' } },
+  });
+  expect(config.deploy?.worker).toMatchObject({
+    mode: 'assets-only',
+    ssr: false,
+  });
+  const { environments, render } = await analyze(config);
+  expect(Object.keys(environments)).toEqual(['client', 'server']);
+  expect((await render()).routes).toMatchObject([
+    { isSSG: true, isSSR: false },
+  ]);
+});
+
 it.each([
   ['global', { server: { ssr: true } }, {}],
   ['entry', { server: { ssrByEntries: { index: true } } }, {}],

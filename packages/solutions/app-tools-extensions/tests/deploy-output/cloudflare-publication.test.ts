@@ -5,8 +5,8 @@ import {
   copyCloudflareD1Migrations,
   getCloudflareArtifacts,
 } from '../../src/cloudflare/artifacts';
+import type { CloudflarePublicationMode } from '../../src/cloudflare/mode';
 import {
-  type CloudflarePublicationMode,
   stageCloudflarePublication,
   verifyCloudflarePublication,
 } from '../../src/cloudflare/publication';

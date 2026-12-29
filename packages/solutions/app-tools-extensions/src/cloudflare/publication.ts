@@ -39,11 +39,11 @@ import {
   createFederationRouteCss,
   FEDERATION_ROUTE_CSS_FILE,
 } from './federation';
+import type { CloudflarePublicationMode } from './mode';
 import { NATIVE_RENDERER_WORKER_RESOURCES_FILE } from './native-renderer';
 import type { CloudflareAppContext, CloudflareModernConfig } from './types';
 import { isRecord, normalizeRelativePath } from './utils';
 
-export type CloudflarePublicationMode = 'worker' | 'assets-only';
 export interface CloudflarePublicationFile {
   /** Relative to dist, except for app-root deploy.worker.publicAssets. */
   sourcePath: string;

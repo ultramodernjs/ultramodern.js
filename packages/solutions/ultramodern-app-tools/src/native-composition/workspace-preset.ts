@@ -552,7 +552,7 @@ const resolveWorkspaceConfig = (
                 ? { security: app.cloudflare.security }
                 : {}),
               ...(services.length > 0 ? { services } : {}),
-              ssr: true,
+              ssr: config.deploy?.worker?.mode !== 'assets-only',
             },
           },
         }

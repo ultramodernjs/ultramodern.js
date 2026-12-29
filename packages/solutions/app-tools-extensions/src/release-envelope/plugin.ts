@@ -1,6 +1,9 @@
 import type { RendererProfile } from '@modern-js/backend-federation-contracts';
-import type { CloudflarePublicationMode } from '../cloudflare/publication';
-import type { NodePublicAssetConfig } from '../config';
+import { resolveCloudflareMode } from '../cloudflare/mode';
+import type {
+  CloudflareWorkerDeployConfig,
+  NodePublicAssetConfig,
+} from '../config';
 import {
   NODE_PUBLIC_ASSET_SCOPE,
   normalizeDeclaredPublicAssets,
@@ -24,7 +27,7 @@ export interface ReleaseEnvelopeConfig {
   deploy?: {
     releaseEnvelopeRole?: 'microvertical' | 'shell';
     node?: { publicAssets?: NodePublicAssetConfig[] };
-    worker?: { mode?: CloudflarePublicationMode };
+    worker?: Pick<CloudflareWorkerDeployConfig, 'mode' | 'ssr'>;
   };
 }
 
@@ -90,7 +93,7 @@ export const createUltramodernReleaseEnvelopePlugin = <
         mode:
           target === 'node'
             ? 'node'
-            : (config.deploy?.worker?.mode ?? 'worker'),
+            : resolveCloudflareMode(config.deploy?.worker),
         ...(!apiOnly && resolveRendererProfile !== undefined
           ? {
               expectedRendererProfile: resolveRendererProfile(config),
