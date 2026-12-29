@@ -72,10 +72,16 @@ test('public surface generation invokes the installed CLI from the workspace roo
     'pnpm --dir ../.. exec ultramodern-create ultramodern routes-generate --app shell-super-app --manifest-only';
   const scripts = createWorkspaceAppPackageScripts(shellApp);
   assert(scripts['build']);
+  assert(scripts['node:build']);
   assert(scripts['cloudflare:build']);
   assert.equal(scripts['dev'], `${routesGenerate} && ultramodern dev`);
   assert(
     scripts['build'].startsWith(
+      `${routesGenerate} && ultramodern build --deploy-target node --workspace-local && `,
+    ),
+  );
+  assert(
+    scripts['node:build'].startsWith(
       `${routesGenerate} && ultramodern build --deploy-target node && `,
     ),
   );

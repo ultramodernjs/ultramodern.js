@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveTopologyDeliveryUnit } from '@modern-js/app-tools-extensions/cloudflare/delivery-unit';
+import { emitFrameworkMicroVerticalReleaseEnvelope } from '@modern-js/app-tools-extensions/release-envelope/framework-output';
 import { emitRendererBuildArtifact } from '@modern-js/app-tools-extensions/release-envelope/renderer-output-stamp';
 import { resolveUltramodernReleaseIdentity } from '@modern-js/app-tools-extensions/release-identity';
 import {
@@ -12,7 +13,7 @@ import {
   DELIVERY_UNIT_SCHEMA_VERSION,
   type DeliveryUnitRecord,
 } from '@modern-js/backend-federation-contracts';
-import { afterEach, describe, expect, it } from '@rstest/core';
+import { afterEach, describe, expect, it, rstest } from '@rstest/core';
 import {
   createRendererBuildManifest,
   readRendererBuildManifest,
@@ -29,6 +30,7 @@ import {
 
 const roots: string[] = [];
 afterEach(() => {
+  rstest.unstubAllEnvs();
   for (const root of roots.splice(0))
     fs.rmSync(root, { recursive: true, force: true });
 });
@@ -128,10 +130,10 @@ const prebuild = (root: string, unit: ReturnType<typeof record>) =>
   });
 
 describe('one delivery-unit identity before and after the build', () => {
-  it('a UI unit builds with the release identity resolved before its build', async () => {
-    const previous = process.env['ULTRAMODERN_SOURCE_REVISION'];
-    delete process.env['ULTRAMODERN_SOURCE_REVISION'];
-    try {
+  it.each(['release', 'local'])(
+    'stamps the %s build identity through the renderer and delivery artifact',
+    async intent => {
+      rstest.stubEnv('ULTRAMODERN_SOURCE_REVISION', undefined);
       const entrypoints = (appDirectory: string) => [
         {
           entryName: 'main',
@@ -185,6 +187,12 @@ describe('one delivery-unit identity before and after the build', () => {
       });
       const expected = prebuild(root, shell);
       expect(expected.sourceRevision).toBe(revision);
+      rstest.stubEnv('ULTRAMODERN_SOURCE_REVISION', revision);
+      const build = 'node ultramodern build --deploy-target node';
+      rstest.stubEnv(
+        'MODERN_ARGV',
+        intent === 'local' ? `${build} --workspace-local` : build,
+      );
 
       // The build: resolve renderer identities, then commit the manifest.
       const appDirectory = path.join(root, 'apps/shell');
@@ -210,6 +218,41 @@ describe('one delivery-unit identity before and after the build', () => {
         deliveryUnit: { ...shell, workspaceRoot: root },
       });
 
+      if (intent === 'local') {
+        expect(preset.source?.globalVars).toHaveProperty(
+          'ULTRAMODERN_SOURCE_REVISION',
+          'workspace',
+        );
+        expect(identities.buildId).not.toBe(expected.buildMarker);
+        expect(manifest.sourceRevision).toBe('workspace');
+        expect(stamped?.deliveryUnit.sourceRevision).toBe('workspace');
+        expect(stamped?.surfaces.ui?.sourceRevision).toBe('workspace');
+        expect(stamped?.deliveryUnit.buildMarker).toBe(manifest.buildId);
+        const inputs = {
+          appDirectory,
+          distDirectory,
+          apiOnly: false,
+          target: 'node' as const,
+        };
+        await expect(
+          emitFrameworkMicroVerticalReleaseEnvelope({
+            ...inputs,
+            requirePromotable: false,
+          }),
+        ).resolves.toBeUndefined();
+        // A subsequent deploy is in a clean checkout with a known revision.
+        // It must use the recorded identity, never re-stamp these bytes.
+        rstest.stubEnv(
+          'MODERN_ARGV',
+          'node ultramodern deploy --skip-build --deploy-target node',
+        );
+        expect(prebuild(root, shell)).toEqual(expected);
+        await expect(
+          emitFrameworkMicroVerticalReleaseEnvelope(inputs),
+        ).rejects.toThrow(/workspace.*cannot produce a promotable envelope/u);
+        return;
+      }
+
       expect(preset.source?.globalVars).toHaveProperty(
         'ULTRAMODERN_BUILD_MARKER',
         expected.buildMarker,
@@ -228,34 +271,38 @@ describe('one delivery-unit identity before and after the build', () => {
       expect(stamped?.deliveryUnit.sourceRevision).toBe(revision);
       // A full digest: renderer manifests and envelopes require 64 hex.
       expect(expected.buildMarker).toMatch(/^[a-f0-9]{64}$/u);
-    } finally {
-      if (previous !== undefined)
-        process.env['ULTRAMODERN_SOURCE_REVISION'] = previous;
-    }
-  });
+    },
+  );
 
   it('an API-only unit builds with the release identity resolved before its build', async () => {
-    const previous = process.env['ULTRAMODERN_SOURCE_REVISION'];
-    delete process.env['ULTRAMODERN_SOURCE_REVISION'];
-    try {
-      const { root, orders, shell, revision } = await cleanWorkspace();
-      const expected = prebuild(root, orders);
-      expect(expected.sourceRevision).toBe(revision);
-      expect(expected.buildMarker).not.toBe(prebuild(root, shell).buildMarker);
-      const preset = createPresetUltramodernConfig({
-        deliveryUnit: { ...orders, workspaceRoot: root },
-      });
-      expect(preset.source?.globalVars).toHaveProperty(
-        'ULTRAMODERN_BUILD_MARKER',
-        expected.buildMarker,
-      );
-      expect(
-        (await resolveTopologyDeliveryUnit(path.join(root, 'apps/orders')))
-          ?.buildMarker,
-      ).toBe(expected.buildMarker);
-    } finally {
-      if (previous !== undefined)
-        process.env['ULTRAMODERN_SOURCE_REVISION'] = previous;
-    }
+    rstest.stubEnv('ULTRAMODERN_SOURCE_REVISION', undefined);
+    const { root, orders, shell, revision } = await cleanWorkspace();
+    const expected = prebuild(root, orders);
+    expect(expected.sourceRevision).toBe(revision);
+    expect(expected.buildMarker).not.toBe(prebuild(root, shell).buildMarker);
+    const preset = createPresetUltramodernConfig({
+      deliveryUnit: { ...orders, workspaceRoot: root },
+    });
+    expect(preset.source?.globalVars).toHaveProperty(
+      'ULTRAMODERN_BUILD_MARKER',
+      expected.buildMarker,
+    );
+    expect(
+      (await resolveTopologyDeliveryUnit(path.join(root, 'apps/orders')))
+        ?.buildMarker,
+    ).toBe(expected.buildMarker);
+    rstest.stubEnv(
+      'MODERN_ARGV',
+      'node ultramodern build --workspace-local --deploy-target node',
+    );
+    rstest.stubEnv('ULTRAMODERN_SOURCE_REVISION', revision);
+    expect(prebuild(root, orders).sourceRevision).toBe('workspace');
+    fs.writeFileSync(path.join(root, 'dirty.txt'), 'uncommitted');
+    expect(prebuild(root, orders).sourceRevision).toBe('workspace');
+    rstest.stubEnv(
+      'MODERN_ARGV',
+      'node ultramodern build --deploy-target node',
+    );
+    expect(prebuild(root, orders).sourceRevision).toBe('workspace');
   });
 });

@@ -1,4 +1,5 @@
 import type { AppTools, CliPlugin } from '@modern-js/app-tools/cli-config';
+import { WORKSPACE_LOCAL_BUILD_FLAG } from '@modern-js/app-tools-extensions/release-identity';
 import type { Command } from '@modern-js/utils';
 
 /** Build help without loading authored configuration or preparing plugins. */
@@ -14,8 +15,16 @@ export function createRouteGenerationCommand(program: Command): Command {
 export function nativeEntryCommandPlugin(): CliPlugin<AppTools> {
   return {
     name: '@modern-js/renderer-native-entry-command',
+    pre: ['@modern-js/app-tools'],
     setup(api) {
       api.addCommand(({ program }) => {
+        const build = program.commandsMap.get('build');
+        if (build === undefined)
+          throw new Error('UltraModern requires the app-tools build command');
+        build.option(
+          WORKSPACE_LOCAL_BUILD_FLAG,
+          'Compile with local discovery and a non-promotable identity (requires --deploy-target node)',
+        );
         createRouteGenerationCommand(program).action(async () => {
           try {
             const { entrypoints } = api.getAppContext();

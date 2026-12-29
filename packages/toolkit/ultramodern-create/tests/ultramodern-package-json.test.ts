@@ -105,6 +105,10 @@ test('workspace package source uses workspace versions for generated framework d
   const scripts = packageRecord(packageJson['scripts']);
   assert.match(
     scripts['build'] as string,
+    /(?:^| && )ultramodern build --deploy-target node --workspace-local && .* public-surface --app catalog --target dist$/u,
+  );
+  assert.match(
+    scripts['node:build'] as string,
     /(?:^| && )ultramodern build --deploy-target node && .* && ultramodern deploy --skip-build --deploy-target node$/u,
   );
   assert.match(

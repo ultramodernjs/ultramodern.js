@@ -1,3 +1,4 @@
+import { WORKSPACE_LOCAL_BUILD_FLAG } from '@modern-js/app-tools-extensions/release-identity';
 import {
   appEmitsBrowserUi,
   appHasApi,
@@ -47,6 +48,7 @@ const packageToolingWrapperCommand = (
 
 export interface WorkspaceRootScriptPlan {
   build: string;
+  nodeBuild: string;
   cloudflareBuild: string;
   cloudflareDeploy: string;
   cloudflareProof: string;
@@ -64,6 +66,7 @@ export interface WorkspaceRootScriptPlan {
 
 const workspaceRootPackageScriptNames = {
   build: 'build',
+  nodeBuild: 'node:build',
   cloudflareBuild: 'cloudflare:build',
   cloudflareDeploy: 'cloudflare:deploy',
   cloudflareProof: rootToolingScriptName('cloudflareProof'),
@@ -98,6 +101,7 @@ const backendSurfaceOmittedRootScriptPlanKeys = new Set<
 interface WorkspaceAppScriptPlan {
   dev: string;
   build: string;
+  nodeBuild: string;
   cloudflareBuild: string;
   cloudflareDeploy: string;
   cloudflarePreview: string;
@@ -109,6 +113,7 @@ interface WorkspaceAppScriptPlan {
 const workspaceAppPackageScriptNames = {
   dev: 'dev',
   build: 'build',
+  nodeBuild: 'node:build',
   cloudflareBuild: 'cloudflare:build',
   cloudflareDeploy: 'cloudflare:deploy',
   cloudflarePreview: 'cloudflare:preview',
@@ -142,17 +147,17 @@ function createWorkspaceAppScriptPlan(
   const routesGenerate = createRoutesGenerateCommand(app);
   // Deploy targets are CLI flags, not env wrappers: cross-env reports a build
   // that died from a signal (a native stack overflow) as a plain exit 1.
-  const buildSteps = [
-    routesGenerate,
-    'ultramodern build --deploy-target node',
-    createPublicSurfaceGenerationCommand(app, 'dist'),
-    'ultramodern deploy --skip-build --deploy-target node',
-    // NOTE: the Module Federation DTS archive is emitted by `ultramodern build`
-    // above; verifying it (assert-mf-types) is done ONCE at the workspace root
-    // (`pnpm mf:types`) AFTER every app has built. A per-app verify here races
-    // under parallel `pnpm -r build` — an early app would assert a sibling's
-    // not-yet-emitted archive — so it is intentionally omitted.
-  ].filter((step): step is string => Boolean(step));
+  const nodeBuild = (mode: 'local' | 'release') =>
+    [
+      routesGenerate,
+      `ultramodern build --deploy-target node${mode === 'local' ? ` ${WORKSPACE_LOCAL_BUILD_FLAG}` : ''}`,
+      createPublicSurfaceGenerationCommand(app, 'dist'),
+      mode === 'local'
+        ? undefined
+        : 'ultramodern deploy --skip-build --deploy-target node',
+    ]
+      .filter(Boolean)
+      .join(' && ');
   const cloudflareOutputVerify = `${packageToolingWrapperCommand(
     app.directory,
     'cloudflareOutputVerify',
@@ -176,7 +181,8 @@ function createWorkspaceAppScriptPlan(
     dev: [routesGenerate, 'ultramodern dev']
       .filter((step): step is string => Boolean(step))
       .join(' && '),
-    build: buildSteps.join(' && '),
+    build: nodeBuild('local'),
+    nodeBuild: nodeBuild('release'),
     cloudflareBuild: cloudflareBuildSteps(false).join(' && '),
     cloudflareDeploy: [
       ...cloudflareBuildSteps(true),
@@ -283,15 +289,13 @@ export function createWorkspaceRootScriptPlan(
     options.shells !== undefined && options.shells.length > 0
       ? options.shells
       : [shellApp];
-  const shellBuild = shells
-    .map(shell => `pnpm --filter "./${shell.directory}" run build`)
-    .join(' && ');
-  const shellCloudflareBuild = shells
-    .map(shell => `pnpm --filter "./${shell.directory}" run cloudflare:build`)
-    .join(' && ');
-  const shellCloudflareDeploy = shells
-    .map(shell => `pnpm --filter "./${shell.directory}" run cloudflare:deploy`)
-    .join(' && ');
+  const runApps = (script: WorkspaceAppPackageScriptName) =>
+    [
+      ...(hasRemotes ? [`pnpm -r --filter "./verticals/*" run ${script}`] : []),
+      ...shells.map(
+        shell => `pnpm --filter "./${shell.directory}" run ${script}`,
+      ),
+    ].join(' && ');
   const mfTypesScript = rootToolingScriptName('mfTypes');
   const performanceReadinessScript = rootToolingScriptName(
     'performanceReadiness',
@@ -315,23 +319,18 @@ export function createWorkspaceRootScriptPlan(
     .filter(Boolean)
     .join(' && ');
   const buildPrefix = `${declarationBuild} && `;
-  const remoteBuildPrefix = hasRemotes
-    ? 'pnpm -r --filter "./verticals/*" run build && '
-    : '';
-  const remoteCloudflareBuildPrefix = hasRemotes
-    ? 'pnpm -r --filter "./verticals/*" run cloudflare:build && '
-    : '';
-  const remoteCloudflareDeployPrefix = hasRemotes
-    ? 'pnpm -r --filter "./verticals/*" run cloudflare:deploy && '
-    : '';
+  // Verify federation archives once, after all sibling compilers have finished.
+  const nodeBuild = (script: 'build' | 'node:build') =>
+    `${buildPrefix}${runApps(script)} && pnpm ${mfTypesScript} && pnpm ${performanceReadinessScript}`;
   const cloudflareSsrProofSuffix = hasRemotes
     ? ' && pnpm cloudflare:ssr-proof'
     : '';
 
   return {
-    build: `${buildPrefix}${remoteBuildPrefix}${shellBuild} && pnpm ${mfTypesScript} && pnpm ${performanceReadinessScript}`,
-    cloudflareBuild: `${buildPrefix}${remoteCloudflareBuildPrefix}${shellCloudflareBuild} && pnpm ${mfTypesScript} --target cloudflare && pnpm ${cloudflareOutputVerifyScript}${cloudflareSsrProofSuffix}`,
-    cloudflareDeploy: `${remoteCloudflareDeployPrefix}${shellCloudflareDeploy}`,
+    build: nodeBuild('build'),
+    nodeBuild: nodeBuild('node:build'),
+    cloudflareBuild: `${buildPrefix}${runApps('cloudflare:build')} && pnpm ${mfTypesScript} --target cloudflare && pnpm ${cloudflareOutputVerifyScript}${cloudflareSsrProofSuffix}`,
+    cloudflareDeploy: runApps('cloudflare:deploy'),
     cloudflareProof: `${rootToolingWrapperCommand(
       'cloudflareProof',
     )} --out .codex/reports/cloudflare-version-proof/public-url-proof.json`,
