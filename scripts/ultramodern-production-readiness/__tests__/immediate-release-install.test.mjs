@@ -86,3 +86,79 @@ test('frozen install accepts a fresh release only with audited integrity and pol
     /differs from the audited/,
   );
 });
+
+test('the pinned Node.js runtime must match the checksums Node.js publishes', async t => {
+  const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-release-'));
+  t.after(() => fs.rmSync(projectDir, { recursive: true, force: true }));
+  const directory = 'https://nodejs.org/download/release/v26.15.1/';
+  const digest = Buffer.alloc(32, 3);
+  const file = 'node-v26.15.1-linux-x64.tar.gz';
+  const lock = {
+    lockfileVersion: '9.0',
+    importers: {
+      '.': {
+        devDependencies: {
+          node: { specifier: 'runtime:26.15.1', version: 'runtime:26.15.1' },
+        },
+      },
+    },
+    packages: {
+      'node@runtime:26.15.1': {
+        version: '26.15.1',
+        resolution: {
+          type: 'variations',
+          variants: [
+            {
+              resolution: {
+                url: `${directory}${file}`,
+                integrity: `sha256-${digest.toString('base64')}`,
+              },
+            },
+          ],
+        },
+      },
+    },
+    snapshots: { 'node@runtime:26.15.1': {} },
+  };
+  fs.writeFileSync(
+    path.join(projectDir, 'pnpm-lock.yaml'),
+    JSON.stringify(lock),
+  );
+  fs.writeFileSync(
+    path.join(projectDir, 'pnpm-workspace.yaml'),
+    JSON.stringify({
+      trustPolicy: 'no-downgrade',
+      trustPolicyIgnoreAfter: 1440,
+    }),
+  );
+  let published = digest.toString('hex');
+  /** @type {string[]} */
+  const requests = [];
+  const options = {
+    projectDir,
+    release: {
+      packages: [],
+      targetScope: 'bleedingdev',
+      manifestSha256: 'a'.repeat(64),
+    },
+    registryUrl: 'https://registry.npmjs.org/',
+    parseYamlImpl: JSON.parse,
+    verifyYamlTool: false,
+    /** @param {string|URL|Request} url */
+    fetchImpl: async url => {
+      requests.push(String(url));
+      return new Response(`${published}  ${file}\n`);
+    },
+  };
+  const { closureIdentities } = await auditDependencyClosure(options);
+  assert.deepEqual(requests, [`${directory}SHASUMS256.txt`]);
+  assert.deepEqual(closureIdentities, [
+    {
+      name: 'node',
+      version: '26.15.1',
+      integrity: `sha256-${digest.toString('base64')}`,
+    },
+  ]);
+  published = '0'.repeat(64);
+  await assert.rejects(auditDependencyClosure(options), /checksum mismatch/u);
+});

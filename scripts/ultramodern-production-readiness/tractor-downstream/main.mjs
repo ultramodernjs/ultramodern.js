@@ -101,7 +101,7 @@ const requiredCommands = Object.freeze([
   // Run the consumer's standard formatter before its mandatory quality checks.
   pnpmCommand(['format']),
   pnpmCommand(['check']),
-  pnpmCommand(['build']),
+  pnpmCommand(['node:build']),
   pnpmCommand(['node:proof']),
   pnpmCommand(['cloudflare:build']),
 ]);

@@ -17,7 +17,7 @@ const requiredTractorCheckIds = Object.freeze([
   'format',
   'check',
   'promotable-application-source',
-  'build',
+  'node:build',
   'node:proof',
   'node-backend-federation-executed',
   'node-server-rendered-ssr-executed',

@@ -247,6 +247,53 @@ it('uses the private route manifest for a live non-MF Worker and a consumer, nev
   ));
 
 it.each([
+  ['dist', 'renderer-assets.json', 'ultramodern-renderer-assets', ''],
+  ['node', 'renderer-assets.json', 'ultramodern-renderer-assets', ''],
+  [
+    'worker',
+    'server/worker/native-renderer.json',
+    'ultramodern-native-worker-resources',
+    'public/',
+  ],
+] as const)(
+  'binds the client assets a native renderer declares in %s output',
+  async (layout, file, schema, web) => {
+    const manifest = (...hrefs: string[]) => ({
+      schema,
+      version: 1,
+      entries: {
+        main: {
+          assets: hrefs.map(href => ({
+            kind: href.endsWith('.css') ? 'stylesheet' : 'script',
+            href,
+          })),
+        },
+      },
+    });
+    write(web + client);
+    write(web + other);
+    write(web + css, 'main {}');
+    await expect(resolve(layout)).rejects.toThrow(/routes-manifest\.json/);
+    write(file, manifest(`/${client}`, `/${css}`));
+    await expect(resolve(layout)).resolves.toEqual({
+      producer: false,
+      consumer: false,
+      clientExecutionPaths: [web + client],
+      clientAssetPaths: [web + client, web + css],
+    });
+    for (const invalidManifest of [
+      { ...manifest(`/${client}`), schema: 'unknown' },
+      manifest(`/${css}`),
+      manifest('/static/js/missing.js'),
+      manifest('/server/index.js'),
+    ]) {
+      write(file, invalidManifest);
+      await expect(resolve(layout)).rejects.toThrow(invalid);
+    }
+  },
+);
+
+it.each([
   ['auto', `/${client}`],
   ['/', client],
   ['/app/', `/app/${client}`],

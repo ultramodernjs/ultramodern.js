@@ -5,6 +5,7 @@ import {
   ROUTE_MANIFEST_FILE,
   SERVER_OUTPUT_DIRECTORY,
 } from '../cloudflare/constants';
+import { NATIVE_RENDERER_WORKER_RESOURCES_FILE } from '../cloudflare/native-renderer';
 import { isRecord } from '../cloudflare/utils';
 import {
   type StaticDocument,
@@ -141,6 +142,29 @@ function federation(
   return { base, producer, consumer, assets };
 }
 
+/** Emitted by the Solid and Octane client compilers, which have no React route
+ * manifest. Workers receive the same assets in their native resources. */
+const NATIVE_CLIENT_ASSETS_FILE = 'renderer-assets.json';
+
+/** Project native document assets onto the route graph React compilers emit. */
+function nativeRouteGraph(manifest: unknown) {
+  check(
+    isRecord(manifest) &&
+      (manifest['schema'] === 'ultramodern-renderer-assets' ||
+        manifest['schema'] === 'ultramodern-native-worker-resources') &&
+      manifest['version'] === 1 &&
+      isRecord(manifest['entries']),
+    'invalid native client assets',
+  );
+  const routeAssets: Record<string, { assets: unknown[] }> = {};
+  for (const [name, entry] of Object.entries(manifest['entries'])) {
+    check(isRecord(entry), `invalid native client entry ${name}`);
+    const assets = modules(entry['assets'], `native assets for ${name}`);
+    routeAssets[name] = { assets: assets.map(asset => asset['href']) };
+  }
+  return { routeAssets };
+}
+
 function browserInputs(root: string, files: ReadonlySet<string>) {
   const checked = new Set<string>();
   const verify = (file: string) => {
@@ -204,6 +228,9 @@ export function readBrowserExecution({
   const { read, verify } = browserInputs(root, inventory);
   const resolve = createBrowserResolver(inventory, published, path.posix);
   const routesPath = `${internal}${ROUTE_MANIFEST_FILE}`;
+  const nativePath = cloudflare
+    ? `${internal}${NATIVE_RENDERER_WORKER_RESOURCES_FILE}`
+    : NATIVE_CLIENT_ASSETS_FILE;
   const privateMF = `${internal}${MODULE_FEDERATION_MANIFEST_FILE}`;
   const publicMF = `${published}${MODULE_FEDERATION_MANIFEST_FILE}`;
   const mfPath = inventory.has(publicMF) ? publicMF : privateMF;
@@ -234,8 +261,7 @@ export function readBrowserExecution({
     for (const file of mf?.assets ?? []) {
       if (scripts || !isScript(file)) add(file, true);
     }
-    const registerRoutes = (text: string) => {
-      const routes: unknown = JSON.parse(text);
+    const registerRoutes = (routes: unknown) => {
       check(
         isRecord(routes) && isRecord(routes['routeAssets']),
         'invalid routes-manifest.json',
@@ -311,10 +337,20 @@ export function readBrowserExecution({
         }
       });
     };
-    const routes =
-      inventory.has(routesPath) || !staticOnly || consumer
-        ? read(routesPath).then(registerRoutes)
-        : Promise.resolve();
+    const readRoutes = () => {
+      if (inventory.has(routesPath))
+        return read(routesPath).then(text => registerRoutes(JSON.parse(text)));
+      if (inventory.has(nativePath))
+        return read(nativePath).then(text =>
+          registerRoutes(nativeRouteGraph(JSON.parse(text))),
+        );
+      check(
+        staticOnly && !consumer,
+        `ENOENT: missing browser input ${routesPath}`,
+      );
+      return Promise.resolve();
+    };
+    const routes = readRoutes();
     // The live Set iterator also visits transitive CSS dependencies once.
     return routes
       .then(() => Array.fromAsync(documents, registerDocument))

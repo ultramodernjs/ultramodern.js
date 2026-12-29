@@ -28,6 +28,42 @@ type PluginApi = Parameters<
 >[0] &
   ReleaseEnvelopePluginApi;
 
+it('seals browser manifests after Module Federation adds their server entry', async () => {
+  const events: string[] = [];
+  const onAfterBuild = createAsyncHook<() => Promise<void>>();
+  const manager = createPluginManager<PluginApi>();
+  const federation = {
+    name: '@modern-js/plugin-module-federation-ssr',
+    setup(api: PluginApi) {
+      api.onAfterBuild(() => {
+        events.push('federation');
+        return Promise.resolve();
+      });
+    },
+  };
+  // Applications register federation after the preset's envelope.
+  manager.addPlugins([
+    createUltramodernReleaseEnvelopePlugin(),
+    { name: 'application-federation', usePlugins: [federation] },
+  ]);
+  rstest
+    .mocked(emitFrameworkMicroVerticalReleaseEnvelope)
+    .mockImplementation(() => {
+      events.push('envelope');
+      return Promise.resolve(undefined);
+    });
+  const api = {
+    getAppContext: () => ({ deployTarget: { target: 'node' } }),
+    getNormalizedConfig: () => ({}),
+    onAfterBuild: onAfterBuild.tap,
+    onBeforeDeploy: () => {},
+    onAfterDeploy: () => {},
+  } as unknown as PluginApi;
+  for (const plugin of manager.getPlugins()) await plugin.setup?.(api);
+  await onAfterBuild.call();
+  expect(events).toEqual(['federation', 'envelope']);
+});
+
 it.each([
   { ssg: false, bff: false, order: ['envelope'] },
   { ssg: true, bff: false, order: ['ssg', 'envelope'] },
