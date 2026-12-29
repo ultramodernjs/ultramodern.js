@@ -49,7 +49,7 @@ const appendDirectiveValues = (
   name: string,
   values: string[] | undefined,
 ) => {
-  if (!values?.length) {
+  if (values === undefined || values.length === 0) {
     return;
   }
 
@@ -89,7 +89,7 @@ const createContentSecurityPolicy = (
 
   if (config?.frameAncestors === false) {
     delete directives['frame-ancestors'];
-  } else if (config?.frameAncestors) {
+  } else if (config?.frameAncestors !== undefined) {
     directives['frame-ancestors'] = normalizeDirectiveValues(
       config.frameAncestors,
     );
@@ -104,7 +104,7 @@ const createContentSecurityPolicy = (
   );
   appendDirectiveValues(directives, 'img-src', config?.additionalImgSrc);
 
-  if (config?.reportUri) {
+  if (config?.reportUri !== undefined && config.reportUri !== '') {
     directives['report-uri'] = [config.reportUri];
   }
 
@@ -147,14 +147,16 @@ const createCloudflareWorkerCorsPolicy = (
 ) => ({
   assets: cors?.assets ?? true,
   allowedOrigins: normalizeDirectiveValues(cors?.allowedOrigins ?? []),
-  allowedMethods: cors?.allowedMethods?.length
-    ? normalizeDirectiveValues(
-        cors.allowedMethods.map(method => method.toUpperCase()),
-      )
-    : DEFAULT_CORS_ALLOWED_METHODS,
-  allowedHeaders: cors?.allowedHeaders?.length
-    ? normalizeDirectiveValues(cors.allowedHeaders)
-    : ['*'],
+  allowedMethods:
+    cors?.allowedMethods !== undefined && cors.allowedMethods.length > 0
+      ? normalizeDirectiveValues(
+          cors.allowedMethods.map(method => method.toUpperCase()),
+        )
+      : DEFAULT_CORS_ALLOWED_METHODS,
+  allowedHeaders:
+    cors?.allowedHeaders !== undefined && cors.allowedHeaders.length > 0
+      ? normalizeDirectiveValues(cors.allowedHeaders)
+      : ['*'],
   reason: cors?.reason,
 });
 

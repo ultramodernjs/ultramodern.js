@@ -36,7 +36,7 @@ export function createNativeModuleCache(appDirectory: string) {
   const mockModules = new Set<string>();
   const registerMock = (message: unknown) => {
     if (
-      message &&
+      message !== null &&
       typeof message === 'object' &&
       'appDir' in message &&
       message.appDir === appDir &&
@@ -69,20 +69,26 @@ export function createNativeModuleCache(appDirectory: string) {
     if (!/\.(?:[cm]?[jt]s|json)$/.test(filename)) return false;
     if (inside(appDir, filename)) return true;
     if (
-      !mockDirectory ||
+      mockDirectory === undefined ||
+      mockDirectory === '' ||
       !inside(mockDirectory, filename) ||
       filename.split(path.sep).includes('node_modules')
     )
       return false;
     // A configured directory can be a workspace ancestor. Only follow the
     // mock entry's imports, never every module under that ancestor.
-    if (parentURL && mockModules.has(parentURL)) mockModules.add(url);
+    if (
+      parentURL !== undefined &&
+      parentURL !== '' &&
+      mockModules.has(parentURL)
+    )
+      mockModules.add(url);
     return mockModules.has(url);
   };
 
   const entryFor = (url: string) => {
     let entry = modules.get(url);
-    if (!entry) {
+    if (entry === undefined) {
       entry = { generation: 0, parents: new Set(), children: new Set() };
       modules.set(url, entry);
     }
@@ -90,7 +96,7 @@ export function createNativeModuleCache(appDirectory: string) {
   };
 
   const versionedUrl = (url: string, generation: number) => {
-    if (!generation) return url;
+    if (!Boolean(generation)) return url;
     const value = new URL(url);
     const extension = path.posix.extname(value.pathname);
     value.pathname = `${value.pathname.slice(0, -extension.length)}.__modern_dev_${generation}${extension}`;
@@ -104,7 +110,7 @@ export function createNativeModuleCache(appDirectory: string) {
     const visit = (url: string) => {
       if (affected.has(url)) return;
       const entry = modules.get(url);
-      if (!entry) return;
+      if (entry === undefined) return;
       affected.add(url);
       for (const parent of entry.parents) visit(parent);
     };
@@ -123,7 +129,7 @@ export function createNativeModuleCache(appDirectory: string) {
     const url = originalUrl(result.url);
     if (!shouldTrack(url, parentURL)) return result;
     const entry = entryFor(url);
-    if (parentURL && modules.has(parentURL)) {
+    if (parentURL !== undefined && parentURL !== '' && modules.has(parentURL)) {
       entry.parents.add(parentURL);
       entryFor(parentURL).children.add(url);
     }
@@ -133,14 +139,15 @@ export function createNativeModuleCache(appDirectory: string) {
   const load: LoadHookSync = (url, context, nextLoad) => {
     const original = originalUrl(url);
     const entry = modules.get(original);
-    if (entry) {
+    if (entry !== undefined) {
       for (const child of entry.children) {
         modules.get(child)?.parents.delete(original);
       }
       entry.children.clear();
     }
     const result = nextLoad(original, context);
-    if (url === original || !result.source) return result;
+    if (url === original || result.source == null || result.source === '')
+      return result;
     if (result.format === 'json') return result;
     const source =
       typeof result.source === 'string'

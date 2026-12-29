@@ -41,7 +41,7 @@ export function parseObjectLiteral(
     if (
       key === undefined ||
       properties.has(key) ||
-      !value ||
+      value === undefined ||
       value.start == null ||
       value.end == null
     ) {
@@ -65,7 +65,7 @@ export function parseArrayLiteral(
     return undefined;
   const values: string[] = [];
   for (const element of node.elements) {
-    if (!element || element.type === 'SpreadElement') return undefined;
+    if (element == null || element.type === 'SpreadElement') return undefined;
     const value = parseLiteralString(
       source.slice(element.start ?? 0, element.end ?? 0),
     );

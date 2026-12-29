@@ -24,7 +24,7 @@ function extractExposes(
   }
 
   const object = parseObjectLiteral(value);
-  if (object) {
+  if (object !== undefined) {
     if (object.hasSpread) {
       throw new Error(
         `Cannot statically extract Module Federation exposes from ${configPath}; use a literal exposes object without spreads.`,
@@ -44,7 +44,7 @@ function extractExposes(
   }
 
   const array = parseArrayLiteral(value);
-  if (array) {
+  if (array !== undefined) {
     return { exposePaths: {}, exposes: array.sort() };
   }
 
@@ -71,14 +71,14 @@ function extractDtsSettings(
   }
 
   const dts = parseObjectLiteral(value);
-  if (!dts || dts.hasSpread) {
+  if (dts === undefined || dts.hasSpread) {
     throw new Error(
       `Cannot statically extract Module Federation DTS settings from ${configPath}; use a literal dts object.`,
     );
   }
 
   const generateTypes = parseObjectLiteral(dts.properties.get('generateTypes'));
-  if (generateTypes?.hasSpread) {
+  if (generateTypes?.hasSpread === true) {
     throw new Error(
       `Cannot statically extract Module Federation generateTypes settings from ${configPath}; use a literal generateTypes object.`,
     );
@@ -86,13 +86,15 @@ function extractDtsSettings(
 
   const compilerInstanceSource =
     generateTypes?.properties.get('compilerInstance');
+  const compilerInstance =
+    parseLiteralString(compilerInstanceSource) ??
+    (compilerInstanceSource === 'tsgoCompilerInstance'
+      ? 'effect-tsgo'
+      : undefined);
+  const tsConfigPath = parseLiteralString(dts.properties.get('tsConfigPath'));
   return {
-    compilerInstance:
-      parseLiteralString(compilerInstanceSource) ??
-      (compilerInstanceSource === 'tsgoCompilerInstance'
-        ? 'effect-tsgo'
-        : undefined),
-    tsConfigPath: parseLiteralString(dts.properties.get('tsConfigPath')),
+    ...(compilerInstance !== undefined ? { compilerInstance } : {}),
+    ...(tsConfigPath !== undefined ? { tsConfigPath } : {}),
   };
 }
 
@@ -111,14 +113,14 @@ export function inspectModuleFederationConfigSource(
     findCreateModuleFederationConfigObject(source) ??
     findExportDefaultObject(source);
 
-  if (!configObject) {
+  if (configObject === undefined || configObject === '') {
     throw new Error(
       `Cannot statically inspect Module Federation config ${configPath}; export or pass a literal config object.`,
     );
   }
 
   const properties = parseObjectLiteral(configObject);
-  if (!properties) {
+  if (properties === undefined) {
     throw new Error(
       `Cannot statically inspect Module Federation config ${configPath}; expected a literal config object.`,
     );

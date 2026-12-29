@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { resolveUltramodernSourceRevision } from '@modern-js/app-tools-extensions/release-identity';
 import {
   BACKEND_FEDERATION_MANIFEST_FILE as BACKEND_MANIFEST_FILE,
   BACKEND_FEDERATION_REMOTE_ENTRY_FILE as BACKEND_REMOTE_ENTRY_FILE,
@@ -145,7 +144,7 @@ const readContainerMinify = (
 ): BackendFederationApp['containerMinify'] => {
   const modernjs = packageManifest.modernjs;
   const backendFederation = isRecord(modernjs)
-    ? modernjs.backendFederation
+    ? modernjs['backendFederation']
     : undefined;
   if (
     !isRecord(backendFederation) ||
@@ -153,12 +152,12 @@ const readContainerMinify = (
   ) {
     return undefined;
   }
-  if (backendFederation.containerMinify !== 'whitespace-syntax') {
+  if (backendFederation['containerMinify'] !== 'whitespace-syntax') {
     throw new Error(
-      `[backend-federation-build] Invalid package.json modernjs.backendFederation.containerMinify in ${appDirectory}: expected "whitespace-syntax" or omit the option; received ${JSON.stringify(backendFederation.containerMinify)}.`,
+      `[backend-federation-build] Invalid package.json modernjs.backendFederation.containerMinify in ${appDirectory}: expected "whitespace-syntax" or omit the option; received ${JSON.stringify(backendFederation['containerMinify'])}.`,
     );
   }
-  return backendFederation.containerMinify;
+  return backendFederation['containerMinify'];
 };
 
 const createBackendName = (app: TopologyApp, id: string) => {
@@ -166,12 +165,14 @@ const createBackendName = (app: TopologyApp, id: string) => {
     stringValue(app.backendFederation?.name) ??
     stringValue(app.backendFederation?.executionSurfaces?.node?.remoteName);
 
-  if (configuredName) {
+  if (configuredName !== undefined) {
     return configuredName;
   }
 
   const mfName = stringValue(app.moduleFederation?.name);
-  return mfName ? `${mfName}Backend` : `vertical${toPascalCase(id)}Backend`;
+  return mfName !== undefined
+    ? `${mfName}Backend`
+    : `vertical${toPascalCase(id)}Backend`;
 };
 
 const rebaseDefaultLocalUrl = (
@@ -189,16 +190,12 @@ const rebaseDefaultLocalUrl = (
     url.protocol !== 'http:' ||
     url.hostname !== 'localhost' ||
     Number(url.port) !== defaultPort ||
-    url.username ||
-    url.password
+    url.username !== '' ||
+    url.password !== ''
   ) {
     return value;
   }
   return `${publicOrigin}${url.pathname}${url.search}${url.hash}`;
-};
-
-export const resolveWorkspaceSourceRevision = async (workspaceRoot: string) => {
-  return resolveUltramodernSourceRevision(workspaceRoot);
 };
 
 export const createStampedDeliveryUnit = (input: {
@@ -210,10 +207,10 @@ export const createStampedDeliveryUnit = (input: {
   sourceRevision: string;
 }): DeliveryUnitContractBlock | undefined => {
   if (
-    !input.unitId ||
-    !input.buildMarker ||
-    !input.packageName ||
-    !input.version
+    stringValue(input.unitId) === undefined ||
+    stringValue(input.buildMarker) === undefined ||
+    stringValue(input.packageName) === undefined ||
+    stringValue(input.version) === undefined
   ) {
     return undefined;
   }
@@ -249,8 +246,8 @@ export const createAppFromTopology = (
   const appPath = stringValue(topologyApp.path);
 
   if (
-    !id ||
-    !appPath ||
+    id === undefined ||
+    appPath === undefined ||
     topologyApp.kind !== 'vertical' ||
     !isRecord(topologyApp.api) ||
     !isRecord(topologyApp.backendFederation)
@@ -285,12 +282,13 @@ export const createAppFromTopology = (
       `[backend-federation-build] Invalid ${portEnv} development port for ${id}.`,
     );
   }
-  const publicUrlEnv = stringValue(topologyApp.cloudflare?.publicUrlEnv);
-  const configuredPublicUrl = publicUrlEnv
-    ? process.env[publicUrlEnv]?.trim()
-    : undefined;
+  const publicUrlEnv = topologyApp.cloudflare?.publicUrlEnv;
+  const configuredPublicUrl =
+    typeof publicUrlEnv === 'string' && publicUrlEnv.length > 0
+      ? process.env[publicUrlEnv]?.trim()
+      : undefined;
   let publicOrigin = `http://localhost:${port}`;
-  if (configuredPublicUrl) {
+  if (configuredPublicUrl !== undefined && configuredPublicUrl !== '') {
     let url: URL;
     try {
       url = new URL(configuredPublicUrl);
@@ -301,8 +299,8 @@ export const createAppFromTopology = (
     }
     if (
       !['http:', 'https:'].includes(url.protocol) ||
-      url.username ||
-      url.password
+      url.username !== '' ||
+      url.password !== ''
     ) {
       throw new Error(
         `[backend-federation-build] Invalid ${publicUrlEnv} public URL for ${id}.`,
@@ -322,7 +320,7 @@ export const createAppFromTopology = (
     apiProtocol === 'rpc' ? stringValue(topologyApp.api.rpcPath) : undefined;
   if (
     apiProtocol === 'rpc' &&
-    (!rpcPath || topologyApp.api.rpcSerialization !== 'json')
+    (rpcPath === undefined || topologyApp.api.rpcSerialization !== 'json')
   ) {
     throw new Error(
       `[backend-federation-build] Missing JSON RPC route metadata for ${id}.`,
@@ -371,42 +369,52 @@ export const createAppFromTopology = (
   const remoteType = 'commonjs-module';
   const packageName = stringValue(packageManifest.name);
   const version = stringValue(packageManifest.version);
-  if (stringValue(topologyApp.package) !== packageName || !version) {
+  if (
+    stringValue(topologyApp.package) !== packageName ||
+    version === undefined
+  ) {
     throw new Error(
       `[backend-federation-build] Topology package identity must match package.json for ${id}.`,
     );
   }
   const declaredUiManifestUrl = stringValue(overlay.manifests?.[id]);
-  const uiManifestUrl = declaredUiManifestUrl
-    ? rebaseDefaultLocalUrl(declaredUiManifestUrl, defaultPort, publicOrigin)
-    : undefined;
-  const topologyDeliveryUnit = isRecord(topologyApp.deliveryUnit)
-    ? {
-        unitId: stringValue(topologyApp.deliveryUnit.unitId),
-        buildMarker: stringValue(topologyApp.deliveryUnit.buildMarker),
-        sourceRevision: stringValue(topologyApp.deliveryUnit.sourceRevision),
-        packageName: stringValue(topologyApp.deliveryUnit.packageName),
-        version: stringValue(topologyApp.deliveryUnit.version),
-      }
-    : undefined;
+  const uiManifestUrl =
+    declaredUiManifestUrl !== undefined
+      ? rebaseDefaultLocalUrl(declaredUiManifestUrl, defaultPort, publicOrigin)
+      : undefined;
+  const containerMinify = readContainerMinify(packageManifest, appDirectory);
+  let topologyDeliveryUnit: BackendFederationApp['topologyDeliveryUnit'];
+  if (isRecord(topologyApp.deliveryUnit)) {
+    topologyDeliveryUnit = {};
+    for (const key of [
+      'unitId',
+      'buildMarker',
+      'sourceRevision',
+      'packageName',
+      'version',
+    ] as const) {
+      const value = stringValue(topologyApp.deliveryUnit[key]);
+      if (value !== undefined) topologyDeliveryUnit[key] = value;
+    }
+  }
 
   return {
     id,
     directory,
-    packageName,
+    ...(packageName !== undefined ? { packageName } : {}),
     version,
     port,
     apiPrefix,
     apiProtocol,
-    rpcPath,
+    ...(rpcPath !== undefined ? { rpcPath } : {}),
     apiStem,
     backendName,
     manifestUrl,
     containerEntry,
-    containerMinify: readContainerMinify(packageManifest, appDirectory),
+    ...(containerMinify !== undefined ? { containerMinify } : {}),
     remoteType,
-    uiManifestUrl,
-    topologyDeliveryUnit,
+    ...(uiManifestUrl !== undefined ? { uiManifestUrl } : {}),
+    ...(topologyDeliveryUnit !== undefined ? { topologyDeliveryUnit } : {}),
   };
 };
 
@@ -440,7 +448,7 @@ export const findBackendFederationApp = async (
       overlay,
       packageManifest,
     );
-    if (resolved) {
+    if (resolved !== undefined) {
       return resolved;
     }
   }

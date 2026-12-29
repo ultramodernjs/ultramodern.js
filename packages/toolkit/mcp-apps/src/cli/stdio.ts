@@ -20,10 +20,10 @@ export interface StdioBridgeOptions {
 }
 
 export interface ParsedStdioCliArgs {
-  url?: string;
-  cwd?: string;
+  url?: string | undefined;
+  cwd?: string | undefined;
   headers: Record<string, string>;
-  timeoutMs?: number;
+  timeoutMs?: number | undefined;
   help: boolean;
 }
 
@@ -42,6 +42,8 @@ export function parseStdioCliArgs(argv: string[]): ParsedStdioCliArgs {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === undefined)
+      throw new TypeError(`Missing argument at index ${i}`);
     if (arg === '-h' || arg === '--help') {
       help = true;
     } else if (arg === '--url') {
@@ -62,14 +64,14 @@ export function parseStdioCliArgs(argv: string[]): ParsedStdioCliArgs {
       timeoutMs = parseTimeout(arg.slice('--timeout='.length));
     } else if (arg.startsWith('-')) {
       throw new Error(`Unknown option: ${arg}`);
-    } else if (!url) {
+    } else if (!Boolean(url)) {
       url = arg;
     } else {
       throw new Error(`Unexpected argument: ${arg}`);
     }
   }
 
-  if (url) assertHttpUrl(url);
+  if (url !== undefined && url !== '') assertHttpUrl(url);
   return { url, cwd, headers, timeoutMs, help };
 }
 
@@ -79,7 +81,8 @@ function addHeader(headers: Record<string, string>, raw: string) {
     throw new Error(`Invalid header "${raw}". Use "Name: Value" format`);
   const name = raw.slice(0, separator).trim();
   const value = raw.slice(separator + 1).trim();
-  if (!name) throw new Error(`Invalid header "${raw}". Header name is empty`);
+  if (!Boolean(name))
+    throw new Error(`Invalid header "${raw}". Header name is empty`);
   headers[name] = value;
 }
 
@@ -111,9 +114,9 @@ async function readDevServerInfo(infoPath: string): Promise<string> {
   } catch {
     throw new Error(`Invalid JSON in ${infoPath}`);
   }
-  if (!isRecord(parsed) || typeof parsed.url !== 'string')
+  if (!isRecord(parsed) || typeof parsed['url'] !== 'string')
     throw new Error(`Missing "url" field in ${infoPath}`);
-  return assertHttpUrl(parsed.url).href;
+  return assertHttpUrl(parsed['url']).href;
 }
 
 interface JsonRpcRequestLike {
@@ -127,8 +130,8 @@ function expectsResponse(message: unknown): message is JsonRpcRequestLike & {
 } {
   return (
     isRecord(message) &&
-    typeof message.method === 'string' &&
-    (typeof message.id === 'string' || typeof message.id === 'number')
+    typeof message['method'] === 'string' &&
+    (typeof message['id'] === 'string' || typeof message['id'] === 'number')
   );
 }
 
@@ -149,10 +152,14 @@ export function createStdioBridge(options: StdioBridgeOptions) {
   const output = options.output ?? process.stdout;
   const errorOut = options.error ?? process.stderr;
   const fetchImpl = options.fetch ?? globalThis.fetch;
-  const staticUrl = options.url ? assertHttpUrl(options.url).href : undefined;
+  const staticUrl =
+    options.url === undefined || options.url === ''
+      ? undefined
+      : assertHttpUrl(options.url).href;
   const resolveUrl =
-    options.resolveUrl ?? (staticUrl ? async () => staticUrl : undefined);
-  if (!resolveUrl)
+    options.resolveUrl ??
+    (staticUrl === undefined ? undefined : () => staticUrl);
+  if (resolveUrl === undefined)
     throw new Error('Either url or resolveUrl is required for stdio bridge');
 
   let sessionId: string | undefined;
@@ -172,7 +179,7 @@ export function createStdioBridge(options: StdioBridgeOptions) {
 
   const emitResponsePayload = (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!Boolean(trimmed)) return;
     try {
       const parsed = JSON.parse(trimmed);
       writeJson(parsed);
@@ -190,7 +197,7 @@ export function createStdioBridge(options: StdioBridgeOptions) {
     let dataLines: string[] = [];
 
     const flushEvent = () => {
-      if (!dataLines.length) return;
+      if (!Boolean(dataLines.length)) return;
       const payload = dataLines.join('\n');
       dataLines = [];
       emitResponsePayload(payload);
@@ -225,7 +232,7 @@ export function createStdioBridge(options: StdioBridgeOptions) {
         }
       }
       buffer += decoder.decode();
-      if (buffer.length) processLine(buffer);
+      if (Boolean(buffer.length)) processLine(buffer);
       flushEvent();
     } finally {
       reader.releaseLock();
@@ -233,7 +240,7 @@ export function createStdioBridge(options: StdioBridgeOptions) {
   };
 
   const buildSignal = () => {
-    if (options.timeoutMs && options.timeoutMs > 0)
+    if (options.timeoutMs !== undefined && options.timeoutMs > 0)
       return AbortSignal.any([
         controller.signal,
         AbortSignal.timeout(options.timeoutMs),
@@ -275,16 +282,21 @@ export function createStdioBridge(options: StdioBridgeOptions) {
     headers.set('accept', 'application/json, text/event-stream');
     // Modern MCP envelopes repeat routing metadata in HTTP transport headers.
     const params =
-      isRecord(parsed) && isRecord(parsed.params) ? parsed.params : undefined;
-    const meta = params && isRecord(params._meta) ? params._meta : undefined;
+      isRecord(parsed) && isRecord(parsed['params'])
+        ? parsed['params']
+        : undefined;
+    const meta =
+      params !== undefined && isRecord(params['_meta'])
+        ? params['_meta']
+        : undefined;
     const version = meta?.['io.modelcontextprotocol/protocolVersion'];
     if (
       typeof version === 'string' &&
       isRecord(parsed) &&
-      typeof parsed.method === 'string'
+      typeof parsed['method'] === 'string'
     ) {
       headers.set('MCP-Protocol-Version', version);
-      headers.set('Mcp-Method', parsed.method);
+      headers.set('Mcp-Method', parsed['method']);
       const nameField = new Map([
         ['tools/call', 'name'],
         ['prompts/get', 'name'],
@@ -292,15 +304,15 @@ export function createStdioBridge(options: StdioBridgeOptions) {
         ['tasks/get', 'taskId'],
         ['tasks/update', 'taskId'],
         ['tasks/cancel', 'taskId'],
-      ]).get(parsed.method);
-      const name = nameField ? params?.[nameField] : undefined;
+      ]).get(parsed['method']);
+      const name = nameField !== undefined ? params?.[nameField] : undefined;
       if (typeof name === 'string')
         headers.set(
           'Mcp-Name',
           `=?base64?${Buffer.from(name).toString('base64')}?=`,
         );
     }
-    if (sessionId) headers.set('mcp-session-id', sessionId);
+    if (sessionId !== undefined) headers.set('mcp-session-id', sessionId);
 
     let response: Response;
     try {
@@ -321,8 +333,10 @@ export function createStdioBridge(options: StdioBridgeOptions) {
     }
 
     const returnedSession = response.headers.get('mcp-session-id');
-    if (returnedSession) sessionId = returnedSession;
-    else if (response.status === 404 && sessionId) sessionId = undefined;
+    if (returnedSession !== null && returnedSession !== '')
+      sessionId = returnedSession;
+    else if (response.status === 404 && sessionId !== undefined)
+      sessionId = undefined;
 
     if (response.status === 202 || response.status === 204) {
       await response.body?.cancel().catch(() => {});
@@ -339,7 +353,7 @@ export function createStdioBridge(options: StdioBridgeOptions) {
         const errorBody = JSON.parse(text);
         if (isRecord(errorBody) && 'error' in errorBody) {
           writeJson(
-            requestId !== undefined && errorBody.id === undefined
+            requestId !== undefined && errorBody['id'] === undefined
               ? { ...errorBody, id: requestId }
               : errorBody,
           );
@@ -349,14 +363,14 @@ export function createStdioBridge(options: StdioBridgeOptions) {
         // Fall through to synthesized JSON-RPC error.
       }
       const snippet = text.trim().slice(0, 200);
-      const message = `Upstream MCP server returned HTTP ${response.status} from ${targetUrl}${snippet ? `: ${snippet}` : ''}`;
+      const message = `Upstream MCP server returned HTTP ${response.status} from ${targetUrl}${Boolean(snippet) ? `: ${snippet}` : ''}`;
       writeError(message);
       if (requestId !== undefined)
         writeJson(jsonRpcError(requestId, -32000, message));
       return;
     }
 
-    if (contentType.includes('text/event-stream') && response.body) {
+    if (contentType.includes('text/event-stream') && response.body !== null) {
       await consumeSse(response.body);
       return;
     }
@@ -366,7 +380,7 @@ export function createStdioBridge(options: StdioBridgeOptions) {
   };
 
   const closeSession = async () => {
-    if (!sessionId || !lastUrl) return;
+    if (sessionId === undefined || lastUrl === undefined) return;
     const id = sessionId;
     sessionId = undefined;
     const headers = new Headers(options.headers);
@@ -383,7 +397,7 @@ export function createStdioBridge(options: StdioBridgeOptions) {
   const done = new Promise<void>(resolve => {
     rl.on('line', line => {
       const trimmed = line.trim();
-      if (!trimmed) return;
+      if (!Boolean(trimmed)) return;
       const task = handleMessage(trimmed)
         .catch(err => {
           writeError(err instanceof Error ? err.message : String(err));
@@ -444,7 +458,14 @@ export async function runStdioBridgeCli(
     return;
   }
 
-  if (!parsed.url && !parsed.cwd && !devServerInfo) {
+  const { url, cwd } = parsed;
+  let target: { url: string } | { resolveUrl: () => Promise<string> };
+  if (url !== undefined && url !== '') target = { url };
+  else if (cwd !== undefined && cwd !== '')
+    target = { resolveUrl: () => readDevServerUrl(cwd) };
+  else if (devServerInfo !== undefined && devServerInfo !== '')
+    target = { resolveUrl: () => readDevServerInfo(devServerInfo) };
+  else {
     process.stderr.write(
       `[modern-mcp-stdio] Provide a target MCP URL or --cwd <app-dir>.\n\n${USAGE}`,
     );
@@ -453,14 +474,9 @@ export async function runStdioBridgeCli(
   }
 
   const bridge = createStdioBridge({
-    url: parsed.url,
-    resolveUrl: parsed.url
-      ? undefined
-      : devServerInfo && !parsed.cwd
-        ? () => readDevServerInfo(devServerInfo)
-        : () => readDevServerUrl(parsed.cwd!),
+    ...target,
     headers: parsed.headers,
-    timeoutMs: parsed.timeoutMs,
+    ...(parsed.timeoutMs !== undefined ? { timeoutMs: parsed.timeoutMs } : {}),
   });
 
   const onSignal = () => {

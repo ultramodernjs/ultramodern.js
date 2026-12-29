@@ -473,7 +473,7 @@ const hostHealthSchemaIsExact = (
       active.has(node) ||
       active.size >= 128 ||
       ++visits > 2048 ||
-      module.mutations.length
+      module.mutations.length > 0
     )
       return false;
     active.add(node);
@@ -499,7 +499,8 @@ const hostHealthSchemaIsExact = (
         const object = objectLiteral(node.arguments[0]);
         const fields = object && propertyAssignments(object.properties);
         return (
-          !!fields?.size &&
+          fields !== undefined &&
+          fields.size > 0 &&
           (!root || fields.has('marker')) &&
           [...fields].every(([key, field]) =>
             root && key === 'marker'
@@ -527,6 +528,7 @@ const hostHealthSchemaIsExact = (
       return (
         ['Array', 'optionalKey', 'NullOr'].includes(schemaFactory ?? '') &&
         node.arguments.length === 1 &&
+        node.arguments[0] !== undefined &&
         concrete(module, node.arguments[0])
       );
     } finally {
@@ -550,7 +552,7 @@ export const microVerticalHostHealthSchemaIsExact = (
     const modules = createModuleGraph();
     const graph: ContractGraph = { ...modules, root: modules.module(filePath) };
     if (
-      graph.root.mutations.length ||
+      graph.root.mutations.length > 0 ||
       !importsExactBindings(
         graph.root.file,
         '@modern-js/bff-effect/effect-client',
@@ -580,7 +582,7 @@ export const microVerticalHostHealthSchemaIsExact = (
         );
         const foundation = foundationGroup(graph, declaration, stem);
         return (
-          !!foundation &&
+          foundation !== undefined &&
           rootComposesFoundation(
             graph,
             exportedConst(graph.root.file, `${exportStem}Api`),
@@ -631,6 +633,7 @@ const rootComposesFoundation = (
         (method.name === 'addHttpApi' ||
           (index === chain.methods.length - 1 &&
             method.name === 'pipe' &&
+            method.arguments[0] !== undefined &&
             nativeIdentity(graph, graph.root, method.arguments[0])))
       );
     }) &&
@@ -721,7 +724,7 @@ const reachableEndpoints = (
     kind: 'api' | 'group' | 'endpoint',
     group = '',
   ): boolean => {
-    if (!expression) return false;
+    if (expression == null) return false;
     const node = unwrapExpression(expression);
     if (active.has(node) || active.size >= 128 || ++visits > 2048) return false;
     active.add(node);
@@ -762,7 +765,14 @@ const reachableEndpoints = (
             : undefined;
         const name = stringLiteral(node.arguments[0]);
         const routePath = routePathValue(graph, module, node.arguments[1]);
-        if (!method || !name || !routePath) return false;
+        if (
+          method === undefined ||
+          name === undefined ||
+          name === '' ||
+          routePath === undefined ||
+          routePath === ''
+        )
+          return false;
         const identity = `${group}:${name}`;
         if (identities.has(identity)) return false;
         identities.add(identity);
@@ -771,7 +781,7 @@ const reachableEndpoints = (
       }
       const chain = directCallChain(node);
       if (
-        !chain ||
+        chain == null ||
         !isAccessPath(chain.base.callee, [
           kind === 'api' ? 'HttpApi' : 'HttpApiGroup',
           'make',
@@ -780,7 +790,7 @@ const reachableEndpoints = (
       )
         return false;
       const name = stringLiteral(chain.base.arguments[0]);
-      if (!name) return false;
+      if (name === undefined || name === '') return false;
       // Everything this chain contributes, so `prefix` can rewrite exactly the
       // routes Effect would rewrite: those already added when it is applied.
       const chainStart = endpoints.length;
@@ -788,7 +798,7 @@ const reachableEndpoints = (
       return chain.methods.every(method => {
         if (method.name === 'prefix') {
           const prefix = stringLiteral(method.arguments[0]);
-          if (method.arguments.length !== 1 || !prefix?.startsWith('/'))
+          if (method.arguments.length !== 1 || prefix?.startsWith('/') !== true)
             return false;
           for (let index = chainStart; index < endpoints.length; index += 1) {
             const endpoint = endpoints[index]!;
@@ -815,7 +825,8 @@ const reachableEndpoints = (
               ),
             )
           );
-        if (method.arguments.length !== 1) return false;
+        if (method.arguments.length !== 1 || method.arguments[0] === undefined)
+          return false;
         if (method.name === 'pipe')
           return nativeIdentity(graph, module, method.arguments[0]);
         return (
@@ -994,7 +1005,7 @@ const metadataIsExact = (
     ['readinessPath', expectation.readinessPath],
   ] as const;
   if (
-    !fields ||
+    fields == null ||
     !expectedFields.every(
       ([field, value]) => stringLiteral(fields.get(field)?.value) === value,
     )
@@ -1172,7 +1183,7 @@ const validateParsedContract = (
     exportedConst(sourceFile, `${exportStem}Api`),
     expectation.effectClientPackage,
   );
-  if (!endpoints)
+  if (endpoints == null)
     return 'MicroVertical root API must compose bounded native endpoint declarations without ambiguous identities';
   const operations = exportedConst(
     sourceFile,
@@ -1249,7 +1260,7 @@ export const microVerticalApiBaselineViolation = (
     const graph: ContractGraph = { ...modules, root: modules.module(filePath) };
     // The contract's exports are validated from their initializers.
     const [mutation] = graph.root.mutations;
-    if (mutation)
+    if (mutation != null)
       return `MicroVertical root contract must be valid TypeScript syntax (contract bindings must be immutable at ${mutation.start})`;
     let identityMismatch: string | undefined;
     if (
@@ -1257,7 +1268,7 @@ export const microVerticalApiBaselineViolation = (
         identityMismatch = message;
       })
     )
-      return `MicroVertical baseline imports must resolve the exact framework owner public export and schema identity${identityMismatch ? ` (${identityMismatch})` : ''}`;
+      return `MicroVertical baseline imports must resolve the exact framework owner public export and schema identity${identityMismatch !== undefined && identityMismatch !== '' ? ` (${identityMismatch})` : ''}`;
     return validateParsedContract(graph, stem, expectation);
   } catch (error) {
     if (error instanceof SourceSyntaxError)

@@ -28,7 +28,7 @@ export const hasLetters = (value: string): boolean =>
   LETTER_PATTERN.test(value);
 
 export const getNodeName = (node: AstNode | undefined): string | undefined => {
-  if (!node) {
+  if (node == null) {
     return undefined;
   }
 
@@ -39,9 +39,9 @@ export const getNodeName = (node: AstNode | undefined): string | undefined => {
   if (
     node.type === 'JSXIdentifier' &&
     isRecord(node.name) &&
-    typeof node.name.name === 'string'
+    typeof node.name['name'] === 'string'
   ) {
-    return node.name.name;
+    return node.name['name'];
   }
 
   if (node.type === 'JSXIdentifier' && typeof node.name === 'string') {
@@ -55,7 +55,7 @@ export const getNodeName = (node: AstNode | undefined): string | undefined => {
   ) {
     const objectName = getNodeName(node.object);
     const propertyName = getNodeName(node.property);
-    return objectName && propertyName
+    return Boolean(objectName) && Boolean(propertyName)
       ? `${objectName}.${propertyName}`
       : propertyName;
   }
@@ -77,9 +77,13 @@ export const hasAllowedElementAncestor = (
 ): boolean => {
   let current: AstNode | undefined = node;
 
-  while (current) {
+  while (current != null) {
     const elementName = getJsxElementName(current);
-    if (elementName && allowedElements.has(elementName)) {
+    if (
+      elementName !== undefined &&
+      elementName !== '' &&
+      allowedElements.has(elementName)
+    ) {
       return true;
     }
     current = current.parent;
@@ -98,8 +102,8 @@ const getTemplateLiteralValue = (node: AstNode): string | undefined => {
     return undefined;
   }
 
-  const cooked = quasi.value.cooked;
-  const raw = quasi.value.raw;
+  const cooked = quasi.value['cooked'];
+  const raw = quasi.value['raw'];
   return typeof cooked === 'string'
     ? cooked
     : typeof raw === 'string'
@@ -110,7 +114,7 @@ const getTemplateLiteralValue = (node: AstNode): string | undefined => {
 export const getStringLiteralValue = (
   node: AstNode | undefined,
 ): string | undefined => {
-  if (!node) {
+  if (node == null) {
     return undefined;
   }
 
@@ -141,7 +145,7 @@ export const hasIgnoreComment = (
 ): boolean => {
   const sourceCode = context.getSourceCode?.();
   const nodeLine = getLine(node);
-  if (!sourceCode?.getAllComments || nodeLine === undefined) {
+  if (sourceCode?.getAllComments == null || nodeLine === undefined) {
     return false;
   }
 

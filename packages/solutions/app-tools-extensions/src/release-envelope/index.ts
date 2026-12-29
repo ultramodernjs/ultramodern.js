@@ -147,7 +147,7 @@ const assertReleaseIdentity = (
     location,
   );
   const sourceRevision = assertNonEmptyString(
-    identity.sourceRevision,
+    identity['sourceRevision'],
     `${location}.sourceRevision`,
   );
   if (!SOURCE_REVISION_PATTERN.test(sourceRevision)) {
@@ -156,14 +156,14 @@ const assertReleaseIdentity = (
     );
   }
   return {
-    unitId: assertNonEmptyString(identity.unitId, `${location}.unitId`),
+    unitId: assertNonEmptyString(identity['unitId'], `${location}.unitId`),
     buildMarker: assertNonEmptyString(
-      identity.buildMarker,
+      identity['buildMarker'],
       `${location}.buildMarker`,
     ),
     sourceRevision,
     releaseVersion: assertNonEmptyString(
-      identity.releaseVersion,
+      identity['releaseVersion'],
       `${location}.releaseVersion`,
     ),
   };
@@ -201,10 +201,10 @@ const assertArtifactInput = (
   assertExactKeys(artifact, ['logicalPath', 'runtime'], location);
   return {
     logicalPath: assertNormalizedLogicalPath(
-      artifact.logicalPath,
+      artifact['logicalPath'],
       `${location}.logicalPath`,
     ),
-    runtime: assertNonEmptyString(artifact.runtime, `${location}.runtime`),
+    runtime: assertNonEmptyString(artifact['runtime'], `${location}.runtime`),
   };
 };
 
@@ -275,7 +275,7 @@ const readFinalArtifact = async (
       : targetStat.isDirectory()
         ? 'directory'
         : undefined;
-    if (!targetKind) {
+    if (targetKind === undefined) {
       throw new Error(
         `Artifact symbolic link "${logicalPath}" must resolve to a file or directory.`,
       );
@@ -331,10 +331,10 @@ const assertReleaseArtifact = (
   location: string,
 ): MicroVerticalReleaseArtifact => {
   const artifact = assertRecord(value, location);
-  const kind = assertNonEmptyString(artifact.kind, `${location}.kind`);
+  const kind = assertNonEmptyString(artifact['kind'], `${location}.kind`);
   const input = {
-    logicalPath: artifact.logicalPath,
-    runtime: artifact.runtime,
+    logicalPath: artifact['logicalPath'],
+    runtime: artifact['runtime'],
   };
   if (kind === 'file') {
     assertExactKeys(
@@ -342,7 +342,7 @@ const assertReleaseArtifact = (
       ['kind', 'logicalPath', 'runtime', 'byteLength', 'sha256'],
       location,
     );
-    const byteLength = artifact.byteLength;
+    const byteLength = artifact['byteLength'];
     if (
       typeof byteLength !== 'number' ||
       !Number.isSafeInteger(byteLength) ||
@@ -350,7 +350,10 @@ const assertReleaseArtifact = (
     ) {
       throw new Error(`${location}.byteLength must be a non-negative integer.`);
     }
-    const sha256 = assertNonEmptyString(artifact.sha256, `${location}.sha256`);
+    const sha256 = assertNonEmptyString(
+      artifact['sha256'],
+      `${location}.sha256`,
+    );
     if (!SHA256_PATTERN.test(sha256)) {
       throw new Error(`${location}.sha256 must be a lowercase SHA-256 digest.`);
     }
@@ -375,7 +378,7 @@ const assertReleaseArtifact = (
       location,
     );
     const targetKind = assertNonEmptyString(
-      artifact.targetKind,
+      artifact['targetKind'],
       `${location}.targetKind`,
     );
     if (targetKind !== 'directory' && targetKind !== 'file') {
@@ -385,12 +388,12 @@ const assertReleaseArtifact = (
       ...assertArtifactInput(input, location),
       kind,
       linkTarget: assertNonEmptyString(
-        artifact.linkTarget,
+        artifact['linkTarget'],
         `${location}.linkTarget`,
       ),
       targetKind,
       targetLogicalPath: assertNormalizedLogicalPath(
-        artifact.targetLogicalPath,
+        artifact['targetLogicalPath'],
         `${location}.targetLogicalPath`,
       ),
     };
@@ -456,18 +459,21 @@ const assertSurfaces = (
     'surfaces',
   );
   const backendFederation = Object.hasOwn(surfaces, 'backendFederation')
-    ? assertRecord(surfaces.backendFederation, 'surfaces.backendFederation')
+    ? assertRecord(surfaces['backendFederation'], 'surfaces.backendFederation')
     : undefined;
-  if (backendFederation)
+  if (backendFederation !== undefined)
     assertExactKeys(
       backendFederation,
       ['manifest', 'container'],
       'surfaces.backendFederation',
     );
-  const uiClient = assertSurfacePaths(surfaces.uiClient, 'surfaces.uiClient');
-  const ssr = assertSurfacePaths(surfaces.ssr, 'surfaces.ssr');
+  const uiClient = assertSurfacePaths(
+    surfaces['uiClient'],
+    'surfaces.uiClient',
+  );
+  const ssr = assertSurfacePaths(surfaces['ssr'], 'surfaces.ssr');
   const apiBackend = assertSurfacePaths(
-    surfaces.apiBackend,
+    surfaces['apiBackend'],
     'surfaces.apiBackend',
   );
   if (uiClient.length > 0 && ssr.length === 0) {
@@ -480,7 +486,10 @@ const assertSurfaces = (
       'surfaces.uiClient must contain at least one artifact path when SSR is declared.',
     );
   }
-  if (apiBackend.length === 0 && (backendFederation || uiClient.length === 0)) {
+  if (
+    apiBackend.length === 0 &&
+    (backendFederation !== undefined || uiClient.length === 0)
+  ) {
     throw new Error(
       'surfaces.apiBackend must contain at least one artifact path.',
     );
@@ -493,7 +502,7 @@ const assertSurfaces = (
     }
     return { kind, surfaces: { uiClient, ssr, apiBackend } };
   }
-  if (apiBackend.length > 0 && !backendFederation)
+  if (apiBackend.length > 0 && backendFederation === undefined)
     throw new Error(
       'surfaces.backendFederation is required when API/backend is declared.',
     );
@@ -503,15 +512,15 @@ const assertSurfaces = (
       uiClient,
       ssr,
       apiBackend,
-      ...(backendFederation
+      ...(backendFederation !== undefined
         ? {
             backendFederation: {
               manifest: assertNormalizedLogicalPath(
-                backendFederation.manifest,
+                backendFederation['manifest'],
                 'surfaces.backendFederation.manifest',
               ),
               container: assertNormalizedLogicalPath(
-                backendFederation.container,
+                backendFederation['container'],
                 'surfaces.backendFederation.container',
               ),
             },
@@ -532,7 +541,8 @@ const assertSurfaceReferences = (
     uiClient: surfaces.uiClient,
     ssr: surfaces.ssr,
     apiBackend: surfaces.apiBackend,
-    ...('backendFederation' in surfaces && surfaces.backendFederation
+    ...('backendFederation' in surfaces &&
+    surfaces.backendFederation !== undefined
       ? {
           'backendFederation.manifest': [surfaces.backendFederation.manifest],
           'backendFederation.container': [surfaces.backendFederation.container],
@@ -584,7 +594,10 @@ const assertTargetSurfaceContract = (
     target === 'node' ? 'nodejs' : 'workerd-effect',
     'API/backend',
   );
-  if ('backendFederation' in surfaces && surfaces.backendFederation) {
+  if (
+    'backendFederation' in surfaces &&
+    surfaces.backendFederation !== undefined
+  ) {
     assertRuntime(
       [surfaces.backendFederation.manifest],
       'module-federation-manifest',
@@ -626,16 +639,16 @@ const assertReleaseUi = (
     'envelope.ui',
   );
   const routerBindings = assertRecord(
-    ui.routerBindings,
+    ui['routerBindings'],
     'envelope.ui.routerBindings',
   );
   const errors = [
     ...validateRendererIdentity(
-      ui.rendererIdentity,
+      ui['rendererIdentity'],
       'envelope.ui.rendererIdentity',
     ).errors,
     ...validateRendererProfile(
-      ui.rendererProfile,
+      ui['rendererProfile'],
       'envelope.ui.rendererProfile',
     ).errors,
     ...validateRendererRouterBindings(
@@ -647,10 +660,12 @@ const assertReleaseUi = (
   if (errors.length > 0) {
     throw new Error(formatBackendFederationValidationErrors(errors));
   }
-  const rendererIdentity =
-    ui.rendererIdentity as MicroVerticalReleaseUi['rendererIdentity'];
-  const rendererProfile =
-    ui.rendererProfile as MicroVerticalReleaseUi['rendererProfile'];
+  const rendererIdentity = ui[
+    'rendererIdentity'
+  ] as MicroVerticalReleaseUi['rendererIdentity'];
+  const rendererProfile = ui[
+    'rendererProfile'
+  ] as MicroVerticalReleaseUi['rendererProfile'];
   if (!Object.hasOwn(routerBindings, rendererIdentity.entryName)) {
     throw new Error(
       'envelope.ui.routerBindings must include the primary rendererIdentity.entryName.',
@@ -699,22 +714,25 @@ const assertEnvelope = (value: unknown): ReleaseEnvelope => {
     'envelope',
   );
   if (
-    envelope.schemaVersion !== MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION
+    envelope['schemaVersion'] !== MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION
   ) {
     throw new Error(
       `envelope.schemaVersion must be ${MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION}.`,
     );
   }
-  const kind = assertEnvelopeKind(envelope.kind);
-  if (!Array.isArray(envelope.artifacts) || envelope.artifacts.length === 0) {
+  const kind = assertEnvelopeKind(envelope['kind']);
+  if (
+    !Array.isArray(envelope['artifacts']) ||
+    envelope['artifacts'].length === 0
+  ) {
     throw new Error('envelope.artifacts must contain at least one artifact.');
   }
-  const artifacts = envelope.artifacts.map((artifact, index) =>
+  const artifacts = envelope['artifacts'].map((artifact, index) =>
     assertReleaseArtifact(artifact, `envelope.artifacts[${index}]`),
   );
   assertUniqueSortedArtifacts(artifacts, 'envelope.artifacts');
-  const target = assertTarget(envelope.target, 'envelope.target');
-  const releaseSurfaces = assertSurfaces(envelope.surfaces, kind);
+  const target = assertTarget(envelope['target'], 'envelope.target');
+  const releaseSurfaces = assertSurfaces(envelope['surfaces'], kind);
   const { surfaces } = releaseSurfaces;
   if (surfaces.uiClient.length === 0 && Object.hasOwn(envelope, 'ui')) {
     throw new Error('envelope.ui is forbidden for an API-only release.');
@@ -722,19 +740,19 @@ const assertEnvelope = (value: unknown): ReleaseEnvelope => {
   assertSurfaceReferences(artifacts, surfaces);
   assertTargetSurfaceContract(target, artifacts, surfaces);
   const identity = assertReleaseIdentity(
-    envelope.identity,
+    envelope['identity'],
     'envelope.identity',
   );
-  const ui = assertReleaseUi(envelope.ui, identity, surfaces);
+  const ui = assertReleaseUi(envelope['ui'], identity, surfaces);
   const parsed: ReleaseEnvelope = {
     ...releaseSurfaces,
     schemaVersion: MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION,
     target,
     identity,
-    ...(ui ? { ui } : {}),
+    ...(ui !== undefined ? { ui } : {}),
     artifacts,
     envelopeDigest: assertNonEmptyString(
-      envelope.envelopeDigest,
+      envelope['envelopeDigest'],
       'envelope.envelopeDigest',
     ),
   };
@@ -803,7 +821,7 @@ export async function createMicroVerticalReleaseEnvelope(
     schemaVersion: MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION,
     target,
     identity,
-    ...(ui ? { ui } : {}),
+    ...(ui !== undefined ? { ui } : {}),
     artifacts,
   };
   return deepFreeze({

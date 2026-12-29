@@ -105,7 +105,8 @@ export const createStrictEffectApiBoundariesRule = (): Rule => ({
             source,
             createEffectApiImportResolver(filename),
           );
-          if (violation) context.report({ node, message: violation });
+          if (violation !== undefined && violation !== '')
+            context.report({ node, message: violation });
         }
 
         if (isSharedApiContractFile(filename)) {
@@ -178,7 +179,7 @@ export const createStrictEffectApiBoundariesRule = (): Rule => ({
         reportUnconstrained(
           node,
           node.object,
-          node.computed
+          Boolean(node.computed)
             ? getStringLiteralValue(node.property)
             : node.property?.type === 'Identifier'
               ? getNodeName(node.property)

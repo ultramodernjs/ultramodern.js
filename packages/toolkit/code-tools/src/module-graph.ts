@@ -131,9 +131,9 @@ interface MemberWrite {
   /** Member levels below the root binding, static or not. */
   readonly depth: number;
   /** Undefined for compound writes (`+=`, `++`) whose value is not an expression. */
-  readonly value?: t.Expression;
+  readonly value: t.Expression | undefined;
   /** Members of `value` that were written, for a destructuring assignment. */
-  readonly from?: readonly string[];
+  readonly from: readonly string[] | undefined;
   readonly node: t.Node;
 }
 
@@ -235,7 +235,7 @@ const opaqueReceiver = (target: t.Node, scope: Scope): boolean => {
     if (depth > 1) return true;
     // Arrow functions see the `this` of their enclosing function.
     let owner = scope.getFunctionParent();
-    while (owner && t.isArrowFunctionExpression(owner.block))
+    while (owner != null && t.isArrowFunctionExpression(owner.block))
       owner = owner.parent?.getFunctionParent() ?? null;
     return !(
       t.isClassMethod(owner?.block) && owner.block.kind === 'constructor'
@@ -357,7 +357,7 @@ const setterCache = new WeakMap<t.Node, Set<string | symbol>>();
 /** The keys of every object or class setter in a module. */
 const setterNames = (program: NodePath): ReadonlySet<string | symbol> => {
   const cached = setterCache.get(program.node);
-  if (cached) return cached;
+  if (cached !== undefined) return cached;
   const names = new Set<string | symbol>();
   t.traverseFast(program.node, node => {
     if (
@@ -389,15 +389,17 @@ const patternMembers = (
           const key = staticKey(property);
           return patternMembers(
             property.value,
-            from && key !== undefined ? [...from, key] : undefined,
+            from !== undefined && key !== undefined
+              ? [...from, key]
+              : undefined,
           );
         })
       : t.isArrayPattern(pattern)
         ? pattern.elements.flatMap((element, index) =>
-            element
+            element != null
               ? patternMembers(
                   element,
-                  from && !t.isRestElement(element)
+                  from !== undefined && !t.isRestElement(element)
                     ? [...from, String(index)]
                     : undefined,
                 )
@@ -452,7 +454,7 @@ function parseModule(filePath: string, workspace: string | undefined) {
     from?: readonly string[],
   ) => {
     const member = writeTarget(target);
-    if (!member) {
+    if (member === undefined) {
       if (opaqueReceiver(target, scopeOf))
         writes.set(OPAQUE_RECEIVER, [
           ...(writes.get(OPAQUE_RECEIVER) ?? []),
@@ -470,8 +472,8 @@ function parseModule(filePath: string, workspace: string | undefined) {
         alias?.kind === 'const' && t.isVariableDeclarator(alias.path.node)
           ? alias.path.node.init
           : undefined;
-      const next = init ? writeTarget(init) : undefined;
-      if (!next || next.dynamic) break;
+      const next = init != null ? writeTarget(init) : undefined;
+      if (next === undefined || next.dynamic) break;
       through = [...root.path, ...through];
       root = next;
     }
@@ -488,7 +490,11 @@ function parseModule(filePath: string, workspace: string | undefined) {
       (root.path.length + through.length === 0 ||
         (exportsDetachedAt !== undefined &&
           (node.start ?? 0) >= exportsDetachedAt));
-    if (exported && !detached && !scopeOf.getBinding(root.root.name))
+    if (
+      exported !== undefined &&
+      !detached &&
+      scopeOf.getBinding(root.root.name) === undefined
+    )
       commonJs.push({
         path: exported,
         dynamic: member.dynamic,
@@ -501,7 +507,7 @@ function parseModule(filePath: string, workspace: string | undefined) {
       member.dynamic || member.path.length > 0
         ? scopeOf.getBinding(member.root.name)
         : undefined;
-    if (!binding) return;
+    if (binding === undefined) return;
     writes.set(binding, [
       ...(writes.get(binding) ?? []),
       {
@@ -526,17 +532,20 @@ function parseModule(filePath: string, workspace: string | undefined) {
         ? callee
         : undefined;
     const owner =
-      memberCallee && t.isIdentifier(memberCallee.object)
+      memberCallee !== undefined && t.isIdentifier(memberCallee.object)
         ? memberCallee.object.name
         : undefined;
-    const method = memberCallee ? staticKey(memberCallee) : undefined;
+    const method =
+      memberCallee !== undefined ? staticKey(memberCallee) : undefined;
     const [target, ...rest] = p.node.arguments;
     if (
-      !owner ||
-      !method ||
-      !target ||
+      owner === undefined ||
+      owner === '' ||
+      method === undefined ||
+      method === '' ||
+      target === undefined ||
       !t.isExpression(target) ||
-      p.scope.getBinding(owner) ||
+      p.scope.getBinding(owner) !== undefined ||
       !(
         (owner === 'Object' &&
           [
@@ -597,8 +606,8 @@ function parseModule(filePath: string, workspace: string | undefined) {
     },
     ReturnStatement(p) {
       const owner = p.getFunctionParent();
-      if (!owner) return;
-      if (p.node.argument)
+      if (owner == null) return;
+      if (p.node.argument != null)
         returns.set(owner.node, [
           ...(returns.get(owner.node) ?? []),
           p.node.argument,
@@ -622,7 +631,9 @@ function parseModule(filePath: string, workspace: string | undefined) {
             p.scope,
             target,
             p.node,
-            from && p.node.operator === '=' ? p.node.right : undefined,
+            from !== undefined && p.node.operator === '='
+              ? p.node.right
+              : undefined,
             from,
           );
       // `exports = module.exports` (or `exports = module.exports = value`)
@@ -630,7 +641,7 @@ function parseModule(filePath: string, workspace: string | undefined) {
       if (
         p.node.operator === '=' &&
         t.isIdentifier(p.node.left, { name: 'exports' }) &&
-        !p.scope.getBinding('exports') &&
+        p.scope.getBinding('exports') === undefined &&
         p.parentPath.isExpressionStatement() &&
         p.parentPath.parentPath?.isProgram()
       )
@@ -645,7 +656,7 @@ function parseModule(filePath: string, workspace: string | undefined) {
         t.isMemberExpression(p.node.left) &&
         t.isIdentifier(p.node.left.object, { name: 'module' }) &&
         staticKey(p.node.left) === 'exports' &&
-        !p.scope.getBinding('module') &&
+        p.scope.getBinding('module') === undefined &&
         !(
           t.isAssignmentExpression(p.node.right) &&
           t.isIdentifier(p.node.right.left, { name: 'exports' })
@@ -686,7 +697,8 @@ function parseModule(filePath: string, workspace: string | undefined) {
       mutations.push(p.node);
     },
   });
-  if (!scope) throw new Error(`${filePath}: program scope missing`);
+  if (scope === undefined)
+    throw new Error(`${filePath}: program scope missing`);
   const facts: ModuleFacts = {
     scope,
     workspace,
@@ -749,10 +761,10 @@ export const exportedConst = (
       const declaration = statement.declaration.declarations.find(value =>
         t.isIdentifier(value.id, { name }),
       );
-      if (declaration) return declaration;
+      if (declaration !== undefined) return declaration;
     }
     if (
-      !statement.source &&
+      statement.source == null &&
       statement.specifiers.some(
         value =>
           t.isExportSpecifier(value) &&
@@ -840,7 +852,7 @@ const packageEntry = (
     return undefined;
   const parts = specifier.split('/');
   const count = specifier.startsWith('@') ? 2 : 1;
-  if (parts.length < count || parts.slice(0, count).some(part => !part))
+  if (parts.length < count || parts.slice(0, count).some(part => part === ''))
     return undefined;
   return {
     name: parts.slice(0, count).join('/'),
@@ -873,8 +885,8 @@ const resolveModulePath = (
       : { kind: 'module', path: file, boundary: module.boundary };
   }
   const entry = packageEntry(specifier);
-  if (!entry) return undefined;
-  if (!workspace) return { kind: 'external' };
+  if (entry === undefined) return undefined;
+  if (workspace === undefined || workspace === '') return { kind: 'external' };
   const paths = createRequire(module.path).resolve.paths(entry.name) ?? [];
   for (const lookup of paths) {
     const directory = path.join(lookup, entry.name);
@@ -905,7 +917,7 @@ const resolveModulePath = (
     } catch {
       return undefined;
     }
-    if (!target || !target.startsWith('./')) return undefined;
+    if (target === undefined || !target.startsWith('./')) return undefined;
     const file = sourceFileAt(path.resolve(boundary, target), boundary);
     return file === undefined
       ? undefined
@@ -931,11 +943,15 @@ const selectExportPattern = (exports: Exports, key: string): Exports => {
   if (typeof exports !== 'object' || exports === null || Array.isArray(exports))
     return exports;
   const subpaths = exports as Record<string, Exports>;
-  const keys = Object.keys(subpaths);
-  if (!keys.every(candidate => candidate.startsWith('.')) || key in subpaths)
+  const entries = Object.entries(subpaths);
+  if (
+    !entries.every(([candidate]) => candidate.startsWith('.')) ||
+    key in subpaths
+  )
     return exports;
-  let best: string | undefined;
-  for (const candidate of keys) {
+  let best: [string, Exports] | undefined;
+  for (const entry of entries) {
+    const [candidate] = entry;
     const star = candidate.indexOf('*');
     if (star === -1 || candidate.indexOf('*', star + 1) !== -1) continue;
     const prefix = candidate.slice(0, star);
@@ -945,11 +961,11 @@ const selectExportPattern = (exports: Exports, key: string): Exports => {
       key !== prefix &&
       key.endsWith(suffix) &&
       key.length >= candidate.length &&
-      (best === undefined || patternKeyCompare(candidate, best) < 0)
+      (best === undefined || patternKeyCompare(candidate, best[0]) < 0)
     )
-      best = candidate;
+      best = entry;
   }
-  return best === undefined ? exports : { [best]: subpaths[best] };
+  return best === undefined ? exports : { [best[0]]: best[1] };
 };
 
 /** What a module's export `name` forwards to, one hop at a time. */
@@ -973,7 +989,7 @@ const exportHop = (file: t.File, name: string): ExportHop | undefined => {
       if (
         (t.isFunctionDeclaration(declaration) ||
           t.isClassDeclaration(declaration)) &&
-        declaration.id
+        declaration.id != null
       )
         return { kind: 'local', name: declaration.id.name };
       return { kind: 'node', node: declaration };
@@ -988,18 +1004,18 @@ const exportHop = (file: t.File, name: string): ExportHop | undefined => {
       (t.isVariableDeclaration(declaration) ||
         t.isFunctionDeclaration(declaration) ||
         t.isClassDeclaration(declaration)) &&
-      !declaration.declare &&
+      declaration.declare !== true &&
       name in t.getBindingIdentifiers(declaration)
     )
       return { kind: 'local', name };
     for (const specifier of statement.specifiers) {
       if (propertyName(specifier.exported) !== name) continue;
-      if (t.isExportNamespaceSpecifier(specifier) && statement.source)
+      if (t.isExportNamespaceSpecifier(specifier) && statement.source != null)
         return { kind: 'namespace', specifier: statement.source.value };
       if (!t.isExportSpecifier(specifier) || specifier.exportKind === 'type')
         continue;
       const local = propertyName(specifier.local) ?? name;
-      return statement.source
+      return statement.source != null
         ? { kind: 'reexport', specifier: statement.source.value, name: local }
         : { kind: 'local', name: local };
     }
@@ -1017,7 +1033,7 @@ const exportNames = (file: t.File): string[] =>
     )
       return [];
     const declared =
-      statement.declaration &&
+      statement.declaration != null &&
       !t.isTSTypeAliasDeclaration(statement.declaration) &&
       !t.isTSInterfaceDeclaration(statement.declaration)
         ? Object.keys(t.getBindingIdentifiers(statement.declaration))
@@ -1115,7 +1131,7 @@ const patternPath = (
   // Array slots before any rest element are static indices.
   if (t.isArrayPattern(pattern))
     for (const [index, element] of pattern.elements.entries()) {
-      const inner = element ? patternPath(element, target) : undefined;
+      const inner = element != null ? patternPath(element, target) : undefined;
       if (inner === undefined) continue;
       if (inner === 'dynamic' || t.isRestElement(element)) return 'dynamic';
       return {
@@ -1161,7 +1177,7 @@ const objectRestPath = (
         : property.value,
       target,
     );
-    if (inner)
+    if (inner !== undefined)
       return { members: [key, ...inner.members], excluded: inner.excluded };
   }
   return undefined;
@@ -1193,11 +1209,11 @@ const callSitesOf = (
       ? outer
       : undefined;
   const key =
-    member && t.isObjectMember(member.node)
+    member != null && t.isObjectMember(member.node)
       ? staticKey(member.node)
       : undefined;
   const getter = t.isObjectMethod(fn.node) && fn.node.kind === 'get';
-  const object = key === undefined ? undefined : member!.parentPath;
+  const object = key === undefined ? undefined : member?.parentPath;
   /** The expression that runs the function once `callee` is evaluated. */
   const runAt = (callee: NodePath): NodePath | undefined => {
     if (getter) return callee;
@@ -1205,14 +1221,14 @@ const callSitesOf = (
     // `fn.call(self, ...)` and `fn.apply(self, args)` run `fn` as well.
     const via = invoked.parentPath;
     if (
-      via &&
+      via != null &&
       t.isMemberExpression(via.node) &&
       via.node.object === invoked.node &&
       ['call', 'apply'].includes(staticKey(via.node) ?? '')
     )
       invoked = via;
     const call = invoked.parentPath;
-    return call &&
+    return call != null &&
       t.isCallExpression(call.node) &&
       call.node.callee === invoked.node
       ? call
@@ -1223,13 +1239,15 @@ const callSitesOf = (
   // `({ get x() {} }).x` or `({ run() {} }).run()` on an inline literal.
   const inline = object?.parentPath;
   if (
-    object &&
+    object != null &&
     (t.isMemberExpression(inline?.node) ||
       t.isOptionalMemberExpression(inline?.node)) &&
     inline.node.object === object.node
   ) {
     const run = staticKey(inline.node) === key ? runAt(inline!) : undefined;
-    return run ? { calls: [run], escaped: false } : { calls, escaped: true };
+    return run !== undefined
+      ? { calls: [run], escaped: false }
+      : { calls, escaped: true };
   }
   const owner = object?.parentPath;
   const name = t.isFunctionDeclaration(fn.node)
@@ -1239,10 +1257,11 @@ const callSitesOf = (
       : t.isVariableDeclarator(owner?.node) && t.isIdentifier(owner.node.id)
         ? owner.node.id.name
         : undefined;
-  const first = name
-    ? (key === undefined ? fn.scope.parent : owner!.scope)?.getBinding(name)
-    : undefined;
-  if (!first) return { calls, escaped: true };
+  const first =
+    name !== undefined
+      ? (key === undefined ? fn.scope.parent : owner?.scope)?.getBinding(name)
+      : undefined;
+  if (first === undefined) return { calls, escaped: true };
   // The function, or the object holding it, and its `const` aliases.
   const bindings = [first];
   for (
@@ -1252,7 +1271,7 @@ const callSitesOf = (
   )
     for (let reference of bindings[index]!.referencePaths) {
       while (
-        reference.parentPath &&
+        reference.parentPath != null &&
         unwrapExpression(reference.parent, true) !== reference.parent
       )
         reference = reference.parentPath;
@@ -1263,7 +1282,8 @@ const callSitesOf = (
         t.isIdentifier(parent.id)
       ) {
         const alias = reference.scope.getBinding(parent.id.name);
-        if (alias && !bindings.includes(alias)) bindings.push(alias);
+        if (alias !== undefined && !bindings.includes(alias))
+          bindings.push(alias);
         continue;
       }
       const callee =
@@ -1275,13 +1295,17 @@ const callSitesOf = (
               staticKey(parent) === key
             ? reference.parentPath!
             : undefined;
-      const run = callee ? runAt(callee) : undefined;
-      if (run) calls.push(run);
+      const run = callee !== undefined ? runAt(callee) : undefined;
+      if (run !== undefined) calls.push(run);
       // Taking the function as a value (a callback) hides its calls, and so
       // does the holding object escaping as a whole.
-      else if (callee && (key !== undefined || !isReadOnlyUse(reference)))
+      else if (
+        callee !== undefined &&
+        (key !== undefined || !isReadOnlyUse(reference))
+      )
         escaped = true;
-      else if (!callee && !isReadOnlyUse(reference)) escaped = true;
+      else if (callee === undefined && !isReadOnlyUse(reference))
+        escaped = true;
     }
   return { calls, escaped };
 };
@@ -1316,7 +1340,8 @@ const methodOf = (
       binding?.kind === 'const' && binding.path.isVariableDeclarator()
         ? (binding.path.get('init') as NodePath)
         : undefined;
-    if (!init?.isObjectExpression() || depth >= MAX_DEPTH) return 'unknown';
+    if (init?.isObjectExpression() !== true || depth >= MAX_DEPTH)
+      return 'unknown';
     const found = methodOf(init, key, depth + 1);
     if (found !== undefined) return found;
   }
@@ -1443,7 +1468,7 @@ const collectAliases = (
         let { reference, dynamic, depth } = flow;
         const { path } = flow;
         const holds = (holder: Binding | undefined, deeper: number) => {
-          if (holder)
+          if (holder !== undefined)
             add({
               binding: holder,
               prefix: path,
@@ -1461,7 +1486,7 @@ const collectAliases = (
           )) {
             const route = patternPath(pattern, identifier);
             const alias = lookup(identifier.name);
-            if (route === undefined || !alias) continue;
+            if (route === undefined || alias === undefined) continue;
             if (route === 'dynamic') {
               add({ binding: alias, prefix: path, dynamic: true, depth });
               continue;
@@ -1479,7 +1504,7 @@ const collectAliases = (
         for (;;) {
           const parent = reference.parent;
           const up = reference.parentPath;
-          if (!up) break;
+          if (up == null) break;
           // TS wrappers, branches, awaits and the last sequence expression
           // pass the value through unchanged.
           if (
@@ -1542,7 +1567,7 @@ const collectAliases = (
               parent.body === reference.node)
           ) {
             const fn = reference.getFunctionParent();
-            if (fn && !returnedFrom.has(fn.node)) {
+            if (fn != null && !returnedFrom.has(fn.node)) {
               returnedFrom.add(fn.node);
               const sites = callSitesOf(fn);
               escaped ||= sites.escaped;
@@ -1616,7 +1641,8 @@ const collectAliases = (
               t.isMemberExpression(callee) ||
               t.isOptionalMemberExpression(callee);
             const receiver = member ? writeTarget(callee)?.root : undefined;
-            if (receiver) holds(reference.scope.getBinding(receiver.name), 1);
+            if (receiver !== undefined)
+              holds(reference.scope.getBinding(receiver.name), 1);
             // `fn(value)`, `(value => ...)(value)` or `object.method(value)`
             // on a `const` literal.
             const receiverObject = member
@@ -1640,13 +1666,14 @@ const collectAliases = (
                 : undefined;
               if (fn.kind !== 'const' || !t.isIdentifier(aliased)) break;
               const next = fn.path.scope.getBinding(aliased.name);
-              if (!next || next === fn) break;
+              if (next === undefined || next === fn) break;
               fn = next;
             }
             const declared = fn?.path;
-            const init = declared?.isVariableDeclarator()
-              ? declared.get('init')
-              : undefined;
+            const init =
+              declared?.isVariableDeclarator() === true
+                ? declared.get('init')
+                : undefined;
             // `({ set() {} }).set(value)` reads the inline literal itself.
             let literal = init as NodePath | undefined;
             if (t.isObjectExpression(receiverObject)) {
@@ -1655,40 +1682,46 @@ const collectAliases = (
                 literal = literal.get('expression') as NodePath;
             }
             const lookup =
-              method !== undefined && literal?.isObjectExpression()
+              method !== undefined && literal?.isObjectExpression() === true
                 ? methodOf(literal, method)
                 : undefined;
             if (lookup === 'unknown') escaped = true;
             const property = lookup === 'unknown' ? undefined : lookup;
             // A property holding a function by name (`{ mutate }`) runs it.
-            const held = property?.isObjectProperty()
-              ? (property.get('value') as NodePath)
-              : property;
-            const heldName = held?.isIdentifier() ? held.node.name : undefined;
-            const heldFunction = heldName
-              ? functionOf(held!.scope.getBinding(heldName))
+            const held =
+              property?.isObjectProperty() === true
+                ? (property.get('value') as NodePath)
+                : property;
+            const named =
+              held?.isIdentifier() === true && held.node.name !== '';
+            const binding = named
+              ? held.scope.getBinding(held.node.name)
               : undefined;
+            const heldFunction = functionOf(binding);
             const target = calleePath.isFunction()
               ? calleePath
               : method !== undefined
-                ? heldName
+                ? named
                   ? heldFunction
                   : held
-                : declared?.isFunctionDeclaration()
+                : declared?.isFunctionDeclaration() === true
                   ? declared
                   : init;
-            if (heldName && !heldFunction?.isFunction()) {
-              const binding = held!.scope.getBinding(heldName);
-              if (binding && binding.kind !== 'module') escaped = true;
-            }
+            if (
+              binding !== undefined &&
+              binding.kind !== 'module' &&
+              heldFunction?.isFunction() !== true
+            )
+              escaped = true;
             // A callee that may be a local function this cannot see into (a
             // parameter, a reassignable binding, a computed callee) may keep
             // the value.
-            const initValue = init?.node
-              ? unwrapExpression(init.node, true)
-              : undefined;
+            const initValue =
+              init?.node != null
+                ? unwrapExpression(init.node, true)
+                : undefined;
             const unseen =
-              !target?.isFunction() &&
+              target?.isFunction() !== true &&
               (['param', 'let', 'var'].includes(fn?.kind ?? '') ||
                 (!t.isIdentifier(callee) && !member) ||
                 // A method on a computed or nested local receiver.
@@ -1702,18 +1735,20 @@ const collectAliases = (
                 // (`new Local()`, `make()`) may be a local function.
                 (method !== undefined &&
                   fn?.kind === 'const' &&
-                  !property &&
+                  property === undefined &&
                   (t.isNewExpression(initValue) ||
                     t.isCallExpression(initValue)) &&
                   (() => {
                     const root = writeTarget(
                       unwrapExpression(initValue.callee, true),
                     )?.root;
-                    const owner = root
-                      ? fn.path.scope.getBinding(root.name)
-                      : undefined;
+                    const owner =
+                      root !== undefined
+                        ? fn.path.scope.getBinding(root.name)
+                        : undefined;
                     return (
-                      !root || (owner !== undefined && owner.kind !== 'module')
+                      root === undefined ||
+                      (owner !== undefined && owner.kind !== 'module')
                     );
                   })()) ||
                 // A `const` holding a call result may be a local closure.
@@ -1732,7 +1767,7 @@ const collectAliases = (
                 : undefined;
             const unboundGlobal =
               globalName !== undefined &&
-              !reference.scope.getBinding(globalName) &&
+              reference.scope.getBinding(globalName) === undefined &&
               !READ_ONLY_GLOBAL_CALLS.has(
                 t.isIdentifier(callee)
                   ? globalName
@@ -1748,19 +1783,22 @@ const collectAliases = (
             const storing =
               member &&
               globalName !== undefined &&
-              !reference.scope.getBinding(globalName)
+              reference.scope.getBinding(globalName) === undefined
                 ? STORING_GLOBAL_CALLS.get(
                     `${globalName}.${staticKey(callee as t.MemberExpression) ?? ''}`,
                   )
                 : undefined;
-            if (storing && index >= 1) {
-              const stored = parent.arguments[0]
-                ? writeTarget(parent.arguments[0])
-                : undefined;
-              const holder = stored
-                ? reference.scope.getBinding(stored.root.name)
-                : undefined;
-              if (holder) holds(holder, stored!.depth + storing(depth) - depth);
+            if (storing !== undefined && index >= 1) {
+              const stored =
+                parent.arguments[0] !== undefined
+                  ? writeTarget(parent.arguments[0])
+                  : undefined;
+              const holder =
+                stored !== undefined
+                  ? reference.scope.getBinding(stored.root.name)
+                  : undefined;
+              if (holder !== undefined && stored !== undefined)
+                holds(holder, stored.depth + storing(depth) - depth);
               else escaped = true;
             }
             // `fn.call(self, value)` passes `value` as the first parameter;
@@ -1773,23 +1811,27 @@ const collectAliases = (
                 receiverObject.name,
               );
               const invoked = functionOf(receiverBinding);
-              const param = invoked?.isFunction()
-                ? invoked.node.params[index - 1]
-                : undefined;
+              const param =
+                invoked?.isFunction() === true
+                  ? invoked.node.params[index - 1]
+                  : undefined;
               if (
                 method === 'call' &&
                 index >= 1 &&
-                param &&
+                param !== undefined &&
                 !t.isRestElement(param) &&
-                invoked?.isFunction()
+                invoked?.isFunction() === true
               )
                 into(param, name => invoked.scope.getBinding(name));
-              else if (receiverBinding && receiverBinding.kind !== 'module')
+              else if (
+                receiverBinding !== undefined &&
+                receiverBinding.kind !== 'module'
+              )
                 escaped = true;
             }
-            if (target?.isFunction()) {
+            if (target?.isFunction() === true) {
               const param = target.node.params[index];
-              if (param && !t.isRestElement(param))
+              if (param !== undefined && !t.isRestElement(param))
                 into(param, name => target.scope.getBinding(name));
               else escaped = true;
             }
@@ -1807,16 +1849,21 @@ const collectAliases = (
             parent.value === reference.node
           ) {
             const owner = up.parentPath?.parentPath;
-            if (!parent.static || t.isPrivateName(parent.key) || !owner) {
+            if (
+              !parent.static ||
+              t.isPrivateName(parent.key) ||
+              owner == null
+            ) {
               escaped = true;
               break;
             }
             if (owner.isClassDeclaration()) {
               const id = owner.node.id;
-              const binding = id
-                ? owner.parentPath.scope.getBinding(id.name)
-                : undefined;
-              if (binding) holds(binding, 1);
+              const binding =
+                id != null
+                  ? owner.parentPath.scope.getBinding(id.name)
+                  : undefined;
+              if (binding !== undefined) holds(binding, 1);
               else escaped = true;
               break;
             }
@@ -1849,7 +1896,7 @@ const collectAliases = (
               escaped = true;
               break;
             }
-            if (stored)
+            if (stored !== undefined)
               holds(reference.scope.getBinding(stored.root.name), stored.depth);
             reference = up;
             continue;
@@ -1872,7 +1919,7 @@ const collectAliases = (
         if (!t.isLVal(target)) continue;
         into(target, name => reference.scope.getBinding(name));
         // `(a = value)` is itself the value for its parent.
-        if (t.isAssignmentExpression(parent) && reference.parentPath)
+        if (t.isAssignmentExpression(parent) && reference.parentPath != null)
           pending.push({
             reference: reference.parentPath,
             path: [...path],
@@ -1937,7 +1984,7 @@ export function createModuleGraph(): ModuleGraph {
   };
   const factsOf = (module: SourceModule): ModuleFacts => {
     const known = facts.get(module);
-    if (known) return known;
+    if (known !== undefined) return known;
     throw new Error(`${module.path}: module does not belong to this graph`);
   };
   /** A traversal edge to `specifier`; unreadable targets are undefined. */
@@ -1999,7 +2046,7 @@ export function createModuleGraph(): ModuleGraph {
     };
     if (scope === 'local') {
       const binding = lexical ?? factsOf(module).scope.getBinding(name);
-      if (!binding || mutated(module, binding)) return undefined;
+      if (binding === undefined || mutated(module, binding)) return undefined;
       if (binding.kind === 'module') {
         const imported = importOf(binding);
         return imported === undefined || imported.name === '*'
@@ -2010,7 +2057,7 @@ export function createModuleGraph(): ModuleGraph {
       return binding.kind === 'const' &&
         t.isVariableDeclarator(declarator) &&
         t.isIdentifier(declarator.id) &&
-        declarator.init
+        declarator.init != null
         ? {
             kind: 'declaration',
             expression: declarator.init,
@@ -2048,7 +2095,7 @@ export function createModuleGraph(): ModuleGraph {
       moduleFacts.declarations.get(identifier);
     if (t.isIdentifier(node)) {
       const binding = bindingAt(node);
-      return binding
+      return binding !== undefined
         ? resolveBinding(module, node.name, 'local', [], new Set(), binding)
         : undefined;
     }
@@ -2060,7 +2107,11 @@ export function createModuleGraph(): ModuleGraph {
     )
       return undefined;
     const binding = bindingAt(node.object);
-    if (!binding || binding.kind !== 'module' || mutated(module, binding))
+    if (
+      binding === undefined ||
+      binding.kind !== 'module' ||
+      mutated(module, binding)
+    )
       return undefined;
     const imported = importOf(binding);
     if (imported?.name !== '*') return undefined;
@@ -2102,7 +2153,7 @@ export function createModuleGraph(): ModuleGraph {
       /** The parameter pattern the binding sits in. */
       readonly pattern: t.Node;
       /** The caller's argument; undefined when omitted. */
-      readonly argument?: { module: SourceModule; node: t.Node };
+      readonly argument: { module: SourceModule; node: t.Node } | undefined;
       /** The frame in effect at the call site, for the argument. */
       readonly context: Frame;
     }
@@ -2151,7 +2202,7 @@ export function createModuleGraph(): ModuleGraph {
       // reaches the values written below it.
       if (members.length === 0) {
         const written = (write: MemberWrite) =>
-          write.value
+          write.value !== undefined
             ? values(next, write.value, [...(write.from ?? [])])
             : unresolved(next, write.node);
         const whole = factsOf(next).commonJs.filter(
@@ -2226,7 +2277,7 @@ export function createModuleGraph(): ModuleGraph {
       const hop = exportHop(module.file, name);
       if (hop?.kind === 'local') {
         const binding = factsOf(module).scope.getBinding(hop.name);
-        return binding
+        return binding !== undefined
           ? bindingValues(module, binding, members, binding.identifier)
           : unresolved(module, module.file);
       }
@@ -2280,7 +2331,7 @@ export function createModuleGraph(): ModuleGraph {
           )
             continue;
           found.push(
-            ...(write.dynamic || !write.value
+            ...(write.dynamic || write.value === undefined
               ? unresolved(module, write.node)
               : values(module, write.value, [
                   ...(write.from ?? []),
@@ -2321,18 +2372,18 @@ export function createModuleGraph(): ModuleGraph {
       } else if (t.isVariableDeclarator(node)) {
         const route = patternPath(node.id, binding.identifier);
         const rest =
-          route === 'dynamic' && node.init && members.length > 0
+          route === 'dynamic' && node.init != null && members.length > 0
             ? objectRestPath(node.id, binding.identifier)
             : undefined;
         // `rest.key` reads `source.key` unless the pattern names `key`.
-        if (rest && !rest.excluded.has(members[0]!))
+        if (rest !== undefined && !rest.excluded.has(members[0]!))
           found.push(
             ...values(module, node.init!, [...rest.members, ...members]),
           );
         else if (route === undefined || route === 'dynamic')
           found.push(...unresolved(module, at));
         else {
-          if (node.init)
+          if (node.init != null)
             found.push(
               ...values(module, node.init, [...route.members, ...members]),
             );
@@ -2363,14 +2414,19 @@ export function createModuleGraph(): ModuleGraph {
         // caller's argument as its value.
         const parameter =
           binding.kind === 'param' ? frame.parameters.get(binding) : undefined;
-        const route = parameter
-          ? patternPath(parameter.pattern, binding.identifier)
-          : undefined;
-        if (!parameter || !route || route === 'dynamic')
+        const route =
+          parameter !== undefined
+            ? patternPath(parameter.pattern, binding.identifier)
+            : undefined;
+        if (
+          parameter === undefined ||
+          route === undefined ||
+          route === 'dynamic'
+        )
           found.push(...unresolved(module, at));
         else {
           const { argument } = parameter;
-          if (argument) {
+          if (argument !== undefined) {
             const current = frame;
             frame = parameter.context;
             try {
@@ -2403,10 +2459,14 @@ export function createModuleGraph(): ModuleGraph {
             : undefined;
         // Destructuring assignment (`({ get } = source)`) reads a path.
         const route =
-          target && t.isAssignmentExpression(write)
+          target !== undefined && t.isAssignmentExpression(write)
             ? patternPath(write.left, target)
             : undefined;
-        if (!route || route === 'dynamic' || !t.isAssignmentExpression(write)) {
+        if (
+          route === undefined ||
+          route === 'dynamic' ||
+          !t.isAssignmentExpression(write)
+        ) {
           found.push(...unresolved(module, write));
           continue;
         }
@@ -2422,7 +2482,7 @@ export function createModuleGraph(): ModuleGraph {
           );
       }
       const aliases = aliasesOf(binding, moduleFacts.writes);
-      if (!aliases) found.push(...unresolved(module, at));
+      if (aliases === undefined) found.push(...unresolved(module, at));
       for (const write of (aliases ?? []).flatMap(alias =>
         (moduleFacts.writes.get(alias.binding) ?? []).map(entry => ({
           ...entry,
@@ -2563,7 +2623,7 @@ export function createModuleGraph(): ModuleGraph {
         if (t.isClassProperty(member) || t.isClassAccessorProperty(member)) {
           definite = true;
           found.push(
-            ...(member.value
+            ...(member.value != null
               ? values(module, member.value, rest)
               : unresolved(module, member)),
           );
@@ -2579,7 +2639,7 @@ export function createModuleGraph(): ModuleGraph {
           );
         }
       }
-      if (!definite || declaration.superClass)
+      if (!definite || declaration.superClass != null)
         found.push(...unresolved(module, declaration));
       return found;
     };
@@ -2661,15 +2721,15 @@ export function createModuleGraph(): ModuleGraph {
                   ...t.arrayExpression(
                     remaining.map(({ node }) => node as t.Expression),
                   ),
-                  start: param.start,
-                  end: param.end,
+                  ...(param.start !== undefined && { start: param.start }),
+                  ...(param.end !== undefined && { end: param.end }),
                 }
               : undefined;
-          if (restArray && t.isRestElement(param)) {
+          if (restArray !== undefined && t.isRestElement(param)) {
             const binding = fnScope?.getOwnBinding(
               (param.argument as t.Identifier).name,
             );
-            if (binding)
+            if (binding !== undefined)
               parameters.set(binding, {
                 pattern: param.argument,
                 argument: {
@@ -2683,12 +2743,13 @@ export function createModuleGraph(): ModuleGraph {
           const argument = args[index];
           for (const name of Object.keys(t.getBindingIdentifiers(param))) {
             const binding = fnScope?.getOwnBinding(name);
-            if (!binding) continue;
+            if (binding === undefined) continue;
             parameters.set(binding, {
               pattern: param,
-              argument: argument
-                ? { module: argument.module, node: argument.node }
-                : undefined,
+              argument:
+                argument !== undefined
+                  ? { module: argument.module, node: argument.node }
+                  : undefined,
               context: argument?.context ?? outer,
             });
           }
@@ -2706,7 +2767,7 @@ export function createModuleGraph(): ModuleGraph {
               const closure: GraphValue = { ...value };
               closureFrames.set(closure, inner);
               const bound = boundArguments.get(value);
-              if (bound) boundArguments.set(closure, bound);
+              if (bound !== undefined) boundArguments.set(closure, bound);
               found.push(closure);
             } else found.push(value);
           }
@@ -2725,10 +2786,8 @@ export function createModuleGraph(): ModuleGraph {
         (t.isMemberExpression(via) || t.isOptionalMemberExpression(via)) &&
         t.isIdentifier(via.object, { name: 'Reflect' }) &&
         staticKey(via) === 'apply' &&
-        !(
-          factsOf(module).references.get(via.object) ??
-          factsOf(module).scope.getBinding('Reflect')
-        ) &&
+        (factsOf(module).references.get(via.object) ??
+          factsOf(module).scope.getBinding('Reflect')) === undefined &&
         call.arguments[0] !== undefined;
       if (reflected) {
         const listed = call.arguments[2];
@@ -2740,9 +2799,9 @@ export function createModuleGraph(): ModuleGraph {
             ? (listed.elements as t.Expression[])
             : undefined;
         for (const callee of values(module, call.arguments[0]!, []))
-          if (list) run(callee, argumentsOf(list));
+          if (list !== undefined) run(callee, argumentsOf(list));
           else found.push(...unresolved(module, call));
-      } else if (!invocation)
+      } else if (invocation === undefined)
         for (const callee of values(module, call.callee, []))
           run(callee, argumentsOf(call.arguments));
       else {
@@ -2768,7 +2827,8 @@ export function createModuleGraph(): ModuleGraph {
             }
             const boundReceiver: GraphValue = { ...receiver };
             const closure = closureFrames.get(receiver);
-            if (closure) closureFrames.set(boundReceiver, closure);
+            if (closure !== undefined)
+              closureFrames.set(boundReceiver, closure);
             boundArguments.set(boundReceiver, [
               ...(boundArguments.get(receiver) ?? []),
               ...bound,
@@ -2834,7 +2894,7 @@ export function createModuleGraph(): ModuleGraph {
       return binding?.kind === 'const' &&
         t.isVariableDeclarator(declarator) &&
         declarator.id === binding.identifier &&
-        declarator.init
+        declarator.init != null
         ? constantString(module, declarator.init, depth + 1)
         : undefined;
     };
@@ -2856,7 +2916,7 @@ export function createModuleGraph(): ModuleGraph {
           const binding =
             factsOf(module).references.get(node) ??
             factsOf(module).scope.getBinding(node.name);
-          return binding
+          return binding !== undefined
             ? bindingValues(module, binding, members, node)
             : unresolved(module, node);
         }
@@ -2888,9 +2948,9 @@ export function createModuleGraph(): ModuleGraph {
           t.isCallExpression(node) &&
           t.isIdentifier(node.callee, { name: 'require' }) &&
           // Only the unbound CommonJS `require`, never a lexical one.
-          !(factsOf(module).references.has(node.callee)
+          (factsOf(module).references.has(node.callee)
             ? factsOf(module).references.get(node.callee)
-            : factsOf(module).scope.getBinding('require')) &&
+            : factsOf(module).scope.getBinding('require')) === undefined &&
           node.arguments.length === 1 &&
           t.isStringLiteral(node.arguments[0])
         )
@@ -2941,10 +3001,10 @@ export function createModuleGraph(): ModuleGraph {
           /^\d+$/u.test(index)
             ? node.elements.slice(0, Number(index) + 1)
             : undefined;
-        return element &&
+        return element !== undefined &&
           element.length === Number(index) + 1 &&
           !element.some(item => t.isSpreadElement(item)) &&
-          element.at(-1)
+          element.at(-1) != null
           ? values(module, element.at(-1)!, rest)
           : unresolved(module, node);
       } finally {

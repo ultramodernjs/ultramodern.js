@@ -128,19 +128,19 @@ const createWranglerEnvironments = (
         name,
         {
           ...environment,
-          ...(environment.compatibility_date === undefined
+          ...(environment['compatibility_date'] === undefined
             ? {}
             : {
                 compatibility_date: assertSupportedCompatibilityDate(
-                  environment.compatibility_date,
+                  environment['compatibility_date'],
                   `${label}.compatibility_date`,
                 ),
               }),
-          ...(environment.compatibility_flags === undefined
+          ...(environment['compatibility_flags'] === undefined
             ? {}
             : {
                 compatibility_flags: createWranglerCompatibilityFlags(
-                  environment.compatibility_flags,
+                  environment['compatibility_flags'],
                   `${label}.compatibility_flags`,
                 ),
               }),
@@ -446,7 +446,9 @@ export const getWorkerEffectBffPrefix = (
   const primaryBffPrefix = Array.isArray(bffPrefix) ? bffPrefix[0] : bffPrefix;
   const isEffectApi =
     Boolean(modernConfig.bff) && modernConfig.bff?.runtimeFramework !== 'hono';
-  return isEffectApi && primaryBffPrefix ? primaryBffPrefix : undefined;
+  return isEffectApi && Boolean(primaryBffPrefix)
+    ? primaryBffPrefix
+    : undefined;
 };
 
 const effectiveServiceBindings = (
@@ -456,12 +458,14 @@ const effectiveServiceBindings = (
     ? serviceBindings
     : [];
   return bindings.flatMap(service =>
-    isJsonRecord(service) && typeof service.binding === 'string'
+    isJsonRecord(service) && typeof service['binding'] === 'string'
       ? [
           {
-            binding: service.binding.trim(),
+            binding: service['binding'].trim(),
             prefix:
-              typeof service.prefix === 'string' ? service.prefix : undefined,
+              typeof service['prefix'] === 'string'
+                ? service['prefix']
+                : undefined,
           },
         ]
       : [],
@@ -604,10 +608,11 @@ export const createWorkerManifestServiceBindings = (
         }>;
       } =>
         isJsonRecord(service) &&
-        typeof service.binding === 'string' &&
-        typeof service.service === 'string' &&
-        (typeof service.prefix === 'string' ||
-          (Array.isArray(service.fragments) && service.fragments.length > 0)),
+        typeof service['binding'] === 'string' &&
+        typeof service['service'] === 'string' &&
+        (typeof service['prefix'] === 'string' ||
+          (Array.isArray(service['fragments']) &&
+            service['fragments'].length > 0)),
     )
     .map(service => ({
       binding: service.binding,
@@ -629,14 +634,14 @@ export const createWranglerConfig = (
   modernConfig: CloudflareModernConfig,
 ) => {
   const wrangler = getConfiguredWrangler(modernConfig);
-  const environments = createWranglerEnvironments(wrangler.env);
+  const environments = createWranglerEnvironments(wrangler['env']);
   const d1Databases = createWranglerD1Databases(
     modernConfig,
-    wrangler.d1_databases,
+    wrangler['d1_databases'],
   );
   const serviceBindings = createWorkerServiceBindings(
     modernConfig,
-    wrangler.services,
+    wrangler['services'],
   );
   const wranglerServices = createWranglerServices(serviceBindings);
   const workerConfig = {
@@ -645,20 +650,20 @@ export const createWranglerConfig = (
     ...wrangler,
     compatibility_date: getCompatibilityDate(
       modernConfig,
-      wrangler.compatibility_date,
+      wrangler['compatibility_date'],
     ),
     main: WORKER_ENTRY,
     compatibility_flags: createWranglerCompatibilityFlags(
-      wrangler.compatibility_flags,
+      wrangler['compatibility_flags'],
     ),
-    assets: createWranglerAssetsConfig(wrangler.assets),
+    assets: createWranglerAssetsConfig(wrangler['assets']),
     ...(environments === undefined ? {} : { env: environments }),
     ...(d1Databases === undefined ? {} : { d1_databases: d1Databases }),
     ...(wranglerServices === undefined ? {} : { services: wranglerServices }),
   };
   const vpcServiceBindings = createWorkerVpcServiceBindings(
     modernConfig,
-    wrangler.vpc_services,
+    wrangler['vpc_services'],
     serviceBindings,
     collectWorkerBindingNames(workerConfig),
   );
@@ -682,7 +687,7 @@ export const createWranglerConfig = (
       : {
           env: Object.fromEntries(
             Object.entries(environments).map(([name, environment]) => {
-              if (environment.vpc_services !== undefined) {
+              if (environment['vpc_services'] !== undefined) {
                 throw new Error(
                   `Use deploy.worker.vpcServices or deploy.worker.wrangler.env.${name}.vpc_services, not both.`,
                 );
@@ -690,7 +695,7 @@ export const createWranglerConfig = (
               // A named environment declares its own (non-inherited) bindings.
               const environmentBindingNames = new Set([
                 ...collectWorkerBindingNames(environment),
-                ...effectiveServiceBindings(environment.services).map(
+                ...effectiveServiceBindings(environment['services']).map(
                   ({ binding }) => binding,
                 ),
               ]);

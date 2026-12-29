@@ -44,7 +44,7 @@ export async function buildPluginPackage(
   options: PluginPackageOptions = {},
   bffPrefix?: string | string[],
 ) {
-  if (!isRecord(servers) || !Object.keys(servers).length)
+  if (!isRecord(servers) || !Boolean(Object.keys(servers).length))
     throw new Error('mcpServers must contain at least one HTTP MCP server');
   const resolvedServers: Record<
     string,
@@ -52,7 +52,7 @@ export async function buildPluginPackage(
   > = Object.create(null);
   for (const [name, server] of Object.entries(servers)) {
     if (
-      !name.trim() ||
+      !Boolean(name.trim()) ||
       !isRecord(server) ||
       server.type !== 'streamable-http' ||
       (server.url === undefined && server.origin === undefined) ||
@@ -69,12 +69,12 @@ export async function buildPluginPackage(
       )
         throw new Error(`Invalid HTTP MCP server configuration: ${name}`);
       const parsed = assertHttpUrl(value);
-      if (parsed.hash)
+      if (Boolean(parsed.hash))
         throw new Error(`MCP server URL must not contain a fragment: ${name}`);
     }
     if (server.origin !== undefined) {
       const origin = assertHttpUrl(server.origin);
-      if (origin.pathname !== '/' || origin.search || origin.hash)
+      if (origin.pathname !== '/' || origin.search !== '' || origin.hash !== '')
         throw new Error(
           `MCP server origin must not contain a path, query or fragment: ${name}`,
         );
@@ -89,7 +89,7 @@ export async function buildPluginPackage(
   const relative = path.relative(source, output);
   const sourceRelative = path.relative(output, source);
   if (
-    !relative ||
+    !Boolean(relative) ||
     (!sourceRelative.startsWith(`..${path.sep}`) &&
       sourceRelative !== '..' &&
       !path.isAbsolute(sourceRelative)) ||
@@ -119,10 +119,10 @@ export async function buildPluginPackage(
   );
   if (
     !isRecord(plugin) ||
-    typeof plugin.name !== 'string' ||
-    !plugin.name.trim() ||
-    typeof plugin.version !== 'string' ||
-    !plugin.version.trim()
+    typeof plugin['name'] !== 'string' ||
+    !Boolean(plugin['name'].trim()) ||
+    typeof plugin['version'] !== 'string' ||
+    !Boolean(plugin['version'].trim())
   )
     throw new Error('plugin.json requires non-empty name and version fields');
   const skills = await fs
@@ -131,7 +131,7 @@ export async function buildPluginPackage(
       if (error.code !== 'ENOENT') throw error;
       return undefined;
     });
-  if (skills) {
+  if (skills !== undefined) {
     if (!skills.isDirectory() && !skills.isSymbolicLink())
       throw new Error('Plugin skills must be a directory');
     await collect('skills');
@@ -142,13 +142,13 @@ export async function buildPluginPackage(
   for (const resource of resources) {
     if (
       typeof resource !== 'string' ||
-      !resource ||
+      !Boolean(resource) ||
       resource.includes('\\') ||
       resource
         .split('/')
-        .some(part => !part || part === '.' || part === '..') ||
+        .some(part => !Boolean(part) || part === '.' || part === '..') ||
       path.isAbsolute(resource) ||
-      ['plugin.json', 'mcp.json'].includes(resource.split('/')[0])
+      /^(?:plugin|mcp)\.json(?:\/|$)/.test(resource)
     )
       throw new Error(`Invalid plugin resource path: ${resource}`);
     // Check ancestors too: a nested resource must not traverse a symbolic link.

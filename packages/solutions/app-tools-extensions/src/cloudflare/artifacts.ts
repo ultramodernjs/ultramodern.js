@@ -28,7 +28,7 @@ const normalizeCloudflareArtifact = (
     `deploy.worker.artifacts[${index}].to`,
     'Cloudflare output',
   );
-  const [topLevelDestination] = to.split('/');
+  const [topLevelDestination = to] = to.split('/');
   const reservedDestination = RESERVED_ARTIFACT_DESTINATION_FILES.has(to)
     ? to
     : topLevelDestination;
@@ -124,6 +124,7 @@ export const removeHiddenSourceMaps = async (publicDirectory: string) => {
       'utf8',
     );
     for (const [, match] of content.matchAll(SOURCE_MAP_REFERENCE_PATTERN)) {
+      if (match === undefined) continue;
       const reference = match.trim();
       if (/^(?:https?:\/)?\//u.test(reference)) {
         // The public path prefix is unknown here, so match by suffix.
@@ -172,7 +173,7 @@ export const copyCloudflareD1Migrations = async (
   for (const [index, database] of (
     modernConfig.deploy?.worker?.d1Databases ?? []
   ).entries()) {
-    if (!database.migrationsDir) {
+    if (database.migrationsDir === undefined || database.migrationsDir === '') {
       continue;
     }
 

@@ -25,12 +25,20 @@ export const createNoSplitTranslationKeysRule = (): Rule => ({
     return {
       CallExpression(node) {
         const calleeName = getCallExpressionName(node.callee);
-        if (!calleeName || !translationFunctions.has(calleeName)) {
+        if (
+          calleeName === undefined ||
+          calleeName === '' ||
+          !translationFunctions.has(calleeName)
+        ) {
           return;
         }
 
         const key = expressionStringValue(node.arguments?.[0]);
-        if (!key || !SPLIT_TRANSLATION_KEY_PATTERN.test(key)) {
+        if (
+          key === undefined ||
+          key === '' ||
+          !SPLIT_TRANSLATION_KEY_PATTERN.test(key)
+        ) {
           return;
         }
 

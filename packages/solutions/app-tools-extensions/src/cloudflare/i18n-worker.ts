@@ -61,8 +61,8 @@ const getEntryLocaleDetection = (
   entryName: string,
   localeDetection: Record<string, unknown>,
 ) => {
-  const byEntry = isRecord(localeDetection.localeDetectionByEntry)
-    ? localeDetection.localeDetectionByEntry
+  const byEntry = isRecord(localeDetection['localeDetectionByEntry'])
+    ? localeDetection['localeDetectionByEntry']
     : undefined;
   const entryConfig = byEntry?.[entryName];
   const globalConfig = removeLocaleDetectionByEntry(localeDetection);
@@ -74,8 +74,8 @@ const getEntryLocaleDetection = (
 
 const normalizeI18nDetection = (detection: unknown): WorkerI18nDetection => {
   const configured = isRecord(detection) ? detection : {};
-  const rawOrder = Array.isArray(configured.order)
-    ? configured.order
+  const rawOrder = Array.isArray(configured['order'])
+    ? configured['order']
     : DEFAULT_I18NEXT_DETECTION_OPTIONS.order;
   const order = rawOrder.filter(
     (entry): entry is string =>
@@ -85,17 +85,19 @@ const normalizeI18nDetection = (detection: unknown): WorkerI18nDetection => {
   return {
     order: order.length > 0 ? order : ['querystring', 'cookie', 'header'],
     lookupQuerystring:
-      typeof configured.lookupQuerystring === 'string' &&
-      configured.lookupQuerystring
-        ? configured.lookupQuerystring
+      typeof configured['lookupQuerystring'] === 'string' &&
+      Boolean(configured['lookupQuerystring'])
+        ? configured['lookupQuerystring']
         : DEFAULT_I18NEXT_DETECTION_OPTIONS.lookupQuerystring,
     lookupCookie:
-      typeof configured.lookupCookie === 'string' && configured.lookupCookie
-        ? configured.lookupCookie
+      typeof configured['lookupCookie'] === 'string' &&
+      configured['lookupCookie'].length > 0
+        ? configured['lookupCookie']
         : DEFAULT_I18NEXT_DETECTION_OPTIONS.lookupCookie,
     lookupHeader:
-      typeof configured.lookupHeader === 'string' && configured.lookupHeader
-        ? configured.lookupHeader
+      typeof configured['lookupHeader'] === 'string' &&
+      configured['lookupHeader'].length > 0
+        ? configured['lookupHeader']
         : DEFAULT_I18NEXT_DETECTION_OPTIONS.lookupHeader,
   };
 };
@@ -134,30 +136,32 @@ const normalizeWorkerI18nEntry = (
   staticRoutePrefixes: string[],
 ): WorkerI18nEntry | undefined => {
   const entryConfig = getEntryLocaleDetection(entryName, localeDetection);
-  const languages = toStringArray(entryConfig.languages);
+  const languages = toStringArray(entryConfig['languages']);
 
-  if (entryConfig.localePathRedirect !== true || languages.length === 0) {
+  if (entryConfig['localePathRedirect'] !== true || languages.length === 0) {
     return undefined;
   }
 
   const fallbackLanguage =
-    typeof entryConfig.fallbackLanguage === 'string' &&
-    entryConfig.fallbackLanguage
-      ? entryConfig.fallbackLanguage
+    typeof entryConfig['fallbackLanguage'] === 'string' &&
+    Boolean(entryConfig['fallbackLanguage'])
+      ? entryConfig['fallbackLanguage']
       : 'en';
-  const ignoreRedirectRoutes = Array.isArray(entryConfig.ignoreRedirectRoutes)
-    ? toStringArray(entryConfig.ignoreRedirectRoutes)
+  const ignoreRedirectRoutes = Array.isArray(
+    entryConfig['ignoreRedirectRoutes'],
+  )
+    ? toStringArray(entryConfig['ignoreRedirectRoutes'])
     : [];
-  const localisedUrls = normalizeLocalisedUrls(entryConfig.localisedUrls);
+  const localisedUrls = normalizeLocalisedUrls(entryConfig['localisedUrls']);
 
   return {
-    i18nextDetector: entryConfig.i18nextDetector !== false,
+    i18nextDetector: entryConfig['i18nextDetector'] !== false,
     languages,
     fallbackLanguage,
-    detection: normalizeI18nDetection(entryConfig.detection),
+    detection: normalizeI18nDetection(entryConfig['detection']),
     ignoreRedirectRoutes,
     staticRoutePrefixes,
-    ...(localisedUrls ? { localisedUrls } : {}),
+    ...(localisedUrls !== undefined ? { localisedUrls } : {}),
   };
 };
 
@@ -166,30 +170,33 @@ export const createI18nWorkerManifest = (
   appContext: CloudflareAppContext,
 ) => {
   const i18nServerPlugin = getI18nServerPlugin(appContext);
-  const localeDetection = i18nServerPlugin?.options?.localeDetection;
+  const localeDetection = i18nServerPlugin?.options?.['localeDetection'];
 
   if (!isRecord(localeDetection)) {
     return undefined;
   }
 
   const staticRoutePrefixes = toStringArray(
-    i18nServerPlugin?.options?.staticRoutePrefixes,
+    i18nServerPlugin?.options?.['staticRoutePrefixes'],
   );
   const entries: Record<string, WorkerI18nEntry> = {};
 
   for (const route of routeSpec.routes) {
-    if (typeof route.entryName !== 'string' || entries[route.entryName]) {
+    if (
+      typeof route['entryName'] !== 'string' ||
+      entries[route['entryName']] !== undefined
+    ) {
       continue;
     }
 
     const entry = normalizeWorkerI18nEntry(
-      route.entryName,
+      route['entryName'],
       localeDetection,
       staticRoutePrefixes,
     );
 
-    if (entry) {
-      entries[route.entryName] = entry;
+    if (entry !== undefined) {
+      entries[route['entryName']] = entry;
     }
   }
 

@@ -1,7 +1,10 @@
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { resolveUltramodernReleaseIdentity } from '@modern-js/app-tools-extensions/release-identity';
+import {
+  resolveUltramodernReleaseIdentity,
+  resolveUltramodernSourceRevision,
+} from '@modern-js/app-tools-extensions/release-identity';
 import {
   BACKEND_FEDERATION_MANIFEST_FILE as BACKEND_MANIFEST_FILE,
   BACKEND_FEDERATION_REMOTE_ENTRY_FILE as BACKEND_REMOTE_ENTRY_FILE,
@@ -29,7 +32,6 @@ import {
   findWorkspaceRoot,
   REFERENCE_TOPOLOGY_PATH,
   readBuildIdentity,
-  resolveWorkspaceSourceRevision,
 } from './config';
 
 export type { BackendFederationBuildIdentity } from './config';
@@ -55,7 +57,7 @@ export const emitBackendFederationArtifacts = async (
   options: BackendFederationBuildOptions = {},
 ): Promise<BackendFederationArtifactResult | undefined> => {
   const workspaceRoot = findWorkspaceRoot(appDirectory);
-  if (!workspaceRoot) {
+  if (workspaceRoot == null || workspaceRoot === '') {
     return undefined;
   }
 
@@ -69,7 +71,7 @@ export const emitBackendFederationArtifacts = async (
   }
 
   const app = await findBackendFederationApp(workspaceRoot, appDirectory);
-  if (!app) {
+  if (app === undefined) {
     return undefined;
   }
   const buildIdentity = await readBuildIdentity(appDirectory);
@@ -144,8 +146,11 @@ export const emitBackendFederationArtifacts = async (
   const generationBuildMarker =
     topologyDeliveryUnit?.buildMarker ?? buildIdentity.buildVersion;
   let finalizedRendererBuild: FinalizedRendererBuildOutput | undefined;
-  if (options.resolveRendererBuild && buildIdentity.artifact?.surfaces.ui) {
-    if (!options.entrypoints?.length)
+  if (
+    options.resolveRendererBuild !== undefined &&
+    buildIdentity.artifact?.surfaces.ui !== undefined
+  ) {
+    if (options.entrypoints == null || options.entrypoints.length === 0)
       throw new Error(
         '[backend-federation-build] Renderer output stamping requires the actual finalized application entries.',
       );
@@ -159,10 +164,13 @@ export const emitBackendFederationArtifacts = async (
   }
   const sourceRevision =
     finalizedRendererBuild?.sourceRevision ??
-    (await resolveWorkspaceSourceRevision(workspaceRoot));
+    resolveUltramodernSourceRevision(workspaceRoot);
   const buildVersion =
     finalizedRendererBuild?.buildMarker ??
-    (generationBuildMarker && unitId
+    (generationBuildMarker !== undefined &&
+    generationBuildMarker !== '' &&
+    unitId !== undefined &&
+    unitId !== ''
       ? resolveUltramodernReleaseIdentity({
           generationBuildMarker,
           unitId,
@@ -173,20 +181,24 @@ export const emitBackendFederationArtifacts = async (
   const version = app.version;
   const deliveryUnit = createStampedDeliveryUnit({
     appId: app.id,
-    unitId,
-    buildMarker: buildVersion,
-    packageName,
-    version,
+    ...(unitId !== undefined ? { unitId } : {}),
+    ...(buildVersion !== undefined ? { buildMarker: buildVersion } : {}),
+    ...(packageName !== undefined ? { packageName } : {}),
+    ...(version !== undefined ? { version } : {}),
     sourceRevision,
   });
-  let stampedBuildArtifact = buildIdentity.artifact
-    ? stampUltramodernBuildArtifactIdentity(buildIdentity.artifact, {
-        buildMarker:
-          buildVersion ?? buildIdentity.artifact.deliveryUnit.buildMarker,
-        sourceRevision,
-      })
-    : undefined;
-  if (finalizedRendererBuild && stampedBuildArtifact?.surfaces.ui) {
+  let stampedBuildArtifact =
+    buildIdentity.artifact !== undefined
+      ? stampUltramodernBuildArtifactIdentity(buildIdentity.artifact, {
+          buildMarker:
+            buildVersion ?? buildIdentity.artifact.deliveryUnit.buildMarker,
+          sourceRevision,
+        })
+      : undefined;
+  if (
+    finalizedRendererBuild !== undefined &&
+    stampedBuildArtifact?.surfaces.ui !== undefined
+  ) {
     stampedBuildArtifact = stampFinalizedRendererBuildArtifact(
       stampedBuildArtifact,
       finalizedRendererBuild,
@@ -196,19 +208,18 @@ export const emitBackendFederationArtifacts = async (
 
   const resolvedApp: BackendFederationApp = {
     ...app,
-    packageName,
-    version,
-    buildVersion,
-    unitId,
+    ...(buildVersion !== undefined ? { buildVersion } : {}),
+    ...(unitId !== undefined ? { unitId } : {}),
     sourceRevision,
-    deliveryUnit,
+    ...(deliveryUnit !== undefined ? { deliveryUnit } : {}),
   };
 
   const manifestPath = path.join(distDirectory, BACKEND_MANIFEST_FILE);
   const entryPath = path.join(distDirectory, BACKEND_REMOTE_ENTRY_FILE);
-  const deliveryUnitArtifactPath = stampedBuildArtifact
-    ? path.join(distDirectory, ULTRAMODERN_BUILD_ARTIFACT_FILE)
-    : undefined;
+  const deliveryUnitArtifactPath =
+    stampedBuildArtifact !== undefined
+      ? path.join(distDirectory, ULTRAMODERN_BUILD_ARTIFACT_FILE)
+      : undefined;
   const entrySource = await createBackendRemoteEntrySource(
     workspaceRoot,
     resolvedApp,
@@ -221,7 +232,10 @@ export const emitBackendFederationArtifacts = async (
     manifestPath,
     `${JSON.stringify(createBackendManifest(workspaceRoot, distDirectory, resolvedApp, createBackendFederationEntryIntegrity(entrySource)), null, 2)}\n`,
   );
-  if (stampedBuildArtifact && deliveryUnitArtifactPath) {
+  if (
+    stampedBuildArtifact !== undefined &&
+    deliveryUnitArtifactPath !== undefined
+  ) {
     await fs.writeFile(
       deliveryUnitArtifactPath,
       `${JSON.stringify(stampedBuildArtifact, null, 2)}\n`,
@@ -232,7 +246,9 @@ export const emitBackendFederationArtifacts = async (
     appId: resolvedApp.id,
     manifestPath,
     containerPath: entryPath,
-    ...(deliveryUnitArtifactPath ? { deliveryUnitArtifactPath } : {}),
+    ...(deliveryUnitArtifactPath !== undefined
+      ? { deliveryUnitArtifactPath }
+      : {}),
     remoteName: resolvedApp.backendName,
     remoteType: resolvedApp.remoteType,
   };
@@ -241,17 +257,20 @@ export const emitBackendFederationArtifacts = async (
 export default (
   options: Omit<BackendFederationBuildOptions, 'entrypoints'> = {},
 ) => {
-  if (options.resolveRendererBuild && !options.rendererBuildPlugin) {
-    throw new Error(
-      '[backend-federation-build] A finalized renderer resolver requires its owning metadata producer plugin.',
-    );
+  const { resolveRendererBuild, rendererBuildPlugin } = options;
+  let renderer: RendererBuildOutputOptions | undefined;
+  if (resolveRendererBuild !== undefined) {
+    if (typeof rendererBuildPlugin !== 'string' || rendererBuildPlugin === '') {
+      throw new Error(
+        '[backend-federation-build] A finalized renderer resolver requires its owning metadata producer plugin.',
+      );
+    }
+    renderer = { resolveRendererBuild, rendererBuildPlugin };
   }
   return {
     name: '@modern-js/backend-federation-build',
-    pre: options.resolveRendererBuild ? [options.rendererBuildPlugin!] : [],
-    required: options.resolveRendererBuild
-      ? [options.rendererBuildPlugin!]
-      : [],
+    pre: renderer === undefined ? [] : [renderer.rendererBuildPlugin],
+    required: renderer === undefined ? [] : [renderer.rendererBuildPlugin],
     setup(api: {
       getAppContext(): {
         appDirectory: string;
@@ -264,18 +283,15 @@ export default (
       api.onAfterBuild(async () => {
         const { appDirectory, distDirectory, entrypoints, apiOnly } =
           api.getAppContext();
-        if (options.resolveRendererBuild && !apiOnly) {
+        if (renderer !== undefined && apiOnly !== true) {
           await emitRendererBuildArtifact(
             { appDirectory, distDirectory, entrypoints: entrypoints ?? [] },
-            {
-              resolveRendererBuild: options.resolveRendererBuild,
-              rendererBuildPlugin: options.rendererBuildPlugin!,
-            },
+            renderer,
           );
         }
         await emitBackendFederationArtifacts(appDirectory, distDirectory, {
           ...options,
-          entrypoints,
+          ...(entrypoints !== undefined ? { entrypoints } : {}),
         });
       });
     },

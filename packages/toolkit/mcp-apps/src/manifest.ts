@@ -48,17 +48,17 @@ export function validateUiMetadata(
 ): asserts value is UiMetadata {
   if (!isRecord(value)) throw new Error('UI metadata must be an object');
   if (
-    value.prefersBorder !== undefined &&
-    typeof value.prefersBorder !== 'boolean'
+    value['prefersBorder'] !== undefined &&
+    typeof value['prefersBorder'] !== 'boolean'
   )
     throw new Error('prefersBorder must be a boolean');
-  if (value.domain !== undefined && typeof value.domain !== 'string')
+  if (value['domain'] !== undefined && typeof value['domain'] !== 'string')
     throw new Error('domain must be a string');
-  if (value.permissions !== undefined && !isRecord(value.permissions))
+  if (value['permissions'] !== undefined && !isRecord(value['permissions']))
     throw new Error('permissions must be an object');
-  if (value.csp !== undefined) {
-    if (!isRecord(value.csp)) throw new Error('csp must be an object');
-    for (const [key, domains] of Object.entries(value.csp)) {
+  if (value['csp'] !== undefined) {
+    if (!isRecord(value['csp'])) throw new Error('csp must be an object');
+    for (const [key, domains] of Object.entries(value['csp'])) {
       if (
         allowExtensions &&
         ![
@@ -88,9 +88,9 @@ export function mergeUiMetadata(
   defaults: UiMetadata,
   configured?: UiMetadata,
 ): UiMetadata {
-  if (!configured) return structuredClone(defaults);
+  if (configured === undefined) return structuredClone(defaults);
   const ui: UiMetadata = { ...defaults, ...configured };
-  if (defaults.csp || configured.csp) {
+  if (defaults.csp !== undefined || configured.csp !== undefined) {
     ui.csp = { ...defaults.csp, ...configured.csp };
     for (const key of [
       'resourceDomains',
@@ -98,7 +98,10 @@ export function mergeUiMetadata(
       'frameDomains',
       'baseUriDomains',
     ] as const) {
-      if (defaults.csp?.[key] || configured.csp?.[key])
+      if (
+        defaults.csp?.[key] !== undefined ||
+        configured.csp?.[key] !== undefined
+      )
         ui.csp[key] = [
           ...new Set([
             ...(defaults.csp?.[key] ?? []),
@@ -119,33 +122,35 @@ function validateResourceConfig(
     throw new Error(
       'View resource content is generated from its component or expose',
     );
-  if (value.uri !== undefined) {
+  if (value['uri'] !== undefined) {
     if (
-      typeof value.uri !== 'string' ||
-      value.uri.trim() !== value.uri ||
-      !value.uri.startsWith('ui://') ||
-      /[\u0000-\u0020\u007f]/.test(value.uri)
+      typeof value['uri'] !== 'string' ||
+      value['uri'].trim() !== value['uri'] ||
+      !value['uri'].startsWith('ui://') ||
+      /[\u0000-\u0020\u007f]/.test(value['uri'])
     )
       throw new Error('Resource uri must be an absolute ui:// URI');
-    const uri = new URL(value.uri);
-    if (uri.protocol !== 'ui:' || !uri.host)
+    const uri = new URL(value['uri']);
+    if (uri.protocol !== 'ui:' || !Boolean(uri.host))
       throw new Error('Resource uri must be an absolute ui:// URI');
   }
   if (
-    value.mimeType !== undefined &&
-    (typeof value.mimeType !== 'string' || !value.mimeType.trim())
+    value['mimeType'] !== undefined &&
+    (typeof value['mimeType'] !== 'string' ||
+      !Boolean(value['mimeType'].trim()))
   )
     throw new Error('Resource mimeType must be a non-empty string');
-  if (value._meta !== undefined) {
-    if (!isRecord(value._meta))
+  if (value['_meta'] !== undefined) {
+    if (!isRecord(value['_meta']))
       throw new Error('Resource _meta must be an object');
-    if (value._meta.ui !== undefined) validateUiMetadata(value._meta.ui, true);
+    if (value['_meta']['ui'] !== undefined)
+      validateUiMetadata(value['_meta']['ui'], true);
   }
 }
 
 function validateViewHttp(view: Record<string, unknown>) {
-  if (view.http === undefined) return;
-  if (typeof view.http !== 'boolean')
+  if (view['http'] === undefined) return;
+  if (typeof view['http'] !== 'boolean')
     throw new Error('View http must be a boolean');
   if ('entry' in view)
     throw new Error(
@@ -156,13 +161,13 @@ function validateViewHttp(view: Record<string, unknown>) {
 export function validateViewsConfig(
   value: unknown,
 ): asserts value is McpViewsConfig {
-  if (!isRecord(value) || !isRecord(value.views))
+  if (!isRecord(value) || !isRecord(value['views']))
     throw new Error('mcp-views.json requires a views object');
   validateUiMetadata(value);
-  if (value.remote !== undefined) {
-    if (typeof value.remote !== 'string')
+  if (value['remote'] !== undefined) {
+    if (typeof value['remote'] !== 'string')
       throw new Error('remote must be a string');
-    assertRemoteManifest(value.remote);
+    assertRemoteManifest(value['remote']);
   }
   for (const key of Object.keys(value)) {
     if (
@@ -177,40 +182,40 @@ export function validateViewsConfig(
     )
       throw new Error(`Unknown MCP views option: ${key}`);
   }
-  for (const [name, view] of Object.entries(value.views)) {
-    if (!name.trim()) throw new Error('View names must be non-empty');
-    if (typeof view === 'string' && view.trim()) continue;
+  for (const [name, view] of Object.entries(value['views'])) {
+    if (!Boolean(name.trim())) throw new Error('View names must be non-empty');
+    if (typeof view === 'string' && view.trim() !== '') continue;
     if (isRecord(view)) {
-      validateResourceConfig(view.resource);
+      validateResourceConfig(view['resource']);
       validateViewHttp(view);
-      if (view.url !== undefined) {
+      if (view['url'] !== undefined) {
         if (!('entry' in view))
           throw new Error('Only entry views support a configured URL');
-        validateViewUrl(view.url);
+        validateViewUrl(view['url']);
       }
       const keys = Object.keys(view).filter(
         key => key !== 'resource' && key !== 'url' && key !== 'http',
       );
       if (
-        typeof view.entry === 'string' &&
-        view.entry.trim() &&
+        typeof view['entry'] === 'string' &&
+        Boolean(view['entry'].trim()) &&
         keys.length === 1
       )
         continue;
       if (
-        typeof view.component === 'string' &&
-        view.component.trim() &&
+        typeof view['component'] === 'string' &&
+        Boolean(view['component'].trim()) &&
         keys.length === 1
       )
         continue;
       if (
-        typeof view.expose === 'string' &&
-        view.expose.startsWith('./') &&
+        typeof view['expose'] === 'string' &&
+        view['expose'].startsWith('./') &&
         keys.every(key => key === 'expose' || key === 'remote')
       ) {
         if (!('remote' in view)) continue;
-        if (typeof view.remote === 'string') {
-          assertRemoteManifest(view.remote);
+        if (typeof view['remote'] === 'string') {
+          assertRemoteManifest(view['remote']);
           continue;
         }
       }
@@ -238,7 +243,7 @@ export function assertRemoteManifest(remote: string) {
 export function validateViewUrl(value: unknown): asserts value is string {
   if (
     typeof value !== 'string' ||
-    !value ||
+    !Boolean(value) ||
     /[\u0000-\u0020\u007f\\]/.test(value) ||
     value.startsWith('//')
   )
@@ -250,8 +255,8 @@ export function assertHttpUrl(source: string): URL {
   const url = new URL(source);
   if (
     !['http:', 'https:'].includes(url.protocol) ||
-    url.username ||
-    url.password
+    Boolean(url.username) ||
+    Boolean(url.password)
   )
     throw new Error(`Invalid UI URL: ${source}`);
   return url;
@@ -259,20 +264,20 @@ export function assertHttpUrl(source: string): URL {
 export function validateUiManifest(
   value: unknown,
 ): asserts value is UiManifest {
-  if (!isRecord(value) || value.version !== 1)
+  if (!isRecord(value) || value['version'] !== 1)
     throw new Error('Unsupported MCP UI manifest version');
   if (
-    typeof value.assetBase !== 'string' ||
-    !value.assetBase ||
-    !isRecord(value.remotes) ||
-    !isRecord(value.views)
+    typeof value['assetBase'] !== 'string' ||
+    !Boolean(value['assetBase']) ||
+    !isRecord(value['remotes']) ||
+    !isRecord(value['views'])
   )
     throw new Error('Invalid MCP UI manifest');
-  if (value.inline !== undefined && typeof value.inline !== 'boolean')
+  if (value['inline'] !== undefined && typeof value['inline'] !== 'boolean')
     throw new Error('inline must be a boolean');
-  if (value.assetBase !== 'request') assertHttpUrl(value.assetBase);
+  if (value['assetBase'] !== 'request') assertHttpUrl(value['assetBase']);
   const checkSource = (source: unknown) => {
-    if (typeof source !== 'string' || !source)
+    if (typeof source !== 'string' || !Boolean(source))
       throw new Error('Missing UI resource source');
     if (/^https?:\/\//.test(source)) assertHttpUrl(source);
     else if (
@@ -284,43 +289,44 @@ export function validateUiManifest(
     )
       throw new Error(`Invalid relative UI resource: ${source}`);
   };
-  for (const remote of Object.values(value.remotes)) {
+  for (const remote of Object.values(value['remotes'])) {
     if (!isRecord(remote)) throw new Error('Invalid MF remote');
-    checkSource(remote.entry);
-    checkSource(remote.shell);
+    checkSource(remote['entry']);
+    checkSource(remote['shell']);
   }
-  for (const [name, view] of Object.entries(value.views)) {
-    if (!name.trim() || !isRecord(view)) throw new Error('Invalid UI view');
+  for (const [name, view] of Object.entries(value['views'])) {
+    if (!Boolean(name.trim()) || !isRecord(view))
+      throw new Error('Invalid UI view');
     if ('tool' in view)
       throw new Error('UI manifest views do not support tool configuration');
-    validateUiMetadata(view.ui, true);
-    validateResourceConfig(view.resource);
+    validateUiMetadata(view['ui'], true);
+    validateResourceConfig(view['resource']);
     validateViewHttp(view);
-    if (view.url !== undefined) {
+    if (view['url'] !== undefined) {
       if (!('entry' in view))
         throw new Error('Only entry views support a configured URL');
-      validateViewUrl(view.url);
+      validateViewUrl(view['url']);
     }
     if (
-      typeof view.entry === 'string' &&
-      view.entry.trim() &&
+      typeof view['entry'] === 'string' &&
+      Boolean(view['entry'].trim()) &&
       !('html' in view) &&
       !('remote' in view) &&
       !('expose' in view) &&
-      view.inline === undefined
+      view['inline'] === undefined
     )
       continue;
     if ('html' in view && !('remote' in view) && !('expose' in view)) {
-      if (view.inline !== undefined && typeof view.inline !== 'boolean')
+      if (view['inline'] !== undefined && typeof view['inline'] !== 'boolean')
         throw new Error(`Invalid inline option on UI manifest view: ${name}`);
-      checkSource(view.html);
+      checkSource(view['html']);
     } else if (
       !('html' in view) &&
-      view.inline === undefined &&
-      typeof view.remote === 'string' &&
-      Object.hasOwn(value.remotes, view.remote) &&
-      typeof view.expose === 'string' &&
-      view.expose.startsWith('./')
+      view['inline'] === undefined &&
+      typeof view['remote'] === 'string' &&
+      Object.hasOwn(value['remotes'], view['remote']) &&
+      typeof view['expose'] === 'string' &&
+      view['expose'].startsWith('./')
     )
       continue;
     else throw new Error(`Invalid UI manifest view: ${name}`);

@@ -99,7 +99,9 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
           apiOnly,
           appDirectory,
           distDirectory,
-          role: modernConfig.deploy?.releaseEnvelopeRole,
+          ...(modernConfig.deploy?.releaseEnvelopeRole === undefined
+            ? {}
+            : { role: modernConfig.deploy.releaseEnvelopeRole }),
           target: 'cloudflare',
         });
       }
@@ -256,7 +258,9 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
       await assertCloudflareOutput({
         outputDirectory,
         importWorker: false,
-        ...(topologyDeliveryUnit ? { deliveryUnit: topologyDeliveryUnit } : {}),
+        ...(topologyDeliveryUnit !== undefined
+          ? { deliveryUnit: topologyDeliveryUnit }
+          : {}),
       });
       if (hasReleaseEnvelope) {
         await emitCloudflareStagedReleaseEnvelope({

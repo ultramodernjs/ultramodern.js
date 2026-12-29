@@ -52,7 +52,7 @@ export function createMfView(config: MfViewConfig) {
         ? config.name
         : `${config.name}/${config.expose.slice(2)}`,
     );
-    if (!mod?.default)
+    if (mod == null || !Boolean(mod.default))
       throw new Error(`Missing default export for ${config.expose}`);
     // Read capabilities before the wrapped component initiates the handshake.
     return {
@@ -60,7 +60,7 @@ export function createMfView(config: MfViewConfig) {
         mod.default,
         { name: config.view, version: '1.0.0' },
         mod.mcpCapabilities,
-        { errorView: mod.mcpErrorView },
+        mod.mcpErrorView === undefined ? {} : { errorView: mod.mcpErrorView },
       ),
     };
   });
@@ -78,12 +78,13 @@ class MfErrorBoundary extends React.Component<
   React.PropsWithChildren,
   { error?: Error }
 > {
-  state: { error?: Error } = {};
+  override state: { error?: Error } = {};
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
-  render() {
-    if (this.state.error) return <p role="alert">{this.state.error.message}</p>;
+  override render() {
+    if (this.state.error !== undefined)
+      return <p role="alert">{this.state.error.message}</p>;
     return this.props.children;
   }
 }

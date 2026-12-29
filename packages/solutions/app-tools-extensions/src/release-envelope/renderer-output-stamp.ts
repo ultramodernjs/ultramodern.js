@@ -56,10 +56,10 @@ export const validateFinalizedRendererBuild = (
       'routerBindings',
     ).errors,
   ];
-  if (errors.length)
+  if (errors.length > 0)
     throw new Error(formatBackendFederationValidationErrors(errors));
   if (
-    !primary ||
+    primary === undefined ||
     new Set(entryNames).size !== entryNames.length ||
     context.entrypoints.filter(entry => entry.isMainEntry).length > 1 ||
     output.ui.rendererIdentity.entryName !== primary.entryName ||
@@ -79,7 +79,7 @@ export const stampFinalizedRendererBuildArtifact = (
 ) => {
   assertUltramodernBuildArtifact(artifact);
   const ui = artifact.surfaces.ui;
-  if (!ui)
+  if (ui === undefined)
     throw new Error(
       'Finalized renderer output requires a declared UI artifact',
     );
@@ -95,7 +95,7 @@ export const stampFinalizedRendererBuildArtifact = (
     !isDeepStrictEqual(ui.routerBindings, output.ui.routerBindings) &&
       `routerBindings (captured entries ${Object.keys(ui.routerBindings).join(', ')}, built entries ${Object.keys(output.ui.routerBindings).join(', ')})`,
   ].filter(Boolean);
-  if (drifted.length)
+  if (drifted.length > 0)
     throw new Error(
       `Finalized renderer output conflicts with the captured application profile or router bindings: ${drifted.join('; ')} differ from ${ULTRAMODERN_BUILD_ARTIFACT_PATH}. After changing modern.config entries, renderer or router, recapture it with \`ultramodern-create ultramodern sync-delivery-unit\`.`,
     );
@@ -146,14 +146,14 @@ export async function emitRendererBuildArtifact(
     if (error.code === 'ENOENT') return undefined;
     throw error;
   });
-  if (!bytes) {
+  if (bytes === undefined) {
     const declaration = await fs
       .stat(source.replace(/\.json$/u, '.ts'))
       .catch(error => {
         if (error.code === 'ENOENT') return undefined;
         throw error;
       });
-    if (declaration)
+    if (declaration !== undefined)
       throw new Error(
         'Generated UI artifact declaration is missing its build carrier',
       );
@@ -185,7 +185,7 @@ export function rendererBuildArtifactStampPlugin(
 ) {
   if (
     typeof options.rendererBuildPlugin !== 'string' ||
-    !options.rendererBuildPlugin ||
+    options.rendererBuildPlugin.length === 0 ||
     options.rendererBuildPlugin.trim() !== options.rendererBuildPlugin ||
     typeof options.resolveRendererBuild !== 'function'
   )
@@ -202,7 +202,7 @@ export function rendererBuildArtifactStampPlugin(
     }) {
       api.onAfterBuild(async () => {
         const context = api.getAppContext();
-        if (context.apiOnly) return;
+        if (context.apiOnly === true) return;
         await emitRendererBuildArtifact(context, options);
       });
     },

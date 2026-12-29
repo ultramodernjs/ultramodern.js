@@ -28,10 +28,12 @@ export async function runMicroVerticalApiCheckCli(
   args = process.argv.slice(2),
   filesOnly = false,
 ): Promise<number> {
-  let workspaceRoot = process.env.ULTRAMODERN_WORKSPACE_ROOT ?? process.cwd();
+  let workspaceRoot =
+    process.env['ULTRAMODERN_WORKSPACE_ROOT'] ?? process.cwd();
   let baselinePackageDirectory: string | undefined;
   const ruleFiles: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
+    const value = args[index + 1];
     const argument = args[index];
     if (argument === '--help' || argument === '-h') {
       console.log(
@@ -41,13 +43,14 @@ export async function runMicroVerticalApiCheckCli(
     }
     if (
       !flags.includes(argument ?? '') ||
-      !args[index + 1] ||
-      args[index + 1]?.startsWith('--')
+      value === undefined ||
+      value === '' ||
+      value.startsWith('--')
     ) {
       console.error(`Invalid argument: ${argument ?? ''}. Use --help.`);
       return 2;
     }
-    const value = args[++index]!;
+    index += 1;
     if (argument === '--workspace-root') workspaceRoot = value;
     else if (argument === '--rules') ruleFiles.push(value);
     else baselinePackageDirectory = value;
@@ -66,13 +69,19 @@ export async function runMicroVerticalApiCheckCli(
     filesOnly
       ? checkMicroVerticalApiConsumerFiles
       : checkMicroVerticalApiBoundaries
-  )({ workspaceRoot, baselinePackageDirectory, sourceRules });
+  )({
+    workspaceRoot,
+    ...(baselinePackageDirectory === undefined
+      ? {}
+      : { baselinePackageDirectory }),
+    sourceRules,
+  });
   for (const diagnostic of result.diagnostics)
     console.error(`API violation: ${diagnostic}`);
   for (const error of result.toolErrors)
     console.error(`API tool error: ${error}`);
-  if (result.toolErrors.length) return 2;
-  if (result.diagnostics.length) return 1;
+  if (result.toolErrors.length > 0) return 2;
+  if (result.diagnostics.length > 0) return 1;
   console.log(
     `UltraModern API ${filesOnly ? 'consumer files' : 'boundary'} check passed.`,
   );

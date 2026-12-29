@@ -24,10 +24,10 @@ export const verifyDeliveryUnitIdentity = (
   manifestPath: string,
   declared: CloudflareDeliveryUnitIdentity | undefined,
 ) => {
-  const stamped = manifest?.deliveryUnit;
+  const stamped = manifest?.['deliveryUnit'];
   const hasStamp = isRecord(stamped);
 
-  if (declared) {
+  if (declared !== undefined) {
     if (!hasStamp) {
       addIssue(issues, {
         code: 'missing-delivery-unit',
@@ -52,7 +52,7 @@ export const verifyDeliveryUnitIdentity = (
   // Every profile-declared surface must derive from the one stamped record;
   // profiles must not claim a UI/API surface they do not emit.
   if (hasStamp) {
-    if (!isRecord(stamped.surfaces)) {
+    if (!isRecord(stamped['surfaces'])) {
       addIssue(issues, {
         code: 'missing-delivery-unit',
         message:
@@ -61,7 +61,7 @@ export const verifyDeliveryUnitIdentity = (
       });
       return;
     }
-    for (const surface of Object.keys(stamped.surfaces)) {
+    for (const surface of Object.keys(stamped['surfaces'])) {
       if (surface !== 'ui' && surface !== 'api') {
         addIssue(issues, {
           code: 'delivery-unit-drift',
@@ -71,9 +71,9 @@ export const verifyDeliveryUnitIdentity = (
       }
     }
     if (
-      !declared?.surfaces &&
-      !Object.hasOwn(stamped.surfaces, 'ui') &&
-      !Object.hasOwn(stamped.surfaces, 'api')
+      declared?.surfaces === undefined &&
+      !Object.hasOwn(stamped['surfaces'], 'ui') &&
+      !Object.hasOwn(stamped['surfaces'], 'api')
     ) {
       addIssue(issues, {
         code: 'missing-delivery-unit',
@@ -84,21 +84,19 @@ export const verifyDeliveryUnitIdentity = (
       return;
     }
     for (const surface of ['ui', 'api'] as const) {
-      const marker = stamped.surfaces[surface];
+      const marker = stamped['surfaces'][surface];
       const expected = declared?.surfaces?.[surface];
 
-      if (!expected && !marker) {
+      if (expected === undefined && !Boolean(marker)) {
         continue;
       }
 
-      if (declared?.surfaces && !expected) {
-        if (marker) {
-          addIssue(issues, {
-            code: 'delivery-unit-drift',
-            message: `Cloudflare worker manifest declares an unexpected ${surface} delivery-unit surface for this topology profile.`,
-            path: manifestPath,
-          });
-        }
+      if (declared?.surfaces !== undefined && expected === undefined) {
+        addIssue(issues, {
+          code: 'delivery-unit-drift',
+          message: `Cloudflare worker manifest declares an unexpected ${surface} delivery-unit surface for this topology profile.`,
+          path: manifestPath,
+        });
         continue;
       }
 
@@ -111,7 +109,7 @@ export const verifyDeliveryUnitIdentity = (
         continue;
       }
 
-      assertEqual(issues, marker.surface, surface, {
+      assertEqual(issues, marker['surface'], surface, {
         code: 'delivery-unit-drift',
         message: `Cloudflare worker manifest ${surface} surface must declare surface "${surface}".`,
         path: manifestPath,
@@ -140,8 +138,8 @@ export const verifyDeliveryUnitIdentity = (
         }
         continue;
       }
-      const identity = marker.rendererIdentity;
-      const profile = marker.rendererProfile;
+      const identity = marker['rendererIdentity'];
+      const profile = marker['rendererProfile'];
       const errors = [
         ...validateRendererIdentity(identity).errors,
         ...validateRendererProfile(profile).errors,
@@ -153,22 +151,22 @@ export const verifyDeliveryUnitIdentity = (
           path: manifestPath,
         });
       }
-      if (errors.length || !isRecord(identity) || !isRecord(profile)) {
+      if (errors.length > 0 || !isRecord(identity) || !isRecord(profile)) {
         continue;
       }
-      assertEqual(issues, identity.buildId, marker.buildMarker, {
+      assertEqual(issues, identity['buildId'], marker['buildMarker'], {
         code: 'delivery-unit-drift',
         message:
           'Cloudflare worker manifest UI rendererIdentity.buildId must match its surface buildMarker.',
         path: manifestPath,
       });
-      assertEqual(issues, identity.appId, marker.appId, {
+      assertEqual(issues, identity['appId'], marker['appId'], {
         code: 'delivery-unit-drift',
         message:
           'Cloudflare worker manifest UI rendererIdentity.appId must match its surface appId.',
         path: manifestPath,
       });
-      assertEqual(issues, marker.appId, stamped.appId, {
+      assertEqual(issues, marker['appId'], stamped['appId'], {
         code: 'delivery-unit-drift',
         message:
           'Cloudflare worker manifest UI surface appId must match its delivery-unit appId.',
@@ -183,7 +181,7 @@ export const verifyDeliveryUnitIdentity = (
       }
       const expectedUi = declared?.surfaces?.ui;
       // A topology without a renderer projection declares no identity to match.
-      if (expectedUi?.rendererIdentity) {
+      if (expectedUi?.rendererIdentity !== undefined) {
         for (const field of [
           'renderer',
           'appId',

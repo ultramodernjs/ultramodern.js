@@ -77,7 +77,7 @@ const resolvePluginPath = (): string => {
     path.join(root, 'dist/cjs/oxlint-plugin.cjs'),
   ]);
 
-  if (!pluginPath) {
+  if (pluginPath === undefined || pluginPath === '') {
     throw new Error('Unable to resolve @modern-js/code-tools Oxlint plugin.');
   }
 
@@ -92,7 +92,7 @@ const resolveOxlintBin = (): string => {
       ? packageJson.bin
       : packageJson.bin?.oxlint;
 
-  if (!binRelativePath) {
+  if (!Boolean(binRelativePath)) {
     throw new Error('Unable to resolve oxlint binary.');
   }
 
@@ -184,10 +184,10 @@ export const printOxlintOutput = ({
   stdout,
   stderr,
 }: OxlintRulesResult): void => {
-  if (stdout) {
+  if (Boolean(stdout)) {
     process.stdout.write(stdout);
   }
-  if (stderr) {
+  if (Boolean(stderr)) {
     process.stderr.write(stderr);
   }
 };

@@ -105,7 +105,8 @@ export const distributedSsrFragmentSlug = (expose: string) => {
     .toLowerCase()
     .replace(/-+/gu, '-')
     .replace(/^-+|-+$/gu, '');
-  if (!slug) throw new Error(`Invalid distributed SSR expose ${expose}.`);
+  if (!Boolean(slug))
+    throw new Error(`Invalid distributed SSR expose ${expose}.`);
   return slug;
 };
 

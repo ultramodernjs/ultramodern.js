@@ -57,89 +57,87 @@ export const createUltramodernReleaseEnvelopePlugin = <
   resolveRendererProfile,
 }: {
   resolveRendererProfile?: (config: Config) => RendererProfile;
-} = {}): ReleaseEnvelopePlugin<Config> => {
-  return {
-    name: '@modern-js/ultramodern-release-envelope',
-    pre: [
-      '@modern-js/backend-federation-build',
-      '@modern-js/plugin-bff',
-      '@modern-js/deploy-output-aliases',
-      '@modern-js/deploy-output-public-assets',
-    ],
-    post: ['@modern-js/plugin-deploy'],
-    setup(api) {
-      const emitBuildEnvelope = async (
-        target: 'node' | 'cloudflare',
-        requirePromotable = true,
-      ) => {
-        const { apiOnly, appDirectory, distDirectory } = api.getAppContext();
-        await emitFrameworkMicroVerticalReleaseEnvelope({
-          apiOnly,
+} = {}): ReleaseEnvelopePlugin<Config> => ({
+  name: '@modern-js/ultramodern-release-envelope',
+  pre: [
+    '@modern-js/backend-federation-build',
+    '@modern-js/plugin-bff',
+    '@modern-js/deploy-output-aliases',
+    '@modern-js/deploy-output-public-assets',
+  ],
+  post: ['@modern-js/plugin-deploy'],
+  setup(api) {
+    const emitBuildEnvelope = async (
+      target: 'node' | 'cloudflare',
+      requirePromotable = true,
+    ) => {
+      const { apiOnly, appDirectory, distDirectory } = api.getAppContext();
+      const config = api.getNormalizedConfig();
+      const role = config.deploy?.releaseEnvelopeRole;
+      await emitFrameworkMicroVerticalReleaseEnvelope({
+        apiOnly,
+        appDirectory,
+        distDirectory,
+        ...(role !== undefined ? { role } : {}),
+        requirePromotable,
+        target,
+        ...(!apiOnly && resolveRendererProfile !== undefined
+          ? {
+              expectedRendererProfile: resolveRendererProfile(config),
+            }
+          : {}),
+      });
+    };
+
+    api.onAfterBuild(async () => {
+      const configuredTarget = api.getAppContext().deployTarget?.target;
+      if (configuredTarget !== 'node' && configuredTarget !== 'cloudflare') {
+        return;
+      }
+      // A plain `modern build` is the development path: a dirty or non-Git
+      // checkout resolves to the `workspace` source revision, which is not
+      // promotable but must still build. Deploy re-emits the envelope and
+      // verifies it, so the release gate keeps its teeth there.
+      await emitBuildEnvelope(configuredTarget, false);
+    });
+
+    api.onBeforeDeploy(async () => {
+      const configuredTarget = getDeployingTarget(api.getAppContext());
+      if (configuredTarget !== 'node') {
+        return;
+      }
+      await emitBuildEnvelope(configuredTarget);
+      const { distDirectory } = api.getAppContext();
+      await verifyBuildOutputReleaseEnvelope(distDirectory, configuredTarget);
+    });
+
+    api.onAfterDeploy(async () => {
+      const configuredTarget = getDeployingTarget(api.getAppContext());
+      if (configuredTarget !== 'node') {
+        return;
+      }
+      const { appDirectory, distDirectory } = api.getAppContext();
+      const outputDirectory = path.join(appDirectory, '.output');
+      const releaseEnvelope = await emitNodeStagedReleaseEnvelope({
+        // The Node deploy output is a copy of dist, so a declared file
+        // added output exactly when dist has no file at its path.
+        declaredPublicAssets: await resolveAddedDeclaredPublicAssetPaths({
           appDirectory,
-          distDirectory,
-          role: api.getNormalizedConfig().deploy?.releaseEnvelopeRole,
-          requirePromotable,
-          target,
-          ...(!apiOnly && resolveRendererProfile
-            ? {
-                expectedRendererProfile: resolveRendererProfile(
-                  api.getNormalizedConfig(),
-                ),
-              }
-            : {}),
-        });
-      };
-
-      api.onAfterBuild(async () => {
-        const configuredTarget = api.getAppContext().deployTarget?.target;
-        if (configuredTarget !== 'node' && configuredTarget !== 'cloudflare') {
-          return;
-        }
-        // A plain `modern build` is the development path: a dirty or non-Git
-        // checkout resolves to the `workspace` source revision, which is not
-        // promotable but must still build. Deploy re-emits the envelope and
-        // verifies it, so the release gate keeps its teeth there.
-        await emitBuildEnvelope(configuredTarget, false);
+          assets: normalizeDeclaredPublicAssets(
+            api.getNormalizedConfig().deploy?.node?.publicAssets,
+            NODE_PUBLIC_ASSET_SCOPE,
+          ),
+          generatedRoot: distDirectory,
+          scope: NODE_PUBLIC_ASSET_SCOPE,
+        }),
+        distDirectory,
+        outputDirectory,
       });
-
-      api.onBeforeDeploy(async () => {
-        const configuredTarget = getDeployingTarget(api.getAppContext());
-        if (configuredTarget !== 'node') {
-          return;
-        }
-        await emitBuildEnvelope(configuredTarget);
-        const { distDirectory } = api.getAppContext();
-        await verifyBuildOutputReleaseEnvelope(distDirectory, configuredTarget);
-      });
-
-      api.onAfterDeploy(async () => {
-        const configuredTarget = getDeployingTarget(api.getAppContext());
-        if (configuredTarget !== 'node') {
-          return;
-        }
-        const { appDirectory, distDirectory } = api.getAppContext();
-        const outputDirectory = path.join(appDirectory, '.output');
-        const releaseEnvelope = await emitNodeStagedReleaseEnvelope({
-          // The Node deploy output is a copy of dist, so a declared file
-          // added output exactly when dist has no file at its path.
-          declaredPublicAssets: await resolveAddedDeclaredPublicAssetPaths({
-            appDirectory,
-            assets: normalizeDeclaredPublicAssets(
-              api.getNormalizedConfig().deploy?.node?.publicAssets,
-              NODE_PUBLIC_ASSET_SCOPE,
-            ),
-            generatedRoot: distDirectory,
-            scope: NODE_PUBLIC_ASSET_SCOPE,
-          }),
-          distDirectory,
+      if (releaseEnvelope !== undefined) {
+        await verifyNodeReleaseEnvelopeStaging({
           outputDirectory,
         });
-        if (releaseEnvelope) {
-          await verifyNodeReleaseEnvelopeStaging({
-            outputDirectory,
-          });
-        }
-      });
-    },
-  };
-};
+      }
+    });
+  },
+});

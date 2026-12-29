@@ -40,26 +40,27 @@ function validateEntry(entryName: string, value: unknown) {
   if (!isRecord(value)) throw invalid(`entry ${entryName} is not an object`);
   const { assets, hydrationBuildId, serverConfig, csrFallbackHeader, nonce } =
     value;
-  if (!Array.isArray(assets) || !assets.length)
+  if (!Array.isArray(assets) || !Boolean(assets.length))
     throw invalid(`entry ${entryName} has no document assets`);
   if (
     hydrationBuildId !== undefined &&
-    (typeof hydrationBuildId !== 'string' || !hydrationBuildId.trim())
+    (typeof hydrationBuildId !== 'string' || !Boolean(hydrationBuildId.trim()))
   )
     throw invalid(`entry ${entryName} has an empty hydration build ID`);
   if (
     !isRecord(serverConfig) ||
-    ![true, false, 'stream'].includes(serverConfig.ssr as never) ||
-    (serverConfig.ssrByRouteIds !== undefined &&
-      (!Array.isArray(serverConfig.ssrByRouteIds) ||
-        serverConfig.ssrByRouteIds.some(id => typeof id !== 'string')))
+    (typeof serverConfig['ssr'] !== 'boolean' &&
+      serverConfig['ssr'] !== 'stream') ||
+    (serverConfig['ssrByRouteIds'] !== undefined &&
+      (!Array.isArray(serverConfig['ssrByRouteIds']) ||
+        serverConfig['ssrByRouteIds'].some(id => typeof id !== 'string')))
   )
     throw invalid(`entry ${entryName} has an invalid server config`);
   for (const [field, text] of [
     ['csrFallbackHeader', csrFallbackHeader],
     ['nonce', nonce],
   ] as const)
-    if (text !== undefined && (typeof text !== 'string' || !text))
+    if (text !== undefined && (typeof text !== 'string' || !Boolean(text)))
       throw invalid(`entry ${entryName} has an invalid ${field}`);
 }
 
@@ -85,23 +86,23 @@ export async function readNativeRendererWorkerResources(
   const value: unknown = JSON.parse(bytes);
   if (
     !isRecord(value) ||
-    value.schema !== 'ultramodern-native-worker-resources' ||
-    value.version !== 1 ||
-    typeof value.renderer !== 'string' ||
-    !value.renderer ||
-    !isRecord(value.entries)
+    value['schema'] !== 'ultramodern-native-worker-resources' ||
+    value['version'] !== 1 ||
+    typeof value['renderer'] !== 'string' ||
+    !Boolean(value['renderer']) ||
+    !isRecord(value['entries'])
   )
     throw invalid('unknown schema');
   if (
-    value.renderer !== build?.renderer.name ||
+    value['renderer'] !== build?.renderer.name ||
     !build.renderer.nativeDocuments
   )
     throw invalid(
-      `renderer ${value.renderer} is not the built native-document renderer`,
+      `renderer ${value['renderer']} is not the built native-document renderer`,
     );
-  const entries = value.entries;
+  const entries = value['entries'];
   const nativeEntries = Object.entries(build.identities).filter(
-    ([, identity]) => identity.renderer === value.renderer,
+    ([, identity]) => identity.renderer === value['renderer'],
   );
   for (const [entryName] of nativeEntries)
     if (!Object.hasOwn(entries, entryName))
@@ -109,7 +110,7 @@ export async function readNativeRendererWorkerResources(
   for (const [entryName, entry] of Object.entries(entries)) {
     if (!nativeEntries.some(([name]) => name === entryName))
       throw invalid(
-        `entry ${entryName} has no built ${value.renderer} renderer identity`,
+        `entry ${entryName} has no built ${value['renderer']} renderer identity`,
       );
     validateEntry(entryName, entry);
   }

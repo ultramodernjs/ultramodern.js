@@ -3,10 +3,10 @@ import type { ViewState } from './state';
 
 export interface EntryMcpState {
   status: 'standalone' | 'connecting' | 'connected' | 'error' | 'closed';
-  app?: App;
+  app?: App | undefined;
   result?: ViewState['result'];
   resultCount: number;
-  error?: string;
+  error?: string | undefined;
 }
 interface EntryStore {
   state: EntryMcpState;
@@ -20,7 +20,7 @@ export const standaloneState: EntryMcpState = {
 function store(): EntryStore {
   if (typeof window === 'undefined')
     return { state: standaloneState, listeners: new Set() };
-  const scope = window as unknown as Record<symbol, EntryStore | undefined>;
+  const scope: Window & { [key]?: EntryStore } = window;
   return (scope[key] ??= {
     state: {
       status: 'standalone',

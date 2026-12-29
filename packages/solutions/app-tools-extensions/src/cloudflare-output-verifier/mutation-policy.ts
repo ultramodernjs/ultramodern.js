@@ -164,7 +164,7 @@ export const verifyCloudflareOutputMutationPolicy = async (
           throw new TypeError('Package metadata must be an object.');
         }
         const scripts = Object.hasOwn(manifest, 'scripts')
-          ? manifest.scripts
+          ? manifest['scripts']
           : {};
         if (!isRecord(scripts)) {
           throw new TypeError('Package scripts must be an object.');
