@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off extendsNativeError:off globalTimers:off newPromise:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off extendsNativeError:off globalTimers:off newPromise:off
 
 import {
   formatBackendFederationValidationErrors,
@@ -79,84 +79,84 @@ export function validateBackendFederationManifest(
   );
 
   assertManifestAdapter(
-    backendFederation.runtimeFramework === 'effect',
+    backendFederation['runtimeFramework'] === 'effect',
     'strict_effect_required',
     '[BFF][Effect] Backend federation manifest must declare runtimeFramework: "effect".',
   );
   assertManifestAdapter(
-    backendFederation.strictEffectApproach === true,
+    backendFederation['strictEffectApproach'] === true,
     'strict_effect_required',
     '[BFF][Effect] Backend federation manifest must declare strictEffectApproach: true.',
   );
 
   assertVersionValue(
-    stringValue(backendFederation.contractVersion),
+    stringValue(backendFederation['contractVersion']),
     expected.contractVersion ?? BACKEND_FEDERATION_CONTRACT_VERSION,
     'manifest contractVersion',
   );
   assertVersionValue(
-    stringValue(backendFederation.nodeAdapterVersion),
+    stringValue(backendFederation['nodeAdapterVersion']),
     expected.nodeAdapterVersion ?? BACKEND_FEDERATION_NODE_ADAPTER_VERSION,
     'manifest nodeAdapterVersion',
   );
 
   const boundary = versionBoundaryMetadata(manifest);
   assertVersionValue(
-    stringValue(backendFederation.name) ??
-      stringValue(manifest.name) ??
-      stringValue(manifest.id),
+    stringValue(backendFederation['name']) ??
+      stringValue(manifest['name']) ??
+      stringValue(manifest['id']),
     expected.remoteName,
     'manifest remoteName',
   );
   assertVersionValue(
-    stringValue(boundary?.packageName),
+    stringValue(boundary?.['packageName']),
     expected.packageName,
     'versionBoundary.packageName',
   );
   assertVersionValue(
-    stringValue(boundary?.version),
+    stringValue(boundary?.['version']),
     expected.version,
     'versionBoundary.version',
   );
   assertVersionValue(
-    stringValue(boundary?.buildVersion),
+    stringValue(boundary?.['buildVersion']),
     expected.buildVersion,
     'versionBoundary.buildVersion',
   );
   assertConsistentValue(
-    stringValue(manifest.version),
-    stringValue(boundary?.version),
+    stringValue(manifest['version']),
+    stringValue(boundary?.['version']),
     'manifest versionBoundary.version',
   );
   assertConsistentValue(
-    stringValue(manifest.buildVersion),
-    stringValue(boundary?.buildVersion),
+    stringValue(manifest['buildVersion']),
+    stringValue(boundary?.['buildVersion']),
     'manifest versionBoundary.buildVersion',
   );
 
   const deliveryUnit = manifestDeliveryUnit(backendFederation, boundary);
   assertConsistentValue(
-    stringValue(deliveryUnit.boundary?.buildMarker),
-    stringValue(boundary?.buildVersion),
+    stringValue(deliveryUnit.boundary?.['buildMarker']),
+    stringValue(boundary?.['buildVersion']),
     'versionBoundary.deliveryUnit.buildMarker vs versionBoundary.buildVersion',
   );
   assertConsistentValue(
-    stringValue(deliveryUnit.top?.unitId),
-    stringValue(deliveryUnit.boundary?.unitId),
+    stringValue(deliveryUnit.top?.['unitId']),
+    stringValue(deliveryUnit.boundary?.['unitId']),
     'backendFederation.deliveryUnit.unitId vs versionBoundary.deliveryUnit.unitId',
   );
 
   const manifestUnitId =
-    stringValue(deliveryUnit.boundary?.unitId) ??
-    stringValue(deliveryUnit.top?.unitId);
+    stringValue(deliveryUnit.boundary?.['unitId']) ??
+    stringValue(deliveryUnit.top?.['unitId']);
   assertManifestAdapter(
-    manifestUnitId && stringValue(deliveryUnit.boundary?.buildMarker),
+    manifestUnitId && stringValue(deliveryUnit.boundary?.['buildMarker']),
     'manifest_invalid',
     'Backend federation manifest requires delivery-unit unitId and buildMarker.',
   );
   assertVersionValue(manifestUnitId, expected.unitId, 'deliveryUnit.unitId');
   assertVersionValue(
-    stringValue(deliveryUnit.boundary?.buildMarker),
+    stringValue(deliveryUnit.boundary?.['buildMarker']),
     expectedBuildMarker,
     'deliveryUnit.buildMarker',
   );
@@ -193,22 +193,24 @@ export function validateLoadedBackendFederationContract(
 
   const deliveryUnit = manifestDeliveryUnit(backendFederation, boundary);
   const manifestUnitId =
-    stringValue(deliveryUnit.boundary?.unitId) ??
-    stringValue(deliveryUnit.top?.unitId);
-  const manifestBuildMarker = stringValue(deliveryUnit.boundary?.buildMarker);
+    stringValue(deliveryUnit.boundary?.['unitId']) ??
+    stringValue(deliveryUnit.top?.['unitId']);
+  const manifestBuildMarker = stringValue(
+    deliveryUnit.boundary?.['buildMarker'],
+  );
 
   const issues = validateBackendFederationCompatibility(compatibility, {
-    contractVersion: stringValue(backendFederation?.contractVersion),
-    nodeAdapterVersion: stringValue(backendFederation?.nodeAdapterVersion),
-    packageName: stringValue(boundary?.packageName),
+    contractVersion: stringValue(backendFederation?.['contractVersion']),
+    nodeAdapterVersion: stringValue(backendFederation?.['nodeAdapterVersion']),
+    packageName: stringValue(boundary?.['packageName']),
     unitId: manifestUnitId,
-    build: manifestBuildMarker ?? stringValue(boundary?.buildVersion),
+    build: manifestBuildMarker ?? stringValue(boundary?.['buildVersion']),
   });
   // Manifest validation establishes buildVersion/buildMarker consistency; the
   // executed expose is still checked independently against that trusted record.
   assertVersionValue(
-    stringValue(compatibility.build),
-    stringValue(boundary?.buildVersion),
+    stringValue(compatibility['build']),
+    stringValue(boundary?.['buildVersion']),
     'expose buildVersion',
   );
   assertManifestAdapter(

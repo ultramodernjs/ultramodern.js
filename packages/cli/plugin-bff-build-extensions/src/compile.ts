@@ -17,7 +17,7 @@ export function registerBffCompilation(api: CLIPluginAPI<AppTools>) {
   });
   api.onAfterBffCompile(async (context, result) => {
     const globals = serialized.get(context);
-    if (!globals)
+    if (globals === undefined)
       throw new Error('BFF compilation completed without its before hook.');
     serialized.delete(context);
     const appContext = api.getAppContext();
@@ -48,8 +48,8 @@ export function registerBffCompilation(api: CLIPluginAPI<AppTools>) {
       ) {
         throw new Error('BFF runtime build identity is not finalized.');
       }
-      globals.ULTRAMODERN_BUILD_MARKER = JSON.stringify(buildMarker);
-      globals.ULTRAMODERN_SOURCE_REVISION = JSON.stringify(sourceRevision);
+      globals['ULTRAMODERN_BUILD_MARKER'] = JSON.stringify(buildMarker);
+      globals['ULTRAMODERN_SOURCE_REVISION'] = JSON.stringify(sourceRevision);
     }
     await transformServerGlobalVars(result.emittedFiles, globals);
     if (api.getAppContext().bffRuntimeFramework !== 'effect') return;

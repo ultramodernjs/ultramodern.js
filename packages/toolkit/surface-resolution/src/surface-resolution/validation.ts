@@ -89,7 +89,7 @@ function validateLocation(
     return;
   }
 
-  const platform = location.platform;
+  const platform = location['platform'];
   if (typeof platform !== 'string' || !LOCATION_PLATFORMS.includes(platform)) {
     push(`${path}.platform`, `must be one of ${LOCATION_PLATFORMS.join(', ')}`);
     return;
@@ -110,8 +110,8 @@ function validateLocation(
   }
   if (
     platform === 'cloudflare-service-binding' &&
-    location.dispatchNamespace !== undefined &&
-    !isNonEmptyString(location.dispatchNamespace)
+    location['dispatchNamespace'] !== undefined &&
+    !isNonEmptyString(location['dispatchNamespace'])
   ) {
     push(
       `${path}.dispatchNamespace`,
@@ -131,43 +131,43 @@ function validateSurface(
     return;
   }
 
-  if (!isNonEmptyString(surface.surfaceId)) {
+  if (!isNonEmptyString(surface['surfaceId'])) {
     push(`${path}.surfaceId`, 'must be a non-empty string');
-  } else if (!SEGMENT_PATTERN.test(surface.surfaceId)) {
+  } else if (!SEGMENT_PATTERN.test(surface['surfaceId'])) {
     push(`${path}.surfaceId`, 'must match the SurfaceRef SurfaceId grammar');
-  } else if (seenSurfaceIds.has(surface.surfaceId)) {
+  } else if (seenSurfaceIds.has(surface['surfaceId'])) {
     push(`${path}.surfaceId`, 'must be unique within the record');
   } else {
-    seenSurfaceIds.add(surface.surfaceId);
+    seenSurfaceIds.add(surface['surfaceId']);
   }
 
   if (
-    typeof surface.kind !== 'string' ||
-    !SURFACE_KINDS.includes(surface.kind)
+    typeof surface['kind'] !== 'string' ||
+    !SURFACE_KINDS.includes(surface['kind'])
   ) {
     push(`${path}.kind`, `must be one of ${SURFACE_KINDS.join(', ')}`);
   }
 
   if (
-    surface.servedMajor !== undefined &&
-    (!Number.isSafeInteger(surface.servedMajor) ||
-      (surface.servedMajor as number) < 1)
+    surface['servedMajor'] !== undefined &&
+    (!Number.isSafeInteger(surface['servedMajor']) ||
+      (surface['servedMajor'] as number) < 1)
   ) {
     push(`${path}.servedMajor`, 'must be a positive safe integer when present');
   }
 
-  if (!Array.isArray(surface.locations)) {
+  if (!Array.isArray(surface['locations'])) {
     push(`${path}.locations`, 'must be an array of locations');
     return;
   }
-  if (surface.locations.length === 0) {
+  if (surface['locations'].length === 0) {
     push(
       `${path}.locations`,
       'must contain at least one location (no partial records)',
     );
   }
   const seenPlatforms = new Set<string>();
-  surface.locations.forEach((location, locationIndex) => {
+  surface['locations'].forEach((location, locationIndex) => {
     validateLocation(
       location,
       `${path}.locations[${locationIndex}]`,
@@ -204,57 +204,57 @@ export function validateResolvedDeliveryUnit(
   // From here on treat the input as untrusted wire data.
   const raw = unit as unknown as Record<string, unknown>;
 
-  if (!isNonEmptyString(raw.unitId)) {
+  if (!isNonEmptyString(raw['unitId'])) {
     push('unitId', 'must be a non-empty string');
-  } else if (!isValidUnitId(raw.unitId)) {
+  } else if (!isValidUnitId(raw['unitId'])) {
     push('unitId', 'must match the SurfaceRef UnitId grammar');
   }
-  if (!isNonEmptyString(raw.buildMarker)) {
+  if (!isNonEmptyString(raw['buildMarker'])) {
     push('buildMarker', 'must be a non-empty string');
   }
-  if (!isNonEmptyString(raw.sourceRevision)) {
+  if (!isNonEmptyString(raw['sourceRevision'])) {
     push('sourceRevision', 'must be a non-empty string');
   }
-  if (!isNonEmptyString(raw.baselineCohortId)) {
+  if (!isNonEmptyString(raw['baselineCohortId'])) {
     push('baselineCohortId', 'must be a non-empty string');
   }
 
-  const compatibility = raw.compatibility;
+  const compatibility = raw['compatibility'];
   if (!isRecord(compatibility)) {
     push('compatibility', 'must be an object');
   } else {
     if (
-      typeof compatibility.status !== 'string' ||
-      !COMPATIBILITY_STATUSES.includes(compatibility.status)
+      typeof compatibility['status'] !== 'string' ||
+      !COMPATIBILITY_STATUSES.includes(compatibility['status'])
     ) {
       push(
         'compatibility.status',
         `must be one of ${COMPATIBILITY_STATUSES.join(', ')}`,
       );
     }
-    if (compatibility.baselineCohortId !== raw.baselineCohortId) {
+    if (compatibility['baselineCohortId'] !== raw['baselineCohortId']) {
       push(
         'compatibility.baselineCohortId',
         'must equal the record-level baselineCohortId (one verdict per record)',
       );
     }
     if (
-      compatibility.reason !== undefined &&
-      !isNonEmptyString(compatibility.reason)
+      compatibility['reason'] !== undefined &&
+      !isNonEmptyString(compatibility['reason'])
     ) {
       push('compatibility.reason', 'must be a non-empty string when present');
     }
   }
 
-  if (!Array.isArray(raw.surfaces)) {
+  if (!Array.isArray(raw['surfaces'])) {
     push('surfaces', 'must be an array of surfaces');
     return { ok: false, issues };
   }
-  if (raw.surfaces.length === 0) {
+  if (raw['surfaces'].length === 0) {
     push('surfaces', 'must contain at least one surface');
   }
   const seenSurfaceIds = new Set<string>();
-  raw.surfaces.forEach((surface, surfaceIndex) => {
+  raw['surfaces'].forEach((surface, surfaceIndex) => {
     validateSurface(surface, `surfaces[${surfaceIndex}]`, seenSurfaceIds, push);
   });
 

@@ -29,8 +29,10 @@ export const deliveryUnitIdentityFieldValue = (
     return undefined;
   }
 
-  if (field === 'buildMarker' && options.allowBuildAlias) {
-    return nonEmptyString(value.buildMarker) ?? nonEmptyString(value.build);
+  if (field === 'buildMarker' && options.allowBuildAlias === true) {
+    return (
+      nonEmptyString(value['buildMarker']) ?? nonEmptyString(value['build'])
+    );
   }
 
   return nonEmptyString(value[field]);
@@ -49,7 +51,7 @@ export const validateDeliveryUnitIdentity = (
   }
 
   for (const field of DELIVERY_UNIT_IDENTITY_FIELDS) {
-    if (!deliveryUnitIdentityFieldValue(value, field, options)) {
+    if (deliveryUnitIdentityFieldValue(value, field, options) === undefined) {
       addError(errors, `${path}.${field}`, 'must be a non-empty string.');
     }
   }
@@ -68,20 +70,20 @@ export const validateDeliveryUnitContractBlock = (
     return validationResult(errors);
   }
 
-  if (value.schemaVersion !== DELIVERY_UNIT_SCHEMA_VERSION) {
+  if (value['schemaVersion'] !== DELIVERY_UNIT_SCHEMA_VERSION) {
     addError(
       errors,
       `${path}.schemaVersion`,
       `must be ${DELIVERY_UNIT_SCHEMA_VERSION}.`,
     );
   }
-  if (value.kind !== DELIVERY_UNIT_KIND) {
+  if (value['kind'] !== DELIVERY_UNIT_KIND) {
     addError(errors, `${path}.kind`, `must be "${DELIVERY_UNIT_KIND}".`);
   }
-  if (!nonEmptyString(value.packageName)) {
+  if (nonEmptyString(value['packageName']) === undefined) {
     addError(errors, `${path}.packageName`, 'must be a non-empty string.');
   }
-  if (!nonEmptyString(value.version)) {
+  if (nonEmptyString(value['version']) === undefined) {
     addError(errors, `${path}.version`, 'must be a non-empty string.');
   }
 
@@ -104,10 +106,10 @@ export const validateDeliveryUnitRecord = (
     return validationResult(errors);
   }
 
-  if (!nonEmptyString(value.appId)) {
+  if (nonEmptyString(value['appId']) === undefined) {
     addError(errors, `${path}.appId`, 'must be a non-empty string.');
   }
-  if (value.deployProfile !== DELIVERY_UNIT_DEPLOY_PROFILE) {
+  if (value['deployProfile'] !== DELIVERY_UNIT_DEPLOY_PROFILE) {
     addError(
       errors,
       `${path}.deployProfile`,
@@ -130,7 +132,7 @@ export const validateDeliveryUnitBoundaryIdentity = (
   }
 
   for (const field of DELIVERY_UNIT_IDENTITY_FIELDS) {
-    if (!deliveryUnitIdentityFieldValue(value, field)) {
+    if (deliveryUnitIdentityFieldValue(value, field) === undefined) {
       addError(errors, `${path}.${field}`, 'must be a non-empty string.');
     }
   }
@@ -162,7 +164,11 @@ export const toDeliveryUnitIdentity = (
     'sourceRevision',
   );
 
-  if (!unitId || !buildMarker || !sourceRevision) {
+  if (
+    unitId === undefined ||
+    buildMarker === undefined ||
+    sourceRevision === undefined
+  ) {
     return undefined;
   }
 

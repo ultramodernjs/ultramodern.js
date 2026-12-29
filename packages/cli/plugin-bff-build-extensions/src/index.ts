@@ -58,8 +58,8 @@ export const bffPlugin = (): CliPlugin<AppTools> => ({
       const native = nativePlugins[0]!;
       const honoRouteBinder = '@modern-js/plugin-bff-extensions/hono/node';
       if (
-        native.options?.honoRouteBinder !== undefined &&
-        native.options.honoRouteBinder !== honoRouteBinder
+        native.options?.['honoRouteBinder'] !== undefined &&
+        native.options['honoRouteBinder'] !== honoRouteBinder
       ) {
         throw new Error('The Hono BFF route binder is already configured.');
       }
@@ -96,7 +96,7 @@ export const bffPlugin = (): CliPlugin<AppTools> => ({
         apiDir: apiDirectory,
         effectEntry: bff?.effect?.entry,
       });
-      if (!entry)
+      if (entry === undefined || entry === '')
         throw new Error(`Cannot resolve Effect BFF entry in ${apiDirectory}.`);
       const canonical = (file: string) =>
         path.normalize(
@@ -106,6 +106,7 @@ export const bffPlugin = (): CliPlugin<AppTools> => ({
       const isEntry = (resource: string) => canonical(resource) === entryPath;
       chain.module.rule(CHAIN_ID.RULE.JS).exclude.add(isEntry);
       chain.module.rule('js-bff-api').exclude.add(isEntry);
+      const prefix = bff?.prefix || '/api';
       chain.module
         .rule('js-bff-effect-entry')
         .test(isEntry)
@@ -119,9 +120,7 @@ export const bffPlugin = (): CliPlugin<AppTools> => ({
           appDir: appDirectory,
           apiDir: apiDirectory,
           effectEntry: entry,
-          prefix: Array.isArray(bff?.prefix)
-            ? bff.prefix[0]
-            : bff?.prefix || '/api',
+          prefix: Array.isArray(prefix) ? prefix[0] : prefix,
           requestId: bff?.requestId,
         });
     });

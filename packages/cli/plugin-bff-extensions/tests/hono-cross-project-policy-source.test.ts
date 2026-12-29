@@ -13,12 +13,23 @@ const handlers = [
   { name: 'createOrder', routePath: '/api/orders', httpMethod: 'POST' },
 ];
 
+const contracts = buildOperationContractMap({
+  handlers,
+  requestId: REQUEST_ID,
+});
 const policy = resolveCrossProjectPolicy({
   crossProjectPolicy: { enabled: true },
   handlers,
   requestId: REQUEST_ID,
   isCrossProjectServer: true,
-})!;
+});
+if (policy === undefined) throw new Error('Expected a cross-project policy');
+
+const operation = (key: string) => {
+  const contract = contracts[key];
+  if (contract === undefined) throw new Error(`Missing operation: ${key}`);
+  return contract;
+};
 
 const createHeaders = (
   contract: ReturnType<typeof buildOperationContractMap>[string],
@@ -35,18 +46,13 @@ const createHeaders = (
   }),
 });
 
-const createContext = (method: string, headers: Record<string, string>) =>
-  ({
-    req: {
-      method,
-      header: () => headers,
-    },
-  }) as never;
+const createContext = (method: string, headers: Record<string, string>) => ({
+  req: { method, header: () => headers },
+});
 
 describe('exact-route Hono cross-project policy', () => {
   it('rejects valid credentials for a different registered route', async () => {
-    const orderContract =
-      policy.expectedOperationContracts['POST:/api/orders']!;
+    const orderContract = operation('POST:/api/orders');
     const middleware = createHonoCrossProjectPolicyMiddleware(
       policy,
       '/api/customer',
@@ -59,8 +65,9 @@ describe('exact-route Hono cross-project policy', () => {
     );
 
     expect(result).toBeInstanceOf(Response);
-    expect((result as Response).status).toBe(403);
-    await expect((result as Response).json()).resolves.toMatchObject({
+    if (result === undefined) throw new Error('Missing policy rejection');
+    expect(result.status).toBe(403);
+    await expect(result.json()).resolves.toMatchObject({
       reason: 'operation_context_mismatch',
     });
     expect(next).not.toHaveBeenCalled();
@@ -69,8 +76,7 @@ describe('exact-route Hono cross-project policy', () => {
   it.each([true, false])(
     'returns the downstream Response unchanged when policy is enabled=%s',
     async enabled => {
-      const customerContract =
-        policy.expectedOperationContracts['GET:/api/customer']!;
+      const customerContract = operation('GET:/api/customer');
       const downstream = new Response('customer');
       const middleware = createHonoCrossProjectPolicyMiddleware(
         { ...policy, enabled },
@@ -87,8 +93,7 @@ describe('exact-route Hono cross-project policy', () => {
   );
 
   it('preserves the standard void next contract', async () => {
-    const customerContract =
-      policy.expectedOperationContracts['GET:/api/customer']!;
+    const customerContract = operation('GET:/api/customer');
     const next = rstest.fn(async () => undefined);
     const middleware = createHonoCrossProjectPolicyMiddleware(
       policy,
@@ -117,13 +122,10 @@ describe('exact-route Hono cross-project policy', () => {
           ),
         );
       }
-      app.get('/api/customer', async () => undefined);
+      app.get('/api/customer', () => Promise.resolve());
       const response = await app.request('/api/customer', {
-        headers: enabled
-          ? createHeaders(
-              policy.expectedOperationContracts['GET:/api/customer']!,
-            )
-          : {},
+        headers:
+          enabled === true ? createHeaders(operation('GET:/api/customer')) : {},
       });
       const control = new Hono();
       if (enabled !== undefined) {
@@ -131,7 +133,7 @@ describe('exact-route Hono cross-project policy', () => {
           await next();
         });
       }
-      control.get('/api/customer', async () => undefined);
+      control.get('/api/customer', () => Promise.resolve());
       const expected = await control.request('/api/customer');
       expect(response).toBeInstanceOf(Response);
       expect(response.status).toBe(expected.status);

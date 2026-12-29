@@ -14,11 +14,13 @@ export const createHonoRouteBinder = (
   const policy = resolveAdapterCrossProjectPolicy(api, handlers);
   return (
     options: Pick<BindHonoRouteHandlersOptions, 'handler' | 'routePath'>,
-  ) =>
-    bindHonoRouteHandlers({
+  ) => {
+    const onError = api.getServerConfig()?.onError;
+    return bindHonoRouteHandlers({
       ...options,
-      policy,
-      onError: api.getServerConfig()?.onError,
+      ...(policy !== undefined ? { policy } : {}),
+      ...(onError !== undefined ? { onError } : {}),
       reportError: error => logger.error(error),
     });
+  };
 };

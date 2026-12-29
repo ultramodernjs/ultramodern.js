@@ -30,5 +30,9 @@ export async function bundleEffectWorkerRuntimeSource(
       );
     }
   }
-  return result.outputFiles[0].text;
+  const [output] = result.outputFiles;
+  if (output === undefined) {
+    throw new Error(`Missing Effect worker output for ${resourcePath}`);
+  }
+  return output.text;
 }

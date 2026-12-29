@@ -36,7 +36,7 @@ export function registerBffClientArtifacts(
           apiDir: generation.apiDirectory,
           effectEntry: config.bff?.effect?.entry,
         });
-      if (!sourceEffectEntry)
+      if (sourceEffectEntry === undefined || sourceEffectEntry === '')
         throw new Error(
           `Cannot resolve Effect BFF entry in ${generation.apiDirectory}.`,
         );
@@ -58,12 +58,13 @@ export function registerBffClientArtifacts(
         operationContracts,
       });
     } else {
+      const { httpMethodDecider = 'functionName' } = generation;
       const router = new ApiRouter({
         appDir: generation.appDirectory,
         apiDir: generation.apiDirectory,
         lambdaDir: generation.lambdaDirectory,
         prefix: generation.prefix,
-        httpMethodDecider: generation.httpMethodDecider,
+        httpMethodDecider,
         isBuild: true,
       });
       const operationContracts = generation.existLambda

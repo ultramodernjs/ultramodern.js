@@ -9,7 +9,9 @@ export async function generateEffectWorkerRuntimeWrapper(
     appDir: options.appDir,
     resourcePath,
     prefix: options.prefix,
-    requestId: options.requestId,
+    ...(options.requestId !== undefined
+      ? { requestId: options.requestId }
+      : {}),
     onDependency: dependency => loader.addDependency(dependency),
   });
   const sourceRequest = `${resourcePath}?modern-bff-runtime-source`;

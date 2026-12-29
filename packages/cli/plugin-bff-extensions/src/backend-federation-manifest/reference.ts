@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off extendsNativeError:off globalTimers:off newPromise:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off extendsNativeError:off globalTimers:off newPromise:off
 
 import {
   BackendFederationRemoteEntryError,
@@ -10,7 +10,7 @@ import {
   assertManifestAdapter,
   BackendFederationManifestAdapterError,
 } from './errors';
-import { isRecord } from './metadata';
+import { isRecord, stringValue } from './metadata';
 import type {
   BackendFederationManifest,
   BackendFederationManifestAdapterOptions,
@@ -28,13 +28,13 @@ function resolveManifestReferenceSource(
     'manifestEnv' | 'manifestPath' | 'manifestUrl'
   >,
 ): ManifestReferenceSource | undefined {
-  if (options.manifestPath) {
+  if (stringValue(options.manifestPath) !== undefined) {
     return 'path';
   }
-  if (options.manifestUrl) {
+  if (stringValue(options.manifestUrl) !== undefined) {
     return 'url';
   }
-  if (options.manifestEnv) {
+  if (stringValue(options.manifestEnv) !== undefined) {
     return 'env';
   }
   return undefined;
@@ -46,15 +46,18 @@ export function resolveBackendFederationManifestReference(
     'env' | 'manifestEnv' | 'manifestPath' | 'manifestUrl'
   >,
 ) {
-  if (options.manifestPath) {
+  if (stringValue(options.manifestPath) !== undefined) {
     return options.manifestPath;
   }
 
-  if (options.manifestUrl) {
+  if (stringValue(options.manifestUrl) !== undefined) {
     return options.manifestUrl;
   }
 
-  if (!options.manifestEnv) {
+  if (
+    typeof options.manifestEnv !== 'string' ||
+    options.manifestEnv.length === 0
+  ) {
     return undefined;
   }
 
@@ -71,7 +74,10 @@ function assertExpectedIdentityForReference(
     return;
   }
 
-  if (options.expected?.unitId && options.expected.buildMarker) {
+  if (
+    stringValue(options.expected?.unitId) !== undefined &&
+    stringValue(options.expected?.buildMarker) !== undefined
+  ) {
     return;
   }
 
@@ -115,7 +121,7 @@ export async function withTimeout<T>(
   timeoutMs: number | undefined,
   label: string,
 ) {
-  if (!timeoutMs || timeoutMs <= 0) {
+  if (timeoutMs === undefined || !(timeoutMs > 0)) {
     return promise;
   }
 
@@ -136,7 +142,7 @@ export async function withTimeout<T>(
       }),
     ]);
   } finally {
-    if (timeout) {
+    if (timeout !== undefined) {
       clearTimeout(timeout);
     }
   }
@@ -157,12 +163,12 @@ export async function loadBackendFederationManifest(
     | 'timeoutMs'
   >,
 ): Promise<BackendFederationManifest> {
-  if (options.manifest) {
+  if (options.manifest !== undefined) {
     return options.manifest;
   }
 
   const reference = resolveBackendFederationManifestReference(options);
-  if (!reference) {
+  if (reference === undefined || reference.length === 0) {
     throw new BackendFederationManifestAdapterError(
       'manifest_unavailable',
       `[BFF][Effect] Backend federation manifest reference is missing. Pass manifest, manifestPath, manifestUrl, or manifestEnv for ${BACKEND_FEDERATION_MANIFEST_FILE}.`,
@@ -191,21 +197,24 @@ export async function loadBackendFederationManifest(
 
   try {
     const diagnosticReference = referenceForDiagnostics(reference);
+    const signal = options.manifestPolicy?.signal ?? options.signal;
+    const timeoutMs = options.manifestPolicy?.timeoutMs ?? options.timeoutMs;
+    const maxBytes = options.manifestPolicy?.maxBytes;
     const source = isHttpUrl(reference)
       ? new TextDecoder('utf-8', { fatal: true }).decode(
           await loadBoundedBackendFederationResource(reference, {
             allowInsecureHttp:
               options.manifestPolicy?.allowInsecureHttp === true,
-            fetch: options.fetch,
+            ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
             kind: 'manifest',
-            maxBytes: options.manifestPolicy?.maxBytes,
-            signal: options.manifestPolicy?.signal ?? options.signal,
-            timeoutMs: options.manifestPolicy?.timeoutMs ?? options.timeoutMs,
+            ...(maxBytes === undefined ? {} : { maxBytes }),
+            ...(signal === undefined ? {} : { signal }),
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
           }),
         )
       : await withTimeout(
           readFileReference(reference),
-          options.manifestPolicy?.timeoutMs ?? options.timeoutMs,
+          timeoutMs,
           'Backend federation local manifest',
         );
     const manifest = JSON.parse(source) as unknown;

@@ -33,8 +33,12 @@ export async function resolveEffectOperationContracts(options: {
     handlers: toOperationContractSources(endpoints),
     ...resolveOperationProducer({
       directories: [path.dirname(options.resourcePath), options.appDir],
-      requestId: options.requestId,
-      onDependency: options.onDependency,
+      ...(options.requestId !== undefined
+        ? { requestId: options.requestId }
+        : {}),
+      ...(options.onDependency !== undefined
+        ? { onDependency: options.onDependency }
+        : {}),
     }),
   });
 }

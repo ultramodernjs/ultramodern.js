@@ -131,8 +131,8 @@ const validateProvider = (
     errors,
   );
   if (
-    !canonicalString(value.framework) ||
-    !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u.test(value.framework)
+    !canonicalString(value['framework']) ||
+    !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u.test(value['framework'])
   ) {
     addError(
       errors,
@@ -141,7 +141,7 @@ const validateProvider = (
     );
   } else if (
     routerFrameworks !== undefined &&
-    !routerFrameworks.includes(value.framework)
+    !routerFrameworks.includes(value['framework'])
   ) {
     addError(
       errors,
@@ -152,10 +152,10 @@ const validateProvider = (
   errors.push(
     ...validateRendererRouterPackageIdentity(
       {
-        name: value.name,
-        version: value.version,
-        coreName: value.coreName,
-        coreVersion: value.coreVersion,
+        name: value['name'],
+        version: value['version'],
+        coreName: value['coreName'],
+        coreVersion: value['coreVersion'],
       },
       path,
     ).errors,
@@ -179,13 +179,13 @@ const validateBinding = (
     path,
     errors,
   );
-  if (!canonicalString(value.owner)) {
+  if (!canonicalString(value['owner'])) {
     addError(errors, `${path}.owner`, 'must be a non-empty trimmed string.');
   }
   if (
-    value.evidence !== 'owned-default' &&
-    value.evidence !== 'file-routes' &&
-    value.evidence !== 'provider-registry'
+    value['evidence'] !== 'owned-default' &&
+    value['evidence'] !== 'file-routes' &&
+    value['evidence'] !== 'provider-registry'
   ) {
     addError(
       errors,
@@ -193,21 +193,21 @@ const validateBinding = (
       'must be "owned-default", "file-routes", or "provider-registry".',
     );
   }
-  const defaultProvider = value.defaultProvider;
+  const defaultProvider = value['defaultProvider'];
   const validDefault = validateProvider(
     defaultProvider,
     `${path}.defaultProvider`,
     errors,
     routerFrameworks,
   );
-  if (!Array.isArray(value.providers) || value.providers.length === 0) {
+  if (!Array.isArray(value['providers']) || value['providers'].length === 0) {
     addError(errors, `${path}.providers`, 'must be a non-empty array.');
     return;
   }
   const providers: RouterPackageBinding[] = [];
   const frameworks = new Set<RouterFramework>();
-  for (let index = 0; index < value.providers.length; index++) {
-    const provider = value.providers[index];
+  for (let index = 0; index < value['providers'].length; index++) {
+    const provider = value['providers'][index];
     const providerPath = `${path}.providers[${index}]`;
     if (!validateProvider(provider, providerPath, errors, routerFrameworks))
       continue;
@@ -237,8 +237,9 @@ const validateBinding = (
     }
   }
   if (
-    (value.evidence === 'owned-default' || value.evidence === 'file-routes') &&
-    value.providers.length !== 1
+    (value['evidence'] === 'owned-default' ||
+      value['evidence'] === 'file-routes') &&
+    value['providers'].length !== 1
   ) {
     addError(
       errors,
@@ -259,7 +260,7 @@ export const validateRendererRouterBindings = (
   if (
     routerFrameworks !== undefined &&
     (!Array.isArray(routerFrameworks) ||
-      !routerFrameworks.length ||
+      routerFrameworks.length === 0 ||
       new Set(routerFrameworks).size !== routerFrameworks.length ||
       !routerFrameworks.every(
         framework =>
@@ -317,7 +318,10 @@ export const validateRendererRouterBindings = (
       addError(errors, `${path}.${entryName}`, 'is not an expected entry.');
     }
     const descriptor = Object.getOwnPropertyDescriptor(value, entryName);
-    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, 'value')) {
+    if (
+      descriptor?.enumerable !== true ||
+      !Object.hasOwn(descriptor, 'value')
+    ) {
       addError(
         errors,
         `${path}.${entryName}`,

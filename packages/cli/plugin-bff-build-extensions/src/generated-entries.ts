@@ -19,7 +19,7 @@ export function registerBffGeneratedEntries(
   api.modifyBffGeneratedEntries(async (entries: BffGeneratedEntries) => {
     const { generation } = entries;
     const details = metadata.get(generation);
-    if (!details)
+    if (details === undefined)
       throw new Error(
         'BFF entries require completed operation contract collection.',
       );

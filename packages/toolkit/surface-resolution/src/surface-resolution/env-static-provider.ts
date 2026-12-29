@@ -206,7 +206,7 @@ function createEnvContext(
   return {
     env,
     allowLocalFallback,
-    cloudflareDeployEnabled: env.MODERNJS_DEPLOY === 'cloudflare',
+    cloudflareDeployEnabled: env['MODERNJS_DEPLOY'] === 'cloudflare',
     workersDevSubdomain: envValue(
       env,
       'ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN',
@@ -260,7 +260,7 @@ function resolveBaseUrl(
 
 type LocationOutcomeBase =
   | { ok: true; baseUrl: string }
-  | { ok: false; reason: string; details?: Record<string, unknown> };
+  | { ok: false; reason: string; details: Record<string, unknown> };
 
 export type BrowserManifestAddressOptions = {
   manifestEnv: string;
@@ -299,7 +299,7 @@ function resolveBrowserManifestAddressInContext(
   }
 
   const base = resolveBaseUrl(context, unit);
-  if (!base.ok) {
+  if (base.ok === false) {
     return {
       ok: false,
       reason: `browser-mf-manifest unavailable (${manifestEnv} unset; ${base.reason})`,
@@ -313,9 +313,14 @@ function resolveBrowserManifestAddressInContext(
   };
 }
 
+type UnitAddress = Pick<
+  EnvStaticUnitConfig,
+  'envSegment' | 'mfName' | 'port' | 'workerName'
+>;
+
 function resolveNodeMfManifest(
   context: EnvContext,
-  unit: EnvStaticUnitConfig,
+  unit: UnitAddress,
 ): LocationOutcome {
   const manifestEnv = `VERTICAL_${unit.envSegment}_BACKEND_MF_MANIFEST`;
   const configuredManifest = envValue(context.env, manifestEnv);
@@ -356,14 +361,14 @@ function resolveNodeMfManifest(
 
 function resolveHttpApi(
   context: EnvContext,
-  unit: EnvStaticUnitConfig,
+  unit: UnitAddress,
   config: { prefix: string },
 ): LocationOutcome {
   const base = resolveBaseUrl(context, {
     ...unit,
     publicUrlEnv: `ULTRAMODERN_PUBLIC_URL_${unit.envSegment}`,
   });
-  if (!base.ok) {
+  if (base.ok === false) {
     return {
       ok: false,
       reason: `http-api unavailable (${base.reason})`,
@@ -404,20 +409,24 @@ function resolveCloudflareServiceBinding(config: {
 
 function resolveSurfaceLocations(
   context: EnvContext,
-  unit: EnvStaticUnitConfig,
+  unit: UnitAddress,
   surface: EnvStaticSurfaceConfig,
 ):
   | { ok: true; surface: ResolvedSurface }
-  | { ok: false; reason: string; details?: Record<string, unknown> } {
+  | {
+      ok: false;
+      reason: string;
+      details?: Record<string, unknown> | undefined;
+    } {
   const outcomes: LocationOutcome[] = [];
-  if (surface.platforms.browserMfManifest) {
+  if (surface.platforms.browserMfManifest === true) {
     const address = resolveBrowserManifestAddressInContext(context, {
       ...unit,
       manifestEnv: `VERTICAL_${unit.envSegment}_MF_MANIFEST`,
       publicUrlEnv: `ULTRAMODERN_PUBLIC_URL_${unit.envSegment}`,
     });
     outcomes.push(
-      address.ok
+      address.ok === true
         ? {
             ok: true,
             location: {
@@ -428,7 +437,7 @@ function resolveSurfaceLocations(
         : address,
     );
   }
-  if (surface.platforms.nodeMfManifest) {
+  if (surface.platforms.nodeMfManifest === true) {
     outcomes.push(resolveNodeMfManifest(context, unit));
   }
   if (surface.platforms.httpApi !== undefined) {
@@ -442,8 +451,8 @@ function resolveSurfaceLocations(
     );
   }
 
-  const failure = outcomes.find(outcome => !outcome.ok);
-  if (failure !== undefined && !failure.ok) {
+  const failure = outcomes.find(outcome => outcome.ok === false);
+  if (failure !== undefined) {
     return {
       ok: false,
       reason: `surface ${surface.surfaceId}: ${failure.reason}`,
@@ -525,7 +534,7 @@ export function createEnvStaticSurfaceResolutionProvider(
 
       // A versioned request is served ONLY from the matching major-specific
       // materialization; unversioned locations are never substituted.
-      let effectiveUnit = unit;
+      let effectiveUnit: UnitAddress = unit;
       if (ref.major !== undefined) {
         const majorConfig = (unit.majors ?? []).find(
           candidate => candidate.major === ref.major,
@@ -546,14 +555,15 @@ export function createEnvStaticSurfaceResolutionProvider(
             ),
           };
         }
+        const { port, workerName } = majorConfig;
         effectiveUnit = {
-          ...unit,
+          mfName: unit.mfName,
           envSegment:
             majorConfig.envSegment ??
             `${unit.envSegment}_V${majorConfig.major}`,
           // Deliberately NOT inherited from the unversioned unit (fail closed).
-          port: majorConfig.port,
-          workerName: majorConfig.workerName,
+          ...(port === undefined ? {} : { port }),
+          ...(workerName === undefined ? {} : { workerName }),
         };
       }
 
@@ -565,7 +575,7 @@ export function createEnvStaticSurfaceResolutionProvider(
           effectiveUnit,
           surfaceConfig,
         );
-        if (!resolved.ok) {
+        if (resolved.ok === false) {
           // Partial is an error: one unassemblable location fails the record.
           return {
             ok: false,

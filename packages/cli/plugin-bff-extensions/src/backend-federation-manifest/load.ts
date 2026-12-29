@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off extendsNativeError:off globalTimers:off newPromise:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off extendsNativeError:off globalTimers:off newPromise:off
 
 import {
   BACKEND_FEDERATION_EFFECT_EXPOSE,
@@ -94,7 +94,7 @@ function createManifestLoadScope(
 
   return {
     cleanup() {
-      if (timeout) {
+      if (timeout !== undefined) {
         clearTimeout(timeout);
       }
       for (const [signal, listener] of abortListeners) {
@@ -110,7 +110,10 @@ function createManifestLoadScope(
 function isRemoteManifestReference(
   options: BackendFederationManifestAdapterOptions,
 ) {
-  if (options.manifest !== undefined || options.manifestPath) {
+  if (
+    options.manifest !== undefined ||
+    stringValue(options.manifestPath) !== undefined
+  ) {
     return false;
   }
   return Boolean(options.manifestUrl || options.manifestEnv);
@@ -176,7 +179,7 @@ function settleOnSharedAbort<T>(
   });
 
   return Promise.race([promise, aborted]).finally(() => {
-    if (onAbort) {
+    if (onAbort !== undefined) {
       signal.removeEventListener('abort', onAbort);
     }
   });
@@ -260,10 +263,10 @@ export async function loadBackendFederatedEffectApiFromManifest(
       versionBoundaryMetadata(manifest),
     );
     const unitId =
-      stringValue(deliveryUnit.boundary?.unitId) ??
-      stringValue(deliveryUnit.top?.unitId);
-    const buildMarker = stringValue(deliveryUnit.boundary?.buildMarker);
-    if (!unitId || !buildMarker)
+      stringValue(deliveryUnit.boundary?.['unitId']) ??
+      stringValue(deliveryUnit.top?.['unitId']);
+    const buildMarker = stringValue(deliveryUnit.boundary?.['buildMarker']);
+    if (unitId === undefined || buildMarker === undefined)
       throw new BackendFederationManifestAdapterError(
         'manifest_invalid',
         'Backend federation manifest requires delivery-unit identity.',
@@ -272,14 +275,14 @@ export async function loadBackendFederatedEffectApiFromManifest(
       loadBackendFederatedEffectApi({
         hostName: options.hostName,
         remote,
-        ...(options.plugins ? { plugins: options.plugins } : {}),
-        ...(options.shared ? { shared: options.shared } : {}),
+        ...(options.plugins !== undefined ? { plugins: options.plugins } : {}),
+        ...(options.shared !== undefined ? { shared: options.shared } : {}),
         entryPolicy: {
           ...options.entryPolicy,
           signal: scope.signal,
           timeoutMs: 0,
         },
-        ...(options.runtime ? { runtime: options.runtime } : {}),
+        ...(options.runtime !== undefined ? { runtime: options.runtime } : {}),
         expected: { unitId, buildMarker },
       }).catch((error: unknown) => {
         throw new BackendFederationManifestAdapterError(
@@ -310,8 +313,11 @@ export async function loadBackendFederatedEffectApiFromManifest(
               error,
             );
 
-    if (options.fallback) {
-      return options.fallback(adapterError, { manifest, remote });
+    if (options.fallback !== undefined) {
+      return options.fallback(adapterError, {
+        ...(manifest === undefined ? {} : { manifest }),
+        ...(remote === undefined ? {} : { remote }),
+      });
     }
 
     throw adapterError;

@@ -14,7 +14,7 @@ export function createBackendFederationRuntime(
     remotes: remotes.map(({ name, entry, type }) => ({
       name,
       entry,
-      ...(type ? { type } : {}),
+      ...(typeof type === 'string' && type.length > 0 ? { type } : {}),
     })),
     shared: options.shared ?? {},
     plugins: [

@@ -24,7 +24,11 @@ export default async function loader(
   try {
     const options = this.getOptions();
     const entry = resolveEffectEntryFile(options);
-    if (!entry || realpathSync(entry) !== realpathSync(this.resourcePath))
+    if (
+      entry === undefined ||
+      entry === '' ||
+      realpathSync(entry) !== realpathSync(this.resourcePath)
+    )
       throw new Error(
         `Unexpected Effect BFF loader resource: ${this.resourcePath}`,
       );

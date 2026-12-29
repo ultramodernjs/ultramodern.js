@@ -24,17 +24,17 @@ export function relativeEffectAppPath(appDir: string, entry: string) {
 }
 
 function existingEntry(entry: string): string | undefined {
-  return path.extname(entry)
-    ? fs.existsSync(entry)
-      ? entry
-      : undefined
-    : findExists(JS_OR_TS_EXTS.map(ext => `${entry}${ext}`)) || undefined;
+  if (path.extname(entry) !== '') {
+    return fs.existsSync(entry) ? entry : undefined;
+  }
+  const found = findExists(JS_OR_TS_EXTS.map(ext => `${entry}${ext}`));
+  return found === false ? undefined : found;
 }
 
 type EffectEntryOptions = {
   appDir: string;
   apiDir: string;
-  effectEntry?: string;
+  effectEntry?: string | undefined;
 };
 export type EffectEntry =
   | { kind: 'app-source'; path: string | undefined }
@@ -43,11 +43,12 @@ export type EffectEntry =
 
 /** Classify ownership before resolving files: production works without source. */
 export function resolveEffectEntry(
-  options: EffectEntryOptions & { distDir?: string },
+  options: EffectEntryOptions & { distDir?: string | undefined },
 ): EffectEntry {
   const { appDir, apiDir, effectEntry, distDir } = options;
   const entry = path.resolve(appDir, effectEntry || path.join(apiDir, 'index'));
-  if (distDir && relativeEffectAppPath(distDir, entry) !== undefined) {
+  const hasDist = distDir !== undefined && distDir !== '';
+  if (hasDist && relativeEffectAppPath(distDir, entry) !== undefined) {
     return {
       kind: 'built-output',
       path: existingEntry(emittedEffectEntry(entry)),
@@ -57,7 +58,7 @@ export function resolveEffectEntry(
   if (relative === undefined) {
     return { kind: 'external-sdk', path: existingEntry(entry) };
   }
-  return distDir
+  return hasDist
     ? {
         kind: 'built-output',
         path: existingEntry(

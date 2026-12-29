@@ -1,14 +1,17 @@
-import type { MiddlewareHandler } from '@modern-js/server-core';
-
 import {
   checkCrossProjectPolicyResponse,
   type ResolvedCrossProjectPolicy,
 } from '../cross-project-policy/evaluation';
 
+type HonoPolicyMiddleware = (
+  context: { req: { method: string; header(): Record<string, string> } },
+  next: () => Promise<void | Response>,
+) => Promise<Response | undefined>;
+
 export const createHonoCrossProjectPolicyMiddleware = (
   policy: ResolvedCrossProjectPolicy,
   routePath: string,
-): MiddlewareHandler =>
+): HonoPolicyMiddleware =>
   async function honoCrossProjectPolicyMiddleware(context, next) {
     const denial = checkCrossProjectPolicyResponse(
       context.req.header(),
@@ -18,10 +21,10 @@ export const createHonoCrossProjectPolicyMiddleware = (
         routePath,
       },
     );
-    if (denial) {
+    if (denial !== null) {
       return denial;
     }
 
-    const result: unknown = await next();
+    const result = await next();
     return result instanceof Response ? result : undefined;
   };

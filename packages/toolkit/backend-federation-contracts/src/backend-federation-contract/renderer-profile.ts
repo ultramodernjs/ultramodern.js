@@ -60,8 +60,8 @@ const validateRenderer = (
   errors: BackendFederationContractValidationError[],
 ) => {
   if (
-    !canonicalString(value.renderer) ||
-    !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u.test(value.renderer)
+    !canonicalString(value['renderer']) ||
+    !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u.test(value['renderer'])
   ) {
     addError(
       errors,
@@ -69,7 +69,7 @@ const validateRenderer = (
       'must be a lowercase renderer token separated by single hyphens.',
     );
   }
-  if (value.protocolVersion !== RENDERER_PROTOCOL_VERSION) {
+  if (value['protocolVersion'] !== RENDERER_PROTOCOL_VERSION) {
     addError(
       errors,
       `${path}.protocolVersion`,
@@ -125,10 +125,10 @@ const validatePackageIdentity = (
     path,
     errors,
   );
-  if (!canonicalString(value.name)) {
+  if (!canonicalString(value['name'])) {
     addError(errors, `${path}.name`, 'must be a non-empty trimmed string.');
   }
-  if (router && !canonicalString(value.coreName)) {
+  if (router && !canonicalString(value['coreName'])) {
     addError(errors, `${path}.coreName`, 'must be a non-empty trimmed string.');
   }
   for (const field of router ? ['version', 'coreVersion'] : ['version']) {
@@ -170,15 +170,15 @@ export const validateRendererProfile = (
     errors,
   );
   validateRenderer(value, path, errors);
-  validatePackageIdentity(value.compiler, `${path}.compiler`, errors);
+  validatePackageIdentity(value['compiler'], `${path}.compiler`, errors);
   validatePackageIdentity(
-    value.hydration,
+    value['hydration'],
     `${path}.hydration`,
     errors,
     false,
     true,
   );
-  validatePackageIdentity(value.router, `${path}.router`, errors, true);
+  validatePackageIdentity(value['router'], `${path}.router`, errors, true);
   return validationResult(errors);
 };
 
@@ -191,10 +191,10 @@ export const validateRendererProfileCompatibility = (
     ...validateRendererProfile(expected, `${path}.expected`).errors,
     ...validateRendererProfile(actual, `${path}.actual`).errors,
   ];
-  if (errors.length || !isRecord(expected) || !isRecord(actual)) {
+  if (errors.length > 0 || !isRecord(expected) || !isRecord(actual)) {
     return validationResult(errors);
   }
-  if (expected.renderer !== actual.renderer) {
+  if (expected['renderer'] !== actual['renderer']) {
     addError(
       errors,
       `${path}.renderer`,
@@ -202,7 +202,7 @@ export const validateRendererProfileCompatibility = (
     );
     return validationResult(errors);
   }
-  if (expected.protocolVersion !== actual.protocolVersion) {
+  if (expected['protocolVersion'] !== actual['protocolVersion']) {
     addError(
       errors,
       `${path}.protocolVersion`,

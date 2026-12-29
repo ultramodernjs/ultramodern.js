@@ -1,5 +1,3 @@
-// @effect-diagnostics strictBooleanExpressions:off
-
 import { isRecord } from './utils';
 
 /**
@@ -20,9 +18,11 @@ export type BackendFederationIdentityIssue = {
 /** Decode independently at each received-manifest / executed-expose boundary. */
 export function backendFederationCompatibility(loaded: unknown) {
   const contract = isRecord(loaded)
-    ? loaded.backendFederationContract
+    ? loaded['backendFederationContract']
     : undefined;
-  const compatibility = isRecord(contract) ? contract.compatibility : undefined;
+  const compatibility = isRecord(contract)
+    ? contract['compatibility']
+    : undefined;
   return isRecord(compatibility) ? compatibility : undefined;
 }
 
@@ -50,7 +50,7 @@ export function validateExpectedBackendFederationIdentity(
   expected: BackendFederationExpectedIdentity,
 ): BackendFederationIdentityIssue[] {
   const compatibility = backendFederationCompatibility(loaded);
-  return compatibility
+  return compatibility !== undefined
     ? validateBackendFederationCompatibility(compatibility, {
         unitId: expected.unitId,
         build: expected.buildMarker,

@@ -1,4 +1,4 @@
-// @effect-diagnostics asyncFunction:off extendsNativeError:off globalTimers:off newPromise:off strictBooleanExpressions:off
+// @effect-diagnostics asyncFunction:off extendsNativeError:off globalTimers:off newPromise:off
 
 import {
   backendFederationMetadata as sharedBackendFederationMetadata,
@@ -28,14 +28,15 @@ export function resolveRemoteEntryFromMetadata(
   const metaData = recordField(manifest, 'metaData');
   const remoteEntry = recordField(metaData, 'remoteEntry');
   const publicPath =
-    stringValue(metaData?.publicPath) ?? stringValue(metaData?.ssrPublicPath);
-  const entryName = stringValue(remoteEntry?.name);
+    stringValue(metaData?.['publicPath']) ??
+    stringValue(metaData?.['ssrPublicPath']);
+  const entryName = stringValue(remoteEntry?.['name']);
 
-  if (!publicPath || !entryName) {
+  if (publicPath === undefined || entryName === undefined) {
     return undefined;
   }
 
-  const entryPath = stringValue(remoteEntry?.path) ?? '';
+  const entryPath = stringValue(remoteEntry?.['path']) ?? '';
   const normalizedBase = publicPath.replace(/\/+$/u, '');
   const normalizedPath = entryPath.replace(/^\/+|\/+$/gu, '');
 

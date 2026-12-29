@@ -87,9 +87,10 @@ export default (): ServerPlugin => ({
         throw error;
       }
 
+      const requestId = api.getServerConfig()?.bff?.requestId;
       const producer = resolveOperationProducer({
         directories: [path.dirname(entryFile), appDirectory],
-        requestId: api.getServerConfig()?.bff?.requestId,
+        ...(requestId !== undefined ? { requestId } : {}),
       });
       const crossProjectPolicies = new Map(
         await Promise.all(
@@ -109,8 +110,12 @@ export default (): ServerPlugin => ({
       );
       const effectConfig = api.getServerConfig()?.bff?.effect;
       const loaded = await resolveEffectBffModuleHandler(mod, {
-        openapi: effectConfig?.openapi,
-        dataPlatform: effectConfig?.dataPlatform,
+        ...(effectConfig?.openapi !== undefined
+          ? { openapi: effectConfig?.openapi }
+          : {}),
+        ...(effectConfig?.dataPlatform !== undefined
+          ? { dataPlatform: effectConfig?.dataPlatform }
+          : {}),
         validateRequest: request => {
           const { path: mountedPathname } = useEffectContext();
           const prefix = matchingPrefixes.find(
@@ -196,7 +201,7 @@ export default (): ServerPlugin => ({
           if (!activeHandler) {
             if (enableHandleWeb) {
               await next();
-              return;
+              return undefined;
             }
             return createEffectServerRuntimeErrorResponse(
               api,
@@ -230,7 +235,7 @@ export default (): ServerPlugin => ({
 
           if (response.status === 404 && enableHandleWeb) {
             await next();
-            return;
+            return undefined;
           }
 
           return new Response(response.body, response);

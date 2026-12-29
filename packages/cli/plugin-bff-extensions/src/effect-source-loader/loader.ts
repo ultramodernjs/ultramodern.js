@@ -251,12 +251,12 @@ function normalizeImportedModule(module: unknown): unknown {
     return module;
   }
   const namespace = module as Record<string, unknown>;
-  const commonJsModule = namespace.default;
+  const commonJsModule = namespace['default'];
   if (
     Object.keys(namespace).length === 1 &&
     commonJsModule !== null &&
     typeof commonJsModule === 'object' &&
-    (commonJsModule as Record<string, unknown>).__esModule === true
+    (commonJsModule as Record<string, unknown>)['__esModule'] === true
   ) {
     return commonJsModule;
   }
@@ -374,7 +374,7 @@ export async function loadEffectSourceModule(
     ],
     sourcemap: 'inline',
     target: NODE_TARGET,
-    tsconfig: fs.existsSync(tsconfigPath) ? tsconfigPath : undefined,
+    ...(fs.existsSync(tsconfigPath) ? { tsconfig: tsconfigPath } : {}),
     write: false,
   });
 
@@ -387,14 +387,15 @@ export async function loadEffectSourceModule(
     }
   }
 
-  if (result.outputFiles.length !== 1) {
+  const [output] = result.outputFiles;
+  if (output === undefined || result.outputFiles.length !== 1) {
     throw new Error(
       `Expected one Effect source output, received ${result.outputFiles.length}`,
     );
   }
   const outputPath = await publishImmutableOutput({
     cacheDirectory,
-    contents: result.outputFiles[0].contents,
+    contents: output.contents,
     outputName,
   });
   return normalizeImportedModule(await import(pathToFileURL(outputPath).href));

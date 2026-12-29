@@ -94,7 +94,11 @@ async function resolveEdgeEntry(
       return entry;
     }
   }
-  if (remote.entry.startsWith('static:') && remote.entryGlobalName) {
+  if (
+    remote.entry.startsWith('static:') &&
+    typeof remote.entryGlobalName === 'string' &&
+    remote.entryGlobalName.length > 0
+  ) {
     const globalEntry = (globalThis as Record<string, unknown>)[
       remote.entryGlobalName
     ];
@@ -213,7 +217,7 @@ export function createBackendFederationLoadEntryPlugin(
     loadEntry({ remoteInfo }) {
       return Promise.resolve(options.resolveEntry(remoteInfo)).then(entry => {
         if (entry === undefined) {
-          return;
+          return undefined;
         }
         return {
           get(id: string) {

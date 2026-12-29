@@ -71,7 +71,7 @@ export const createUltramodernBuildArtifact = (
   options: CreateUltramodernBuildArtifactOptions = {},
 ): UltramodernBuildArtifact => {
   if (Object.hasOwn(options, 'ui')) {
-    if (!options.ui) {
+    if (options.ui === undefined || Boolean(options.ui) === false) {
       throw new Error(
         'artifact.ui must contain an explicit identity and profile.',
       );
@@ -89,7 +89,7 @@ export const createUltramodernBuildArtifact = (
         'artifact.ui.routerBindings',
       ).errors,
     ];
-    if (errors.length) {
+    if (errors.length > 0) {
       throw new Error(formatBackendFederationValidationErrors(errors));
     }
   }
@@ -112,7 +112,7 @@ export const createUltramodernBuildArtifact = (
     schemaVersion: ULTRAMODERN_BUILD_ARTIFACT_SCHEMA_VERSION,
     surfaces: {
       api: { ...deliveryUnit, surface: 'api' },
-      ...(options.ui
+      ...(options.ui !== undefined
         ? {
             ui: {
               ...deliveryUnit,
@@ -150,18 +150,18 @@ export const validateUltramodernBuildArtifact = (
     }
   }
 
-  if (value.schemaVersion !== ULTRAMODERN_BUILD_ARTIFACT_SCHEMA_VERSION) {
+  if (value['schemaVersion'] !== ULTRAMODERN_BUILD_ARTIFACT_SCHEMA_VERSION) {
     addError(
       errors,
       `${path}.schemaVersion`,
       `must be ${ULTRAMODERN_BUILD_ARTIFACT_SCHEMA_VERSION}.`,
     );
   }
-  if (value.kind !== 'ultramodern-build-artifact') {
+  if (value['kind'] !== 'ultramodern-build-artifact') {
     addError(errors, `${path}.kind`, 'must be "ultramodern-build-artifact".');
   }
 
-  const deliveryUnit = value.deliveryUnit;
+  const deliveryUnit = value['deliveryUnit'];
   errors.push(
     ...validateDeliveryUnitRecord(deliveryUnit, {
       path: `${path}.deliveryUnit`,
@@ -182,15 +182,15 @@ export const validateUltramodernBuildArtifact = (
         );
       }
     }
-    const build = nonEmptyString(deliveryUnit.build);
-    const buildMarker = nonEmptyString(deliveryUnit.buildMarker);
-    if (!build) {
+    const build = nonEmptyString(deliveryUnit['build']);
+    const buildMarker = nonEmptyString(deliveryUnit['buildMarker']);
+    if (build === undefined) {
       addError(
         errors,
         `${path}.deliveryUnit.build`,
         'must be a non-empty string.',
       );
-    } else if (buildMarker && build !== buildMarker) {
+    } else if (buildMarker !== undefined && build !== buildMarker) {
       addError(
         errors,
         `${path}.deliveryUnit.build`,
@@ -200,7 +200,7 @@ export const validateUltramodernBuildArtifact = (
   }
 
   const surfaces = recordField(value, 'surfaces');
-  if (!surfaces) {
+  if (surfaces === undefined) {
     addError(errors, `${path}.surfaces`, 'must be an object.');
     return validationResult(errors);
   }
@@ -231,15 +231,18 @@ export const validateUltramodernBuildArtifact = (
       continue;
     }
 
-    const markerBuild = nonEmptyString(marker.build);
-    const markerBuildMarker = nonEmptyString(marker.buildMarker);
-    if (!markerBuild) {
+    const markerBuild = nonEmptyString(marker['build']);
+    const markerBuildMarker = nonEmptyString(marker['buildMarker']);
+    if (markerBuild === undefined) {
       addError(errors, `${markerPath}.build`, 'must be non-empty string.');
-    } else if (markerBuildMarker && markerBuild !== markerBuildMarker) {
+    } else if (
+      markerBuildMarker !== undefined &&
+      markerBuild !== markerBuildMarker
+    ) {
       addError(errors, `${markerPath}.build`, 'must match buildMarker.');
     }
 
-    if (marker.surface !== surface) {
+    if (marker['surface'] !== surface) {
       addError(errors, `${markerPath}.surface`, `must be "${surface}".`);
     }
 
@@ -260,11 +263,11 @@ export const validateUltramodernBuildArtifact = (
     } else {
       errors.push(
         ...validateRendererIdentity(
-          marker.rendererIdentity,
+          marker['rendererIdentity'],
           `${markerPath}.rendererIdentity`,
         ).errors,
         ...validateRendererProfile(
-          marker.rendererProfile,
+          marker['rendererProfile'],
           `${markerPath}.rendererProfile`,
         ).errors,
       );
@@ -273,19 +276,19 @@ export const validateUltramodernBuildArtifact = (
       errors.push(
         ...validateUiRouterBindings(
           marker,
-          rendererIdentity?.entryName,
+          rendererIdentity?.['entryName'],
           `${markerPath}.routerBindings`,
         ).errors,
       );
-      if (rendererIdentity) {
-        if (rendererIdentity.appId !== marker.appId) {
+      if (rendererIdentity !== undefined) {
+        if (rendererIdentity['appId'] !== marker['appId']) {
           addError(
             errors,
             `${markerPath}.rendererIdentity.appId`,
             'must match the UI delivery-unit appId.',
           );
         }
-        if (rendererIdentity.buildId !== marker.buildMarker) {
+        if (rendererIdentity['buildId'] !== marker['buildMarker']) {
           addError(
             errors,
             `${markerPath}.rendererIdentity.buildId`,
@@ -293,7 +296,7 @@ export const validateUltramodernBuildArtifact = (
           );
         }
       }
-      if (rendererIdentity && rendererProfile) {
+      if (rendererIdentity !== undefined && rendererProfile !== undefined) {
         for (const field of ['renderer', 'protocolVersion']) {
           if (rendererIdentity[field] !== rendererProfile[field]) {
             addError(
@@ -381,7 +384,7 @@ export const stampUltramodernBuildArtifactIdentity = (
     deliveryUnit: stamp(artifact.deliveryUnit),
     surfaces: {
       api: stamp(artifact.surfaces.api),
-      ...(artifact.surfaces.ui
+      ...(artifact.surfaces.ui !== undefined
         ? {
             ui: {
               ...stamp(artifact.surfaces.ui),

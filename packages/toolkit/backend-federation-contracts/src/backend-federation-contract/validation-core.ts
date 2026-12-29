@@ -51,10 +51,10 @@ export const validateVersionField = (
     nonEmptyString(record[field]) ??
     nonEmptyString(compatibility?.[field]) ??
     (field === 'nodeAdapterVersion'
-      ? nonEmptyString(nodeSurface?.adapterVersion)
+      ? nonEmptyString(nodeSurface?.['adapterVersion'])
       : undefined);
 
-  if (!actual) {
+  if (actual === undefined) {
     if (required) {
       addError(errors, `${path}.${field}`, 'must be a non-empty string.');
     }
