@@ -45,6 +45,27 @@ const frameworkTests = [
   'route-path-types.test.ts',
   'routePathFixtures.ts',
 ];
+const normalizations = new Map([
+  [
+    'mask-inherit-search.test.ts',
+    new Map([
+      ['search.page', "search['page']"],
+      ['previous.seed', "previous['seed']"],
+    ]),
+  ],
+  [
+    'transformStreamWithRouter.test.ts',
+    new Map([
+      // Cleanup assigns undefined to the existing handle; it never deletes it.
+      ['serverSsr?: FakeServerSsr;', 'serverSsr: FakeServerSsr | undefined;'],
+      [
+        '\n        : activeRecord\n',
+        '\n        : activeRecord !== undefined\n',
+      ],
+      ['\n      if (listener) {\n', '\n      if (listener !== undefined) {\n'],
+    ]),
+  ],
+]);
 const root = path.resolve(here, '../../..');
 const biome = fileURLToPath(import.meta.resolve('@biomejs/biome/bin/biome'));
 const tests = path.join(here, 'tests');
@@ -73,16 +94,10 @@ for (const file of forkTests) {
     ],
     { cwd: root, input: raw },
   );
-  if (file === 'transformStreamWithRouter.test.ts') {
-    // The local strict checks require explicit presence tests for both handles.
+  const replacements = normalizations.get(file);
+  if (replacements !== undefined) {
     let text = bytes.toString();
-    for (const [before, after] of new Map([
-      [
-        '\n        : activeRecord\n',
-        '\n        : activeRecord !== undefined\n',
-      ],
-      ['\n      if (listener) {\n', '\n      if (listener !== undefined) {\n'],
-    ])) {
+    for (const [before, after] of replacements) {
       assert.equal(text.split(before).length, 2, `Expected one ${before}`);
       text = text.replace(before, after);
     }

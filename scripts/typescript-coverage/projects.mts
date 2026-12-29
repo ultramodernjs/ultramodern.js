@@ -230,6 +230,51 @@ function jsxDirective(file: string, defaultRuntime = 'react') {
   return runtime === defaultRuntime ? undefined : runtime;
 }
 
+// A server entry can sit outside the app's include while still loading its
+// modules. Follow actual relative imports back from a local alias user. Do
+// not give an unrelated root the app's aliases just because it lives nearby.
+function aliasImporters(
+  api: API,
+  options: CompilerOptions,
+  folder: string,
+  paths: NonNullable<CompilerOptions['paths']>,
+  files: string[],
+) {
+  const patterns = Object.keys(paths);
+  const selected = new Set<string>();
+  const importers = new Map<string, string[]>();
+  using resolver = api.createModuleResolver({ ...options, paths });
+  for (const file of files) {
+    using lease = api.createSourceFile(file, readFileSync(file, 'utf8'));
+    for (const node of lease.sourceFile.imports) {
+      if (!isStringLiteralLikeNode(node)) continue;
+      const name = node.text;
+      const relative = name.startsWith('.');
+      if (!relative && !patterns.some(pattern => matchesPath(name, pattern)))
+        continue;
+      const target = resolver.resolveModuleName(
+        name,
+        dirname(file),
+      ).resolvedModule;
+      if (
+        target === undefined ||
+        target.isExternalLibraryImport === true ||
+        !target.resolvedFileName.startsWith(`${folder}${sep}`)
+      )
+        continue;
+      if (!relative) selected.add(file);
+      else {
+        const callers = importers.get(target.resolvedFileName) ?? [];
+        callers.push(file);
+        importers.set(target.resolvedFileName, callers);
+      }
+    }
+  }
+  for (const file of selected)
+    for (const caller of importers.get(file) ?? []) selected.add(caller);
+  return selected;
+}
+
 // An umbrella test config supplies the checking policy, not one application's
 // import map, JSX runtime or global registrations to every sibling application.
 function fixturePrograms(
@@ -246,6 +291,7 @@ function fixturePrograms(
   if (parsed.errors.length > 0 || parsed.options.composite === true) return;
   const owners = new Map<string, string>();
   const declarations = new Map<string, string>();
+  const loose = new Map<string, string[]>();
   const separate = new Set<string>();
   for (const file of parsed.fileNames) {
     let owner: string | undefined;
@@ -271,6 +317,13 @@ function fixturePrograms(
         const key = `jsx:${runtime}`;
         owners.set(file, key);
         separate.add(key);
+      } else if (
+        nearest !== undefined &&
+        fixtures.get(nearest)?.paths !== undefined
+      ) {
+        const files = loose.get(nearest) ?? [];
+        files.push(file);
+        loose.set(nearest, files);
       }
       continue;
     }
@@ -321,6 +374,20 @@ function fixturePrograms(
         separate.add(owner);
     } finally {
       lease.dispose();
+    }
+  }
+  for (const [folder, files] of loose) {
+    const paths = fixtures.get(folder)?.paths;
+    if (paths === undefined) continue;
+    for (const file of aliasImporters(
+      api,
+      parsed.options,
+      folder,
+      paths,
+      files,
+    )) {
+      owners.set(file, folder);
+      separate.add(folder);
     }
   }
   if (separate.size === 0) return;

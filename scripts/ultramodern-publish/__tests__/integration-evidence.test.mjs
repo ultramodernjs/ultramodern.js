@@ -1,9 +1,7 @@
 // Consumer: publish-bleedingdev.yml select-integration-evidence job.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import {
   countIntegrationMatrixJobs,
   integrationWorkflowPath,
@@ -195,12 +193,8 @@ const assertRun = async (setup, pattern) => {
 };
 
 test('the checked-out integration matrix has the 19 jobs the validator pins', () => {
-  const root = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../../..',
-  );
   const text = fs.readFileSync(
-    path.join(root, integrationWorkflowPath),
+    new URL(`../../../${integrationWorkflowPath}`, import.meta.url),
     'utf8',
   );
   assert.equal(countIntegrationMatrixJobs(text), 19);

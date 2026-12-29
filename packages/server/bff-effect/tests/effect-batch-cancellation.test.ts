@@ -12,7 +12,7 @@ const batchResponse = (payload: DataBatchRequestPayload) =>
   Response.json({
     protocolVersion: 2,
     batchId: payload.batchId,
-    receivedAt: Date.now(),
+    receivedAt: payload.sentAt,
     items: payload.items.map(item => ({
       id: item.id,
       status: 200,
