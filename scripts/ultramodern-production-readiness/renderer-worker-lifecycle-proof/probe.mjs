@@ -316,6 +316,10 @@ async function executeWorker(input) {
     '@modern-js/app-tools-extensions',
     '/cloudflare',
   );
+  const deploy = publicEntry(
+    '@modern-js/app-tools-extensions',
+    '/deploy-output/target',
+  );
   const compilerAdapter = publicEntry(
     '@modern-js/app-tools-extensions',
     '/cloudflare-builder',
@@ -422,6 +426,9 @@ async function executeWorker(input) {
     'Detached inspector watchdogs are outside this worker ownership contract',
   );
   const { createCloudflarePreset } = cloudflare.require(cloudflare.specifier);
+  const { withDeployOutput, resolveDeployOutputDirectory } = deploy.require(
+    deploy.specifier,
+  );
   const { getCloudflareBuilderEnvironments } = compilerAdapter.require(
     compilerAdapter.specifier,
   );
@@ -756,21 +763,33 @@ async function executeWorker(input) {
           .lstatSync(path.join(distDirectory, 'worker', `${entryName}.js`))
           .isFile(),
       );
-    const preset = createCloudflarePreset({
-      api: { isPluginExists: () => false },
-      appContext: {
-        apiOnly: false,
-        appDirectory: leaf,
-        distDirectory,
-        serverPlugins: [],
+    const appContext = {
+      apiOnly: false,
+      appDirectory: leaf,
+      distDirectory,
+      serverPlugins: [],
+      metaName: 'modern-js',
+      deployTarget: { target: 'cloudflare', explicit: true },
+    };
+    await withDeployOutput(
+      {
+        getAppContext: () => appContext,
+        updateAppContext: (/** @type {object} */ update) =>
+          Object.assign(appContext, update),
       },
-      modernConfig,
-    });
-    for (const method of ['prepare', 'writeOutput', 'genEntry']) {
-      assert.equal(typeof preset[method], 'function');
-      await preset[method]();
-    }
-    const outputRoot = path.join(leaf, '.output');
+      async () => {
+        const preset = createCloudflarePreset({
+          api: { isPluginExists: () => false },
+          appContext,
+          modernConfig,
+        });
+        for (const method of ['writeOutput', 'genEntry']) {
+          assert.equal(typeof preset[method], 'function');
+          await preset[method]();
+        }
+      },
+    );
+    const outputRoot = resolveDeployOutputDirectory(leaf, 'cloudflare');
     const wrangler = JSON.parse(
       fs.readFileSync(path.join(outputRoot, 'wrangler.json'), 'utf8'),
     );

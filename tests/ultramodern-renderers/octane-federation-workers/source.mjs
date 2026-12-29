@@ -389,7 +389,7 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
     'Run source Workers through owned-temp-dir.',
   );
   assert(
-    !Boolean(process.env['ULTRAMODERN_MF_PACKED_CONTEXT']),
+    !process.env['ULTRAMODERN_MF_PACKED_CONTEXT'],
     'Source validation cannot claim a packed cohort.',
   );
   const ownerRoot = fs.realpathSync(process.env['OWNED_TEMP_DIR']);
@@ -767,8 +767,8 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
         assert.equal(actual.name, name);
         assert.equal(actual.version, version);
       }
-      // The enclosing owned-temp-dir lease owns both dist-cloudflare and
-      // .output. Deploy replaces .output, so a nested inode lease is invalid.
+      // The workspace lease owns dist-cloudflare and .output/cloudflare.
+      // Deploy replaces the target directory, so its inode cannot be leased.
       const origin = origins[index];
       assert(origin);
       assert.equal(ports[index], Number(new URL(origin).port));
@@ -780,13 +780,17 @@ export async function runSourceWorkerConsumer(input, { signal } = {}) {
       origin: origins[index],
       buildRoot: path.join(workspaceRoot, app.path, 'dist-cloudflare'),
       clientRoot: path.join(workspaceRoot, app.path, 'dist-cloudflare'),
-      outputRoot: path.join(workspaceRoot, app.path, '.output'),
+      outputRoot: path.join(workspaceRoot, app.path, '.output', 'cloudflare'),
       manifestPath: path.join(
         workspaceRoot,
         app.path,
         'dist-cloudflare/mf-manifest.json',
       ),
-      wranglerPath: path.join(workspaceRoot, app.path, '.output/wrangler.json'),
+      wranglerPath: path.join(
+        workspaceRoot,
+        app.path,
+        '.output/cloudflare/wrangler.json',
+      ),
     }));
     for (const [index, application] of [
       ...applications.entries(),
