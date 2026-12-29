@@ -84,15 +84,25 @@ const createOutput = async (extraDistFiles: Record<string, string> = {}) => {
     await fs.writeFile(filePath, content);
   }
 
+  const outputDirectory = path.join(
+    appDirectory,
+    '.output',
+    '.cloudflare-test',
+  );
   const preset = createCloudflarePreset({
-    appContext: { appDirectory, distDirectory, serverPlugins: [] } as any,
+    appContext: {
+      deployOutput: { target: 'cloudflare', stagingDirectory: outputDirectory },
+      appDirectory,
+      distDirectory,
+      serverPlugins: [],
+    } as any,
     modernConfig: { deploy: { worker: { name: 'embedded-resources' } } } as any,
     api: { isPluginExists: () => false } as any,
   });
   await preset.prepare?.();
   await preset.writeOutput?.();
   await preset.genEntry?.();
-  return path.join(appDirectory, '.output');
+  return outputDirectory;
 };
 
 const readPublic = (outputDirectory: string, filename: string) =>

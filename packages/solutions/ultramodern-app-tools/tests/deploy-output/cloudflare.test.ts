@@ -371,8 +371,14 @@ async function createFixture({
     }
   }
 
+  const outputDirectory = path.join(
+    appDirectory,
+    '.output',
+    '.cloudflare-test',
+  );
   const preset = createCloudflarePreset({
     appContext: {
+      deployOutput: { target: 'cloudflare', stagingDirectory: outputDirectory },
       apiOnly,
       appDirectory,
       distDirectory,
@@ -409,7 +415,7 @@ async function createFixture({
 
   return {
     appDirectory,
-    outputDirectory: path.join(appDirectory, '.output'),
+    outputDirectory,
   };
 }
 

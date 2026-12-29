@@ -189,16 +189,18 @@ describe('declared deploy public assets', () => {
   });
 
   it('stages deploy.node.publicAssets after the Node deploy output', async () => {
-    const { appDirectory, outputDirectory } = await createApp({
+    const { appDirectory } = await createApp({
       'staging/deck/index.html': 'deck',
-      '.output/index.js': 'server();',
+      '.output/.node-test/index.js': 'server();',
     });
+    const outputDirectory = path.join(appDirectory, '.output', '.node-test');
     const handlers: (() => Promise<void>)[] = [];
     createDeployOutputPublicAssetsPlugin().setup({
       getAppContext: () => ({
         appDirectory,
         metaName: 'modern-js',
         deployTarget: { target: 'node', explicit: true },
+        deployOutput: { target: 'node', stagingDirectory: outputDirectory },
       }),
       getNormalizedConfig: () => ({
         deploy: {

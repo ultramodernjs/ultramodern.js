@@ -158,8 +158,14 @@ exports.handleAction = async request => new Response(await request.text(), {
     'worker/other.js',
     `${streamWorker}\nexports.fetch = () => streamResponse('text/html');\n`,
   );
+  const outputDirectory = path.join(
+    appDirectory,
+    '.output',
+    '.cloudflare-test',
+  );
   const preset = createCloudflarePreset({
     appContext: {
+      deployOutput: { target: 'cloudflare', stagingDirectory: outputDirectory },
       apiOnly: false,
       appDirectory,
       distDirectory,
@@ -172,7 +178,7 @@ exports.handleAction = async request => new Response(await request.text(), {
   return {
     build,
     preset,
-    outputDirectory: path.join(appDirectory, '.output'),
+    outputDirectory,
   };
 }
 

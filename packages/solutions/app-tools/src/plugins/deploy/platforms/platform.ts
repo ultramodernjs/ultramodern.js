@@ -11,6 +11,10 @@ interface CreatePresetParams {
 
 export type CreatePreset = (params: CreatePresetParams) => DeployPreset;
 
+export type CreateStagedPreset = (
+  params: CreatePresetParams & { outputDirectory: string },
+) => DeployPreset;
+
 type DeployPreset = {
   prepare?: () => Promise<void>;
   writeOutput?: () => Promise<void>;

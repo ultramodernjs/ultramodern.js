@@ -1,4 +1,3 @@
-import path from 'node:path';
 import type { RendererProfile } from '@modern-js/backend-federation-contracts';
 import type { NodePublicAssetConfig } from '../config';
 import {
@@ -7,7 +6,9 @@ import {
   resolveAddedDeclaredPublicAssetPaths,
 } from '../deploy-output/public-assets';
 import {
+  type DeployOutputContext,
   getDeployingTarget,
+  getDeployStagingDirectory,
   type ResolvedDeployTarget,
 } from '../deploy-output/target';
 import {
@@ -24,7 +25,7 @@ export interface ReleaseEnvelopeConfig {
   };
 }
 
-export interface ReleaseEnvelopeAppContext {
+export interface ReleaseEnvelopeAppContext extends DeployOutputContext {
   apiOnly: boolean;
   appDirectory: string;
   distDirectory: string;
@@ -113,12 +114,12 @@ export const createUltramodernReleaseEnvelopePlugin = <
     });
 
     api.onAfterDeploy(async () => {
-      const configuredTarget = getDeployingTarget(api.getAppContext());
-      if (configuredTarget !== 'node') {
+      const appContext = api.getAppContext();
+      if (getDeployingTarget(appContext) !== 'node') {
         return;
       }
-      const { appDirectory, distDirectory } = api.getAppContext();
-      const outputDirectory = path.join(appDirectory, '.output');
+      const { appDirectory, distDirectory } = appContext;
+      const outputDirectory = getDeployStagingDirectory(appContext, 'node');
       const releaseEnvelope = await emitNodeStagedReleaseEnvelope({
         // The Node deploy output is a copy of dist, so a declared file
         // added output exactly when dist has no file at its path.

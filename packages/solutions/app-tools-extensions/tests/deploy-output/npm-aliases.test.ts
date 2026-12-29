@@ -218,7 +218,7 @@ describe('Node deployment npm aliases', () => {
     const appDirectory = await mkdtemp(
       path.join(tmpdir(), 'deploy-alias-hook-'),
     );
-    const outputDirectory = path.join(appDirectory, '.output');
+    const outputDirectory = path.join(appDirectory, '.output', '.node-test');
     const callbacks: (() => Promise<void>)[] = [];
     try {
       await writeJson(path.join(appDirectory, 'package.json'), {
@@ -255,6 +255,7 @@ describe('Node deployment npm aliases', () => {
           appDirectory,
           metaName: 'modern-js',
           deployTarget: { target: 'node', explicit: true },
+          deployOutput: { target: 'node', stagingDirectory: outputDirectory },
         }),
         onAfterDeploy: handler => callbacks.push(handler),
       });

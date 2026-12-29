@@ -105,8 +105,18 @@ const deployCloudflare = async (
   { appDirectory, distDirectory }: Awaited<ReturnType<typeof createShellBuild>>,
   worker: Record<string, unknown> = {},
 ) => {
+  const outputDirectory = path.join(
+    appDirectory,
+    '.output',
+    '.cloudflare-test',
+  );
   const preset = createCloudflarePreset({
-    appContext: { appDirectory, distDirectory, serverPlugins: [] } as any,
+    appContext: {
+      deployOutput: { target: 'cloudflare', stagingDirectory: outputDirectory },
+      appDirectory,
+      distDirectory,
+      serverPlugins: [],
+    } as any,
     modernConfig: {
       deploy: { releaseEnvelopeRole: 'shell', worker },
     } as any,
@@ -115,7 +125,6 @@ const deployCloudflare = async (
   await preset.prepare?.();
   await preset.writeOutput?.();
   await preset.genEntry?.();
-  const outputDirectory = path.join(appDirectory, '.output');
   return {
     outputDirectory,
     publicFiles: await listFiles(path.join(outputDirectory, 'public')),

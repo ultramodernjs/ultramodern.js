@@ -7,6 +7,7 @@ import {
 import { fs as fse } from '@modern-js/utils';
 import { createCloudflareOutputPlan } from '../cloudflare-output-plan';
 import { assertCloudflareOutput } from '../cloudflare-output-verifier/index';
+import { getDeployStagingDirectory } from '../deploy-output/target';
 import {
   emitCloudflareStagedReleaseEnvelope,
   emitFrameworkMicroVerticalReleaseEnvelope,
@@ -46,7 +47,7 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
 }) => {
   const { apiOnly, appDirectory, distDirectory } = appContext;
 
-  const outputDirectory = path.join(appDirectory, '.output');
+  const outputDirectory = getDeployStagingDirectory(appContext, 'cloudflare');
   const outputPlan = createCloudflareOutputPlan(outputDirectory);
   const publicDirectory = outputPlan.paths.publicAssets;
   const workerEntryPath = outputPlan.paths.workerEntry;
@@ -65,9 +66,6 @@ export const createCloudflarePreset: CreateCloudflarePreset = ({
   let declaredPublicAssets: string[] = [];
 
   return {
-    async prepare() {
-      await fse.remove(outputDirectory);
-    },
     async writeOutput() {
       if (releaseEnvelopeEnabled) {
         await emitFrameworkMicroVerticalReleaseEnvelope({

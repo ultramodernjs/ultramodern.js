@@ -1,5 +1,4 @@
 import { createRequire } from 'node:module';
-import path from 'node:path';
 import type { NodePublicAssetConfig } from '../config';
 import { preserveNpmAliases, readPackageIdentity } from './npmAliases';
 import {
@@ -7,9 +6,14 @@ import {
   normalizeDeclaredPublicAssets,
   stageDeclaredPublicAssets,
 } from './public-assets';
-import { getDeployingTarget, type ResolvedDeployTarget } from './target';
+import {
+  type DeployOutputContext,
+  getDeployingTarget,
+  getDeployStagingDirectory,
+  type ResolvedDeployTarget,
+} from './target';
 
-export interface DeployOutputAppContext {
+export interface DeployOutputAppContext extends DeployOutputContext {
   appDirectory: string;
   metaName: string;
   deployTarget?: ResolvedDeployTarget;
@@ -34,7 +38,7 @@ export const createDeployOutputAliasesPlugin = () => ({
       const identity = await readPackageIdentity(entry);
       await preserveNpmAliases({
         appDirectory,
-        outputDirectory: path.join(appDirectory, '.output'),
+        outputDirectory: getDeployStagingDirectory(appContext, 'node'),
         implicitAliases: [
           {
             aliasName: '@modern-js/prod-server',
@@ -74,7 +78,7 @@ export const createDeployOutputPublicAssetsPlugin = () => ({
 
       await stageDeclaredPublicAssets({
         appDirectory,
-        outputDirectory: path.join(appDirectory, '.output'),
+        outputDirectory: getDeployStagingDirectory(appContext, 'node'),
         assets: normalizeDeclaredPublicAssets(
           config.deploy?.node?.publicAssets,
           NODE_PUBLIC_ASSET_SCOPE,

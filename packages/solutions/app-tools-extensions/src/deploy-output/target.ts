@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { getArgv } from '@modern-js/utils';
 import { provider as detectedProvider } from 'std-env';
 
@@ -105,3 +108,120 @@ export const getDeployingTarget = ({
   (metaName === 'modern-js' || deployTarget.explicit)
     ? deployTarget.target
     : undefined;
+
+type StagedTarget = Extract<DeployTarget, 'node' | 'cloudflare' | 'ghPages'>;
+
+export interface DeployOutput {
+  readonly target: StagedTarget;
+  readonly stagingDirectory: string;
+}
+
+export interface DeployOutputContext {
+  deployOutput?: DeployOutput | undefined;
+}
+
+export const resolveDeployOutputDirectory = (
+  appDirectory: string,
+  target: StagedTarget,
+) => path.join(appDirectory, '.output', target);
+
+/** Writers must never fall back to mutating a published target. */
+export function getDeployStagingDirectory(
+  { deployOutput }: DeployOutputContext,
+  target: StagedTarget,
+) {
+  if (deployOutput?.target !== target) {
+    throw new Error(`Missing active ${target} deploy staging directory.`);
+  }
+  return deployOutput.stagingDirectory;
+}
+
+interface DeployOutputApi {
+  getAppContext(): DeployOutputContext & {
+    appDirectory: string;
+    metaName: string;
+    deployTarget?: ResolvedDeployTarget;
+  };
+  updateAppContext(update: { deployOutput: DeployOutput | undefined }): void;
+}
+
+async function runStagedHooks(
+  api: DeployOutputApi,
+  deployOutput: DeployOutput,
+  runHooks: () => Promise<void>,
+) {
+  api.updateAppContext({ deployOutput });
+  try {
+    await runHooks();
+  } finally {
+    api.updateAppContext({ deployOutput: undefined });
+  }
+}
+
+/**
+ * The exclusive directory protects a single target across CLI processes.
+ * The old tree stays live through the last verifier. Both renames are on
+ * the same filesystem and the previous tree is never inside the new one.
+ */
+export async function withDeployOutput(
+  api: DeployOutputApi,
+  runHooks: () => Promise<void>,
+) {
+  const context = api.getAppContext();
+  const target = getDeployingTarget(context);
+  if (target !== 'node' && target !== 'cloudflare' && target !== 'ghPages') {
+    await runHooks();
+    return;
+  }
+
+  const output = resolveDeployOutputDirectory(context.appDirectory, target);
+  const root = path.dirname(output);
+  const lock = path.join(root, `.${target}.deploy`);
+  const previous = path.join(lock, 'previous');
+  const stagingDirectory = path.join(root, `.${target}-${randomUUID()}`);
+  await fs.mkdir(root, { recursive: true });
+  try {
+    await fs.mkdir(lock);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    throw new Error(
+      `A ${target} deployment is already in progress or was interrupted. Check ${lock}.`,
+      { cause: error },
+    );
+  }
+
+  let needsRestore = false;
+  try {
+    await fs.mkdir(stagingDirectory);
+    try {
+      await runStagedHooks(api, { target, stagingDirectory }, runHooks);
+
+      try {
+        await fs.rename(output, previous);
+        needsRestore = true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      await fs.rename(stagingDirectory, output);
+      needsRestore = false;
+    } catch (error) {
+      if (needsRestore) {
+        try {
+          await fs.rename(previous, output);
+          needsRestore = false;
+        } catch (rollbackError) {
+          throw new AggregateError(
+            [error, rollbackError],
+            `Failed to restore ${target} deployment. Previous output preserved at ${previous}.`,
+          );
+        }
+      }
+      throw error;
+    } finally {
+      await fs.rm(stagingDirectory, { recursive: true, force: true });
+    }
+  } finally {
+    if (!needsRestore) await fs.rm(lock, { recursive: true, force: true });
+  }
+  return target;
+}

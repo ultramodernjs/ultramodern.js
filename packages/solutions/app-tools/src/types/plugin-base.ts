@@ -1,4 +1,7 @@
-import type { ResolvedDeployTarget } from '@modern-js/app-tools-extensions/deploy-output/target';
+import type {
+  DeployOutputContext,
+  ResolvedDeployTarget,
+} from '@modern-js/app-tools-extensions/deploy-output/target';
 import type { ServerCompilationResult } from '@modern-js/app-tools-extensions/server-compiler/types';
 import type {
   AppContext,
@@ -168,7 +171,8 @@ export interface AppToolsExtendHooksBase<Routes>
   onBeforePrintInstructions: AsyncHook<BeforePrintInstructionsFn>;
 }
 
-export interface AppToolsExtendContextBase<Extends extends CLIPluginExtends> {
+export interface AppToolsExtendContextBase<Extends extends CLIPluginExtends>
+  extends DeployOutputContext {
   metaName: string;
   internalDirectory: string;
   sharedDirectory: string;

@@ -1,5 +1,11 @@
 import { createCloudflarePreset } from '@modern-js/app-tools-extensions/cloudflare';
-import { getDeployingTarget } from '@modern-js/app-tools-extensions/deploy-output/target';
+import {
+  getDeployingTarget,
+  getDeployStagingDirectory,
+  resolveDeployOutputDirectory,
+  withDeployOutput,
+} from '@modern-js/app-tools-extensions/deploy-output/target';
+import { chalk } from '@modern-js/utils';
 import type {
   AppTools,
   AppToolsNormalizedConfig,
@@ -10,7 +16,6 @@ import type { AppToolsContext } from '../../types/plugin';
 import { createGhPagesPreset } from './platforms/gh-pages';
 import { createNetlifyPreset } from './platforms/netlify';
 import { createNodePreset } from './platforms/node';
-import type { CreatePreset } from './platforms/platform';
 import { createVercelPreset } from './platforms/vercel';
 import type { PluginAPI } from './types';
 import { getProjectUsage } from './utils';
@@ -21,9 +26,25 @@ const deployPresets = {
   netlify: createNetlifyPreset,
   ghPages: createGhPagesPreset,
   cloudflare: createCloudflarePreset,
-} satisfies Record<DeployTarget, CreatePreset>;
+};
 
-async function getDeployPreset(
+// Only advertise a preview after the last hook and the publication swap.
+export async function publishDeployment(
+  api: PluginAPI,
+  runHooks: () => Promise<void>,
+) {
+  const target = await withDeployOutput(api, runHooks);
+  if (target === 'node') {
+    const root = resolveDeployOutputDirectory('.', target).replace(/\\/g, '/');
+    console.log('Static directory:', chalk.blue(`${root}/static`));
+    console.log(
+      'You can preview this build by',
+      chalk.blue(`node ${root}/index.js`),
+    );
+  }
+}
+
+function getDeployPreset(
   appContext: AppToolsContext,
   modernConfig: AppToolsNormalizedConfig,
   deployTarget: DeployTarget,
@@ -37,12 +58,14 @@ async function getDeployPreset(
   );
   const needModernServer = useSSR || useAPI || useWebServer;
 
-  return deployPresets[deployTarget]({
-    appContext,
-    modernConfig,
-    needModernServer,
-    api,
-  });
+  const options = { appContext, modernConfig, needModernServer, api };
+  if (deployTarget === 'node' || deployTarget === 'ghPages') {
+    return deployPresets[deployTarget]({
+      ...options,
+      outputDirectory: getDeployStagingDirectory(appContext, deployTarget),
+    });
+  }
+  return deployPresets[deployTarget](options);
 }
 
 export default (): CliPlugin<AppTools> => ({
@@ -54,7 +77,7 @@ export default (): CliPlugin<AppTools> => ({
       if (deployTarget === undefined) {
         return;
       }
-      const deployPreset = await getDeployPreset(
+      const deployPreset = getDeployPreset(
         appContext,
         api.getNormalizedConfig(),
         deployTarget,

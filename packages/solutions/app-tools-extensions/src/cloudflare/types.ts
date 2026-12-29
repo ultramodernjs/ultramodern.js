@@ -1,8 +1,9 @@
 import type { BffUserConfig } from '@modern-js/server-core';
 import type { ServerPlugin } from '@modern-js/types';
 import type { CloudflareDeployConfig } from '../config';
+import type { DeployOutputContext } from '../deploy-output/target';
 
-export interface CloudflareAppContext {
+export interface CloudflareAppContext extends DeployOutputContext {
   apiOnly: boolean;
   appDirectory: string;
   distDirectory: string;

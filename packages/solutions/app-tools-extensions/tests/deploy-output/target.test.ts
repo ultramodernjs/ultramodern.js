@@ -1,7 +1,9 @@
 import {
   DEPLOY_TARGETS,
   getDeployingTarget,
+  getDeployStagingDirectory,
   resolveDeployTarget,
+  withDeployOutput,
 } from '../../src/deploy-output/target';
 
 const argv = (...args: string[]) => ['build', ...args];
@@ -95,3 +97,34 @@ describe('getDeployingTarget', () => {
     ).toBe('vercel');
   });
 });
+
+it('never gives writers an unscoped or another target’s output', () => {
+  expect(() => getDeployStagingDirectory({}, 'node')).toThrow(/node deploy/u);
+  expect(() =>
+    getDeployStagingDirectory(
+      { deployOutput: { target: 'cloudflare', stagingDirectory: 'worker' } },
+      'node',
+    ),
+  ).toThrow(/node deploy/u);
+});
+
+it.each(['netlify', 'vercel'] as const)(
+  'keeps %s on its own output convention',
+  async target => {
+    const updateAppContext = rstest.fn();
+    const run = rstest.fn(async () => {});
+    await withDeployOutput(
+      {
+        getAppContext: () => ({
+          appDirectory: '/unused',
+          metaName: 'modern-js',
+          deployTarget: { target, explicit: true },
+        }),
+        updateAppContext,
+      },
+      run,
+    );
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(updateAppContext).not.toHaveBeenCalled();
+  },
+);

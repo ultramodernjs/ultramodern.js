@@ -414,8 +414,8 @@ describe('framework target-specific MicroVertical release-envelope integration',
       expect(envelope?.surfaces.backendFederation).toBeUndefined();
       expect(envelope.surfaces.apiBackend).toEqual(hasApi ? [apiPath] : []);
       await verifyBuildOutputReleaseEnvelope(fixture.distDirectory, target);
-      const outputDirectory = path.join(fixture.root, '.output');
-      if (target === 'node') await stageNodeOutput(fixture, '.output');
+      const outputDirectory = path.join(fixture.root, '.output', target);
+      if (target === 'node') await stageNodeOutput(fixture, '.output/node');
       else
         await createCloudflareStaging(
           fixture.distDirectory,
@@ -506,6 +506,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
         distDirectory: fixture.distDirectory,
         metaName: 'ultramodern',
         deployTarget: { target: 'node', explicit: true },
+        deployOutput: {
+          target: 'node',
+          stagingDirectory: path.join(fixture.root, '.output', '.node-test'),
+        },
       }),
       getNormalizedConfig: () => ({}),
       onAfterBuild: handler => afterBuild.push(handler),
@@ -519,7 +523,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
     ).resolves.toBeUndefined();
     createUltramodernReleaseEnvelopePlugin().setup(api);
     await expect(beforeDeploy[1]!()).resolves.toBeUndefined();
-    const outputDirectory = await stageNodeOutput(fixture, '.output');
+    const outputDirectory = await stageNodeOutput(
+      fixture,
+      '.output/.node-test',
+    );
     await expect(afterDeploy[1]!()).resolves.toBeUndefined();
     for (const root of [fixture.distDirectory, outputDirectory])
       await expect(
@@ -560,6 +567,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
           distDirectory: fixture.distDirectory,
           metaName: 'ultramodern',
           deployTarget: { target: 'node', explicit: true },
+          deployOutput: {
+            target: 'node',
+            stagingDirectory: path.join(fixture.root, '.output', '.node-test'),
+          },
         }),
         getNormalizedConfig: () => ({}),
         onAfterBuild: handler => afterBuild.push(handler),
@@ -615,6 +626,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
         distDirectory: fixture.distDirectory,
         metaName: 'ultramodern',
         deployTarget: { target: 'node', explicit: true },
+        deployOutput: {
+          target: 'node',
+          stagingDirectory: path.join(fixture.root, '.output', '.node-test'),
+        },
       }),
       getNormalizedConfig: () => ({}),
       onAfterBuild: handler => afterBuild.push(handler),
@@ -654,7 +669,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
     );
     createUltramodernReleaseEnvelopePlugin(options).setup(api);
     await beforeDeploy[1]!();
-    const outputDirectory = await stageNodeOutput(fixture, '.output');
+    const outputDirectory = await stageNodeOutput(
+      fixture,
+      '.output/.node-test',
+    );
     await afterDeploy[1]!();
     const staged = await verifyNodeReleaseEnvelopeStaging({ outputDirectory });
     expect(staged?.identity).toEqual(source?.identity);
@@ -698,7 +716,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
     expect(Object.hasOwn(source?.surfaces ?? {}, 'backendFederation')).toBe(
       false,
     );
-    const outputDirectory = path.join(fixture.root, '.output');
+    const outputDirectory = path.join(fixture.root, '.output', 'cloudflare');
     await createCloudflareStaging(fixture.distDirectory, outputDirectory, true);
     const staged = await emitCloudflareStagedReleaseEnvelope({
       distDirectory: fixture.distDirectory,
@@ -814,8 +832,8 @@ describe('framework target-specific MicroVertical release-envelope integration',
         distDirectory: fixture.distDirectory,
         target,
       });
-      const outputDirectory = path.join(fixture.root, '.output');
-      if (target === 'node') await stageNodeOutput(fixture, '.output');
+      const outputDirectory = path.join(fixture.root, '.output', target);
+      if (target === 'node') await stageNodeOutput(fixture, '.output/node');
       else
         await createCloudflareStaging(
           fixture.distDirectory,
@@ -933,6 +951,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
         distDirectory: fixture.distDirectory,
         metaName: 'modern-js',
         deployTarget: { target: 'node', explicit: true },
+        deployOutput: {
+          target: 'node',
+          stagingDirectory: path.join(fixture.root, '.output', '.node-test'),
+        },
       }),
       getNormalizedConfig: () => ({}),
       onAfterBuild: handler => afterBuild.push(handler),
@@ -947,7 +969,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
     ).resolves.toMatchObject({ target: 'node' });
     await beforeDeploy[0]!();
 
-    const outputDirectory = await stageNodeOutput(fixture, '.output');
+    const outputDirectory = await stageNodeOutput(
+      fixture,
+      '.output/.node-test',
+    );
     await afterDeploy[0]!();
     await expect(
       verifyNodeReleaseEnvelopeStaging({ outputDirectory }),
@@ -1070,6 +1095,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
       distDirectory: fixture.distDirectory,
       metaName: 'modern-js',
       deployTarget: { target: 'node', explicit: true },
+      deployOutput: {
+        target: 'node',
+        stagingDirectory: path.join(fixture.root, '.output', '.node-test'),
+      },
     } as const;
     // Registered in plugin order: the release envelope runs after the
     // public asset staging it lists in `pre`.
@@ -1088,7 +1117,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
 
     await afterBuild[0]!();
     await beforeDeploy[0]!();
-    const outputDirectory = await stageNodeOutput(fixture, '.output');
+    const outputDirectory = await stageNodeOutput(
+      fixture,
+      '.output/.node-test',
+    );
     for (const handler of afterDeploy) {
       await handler();
     }
@@ -1116,7 +1148,10 @@ describe('framework target-specific MicroVertical release-envelope integration',
       distDirectory: fixture.distDirectory,
       target: 'node',
     });
-    const outputDirectory = await stageNodeOutput(fixture, '.output');
+    const outputDirectory = await stageNodeOutput(
+      fixture,
+      '.output/.node-test',
+    );
     await fs.cp(
       path.join(fixture.root, 'protected'),
       path.join(outputDirectory, 'public/presentations'),
