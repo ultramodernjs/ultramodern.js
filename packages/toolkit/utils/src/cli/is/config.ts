@@ -76,12 +76,12 @@ export const isUseRsc = (config: any): boolean => Boolean(config?.server?.rsc);
  */
 export const isServiceWorker = (config: any): boolean => {
   const { output, deploy } = config;
-
-  if (Boolean(deploy?.worker?.ssr) && (Boolean(output?.ssg) || isSSR(config))) {
-    return true;
-  }
-
-  return false;
+  return (
+    Boolean(deploy?.worker?.ssr) &&
+    (Boolean(output?.ssg) ||
+      Object.values(output?.ssgByEntries ?? {}).some(Boolean) ||
+      isSSR(config))
+  );
 };
 
 export const getSSGEntryOptions = (
@@ -93,6 +93,23 @@ export const getSSGEntryOptions = (
     return ssgByEntries[entryName];
   }
   return Array.isArray(ssg) ? ssg.at(-1) : ssg;
+};
+
+/** Server routes omit trailing slashes. Match the most specific whole mount. */
+export const getSSGBaseUrl = (urlPath: string, bases: string[]) => {
+  let selected: string | undefined;
+  let length = -1;
+  for (const base of bases) {
+    const mount = base.replace(/\/+$/u, '');
+    if (
+      mount.length > length &&
+      (urlPath === mount || urlPath.startsWith(`${mount}/`))
+    ) {
+      selected = base;
+      length = mount.length;
+    }
+  }
+  return selected;
 };
 
 export const isSSGEntry = (

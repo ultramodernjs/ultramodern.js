@@ -1114,6 +1114,16 @@ test('asserts generated cohorts only from strict manifest expectations', () => {
       value: cohortProjection,
     };
     Object.assign(release, { cohortProjection: cohortBinding });
+    for (const directory of [
+      '.output/node',
+      '.output/cloudflare',
+      'dist',
+      'dist-cloudflare',
+    ]) {
+      writeJson(root, `verticals/inventory/${directory}/package.json`, {
+        dependencies: { '@modern-js/runtime': 'not-an-authored-dependency' },
+      });
+    }
 
     assert.equal(assertGeneratedCohort(root, release).observedPackageCount, 2);
 

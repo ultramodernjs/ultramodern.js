@@ -4,27 +4,18 @@ sidebar_position: 15
 
 # 部署应用
 
-目前，Modern.js 提供了两种部署方式：
-
-- 你可以将应用自行托管在包含 Node.js 环境的容器中，这为应用提供了部署的灵活性。
-- 你也可以通过平台部署应用，目前 Modern.js 官方支持了 [Netlify](https://www.netlify.com/), [Vercel](https://vercel.com/) 和 [Github pages](https://pages.github.com/) 平台。
-
-:::info
-目前 Modern.js 仅支持在 Node.js 环境中运行，未来将提供更多运行时环境的支持。
-:::
-
 ## 构建部署产物
 
-执行 `modern deploy` 命令将自动输出部署产物。此过程包括优化 Bundler 构建产物及产物依赖，检测当前部署平台，并自动生成可以在该平台运行的产物。
-如果你希望在本地生成并测试特定部署平台的产物，可以通过设置环境变量来指定平台：
+`modern deploy` 会构建应用并生成一个目标平台的部署产物。可用 `npx modern deploy --deploy-target node` 显式选择目标。优先级依次为命令行参数、`deploy.target`、`MODERNJS_DEPLOY`、自动检测到的平台，默认使用 Node.js。
 
-```bash
-MODERNJS_DEPLOY=netlify npx modern deploy
-```
+| 目标 | 部署方式 |
+| --- | --- |
+| `node` | 完整复制 `.output/node`，在应用目录下运行 `node .output/node/index.js`。 |
+| `cloudflare` | 使用 `.output/cloudflare/wrangler.json` 运行 Wrangler。只有 `.output/cloudflare/public` 存放公开资源。Worker 和纯静态部署见 [UltraModern.js 指南](/guides/get-started/ultramodern)。 |
+| `ghPages` | 只发布 `.output/ghPages`。 |
+| `netlify`、`vercel` | 使用下文各平台的目录结构。 |
 
-:::info
-在 Modern.js 官方支持的部署平台中部署时，无需指定环境变量。
-:::
+`.output` 下的三个目标目录可以共存。每次部署只替换对应的目标目录，不要把整个父目录发布为静态网站。
 
 ## ModernJS 内置 Node.js 服务器
 
@@ -41,17 +32,17 @@ npx modern deploy
 当执行 `modern deploy` 命令时，UltraModern.js 将生成可执行的部署产物，并在控制台输出以下内容：
 
 ```bash
-Static directory: `.output/static`
-You can preview this build by `node .output/index`
+Static directory: .output/node/static
+You can preview this build by node .output/node/index.js
 ```
 
-现在，你可以通过执行 `node .output/index` 命令来运行服务器。在 `.output/static` 目录中，存放了页面运行所需的静态资源，你可以选择将这些资源上传到 CDN 以提高访问速度。
+现在，你可以通过执行 `node .output/node/index.js` 命令来运行服务器。在 `.output/node/static` 目录中，存放了页面运行所需的静态资源，你可以选择将这些资源上传到 CDN 以提高访问速度。
 
 :::info
 默认情况下，运行 Modern.js 服务器时会监听 8080 端口，如果你想修改监听的端口，可以指定 `PORT` 环境变量：
 
 ```
-PORT=3000 node .output/index
+PORT=3000 node .output/node/index.js
 ```
 
 :::
@@ -82,7 +73,7 @@ PORT=3000 node .output/index
 }
 ```
 
-构建完成后，框架会将项目中所有的依赖生成在 `.output/node_modules` 目录下。你同样可以使用 `node .output/index` 运行 Modern.js 服务器。
+构建完成后，框架会将项目中所有的依赖生成在 `.output/node/node_modules` 目录下。你同样可以使用 `node .output/node/index.js` 运行 Modern.js 服务器。
 
 ### 生产服务器日志
 
@@ -91,7 +82,7 @@ PORT=3000 node .output/index
 启动服务器时，可以通过 `MODERN_SERVER_LOG_LEVEL` 调整日志级别：
 
 ```bash
-MODERN_SERVER_LOG_LEVEL=warn node .output/index
+MODERN_SERVER_LOG_LEVEL=warn node .output/node/index.js
 ```
 
 支持的值与 [rslog](https://github.com/rstackjs/rslog) 的日志级别一致：
@@ -108,7 +99,7 @@ MODERN_SERVER_LOG_LEVEL=warn node .output/index
 如果需要逐请求日志，包括静态资源请求日志，可以使用：
 
 ```bash
-MODERN_SERVER_LOG_LEVEL=verbose node .output/index
+MODERN_SERVER_LOG_LEVEL=verbose node .output/node/index.js
 ```
 
 将 `DEBUG` 设置为非空值也会启用 `verbose` 日志。如果同时设置了 `MODERN_SERVER_LOG_LEVEL`，则优先使用后者指定的级别。
@@ -348,17 +339,17 @@ Github Pages 支持两种部署方式，通过分支部署或通过 Github Actio
 
 1. 在 github 仓库中，选择 `Settings > Pages > Source > Deploy from a branch`。
 2. 安装 `gh-pages` 依赖作为开发依赖。
-3. 在 package.json 的 `scripts` 中添加 `"deploy:gh-pages": "MODERNJS_DEPLOY=ghPages modern deploy && gh-pages -d .output"`。
+3. 在 package.json 的 `scripts` 中添加 `"deploy:gh-pages": "modern deploy --deploy-target ghPages && gh-pages -d .output/ghPages"`。
 4. 执行 `npm run deploy:gh-pages`。
 
 :::info
 
-1. 执行 `MODERNJS_DEPLOY=ghPages modern deploy`，UltraModern.js 会把可用于 github 部署的产物构建到 `.output` 目录。
-2. 可以参考仓库内的[示例](https://github.com/web-infra-dev/modern.js/tree/main/examples/modern-js-deploy-csr)。
+1. 执行 `modern deploy --deploy-target ghPages`，UltraModern.js 会把可用于 GitHub Pages 部署的产物构建到 `.output/ghPages` 目录。
+2. 可以参考仓库内的[示例](https://github.com/ultramodernjs/ultramodern.js/tree/main-ultramodern/examples/modern-js-deploy-csr)。
 
 :::
 
-如果通过 Github Actions 部署，可以选择 Settings > Pages > Source > GitHub Actions，并在项目中添加 workflow 文件，可参考[示例](https://github.com/web-infra-dev/modern-js-examples/tree/main/examples/modern-js-deploy-csr)。
+如果通过 Github Actions 部署，可以选择 Settings > Pages > Source > GitHub Actions，并在项目中添加 workflow 文件，可参考[示例](https://github.com/ultramodernjs/ultramodern.js/tree/main-ultramodern/examples/modern-js-deploy-csr)。
 
 ## 自建 Node.js 服务器
 
@@ -370,7 +361,7 @@ Github Pages 支持两种部署方式，通过分支部署或通过 Github Actio
 
 ```bash
 .
-├── .output
+├── .output/node
 │   ├── html
 │   └── static
 └── server.js
@@ -405,12 +396,12 @@ app.use(async (ctx, next) => {
   if (ctx.path.startsWith('/static')) {
     ctx.type = mime.lookup(ctx.path);
     ctx.body = fs.createReadStream(
-      path.resolve(__dirname, `.output${ctx.path}`),
+      path.resolve(__dirname, `.output/node${ctx.path}`),
     );
   } else if (ctx.path === '/') {
     ctx.type = 'html';
     ctx.body = fs.createReadStream(
-      path.resolve(__dirname, '.output/html/main/index.html'),
+      path.resolve(__dirname, '.output/node/html/index/index.html'),
     );
   }
 });
@@ -452,13 +443,13 @@ http {
         server_name localhost;
 
         location / {
-            # root [projectPath]/.output/html/main;
+            # root [projectPath]/.output/node/html/index;
             index index.html;
             try_files $uri $uri/ =404;
         }
 
         location /static {
-          # alias [projectPath]/.output/static;
+          # alias [projectPath]/.output/node/static;
         }
     }
 }

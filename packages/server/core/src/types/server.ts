@@ -13,9 +13,9 @@ import type {
 } from '@modern-js/types/server';
 
 import type {
-  RequestHandler as BundleRequestHandler,
   OnError,
   OnTiming,
+  RenderHandlerExports,
   RequestHandlerOptions,
   Resource,
 } from './requestHandler';
@@ -49,8 +49,8 @@ export type RscPayloadHandlerOptions = Omit<
   resource: Omit<Resource, 'htmlTemplate'>;
 };
 
-type ServerRenderBundle = {
-  requestHandler?: Promise<BundleRequestHandler>;
+type ServerRenderBundle = RenderHandlerExports & {
+  default?: RenderHandlerExports;
   handleAction?: (req: Request) => Promise<Response>;
   rscPayloadHandler?: (
     req: Request,

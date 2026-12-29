@@ -136,6 +136,25 @@ jobs:
           node scripts/lib/browser-provisioning.js --install --runtime tests
           --version ${{ steps.browser-runtime.outputs.version }}
 
+      # The ordinary integration shards cover the positive cases. When a PR
+      # changes the Node deployment boundary, prove that switching the target
+      # or removing a server feature also makes the corresponding test fail.
+      - name: Verify standalone Node deployment controls
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" HEAD -- \
+            packages/solutions/app-tools/src/{commands/deploy.ts,plugins/deploy} \
+            packages/solutions/app-tools-extensions/src/deploy-output \
+            tests/integration/{custom-dist-path,deploy} tests/behaviors/deploy; then
+            exit 0
+          fi
+          for contract in absolute-dist-root-node node-csr node-ssr-bff node-static-cache-control; do
+            pnpm verify:behavior --behavior "deploy/$contract" --concurrency 1 --format text
+          done
+
       - name: Test native compatibility
         run: pnpm run validate:native-compatibility --prepared
 
@@ -337,6 +356,26 @@ jobs:
           path: .modern/bleedingdev-publish
           if-no-files-found: error
           include-hidden-files: true
+
+      - name: Resolve the static-site browser runtime
+        id: site-browser
+        run: node scripts/lib/browser-provisioning.js --resolve --runtime scripts/ultramodern-production-readiness
+
+      - name: Restore Playwright browser cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.site-browser.outputs.cache_path }}
+          key: ${{ steps.site-browser.outputs.cache_key }}
+
+      - name: Serve the packed multilingual site on Node and local Wrangler
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ steps.site-browser.outputs.cache_path }}
+          PNPM_STORE_PATH: ${{ steps.pnpm-store.outputs.path }}
+        run: |
+          node --test scripts/ultramodern-production-readiness/__tests__/static-site.test.mjs
+          node scripts/lib/browser-provisioning.js --install --runtime scripts/ultramodern-production-readiness \
+            --version "${{ steps.site-browser.outputs.version }}"
+          node scripts/ultramodern-production-readiness/static-site/packed.mjs
 
   # The clean-room ERP-10 acceptance and the Tractor rehearsal do not run on
   # pull requests. publish-bleedingdev.yml calls the identical reusable

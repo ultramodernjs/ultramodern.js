@@ -1,9 +1,9 @@
 import { once } from 'node:events';
-import { readdir, readFile } from 'node:fs/promises';
 import { createServer, request as proxyRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
+import { fs } from '@modern-js/utils';
+import type { Miniflare } from 'miniflare';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import {
   acquireFixtureLock,
@@ -19,6 +19,7 @@ import {
   runModernCommand,
 } from '../../../utils/modernTestUtils';
 import { setSuiteTimeout } from '../../../utils/setSuiteTimeout';
+import { startWorker } from '../../cloudflare-route-data/tests/workerd';
 
 setSuiteTimeout(5 * 60_000);
 const appDir = path.resolve(__dirname, '..');
@@ -26,7 +27,7 @@ const modernBin = path.resolve(
   __dirname,
   '../../../../packages/solutions/ultramodern-app-tools/bin/ultramodern.mjs',
 );
-const outputDirectory = path.join(appDir, '.output');
+const outputDirectory = path.join(appDir, '.output', 'cloudflare');
 const usesRedact = process.env['REDACT_ACCEPTANCE_OPTOUT'] !== 'true';
 const probes = [
   'outside',
@@ -71,48 +72,6 @@ async function holdApplicationEntry(page: Page, errors: string[]) {
   };
 }
 
-async function startWorker() {
-  const wrangler = JSON.parse(
-    await readFile(path.join(outputDirectory, 'wrangler.json'), 'utf8'),
-  );
-  const modules = new Set<string>([path.join(outputDirectory, wrangler.main)]);
-  for (const directory of ['server', 'worker']) {
-    for (const entry of await readdir(path.join(outputDirectory, directory), {
-      recursive: true,
-      withFileTypes: true,
-    })) {
-      if (entry.isFile() && /\.(?:c|m)?js$/u.test(entry.name))
-        modules.add(path.join(entry.parentPath, entry.name));
-    }
-  }
-  return new Miniflare(
-    convertV4MiniflareOptions({
-      port: 0,
-      log: new Log(LogLevel.ERROR),
-      workers: [
-        {
-          name: wrangler.name,
-          modules: [...modules].map(file => ({
-            path: file,
-            type: file.endsWith('.cjs') ? 'CommonJS' : 'ESModule',
-          })),
-          modulesRoot: outputDirectory,
-          compatibilityDate: wrangler.compatibility_date,
-          compatibilityFlags: wrangler.compatibility_flags,
-          assets: {
-            binding: wrangler.assets.binding,
-            directory: path.resolve(outputDirectory, wrangler.assets.directory),
-            routerConfig: {
-              has_user_worker: true,
-              invoke_user_worker_ahead_of_assets: true,
-            },
-          },
-        },
-      ],
-    }),
-  );
-}
-
 for (const runtime of ['node', 'workerd'] as const) {
   describe(`${usesRedact ? 'default Redact' : 'real React control'} ${runtime}`, () => {
     let release: ReleaseFixtureLock | undefined;
@@ -137,7 +96,7 @@ for (const runtime of ['node', 'workerd'] as const) {
             env: { ...env, NODE_ENV: 'production' },
           }),
         );
-        worker = await startWorker();
+        worker = startWorker(outputDirectory);
         origin = (await worker.ready).origin;
       } else {
         const port = await getPort();
@@ -190,9 +149,9 @@ for (const runtime of ['node', 'workerd'] as const) {
     });
 
     test('client and server compile only the selected runtime', async () => {
-      const compilations = JSON.parse(
-        await readFile(path.join(appDir, 'dist/redact-modules.json'), 'utf8'),
-      ) as Array<{ name: string; modules?: unknown[] }>;
+      const compilations = (await fs.readJson(
+        path.join(appDir, 'dist/redact-modules.json'),
+      )) as Array<{ name: string; modules?: unknown[] }>;
       expect(compilations.length).toBeGreaterThanOrEqual(2);
       expect(compilations.some(c => c.name === 'client')).toBe(true);
       expect(

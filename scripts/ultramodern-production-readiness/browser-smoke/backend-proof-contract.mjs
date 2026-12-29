@@ -1,6 +1,6 @@
 const sha256Pattern = /^[a-f\d]{64}$/u;
 const nodeReleaseEnvelopeSuffix =
-  '/release/microvertical-release-envelope.json';
+  '/.output/node/release/microvertical-release-envelope.json';
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {

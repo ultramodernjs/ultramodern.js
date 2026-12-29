@@ -237,7 +237,7 @@ type StageContext = Parameters<typeof renderMatchedRouteStages>[3];
 
 export function getStageContext(
   entryName: string,
-  { routes, routerContext }: TInternalRuntimeContext,
+  { routes, routerContext, ssrContext }: TInternalRuntimeContext,
   routeManifest: StageContext['routeManifest'],
   { nonce, crossorigin }: HandleRequestConfig,
 ): StageContext {
@@ -255,7 +255,10 @@ export function getStageContext(
             },
           }),
     },
-    ...(routeManifest === undefined ? {} : { routeManifest }),
+    // Resource stages schedule client imports. Stylesheets are applied separately.
+    ...(ssrContext?.hydrate === false || routeManifest === undefined
+      ? {}
+      : { routeManifest }),
     ...(nonce === undefined ? {} : { nonce }),
     ...(crossorigin === undefined ? {} : { crossorigin }),
   };

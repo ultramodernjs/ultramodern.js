@@ -28,7 +28,7 @@ CLI 按当前契约创建、扩展和验证 workspace。
 | --- | --- | --- |
 | 构建诊断能力 | RsDoctor 多为显式开启 | 新增一等的 `performance.rsdoctor` 配置项（按需开启；早期的默认开启行为与诊断契约产物已回退） |
 | 输出与静态资源回源 | 预压缩策略通常由业务自定义 | 默认开启 `output.precompress`，并按 `Accept-Encoding` 协商 `.br` / `.gz` 回源；部署目标为 `cloudflare` 时默认关闭，由边缘节点压缩原始文件 |
-| 静态资源请求中断 | `output.assetsRetry` 需显式开启 | 默认开启 `output.assetsRetry`，脚本、样式或图片请求中断后页面可以自动恢复；每个 HTML 页面会增加约 8 KB 未压缩的内联代码，设置 `output.assetsRetry: false` 可关闭 |
+| 静态资源请求中断 | `output.assetsRetry` 需显式开启 | 默认开启 `output.assetsRetry`，脚本、样式或图片请求中断后页面可以自动恢复；每个启用水合的 HTML 页面会增加约 8 KB 未压缩的内联代码，设置 `output.assetsRetry: false` 可关闭 |
 | BFF 运行时与契约 | 提供标准 BFF 运行时与客户端生成能力 | 增加 `requestId` 维度隔离、初始化 fail-fast 校验与操作/追踪关联 Header |
 | BFF 运行时选型 | 标准 request-handler BFF 路径 | 生成的 HTTP API 只走 Effect `HttpApi`，入口固定为 `api/index.ts`，共享契约固定为 `shared/api.ts`，并通过 `strictEffectApproach`、Oxlint 与生成检查拒绝原始 request handler、手写解析、手写 `Response` 和 Hono server import |
 | Telemetry 标准化 | 可观测链路通常由业务侧自行拼装 | 增加框架级 telemetry 管线，内置 OTLP/VictoriaMetrics，支持脱敏、批处理与背压 |
@@ -82,8 +82,8 @@ hydration 和框架管理的文件路由。使用 Node 26.15.1 或更新版本�
 导入。生成的入口负责挂载和 hydration。更改渲染器后，需要匹配的原生源码和
 依赖，并重启开发服务器、重新加载页面。
 
-原生预览配置不支持 workers、Module Federation、RSC、SSG、React i18n
-集成、SVG 组件导入，以及在业务源码旁生成 CSS 类型声明；SVG URL 导入仍可使用。
+Solid 和 Octane 支持预渲染，但必须启用水合，不支持 `hydrate: false`。
+部署到 Cloudflare 时需要 Worker。
 [应用工具 README](https://github.com/BleedingDev/ultramodern.js/tree/main/packages/solutions/ultramodern-app-tools#readme)
 列出当前预览配置及固定依赖版本。下文的 federation、i18n 和 Cloudflare 示例
 适用于 React 配置。
@@ -177,7 +177,7 @@ request handler。
    `bff.effect.strictEffectApproach: true`。
 7. 更新 topology，让 API metadata 直接位于 `api` 下，并设置
    `api.bff.strictEffectApproach: true`；不要保留 `api.effect`。
-8. 运行 `pnpm api:check`、`scripts/validate-ultramodern-workspace.mts`、
+8. 运行 `pnpm api:check`、`pnpm contract:check`、
    `pnpm check` 和 `pnpm build`。
 
 如果迁移失败，应修复归属的生成契约、topology、package exports 或 API 模块。
@@ -209,9 +209,13 @@ CommonJS，同时生成的 app package 会使用稳定版 TypeScript 7，让 Mod
 DTS 与 TS-Go 检查走同一条现代 compiler 通道。
 
 安装新 cohort 后，先运行生成的 `pnpm api:check` 与
-`scripts/validate-ultramodern-workspace.mts` 契约校验，再接受人工改动。topology、
+`pnpm contract:check` 契约校验，再接受人工改动。topology、
 ownership、package-source、本地 overlay、生成契约、Tailwind prefix 或 Module
 Federation 冲突，都应在对应归属文件中修复，不要手写补丁覆盖生成结果。
+
+Cloudflare Worker SSR 在 `.output/cloudflare` 中使用 ESM 模块 Worker，
+在 `.output/cloudflare/worker` 中使用 CommonJS 加载 SSR 构建产物。
+只有 `.output/cloudflare/public` 用于提供静态资源。
 
 Cloudflare D1 绑定使用一等配置 `deploy.worker.d1Databases`；生成 app 拥有 D1
 migration 时不要再用 app 本地 postprocess。Cloudflare public output 默认排除服务端
@@ -276,10 +280,10 @@ export default defineConfig(
 | 来源 | 身份配置 | 其他配置 |
 | --- | --- | --- |
 | 裸 `createPresetUltramodernConfig()` 的结果 | 使用 `appId: 'app'`，不设置 `deliveryUnit` | 使用预设默认值。Telemetry 保持启用，但只有设置具体端点后才会配置对应导出器。 |
-| 生成的应用 | 提供应用专属的 `appId` 和生成时写入的 `deliveryUnit` | 其他严格默认值继承自 `presetUltramodern(...)`。 |
+| 生成的应用 | 向 `presetUltramodernWorkspace` 传入 `appId` 和 `from: import.meta.url` | 从工作区解析交付单元身份、远程地址和端口。 |
 | 应用 | 通过第一个 `appConfig` 参数提供配置 | 按 Modern.js 的正常合并规则覆盖应用拥有的字段。 |
 
-应保留生成的 `appId` 和 `deliveryUnit` 选项。修改预设拥有的行为时，使用类型化选项，
+应保留生成的 `appId` 和 `from` 选项。修改预设拥有的行为时，使用类型化选项，
 例如
 `enableTelemetryExporters: false`、`enableTelemetry: false`、
 `enableBffRequestId: false` 或 `enableModuleFederationSSR: false`。修改应用拥有的
@@ -303,7 +307,7 @@ MODERN_TELEMETRY_OTLP_ENDPOINT=https://otel.example.com/v1/logs \
 ## 人类工作流
 
 公开的 BleedingDev create 包只有一个受支持的生成产品。默认命令会创建一个
-可上线的 UltraModern SuperApp workspace，包含 `presetUltramodern(...)`、
+可上线的 UltraModern SuperApp workspace，包含 `presetUltramodernWorkspace(...)`、
 SSR、TanStack Router、Tailwind CSS v4、i18n、Effect HttpApi BFF、Module Federation
 topology、生成质量 gate，以及 Cloudflare 部署基础：
 
@@ -438,29 +442,101 @@ JSON-LD。公开路由 owner 可以在本地化路径旁显式添加 `jsonLd`，
 
 版本切换必须从同一个 vertical build marker 选择 UI、API、CSS、i18n JSON 与 MF manifest 证据。只切换 shell 渲染里的 UI marker 不足以证明完整版本切换。
 
+### 预渲染 React 站点
+
+运行 `pnpm exec ultramodern-create website --vertical --preset=ui-only`。
+在 `verticals/website/package.json` 的 `devDependencies` 中添加
+`"@modern-js/plugin-ssg": "npm:@bleedingdev/modern-js-plugin-ssg@<V>"`，
+将 `<V>` 换成工作区使用的确切发布版本。在根目录执行 `pnpm install`。
+
+以两个页面为例：将示例 `src/routes/[lang]/page.tsx` 换为
+`src/routes/page.tsx` 和 `src/routes/en/blog/hello/page.tsx`，分别默认导出
+React 组件。删除 `src/routes/[lang]/_mf/fragment/widget/page.tsx`，该端点依赖请求参数，
+需要运行时 SSR。保留浏览器端的组件、布局、路由元数据和插件。在 `modern.config.ts` 中从
+`@modern-js/plugin-ssg` 导入 `{ ssgPlugin }`，将 `ssgPlugin()` 追加到 `plugins`，
+在 `i18nPlugin` 的 `localeDetection` 中设置 `localePathRedirect: false`。
+在 `presetUltramodernWorkspace` 的第一个参数中添加：
+
+```diff
+   presetUltramodernWorkspace(
+     {
++      output: { ssg: { hydrate: false } },
++      deploy: { worker: { mode: 'assets-only' } },
+```
+
+Node 会在构建时预渲染这些页面，不要为相同路由设置 `server.ssr`。
+直接访问页面时不会下载框架 JavaScript，但 shell 仍可通过生成的联邦清单和
+代码块加载 `./Route` 和 `./Widget`。对于不在工作区拓扑中的独立站点，可用
+`presetUltramodern` 配合 `plugins: [ssgPlugin()]` 和相同的 `output` 配置。
+省略联邦配置和插件，就不会生成联邦启动代码、远程入口和清单。
+
+[React 水合](/configure/app/output/ssg) 默认为 `true`。如需只让首页保留交互，设置
+`ssg: { hydrate: false, routes: [{ url: '/', hydrate: true }, '/en/blog/hello/'] }`。
+文章页继承 `false`。从首页前往文章时，使用 TanStack 原生的
+`reloadDocument` 加载完整文档，不走客户端路由切换：
+
+```tsx
+import { Link } from '@modern-js/plugin-tanstack/runtime';
+
+export default function Home() {
+  return <Link to="/en/blog/hello" reloadDocument>阅读文章</Link>;
+}
+```
+
+命令式导航使用 `navigate({ to: '/en/blog/hello', reloadDocument: true })`。
+返回首页则用普通的 `<a href="/">首页</a>`。Node 直接响应 `/`，对于已生成且非根路径的
+SSG 页面，使用 **308** 去掉尾部斜杠，并保留查询参数。例如
+`/en/blog/hello/?ref=home` 会重定向到 `/en/blog/hello?ref=home`。
+
+### 选择 Cloudflare 部署方式
+
+- `deploy.worker.mode` 默认为 `'worker'`。需要按请求渲染时保留 Worker SSR。
+  `deploy.worker.ssr: false` 仅关闭请求时 SSR，仍会生成带 `ASSETS` 绑定和
+  `run_worker_first: true` 的 Worker。
+- `deploy.worker.mode: 'assets-only'` 不生成 Worker，隐含 `ssr: false`。
+  所有文档都必须预渲染。需要实时 API/BFF、中间件、服务绑定、服务端片段或
+  请求时语言重定向时，应使用 Worker。可以按应用选择，例如让 shell 保留 Worker SSR，
+  而 `website` 只提供静态文件。
+
+纯静态模式通过 `html_handling: 'auto-trailing-slash'` 提供目录首页。
+未知路径默认返回 **404**（`not_found_handling: 'none'`），不会回退到 SPA。
+若设置 `deploy.worker.wrangler.assets.not_found_handling: '404-page'`，
+需要自行提供 `public/404.html`，例如通过
+`deploy.worker.publicAssets: [{ from: 'site-not-found.html', to: '404.html' }]`。
+
+自动生成的 `_headers` 保留安全响应头、CSP、静态资源 CORS 和针对 workers.dev
+及本地预览地址的 `noindex`。Wrangler 最多允许 100 条规则，每行最多 2,000 个字符。默认一条全局规则
+和五条预览规则占用六个名额，还可配置 **94 个静态资源选择器**。
+`deploy.worker.security.noindex.previewHostnames` 只接受确切主机名，不能包含通配符、
+协议或端口。需要动态规则或超出限制时请使用 Worker。
+
 ### 校验与部署
 
-本地 gate：
+`pnpm check` 用于校验工作区。`pnpm build` 将应用编译到各自的 `dist` 中，
+未配置远程地址时使用本地拓扑端口，无需 Git 提交或部署凭据。本地编译产物的版本标记为
+`workspace`，即使 Git 工作区干净，也不能用 `--skip-build` 将其作为发布产物。
+Git hooks 需在工作区自己的 Git 仓库中运行 `pnpm hooks:install` 才会启用。
+
+发布构建应从干净的 Git 提交开始。为每个被使用的远程模块设置
+`ULTRAMODERN_PUBLIC_URL_<APP_ID>`，或指定 `VERTICAL_<DOMAIN>_MF_MANIFEST`。
+Cloudflare 也可根据 `ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN` 推导地址。
+`MODERN_PUBLIC_SITE_URL` 不用于发现远程模块。以只使用 `website` 的 shell 为例：
 
 ```bash
-mise exec -- pnpm check
-mise exec -- pnpm build
+export ULTRAMODERN_PUBLIC_URL_WEBSITE=https://website.example.com
+export ULTRAMODERN_PUBLIC_URL_SHELL_SUPER_APP=https://shell.example.com
+mise exec -- pnpm node:build
 mise exec -- pnpm cloudflare:build
 ```
 
-生成 workspace 包含 `scripts/proof-cloudflare-version.mjs`，用于 live Cloudflare 和
-Zephyr 证据：
+`pnpm node:build` 会重新构建应用并在各自的 `.output/node` 下生成部署产物。
+在应用目录运行 `node .output/node/index.js` 即可启动。Cloudflare 使用
+`.output/cloudflare/wrangler.json`。这些目录可与 `.output/ghPages` 共存，
+部署时只使用所选目标的目录。
 
-```bash
-ULTRAMODERN_PUBLIC_URL_SHELL_SUPER_APP=https://shell-super-app.example.workers.dev \
-ULTRAMODERN_PUBLIC_URL_TRANSPORTATION=https://transportation.example.workers.dev \
-ULTRAMODERN_PUBLIC_URL_PAYMENTS=https://payments.example.workers.dev \
-mise exec -- pnpm cloudflare:proof --require-public-urls
-```
-
-Live Cloudflare 与 Zephyr 证明需要公开 Worker URL 和 Zephyr 凭据。没有这些凭据时，
-仓库仍可校验生成契约、本地构建、本地 Cloudflare 输出、dry-run Zephyr 证据计划和
-本地证据 schema，但不能证明由 shell 驱动的 live 版本选择。
+配置好 Wrangler 凭据和公开地址后，运行 `pnpm cloudflare:deploy`，再用
+`pnpm cloudflare:proof --require-public-urls` 检查线上地址。上传到 Zephyr 还需要
+`ZE_CI_TOKEN` 和 `ZE_FAIL_BUILD=true`。
 
 BleedingDev 包通过 GitHub Actions trusted publishing 发布。公开发布 workflow 不使用
 长期 npm token；不要从开发机器手动发布包。

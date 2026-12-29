@@ -512,7 +512,7 @@ function fixtures(t) {
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const applications = ['host', 'remote-a', 'remote-b'].map(name => {
-    const outputRoot = path.join(root, name, '.output');
+    const outputRoot = path.join(root, name, '.output', 'cloudflare');
     for (const directory of ['server', 'worker', 'public'])
       fs.mkdirSync(path.join(outputRoot, directory), { recursive: true });
     fs.writeFileSync(
@@ -1330,7 +1330,7 @@ test('the proof plan preserves per-route owners and confines all compiled output
     schemaVersion: 1,
     mode: 'source',
     applications: applications.map(({ outputRoot, wrangler }, index) => {
-      const appRoot = path.dirname(outputRoot);
+      const appRoot = path.dirname(path.dirname(outputRoot));
       const buildRoot = path.join(appRoot, 'dist');
       const clientRoot = path.join(outputRoot, 'public');
       fs.mkdirSync(buildRoot);

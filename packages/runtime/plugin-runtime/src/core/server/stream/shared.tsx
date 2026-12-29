@@ -29,6 +29,7 @@ export type RscManifest = {
 
 export type CreateReadableStreamFromElementOptions = {
   runtimeContext: TInternalRuntimeContext;
+  staticGenerate?: boolean;
   config: HandleRequestConfig;
   ssrConfig: SSRConfig;
   htmlTemplate: string;
@@ -131,6 +132,7 @@ function parseShouldStreamAllFlag(value: string | null): boolean | undefined {
 export function resolveStreamingMode(
   request: Request,
   forceStreamToString: boolean,
+  staticGenerate = false,
 ): {
   onReady: 'onAllReady' | 'onShellReady';
   waitForAllReady: boolean;
@@ -139,23 +141,9 @@ export function resolveStreamingMode(
     request.headers.get(SHOULD_STREAM_ALL_HEADER),
   );
 
-  const isSsgRender = request.headers.get('x-modern-ssg-render') === 'true';
-
   const isBot = checkIsBot(request.headers.get('user-agent'));
 
-  if (shouldStreamAll) {
-    return { onReady: 'onAllReady', waitForAllReady: true };
-  }
-
-  if (forceStreamToString) {
-    return { onReady: 'onAllReady', waitForAllReady: true };
-  }
-
-  if (isBot) {
-    return { onReady: 'onAllReady', waitForAllReady: true };
-  }
-
-  if (isSsgRender) {
+  if (staticGenerate || shouldStreamAll || forceStreamToString || isBot) {
     return { onReady: 'onAllReady', waitForAllReady: true };
   }
 
@@ -229,6 +217,7 @@ export function createRenderStreaming(
     ).rscManifest;
     const stream = await createReadableStreamFromElement(request, rootElement, {
       config,
+      staticGenerate: options.staticGenerate === true,
       htmlTemplate,
       runtimeContext,
       ssrConfig,

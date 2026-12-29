@@ -25,6 +25,7 @@ export const DEFAULT_LOCALE_REDIRECT_SKIP_RULES: readonly LocaleRedirectSkipRule
     { type: 'exact', path: '/backend-mf-manifest.json' },
     { type: 'exact', path: '/mf-manifest.json' },
     { type: 'exact', path: '/mf-stats.json' },
+    { type: 'exact', path: '/mf-route-css.json' },
     {
       type: 'pattern',
       path: /^\/(?:backendRemoteEntry(?:\.[a-zA-Z0-9_-]+)?\.cjs|remoteEntry(?:\.[a-zA-Z0-9_-]+)?\.js)$/,

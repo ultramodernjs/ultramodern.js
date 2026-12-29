@@ -4,28 +4,18 @@ sidebar_position: 15
 
 # Deploy Application
 
-Currently, Modern.js offers two deployment way:
-
-- You can host your application in a container that includes a Node.js environment on your own, which provides flexibility for the deployment of the application.
-- You can also deploy your application through a platform. Currently, Modern.js officially supports deployment on [Netlify](https://www.netlify.com/), [Vercel](https://vercel.com/), and [Github pages](https://pages.github.com/).
-
-:::info
-Currently, Modern.js only supports running in a Node.js environment. Support for more runtime environments will be provided in the future.
-:::
-
 ## Build Deployment Products
 
-Running the `modern deploy` command will automatically produce deployment products. This process includes optimizing Bundler build products and their dependencies, detecting the current deployment platform, and automatically generating deployment products that can run on that platform.
+`modern deploy` builds your app and prepares it for one deployment target. For example, run `npx modern deploy --deploy-target node`. The CLI flag takes precedence over `deploy.target`, then `MODERNJS_DEPLOY`, then platform detection. The default is Node.js.
 
-If you want to generate and test the output locally for a specific deployment platform, you can specify the platform by setting the environment variable: `modern deploy`:
+| Target | What to deploy |
+| --- | --- |
+| `node` | Copy `.output/node` as a unit. Run `node .output/node/index.js` from the app directory. |
+| `cloudflare` | Use `.output/cloudflare/wrangler.json` with Wrangler. Only `.output/cloudflare/public` contains public assets. See the [UltraModern.js guide](/guides/get-started/ultramodern) for Worker and assets-only delivery. |
+| `ghPages` | Publish only `.output/ghPages`. |
+| `netlify`, `vercel` | Use the platform-specific layouts below. |
 
-```bash
-MODERNJS_DEPLOY=netlify npx modern deploy
-```
-
-:::info
-When deploying on the deployment platforms officially supported by Modern.js, there is no need to specify environment variables.
-:::
+The three `.output` targets can coexist. Deploying one replaces only that target's directory, so never publish the parent directory as a static site.
 
 ## Using ModernJS built-in Node.js Server
 
@@ -42,17 +32,17 @@ npx modern deploy
 When running the `modern deploy` command, UltraModern.js will generate runnable products and output the following content in terminal:
 
 ```bash
-Static directory: `.output/static`
-You can preview this build by `node .output/index`
+Static directory: .output/node/static
+You can preview this build by node .output/node/index.js
 ```
 
-At this point, you can run the entire server by `node .output/index`, and the static resources required for the page are in the `.output/static` directory. You can upload these static resources to a CDN yourself:
+At this point, you can run the entire server by `node .output/node/index.js`, and the static resources required for the page are in the `.output/node/static` directory. You can upload these static resources to a CDN yourself:
 
 :::info
 By default, when running Modern.js Server, it listens on port 8080. If you want to change the listening port, you can specify the `PORT` environment variable:
 
 ```
-PORT=3000 node .output/index
+PORT=3000 node .output/node/index.js
 ```
 
 :::
@@ -83,7 +73,7 @@ If you use Rush as your Monorepo management tool, you can add the following comm
 }
 ```
 
-After the build is completed, Modern.js will generate all dependencies in the `.output/node_modules` directory of the project. Similarly, you can run the Modern.js server using `node .output/index`.
+After the build is completed, Modern.js will generate all dependencies in the `.output/node/node_modules` directory of the project. Similarly, you can run the Modern.js server using `node .output/node/index.js`.
 
 ### Production server logs
 
@@ -92,7 +82,7 @@ The built-in Node.js production server defaults to the `info` log level. It prin
 Set `MODERN_SERVER_LOG_LEVEL` when starting the server to change its log level:
 
 ```bash
-MODERN_SERVER_LOG_LEVEL=warn node .output/index
+MODERN_SERVER_LOG_LEVEL=warn node .output/node/index.js
 ```
 
 The supported values are the [rslog](https://github.com/rstackjs/rslog) log levels:
@@ -109,7 +99,7 @@ The supported values are the [rslog](https://github.com/rstackjs/rslog) log leve
 To enable per-request logs, including static asset requests:
 
 ```bash
-MODERN_SERVER_LOG_LEVEL=verbose node .output/index
+MODERN_SERVER_LOG_LEVEL=verbose node .output/node/index.js
 ```
 
 Setting `DEBUG` to a non-empty value also enables `verbose` logging, unless `MODERN_SERVER_LOG_LEVEL` explicitly selects another level.
@@ -363,7 +353,7 @@ For branch deployment, follow these steps:
 ```
 "scripts": {
   //...
-  "deploy:gh-pages": "MODERNJS_DEPLOY=ghPages modern deploy && gh-pages -d .output"
+  "deploy:gh-pages": "modern deploy --deploy-target ghPages && gh-pages -d .output/ghPages"
 }
 ```
 
@@ -371,11 +361,11 @@ For branch deployment, follow these steps:
 
 :::info
 
-1. Running `MODERNJS_DEPLOY=ghPages modern deploy` will build the production output for GitHub in the .output directory.
-2. You can refer to the [project](https://github.com/web-infra-dev/modern.js/tree/main/examples/modern-js-deploy-csr)
+1. Running `modern deploy --deploy-target ghPages` will build the production output for GitHub in the `.output/ghPages` directory.
+2. You can refer to the [project](https://github.com/ultramodernjs/ultramodern.js/tree/main-ultramodern/examples/modern-js-deploy-csr)
    :::
 
-For GitHub Actions deployment, select Settings > Pages > Source > GitHub Actions, and add a workflow file to the project. You can refer to the [example](https://github.com/web-infra-dev/modern.js/tree/main/examples/modern-js-deploy-csr).
+For GitHub Actions deployment, select Settings > Pages > Source > GitHub Actions, and add a workflow file to the project. You can refer to the [example](https://github.com/ultramodernjs/ultramodern.js/tree/main-ultramodern/examples/modern-js-deploy-csr).
 
 ## Using Self-Built Node.js Server
 
@@ -387,7 +377,7 @@ For instance, if you have a Node.js server repository, you can copy the output o
 
 ```bash
 .
-├── .output
+├── .output/node
 │   ├── html
 │   └── static
 └── server.js
@@ -422,12 +412,12 @@ app.use(async (ctx, next) => {
   if (ctx.path.startsWith('/static')) {
     ctx.type = mime.lookup(ctx.path);
     ctx.body = fs.createReadStream(
-      path.resolve(__dirname, `.output${ctx.path}`),
+      path.resolve(__dirname, `.output/node${ctx.path}`),
     );
   } else if (ctx.path === '/') {
     ctx.type = 'html';
     ctx.body = fs.createReadStream(
-      path.resolve(__dirname, '.output/html/main/index.html'),
+      path.resolve(__dirname, '.output/node/html/index/index.html'),
     );
   }
 });
@@ -468,13 +458,13 @@ http {
         server_name localhost;
 
         location / {
-            # root [projectPath]/.output/html/main;
+            # root [projectPath]/.output/node/html/index;
             index index.html;
             try_files $uri $uri/ =404;
         }
 
         location /static {
-          # alias [projectPath]/.output/static;
+          # alias [projectPath]/.output/node/static;
         }
     }
 }

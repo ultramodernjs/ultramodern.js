@@ -79,7 +79,9 @@ function collectInputs(root: string, inputs: readonly string[]): string[] {
   for (const input of inputs) {
     if (input.includes('*')) {
       for (const match of fs.globSync(input, { cwd: root })) {
-        collect(path.resolve(root, match), false, true);
+        // A glob discovers files just like a directory walk; only a literal
+        // filename asks the caller to guarantee that it is authored source.
+        collect(path.resolve(root, match), false, false);
       }
     } else {
       collect(path.resolve(root, input), false, true);

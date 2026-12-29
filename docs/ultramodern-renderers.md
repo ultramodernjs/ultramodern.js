@@ -171,6 +171,7 @@ Source of truth: each renderer's build profile
 | SSR / streaming, CSR | Yes | Yes | Yes |
 | Worker (Cloudflare) SSR | Yes | Yes | Yes |
 | SSG (`output.ssg`) | Yes | Yes | Yes |
+| [SSG without hydration](./ultramodern-native-workflows.md#prerender-a-react-site) (`hydrate: false`) | Yes | No | No |
 | SVG components (`?component` import) | Yes | Yes | Yes |
 | Module Federation | Full, including app SSR | Same-renderer components, browser and Node SSR | Same-renderer components, browser and Node SSR |
 | RSC | Yes | No | No |

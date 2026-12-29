@@ -1,4 +1,11 @@
 import {
+  CLOUDFLARE_ASSETS_BINDING,
+  CLOUDFLARE_WORKER_BUNDLE_DIRECTORY,
+  CLOUDFLARE_WORKER_ENTRY,
+  CLOUDFLARE_WORKER_MANIFEST,
+} from '@modern-js/app-tools-extensions/cloudflare-output-contract';
+import { resolveDeployOutputDirectory } from '@modern-js/app-tools-extensions/deploy-output/target';
+import {
   BACKEND_FEDERATION_CONTRACT_VERSION,
   BACKEND_FEDERATION_EFFECT_EXPOSE,
   BACKEND_FEDERATION_NODE_ADAPTER_VERSION,
@@ -30,7 +37,7 @@ import {
   resolveApiProtocol,
   resolveApiStem,
 } from './descriptors';
-import { packageName, toEnvSegment } from './naming';
+import { normalizePath, packageName, toEnvSegment } from './naming';
 import type { JsonValue, WorkspaceApp } from './types';
 import { EFFECT_VERSION, MODULE_FEDERATION_VERSION } from './versions';
 
@@ -84,10 +91,12 @@ function createEffectExpose(
 }
 
 function createCloudflareExecutionSurface(scope: string, app: WorkspaceApp) {
+  const root = normalizePath(resolveDeployOutputDirectory('.', 'cloudflare'));
+  const bundle = `${root}/${CLOUDFLARE_WORKER_BUNDLE_DIRECTORY}`;
   const workerRuntime = {
-    workerEntry: '.output/server/index.mjs',
-    workerManifest: '.output/server/modern-worker-manifest.json',
-    effectBffBundle: '.output/worker/__modern_bff_effect.js',
+    workerEntry: `${root}/${CLOUDFLARE_WORKER_ENTRY}`,
+    workerManifest: `${root}/${CLOUDFLARE_WORKER_MANIFEST}`,
+    effectBffBundle: `${bundle}/__modern_bff_effect.js`,
   };
   return {
     kind: 'cloudflare-worker-snapshot',
@@ -97,9 +106,9 @@ function createCloudflareExecutionSurface(scope: string, app: WorkspaceApp) {
       ? {
           ssr: {
             ...workerRuntime,
-            routeManifest: '.output/server/route.json',
-            ssrBundle: '.output/worker/index.js',
-            assetsBinding: 'ASSETS',
+            routeManifest: `${root}/server/route.json`,
+            ssrBundle: `${bundle}/index.js`,
+            assetsBinding: CLOUDFLARE_ASSETS_BINDING,
           },
         }
       : { api: workerRuntime }),

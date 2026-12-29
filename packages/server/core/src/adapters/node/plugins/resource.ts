@@ -376,21 +376,24 @@ export const injectResourcePlugin = (): ServerPlugin => ({
         renderMiddlewares,
         routes,
         distDirectory: pwd,
+        getRenderOptions,
         renderResources: { loading, onBundleLoad } = {},
       } = api.getServerContext();
-      const lazy = isProd() && loading === 'lazy';
+      const staticGenerate = getRenderOptions?.staticGenerate === true;
+      const lazy = !staticGenerate && isProd() && loading === 'lazy';
 
       // In Production, should warmup server bundles on prepare.
       let htmlTemplatePromise: ReturnType<typeof getHtmlTemplates> | undefined;
       let manifestPromise: Promise<ServerManifest> | undefined;
 
-      if (isProd() && !lazy) {
+      if (staticGenerate || (isProd() && !lazy)) {
         const warmupRoutes = routes || [];
-        // Keep CSR-only and RSC startup behavior unchanged. Only await the
-        // existing classic SSR warmup; do not eagerly import lazy route modules.
+        // Prerender uses temporary SSR routes. Import their required bundles
+        // strictly even when the published server uses lazy resource loading.
         const failOnError =
-          warmupRoutes.some(route => route.isSSR && route.bundle) &&
-          !warmupRoutes.some(route => route.isRSC);
+          staticGenerate ||
+          (warmupRoutes.some(route => route.isSSR && route.bundle) &&
+            !warmupRoutes.some(route => route.isRSC));
         manifestPromise = getServerManifest(pwd!, warmupRoutes, undefined, {
           failOnError,
           onBundleLoad,

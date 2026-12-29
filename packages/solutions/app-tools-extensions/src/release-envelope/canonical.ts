@@ -38,9 +38,9 @@ export const canonicalSerializeMicroVerticalReleaseEnvelope = (
   envelope: ReleaseEnvelope,
 ) => serializeCanonicalValue(envelope as unknown as CanonicalValue);
 
+export const sha256 = (data: Uint8Array | string) =>
+  createHash('sha256').update(data).digest('hex');
+
 export const digestMicroVerticalReleaseEnvelopePayload = (
   payload: ReleaseEnvelopePayload,
-) =>
-  createHash('sha256')
-    .update(canonicalSerializeMicroVerticalReleaseEnvelopePayload(payload))
-    .digest('hex');
+) => sha256(canonicalSerializeMicroVerticalReleaseEnvelopePayload(payload));

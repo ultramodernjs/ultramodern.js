@@ -29,6 +29,7 @@ export function isMfManifestAsset(pathname: string) {
   return (
     pathname.endsWith('/backend-mf-manifest.json') ||
     pathname.endsWith('/mf-manifest.json') ||
+    pathname.endsWith('/mf-route-css.json') ||
     pathname.endsWith('/mf-stats.json')
   );
 }
@@ -76,7 +77,7 @@ export function resolveMfAssetCacheHeaders(
  * Applies the documented MF asset cache-header policy (ADR-0002) to responses
  * for module federation manifest/remoteEntry endpoints:
  *
- * - `mf-manifest.json` / `mf-stats.json` are never cached (`no-store`), so
+ * - `mf-manifest.json` / `mf-route-css.json` and development stats are never cached (`no-store`), so
  *   hosts always observe remote redeploys;
  * - `remoteEntry*.js` revalidates unless explicitly version-pinned via a
  *   `mfv`/`v`/`version` query parameter, in which case it is immutable.

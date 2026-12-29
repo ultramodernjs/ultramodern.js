@@ -21,6 +21,7 @@ import {
   assertModuleFederationAcceptance,
   assertTopologyAcceptance,
   assertWorkspaceCheckContract,
+  captureNodeDeployment,
   readWorkspaceAcceptanceArtifacts,
 } from './acceptance-assertions.mjs';
 import {
@@ -31,6 +32,7 @@ import {
   operationalIndependenceEvidencePath,
   operationalIndependenceResultId,
   projectRuntimeArtifactBinding,
+  releaseBuildScripts,
   runtimeAcceptanceDimensions,
   runtimeAcceptanceInvocation,
   runtimeAcceptancePlatforms,
@@ -112,8 +114,8 @@ const requiredPnpmCommands = Object.freeze({
   ]),
   install: Object.freeze(['install', '--frozen-lockfile']),
   check: Object.freeze(['check']),
-  build: Object.freeze(['build']),
-  cloudflareBuild: Object.freeze(['cloudflare:build']),
+  nodeBuild: Object.freeze([releaseBuildScripts.build]),
+  cloudflareBuild: Object.freeze([releaseBuildScripts['cloudflare-build']]),
 });
 
 /**
@@ -298,8 +300,7 @@ function captureFailedCloudflareModules(projectDir, diagnosticDir) {
     { kind: 'apps', id: operationalIndependenceIds.shell },
     { kind: 'verticals', id: operationalIndependenceIds.changed },
   ]) {
-    const source = path.join(projectDir, kind, id, '.output');
-    // A failed command can leave untouched Node output behind.
+    const source = path.join(projectDir, kind, id, '.output/cloudflare');
     if (!fs.existsSync(path.join(source, 'wrangler.json'))) continue;
     if (!fs.lstatSync(source).isDirectory()) continue;
     copyModules(
@@ -1370,7 +1371,7 @@ function createOperationalIndependenceCommit(
     );
   }
   assertCleanApplicationGit(projectDir, changedRevision, env, runImpl, 'C1');
-  // The branch keeps C1; acceptance continues building C0, so HEAD goes back.
+  // The branch keeps C1; each target proof must start on its captured C0.
   runImpl('git', ['switch', '--detach', applicationSourceRevision], {
     cwd: projectDir,
     env,
@@ -1400,8 +1401,6 @@ function createOperationalIndependenceCommit(
   };
 }
 
-// Node and Cloudflare builds both write each app's `.output`, so the Node C0
-// artifacts exist only until the Cloudflare build. Prove Node in that window.
 /**
  * @param {OperationalInput & {ephemeralWorkDir?: string | undefined, outPath: string, projectDir: string, runImpl?: typeof run}} input
  */
@@ -1533,8 +1532,6 @@ async function acceptBuiltWorkspace({
 }) {
   /** @type {ReturnType<typeof readWorkspaceAcceptanceArtifacts>} */
   let artifacts;
-  /** @type {NodeProof} */
-  let operationalNode;
   /** @type {{node?: Baseline, cloudflare?: Baseline}} */
   const operationalBaselines = {};
   const runtimeReports = new Map();
@@ -1607,7 +1604,7 @@ async function acceptBuiltWorkspace({
     });
     await recordAcceptanceResult(receipt, 'build', () =>
       withDuration(() => {
-        runImpl('pnpm', requiredPnpmCommands.build, {
+        runImpl('pnpm', requiredPnpmCommands.nodeBuild, {
           cwd: projectDir,
           env: createAcceptanceBuildEnv(deploymentEnv),
         });
@@ -1617,7 +1614,7 @@ async function acceptBuiltWorkspace({
           ids: operationalIndependenceIds,
           packageManagerEnv: deploymentEnv,
         });
-        return { command: 'pnpm build' };
+        return { command: `pnpm ${releaseBuildScripts.build}` };
       }),
     );
   } finally {
@@ -1626,10 +1623,8 @@ async function acceptBuiltWorkspace({
 
   if (operationalBaselines.node === undefined)
     throw new Error('Missing Node operational baseline');
-  // Cloudflare builds reuse each app's .output directory. Execute and cache
-  // the strict Node report while the final Node deployment roots still
-  // exist; the receipt loop below consumes this exact report in its normal
-  // platform/dimension order.
+  // Keep the Node runtime report as a resumable boundary before the second
+  // target build. Neither target may rotate to C1 until both C0 proofs pass.
   const nodeRuntimeReport = await browserSmokeImpl(projectDir, {
     ...runtimeAcceptanceInvocation(mode, 'node'),
     packageManagerEnv: deploymentEnv,
@@ -1665,28 +1660,12 @@ async function acceptBuiltWorkspace({
     withDuration(() => assertBackendAcceptance(artifacts, options.verticals)),
   );
 
-  // The Cloudflare deploy replaces each app's final `.output` directory.
-  // Capture every path-based Node artifact assertion first; the strict Node
-  // browser report above and this backend-envelope assertion must describe
-  // the same executed deployment roots, not the later Cloudflare staging.
-  try {
-    operationalNode = await proveNodeOperationalIndependence({
-      applicationSourceRevision,
-      baseline: operationalBaselines.node,
-      ephemeralWorkDir: ownedWorkDir,
-      outPath,
-      packageManagerEnv: deploymentEnv,
-      projectDir,
-      runImpl,
-      proveOperationalTargetImpl,
-    });
-  } catch (error) {
-    await recordAcceptanceResult(receipt, operationalIndependenceResultId, () =>
-      Promise.reject(error),
-    );
-  }
   await recordAcceptanceResult(receipt, 'cloudflare-build', () =>
     withDuration(() => {
+      const assertNodePreserved = captureNodeDeployment(
+        projectDir,
+        smokeContract.apps,
+      );
       try {
         runImpl('pnpm', requiredPnpmCommands.cloudflareBuild, {
           cwd: projectDir,
@@ -1703,13 +1682,14 @@ async function acceptBuiltWorkspace({
         }
         throw error;
       }
+      assertNodePreserved();
       operationalBaselines.cloudflare = captureOperationalBaseline({
         workspace: projectDir,
         target: 'cloudflare',
         ids: operationalIndependenceIds,
         packageManagerEnv: deploymentEnv,
       });
-      return { command: 'pnpm cloudflare:build' };
+      return { command: `pnpm ${releaseBuildScripts['cloudflare-build']}` };
     }),
   );
   for (const platform of runtimeAcceptancePlatforms) {
@@ -1747,18 +1727,32 @@ async function acceptBuiltWorkspace({
       runtimeIdentityDetails.get('workerd'),
     ),
   );
-  const { cloudflare } = operationalBaselines;
+  const { node, cloudflare } = operationalBaselines;
   if (cloudflare === undefined)
     throw new Error('Missing Cloudflare operational baseline');
-  await recordAcceptanceResult(receipt, operationalIndependenceResultId, () =>
-    completeOperationalIndependence({
-      applicationSourceRevision,
-      baseline: cloudflare,
-      mode,
-      node: operationalNode,
-      packageManagerEnv: deploymentEnv,
-      proveOperationalTargetImpl,
-    }),
+  await recordAcceptanceResult(
+    receipt,
+    operationalIndependenceResultId,
+    async () => {
+      const operationalNode = await proveNodeOperationalIndependence({
+        applicationSourceRevision,
+        baseline: node,
+        ephemeralWorkDir: ownedWorkDir,
+        outPath,
+        packageManagerEnv: deploymentEnv,
+        projectDir,
+        runImpl,
+        proveOperationalTargetImpl,
+      });
+      return completeOperationalIndependence({
+        applicationSourceRevision,
+        baseline: cloudflare,
+        mode,
+        node: operationalNode,
+        packageManagerEnv: deploymentEnv,
+        proveOperationalTargetImpl,
+      });
+    },
   );
 }
 

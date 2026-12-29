@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { assertGeneratedHooksInstallable } from '../cli/project-setup';
 import { GENERATED_TOOLING_COMMANDS } from '../ultramodern-workspace/tooling-command-catalog';
 import { runCloudflareOutputVerify } from './commands/cloudflare-output-verify';
 import {
@@ -55,6 +56,11 @@ export async function runUltramodernToolingCli(
         return await runRoutesGenerate(rest, context);
       case AD_HOC_TOOLING_COMMANDS.syncDeliveryUnit:
         return runSyncDeliveryUnit(rest, context);
+      case AD_HOC_TOOLING_COMMANDS.checkGitHooks:
+        if (rest.length !== 0)
+          throw new Error('check-git-hooks takes no arguments');
+        assertGeneratedHooksInstallable(context.invocationCwd);
+        return 0;
       case AD_HOC_TOOLING_COMMANDS.skills:
         return runSkills(rest, context);
       case AD_HOC_TOOLING_COMMANDS.semanticLint:

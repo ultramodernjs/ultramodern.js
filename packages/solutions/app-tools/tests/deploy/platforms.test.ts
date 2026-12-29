@@ -48,6 +48,7 @@ const createPresetParams = (needModernServer: boolean) => {
       entrypoints: [],
       serverPlugins: [],
     } as any,
+    outputDirectory: path.join(appDirectory, '.output', '.node-test'),
     modernConfig: {} as any,
     api: {} as any,
     needModernServer,
@@ -89,7 +90,7 @@ describe('deploy platforms', () => {
     expect(ndepe.nodeDepEmit).toHaveBeenCalledWith(
       expect.objectContaining({
         appDir: params.appContext.appDirectory,
-        sourceDir: path.join(params.appContext.appDirectory, '.output'),
+        sourceDir: params.outputDirectory,
         includeEntries: [resolveProdServer('@modern-js/prod-server')],
         traceFiles: expect.any(Function),
       }),
@@ -108,7 +109,7 @@ describe('deploy platforms', () => {
     await createNodePreset(params).end?.();
     const filter = ndepe.nodeDepEmit.mock.calls[0]?.[0].entryFilter;
     expect(filter).toBeTypeOf('function');
-    const output = path.join(appDirectory, '.output');
+    const output = params.outputDirectory;
     expect(filter(path.join(output, 'api/index.js'))).toBe(true);
     expect(filter(path.join(output, 'server/config.js'))).toBe(true);
     expect(filter(path.join(output, 'api/unused.js'))).toBe(false);

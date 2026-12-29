@@ -81,7 +81,7 @@ test('deploys the absolute output root as a standalone Node app', async () => {
   );
   try {
     const site = path.join(hostDir, 'site');
-    await fse.move(path.join(appDir, '.output'), site);
+    await fse.move(path.join(appDir, '.output', 'node'), site);
     await fse.remove(dist);
 
     const port = await getPort();

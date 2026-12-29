@@ -61,12 +61,10 @@ React internals may require opt-out, and its streaming chunk-size/backpressure
 semantics differ from React. See the [runtime guide](../../document/docs/en/guides/get-started/ultramodern.mdx#default-react-runtime-tanstack-redact)
 for patch details and limits.
 
-Solid and Octane previews support plain Node SSR with hydration and CSR. They
-require the admitted package cohort and reject unsupported capabilities:
-Module Federation, Worker deployment, RSC, SSG, framework i18n, SVG component
-imports, and CSS declaration emission beside authored source. There is no CLI
-preview override. The SuperApp federation and
-Cloudflare guidance below applies to the React profile.
+Solid and Octane prerender with hydration. The `hydrate: false` option and
+Cloudflare assets-only recipe below are React-only. See the [renderer capability
+matrix](../../../docs/ultramodern-renderers.md#capability-matrix) for the
+native deployment profiles.
 
 The workspace starts shell-only so the first commit has no fake business
 domains to delete. It generates:
@@ -85,13 +83,32 @@ Validate the generated workspace before making application changes:
 
 ```bash
 cd my-workspace
-mise install
+mise install # optional if the pinned tools are already available
 pnpm install
 pnpm check
 pnpm build
 ```
 
-Start the shell during development, or serve its production build:
+`pnpm build` is a local compile, not a deployment. It uses the development
+ports in topology for unconfigured remotes, needs no commit or credentials,
+and writes `dist` in each app. Its `workspace` revision cannot be promoted
+with `--skip-build`, even on a clean checkout.
+
+To stage releases, start from a clean Git commit. Set each consumed remote's
+`ULTRAMODERN_PUBLIC_URL_<APP_ID>` or `VERTICAL_<DOMAIN>_MF_MANIFEST` before
+building the shell. For example, set `ULTRAMODERN_PUBLIC_URL_WEBSITE` to
+`https://website.example.com` when consuming the `website` vertical.
+
+- `pnpm node:build` rebuilds and stages each app in `.output/node`. From the
+  app directory, run `node .output/node/index.js`.
+- `pnpm cloudflare:build` stages `.output/cloudflare`. A unit's
+  `cloudflare:preview` builds it and starts Wrangler with
+  `.output/cloudflare/wrangler.json`. Cloudflare can infer remote origins
+  from `ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN`.
+- The `ghPages` deploy target publishes to `.output/ghPages`. Never publish
+  the shared `.output` parent.
+
+Start the shell during development, or preview its local `dist` build:
 
 ```bash
 pnpm dev:shell
@@ -102,10 +119,11 @@ Run these as separate commands. Use the matching app directory in the filter
 to serve an added app.
 
 The generated toolchain pins Node `26.15.1`, pnpm `12.31.0`, and
-`@types/node@26.6.12`; the generator requires Node `>=26.15.1`, and generated
-workspaces declare an engine baseline of Node `>=26.15.1` with pnpm `>=12.31.0`.
-`packageManager`, `.mise.toml`, generated validation, and CI should all agree
-on those values; do not reintroduce Corepack or older pnpm aliases.
+`@types/node@26.6.12`. You still need a working pnpm executable to run
+`pnpm dlx`, and the generator requires Node `>=26.15.1`. Without mise, start
+with the pnpm version pinned in `packageManager`. On the first `pnpm install`,
+pnpm downloads the Node version from `devEngines.runtime` for workspace scripts
+and records it in the lockfile. These pins match `.mise.toml` and CI.
 
 Generated workspaces enable `lockfile.includeResolutionSettings` so frozen
 installs in CI and Zerops check the same workspace linking and deduplication
@@ -174,9 +192,12 @@ behind a dedicated TypeScript adapter and test it against stable `typescript`.
 
 Generated React CI does not call the local aggregate. It runs format, lint,
 typecheck, skills, i18n boundary validation, contract validation, and build as
-separate matrix jobs so failures are isolated and parallelizable. Generated
-lefthook config runs separate format and lint-fix commands on pre-commit, then
-runs the read-only primitive gates in parallel on pre-push.
+separate matrix jobs so failures are isolated and parallelizable. Local Git
+hooks are opt-in: run `pnpm hooks:install` in a standalone workspace repository
+to enable Lefthook's pre-commit format and lint fixes and read-only pre-push
+checks. The command refuses to replace existing hooks or install into a parent
+repository. Generation formats its own documentation; workspace format and
+check commands leave Markdown alone.
 
 For local monorepo dependency testing, add `--workspace`:
 
@@ -391,12 +412,20 @@ configs belong to their authors from the moment they are created. New apps
 receive a config scaffold with their own stable `appId`; changing a port or
 shell composition takes effect through the canonical workspace inputs.
 
-The React SuperApp shell owns route assembly and policy. Each React vertical added with
+The React SuperApp shell owns route assembly and policy. A default React vertical added with
 `--vertical` owns its route subtree, Module Federation exposes, Effect BFF
 contract, generated client, `localisedUrls`, locale JSON, CSS layer, and
 Cloudflare Worker output. The shell consumes vertical UI through Module
 Federation manifests and vertical APIs through generated Effect clients
 exported by the vertical packages.
+
+For [a static React site](../../../docs/ultramodern-native-workflows.md#prerender-a-react-site),
+add `--preset=ui-only` to the vertical command. Use the same release's
+`"@modern-js/plugin-ssg": "npm:@bleedingdev/modern-js-plugin-ssg@<V>"` alias,
+register `ssgPlugin()` and set `output.ssg: { hydrate: false }` in the generated
+workspace preset. The vertical still exposes `./Route` and `./Widget`, but a
+static visit downloads no framework JavaScript. An independent app using plain
+`presetUltramodern` with no federation configuration omits federation entirely.
 
 Shell routes load federated modules through `createLazyComponent` or the
 generated loaders. A route that drives the runtime itself calls
@@ -432,9 +461,10 @@ surface contracts; authors should not hand-maintain it. Locale JSON is served fr
 route owner, not from shell rewrites.
 
 Routes default to `privateByDefault: true` and
-`publicnessDefault: private-app-screen`. Public web artifacts are build/deploy
-outputs generated by `scripts/generate-public-surface-assets.mjs` into
-`dist/public` and `.output/public`, not source files under `config/public`.
+`publicnessDefault: private-app-screen`. The build runs
+`ultramodern-create ultramodern public-surface` to generate public web
+artifacts in `dist/public` or `dist-cloudflare/public`. Deployment stages them in `.output/node/public`
+or `.output/cloudflare/public`; do not author them in `config/public`.
 Generated public files use only explicit `public && indexable` route metadata,
 so private app screens publish only a disallowing `robots.txt` by default.
 JSON-LD is not inferred from route titles, descriptions, localized paths, app
@@ -480,13 +510,14 @@ updating workspaces.
 
 Shell asset URLs use this precedence: `MODERN_ASSET_PREFIX` →
 `ULTRAMODERN_ASSET_PREFIX` → origin-relative `/`. Module Federation remotes use
-the same env precedence, then fall back to their per-app public origin:
-configured public URL, inferred workers.dev URL, or local dev port.
+the same env precedence, then their configured public URL or inferred
+workers.dev origin. Only development and local builds can discover remote
+manifests from local ports.
 `MODERN_PUBLIC_SITE_URL` is canonical/SEO-only and must not be used as an
 asset-prefix fallback.
-SEO output uses `MODERN_PUBLIC_SITE_URL`; if it is unset, generated local and
-preview outputs remain non-public until deployment proof provides explicit
-public URLs.
+For SEO output, the build uses `MODERN_PUBLIC_SITE_URL` first, then the app's
+public URL or inferred workers.dev origin. Without any of these, local output
+remains non-public.
 
 Without public URLs configured, shell asset paths are origin-relative (`/`).
 Remote dev manifests publish their own local origin so host shells load
@@ -500,24 +531,27 @@ Each generated React workspace app has:
 
 - `cloudflare:build`, `cloudflare:deploy`, `cloudflare:preview`, and
   `cloudflare:proof` scripts.
-- Cloudflare Worker deploy config emitted from native Modern config.
+- Cloudflare Worker delivery by default. `deploy.worker.ssr: false` disables
+  request SSR but still emits a Worker. Choose `deploy.worker.mode: 'assets-only'`
+  for a fully prerendered UI with no live API/BFF, middleware, bindings or
+  request-time redirects. Set `localePathRedirect: false` in i18n locale detection.
 - `zephyr:dependencies` for any consumed verticals.
 - `zephyr-rspack-plugin` composed by the fork-owned workspace preset for UI
   apps. It activates only when `ZE_CI_TOKEN` is present; the deploy environment
   must also set `ZE_FAIL_BUILD=true`. Ordinary builds require no Zephyr token.
 
-Deploy first, then pass each deployed app's generated public URL env key into
-the proof step. The installed proof command reads topology and deployment contracts and checks the
-Cloudflare Worker surface, including public-route sitemap/robots consistency,
+Set each app's public URL before deploying and use the same URLs for proof.
+The proof command reads topology and checks the deployed Cloudflare surface,
+including public-route sitemap/robots consistency,
 preview noindex behavior, unknown-route status, asset headers, byte budgets,
 and public sourcemap exposure. Shell-only workspaces only need the shell URL;
 added verticals use the same `ULTRAMODERN_PUBLIC_URL_<APP_ID>` pattern with
 hyphens converted to underscores and uppercased:
 
 ```bash
+export ULTRAMODERN_PUBLIC_URL_SHELL_SUPER_APP=https://shell-super-app.example.workers.dev
+export ULTRAMODERN_PUBLIC_URL_TRANSPORTATION=https://transportation.example.workers.dev
 pnpm cloudflare:deploy
-ULTRAMODERN_PUBLIC_URL_SHELL_SUPER_APP=https://shell-super-app.example.workers.dev \
-ULTRAMODERN_PUBLIC_URL_TRANSPORTATION=https://transportation.example.workers.dev \
 pnpm cloudflare:proof --require-public-urls
 ```
 

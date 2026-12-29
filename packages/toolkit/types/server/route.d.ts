@@ -11,6 +11,8 @@ export interface ServerRoute {
   isSSR?: boolean;
   // if route is an exactly matched, prerendered page
   isSSG?: boolean;
+  /** Resolved hydration policy of a prerendered document. Absent means true. */
+  hydrate?: boolean;
   // if route is rsc page
   isRSC?: boolean;
   // if route is stream response
@@ -23,4 +25,17 @@ export interface ServerRoute {
   bundle?: string | undefined;
   // response header for routes
   responseHeaders?: Record<string, unknown>;
+}
+
+export interface SSGRouteKey {
+  entryName: string;
+  urlPath: string;
+}
+
+/** Build evidence in route.json. Successful documents are the isSSG routes. */
+export interface SSGFinalization {
+  version: 1;
+  expected: Array<SSGRouteKey & { entryPath: string }>;
+  skipped: SSGRouteKey[];
+  unresolved: SSGRouteKey[];
 }

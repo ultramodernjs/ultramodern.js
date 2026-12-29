@@ -32,7 +32,7 @@ import { isFetchBinding } from './cloudflare-entry.001-bootstrap-security.mjs';
  * @typedef {{css?: {sync?: unknown, async?: unknown}}} RemoteCssAssets
  * @typedef {{path?: string, name?: string, css?: string[], assets?: RemoteCssAssets}} RemoteCssExpose
  * @typedef {{metaData?: {publicPath?: unknown}, exposes?: (RemoteCssExpose | null)[]}} RemoteCssManifest
- * @typedef {RemoteCssManifest & RemoteCssRoutes} RemoteCssJson
+ * @typedef {RemoteCssManifest & {css?: unknown}} RemoteCssJson
  * @typedef {Map<string, Promise<RemoteCssJson | null>>} RemoteCssPending
  * @typedef {{entry?: unknown, alias?: string, federationContainerName?: string}} RemoteCssRemote
  */
@@ -922,30 +922,6 @@ function collectCssAssetEntries(assets) {
   ].filter(asset => typeof asset === 'string' && asset.endsWith('.css'));
 }
 
-/** @param {RemoteCssRoutes | null | undefined} routeManifest */
-function collectRouteManifestCssAssets(routeManifest) {
-  const routeAssets = routeManifest?.routeAssets || {};
-  /** @type {Set<string>} */
-  const assets = new Set();
-
-  for (const routeAsset of Object.values(routeAssets)) {
-    const cssAssets = [
-      ...(Array.isArray(routeAsset?.referenceCssAssets)
-        ? routeAsset.referenceCssAssets
-        : []),
-      ...(Array.isArray(routeAsset?.assets) ? routeAsset.assets : []),
-    ];
-
-    for (const asset of cssAssets) {
-      if (typeof asset === 'string' && asset.endsWith('.css')) {
-        assets.add(asset);
-      }
-    }
-  }
-
-  return [...assets];
-}
-
 /** @param {unknown} value */
 function escapeAttribute(value) {
   return String(value)
@@ -1573,8 +1549,8 @@ export function createWorkerRendering(manifest) {
         );
         const remoteExpose = findRemoteExpose(remoteManifest, expose);
         const publicPath = getRemoteAssetBase(remoteManifest, manifestUrl);
-        const remoteRouteManifest = await fetchRemoteJson(
-          new URL('routes-manifest.json', publicPath).toString(),
+        const routeStyles = await fetchRemoteJson(
+          new URL('mf-route-css.json', manifestUrl).toString(),
           pendingRemoteJsonFetches,
         );
 
@@ -1582,10 +1558,12 @@ export function createWorkerRendering(manifest) {
           hrefs.add(new URL(asset, publicPath).toString());
         }
 
-        for (const asset of collectRouteManifestCssAssets(
-          remoteRouteManifest,
-        )) {
-          hrefs.add(new URL(asset, publicPath).toString());
+        if (Array.isArray(routeStyles?.css)) {
+          for (const asset of routeStyles.css) {
+            if (typeof asset === 'string' && asset.endsWith('.css')) {
+              hrefs.add(new URL(asset, publicPath).toString());
+            }
+          }
         }
       }),
     );

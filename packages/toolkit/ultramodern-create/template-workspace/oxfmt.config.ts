@@ -8,6 +8,7 @@ export default defineConfig({
     '.codex/skills',
     '.output',
     '**/*.json',
+    '**/*.{md,markdown,mdown,mdwn,mkd,mkdn,mkdown,mdx}',
     'dist',
     'node_modules',
     'repos/**',

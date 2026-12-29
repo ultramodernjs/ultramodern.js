@@ -18,7 +18,7 @@ export const builderPluginAdapterHtml = (
   name: 'builder-plugin-adapter-modern-html',
   setup(api) {
     api.modifyBundlerChain(
-      async (
+      (
         chain,
         { CHAIN_ID, target, HtmlPlugin: HtmlBundlerPlugin, environment },
       ) => {
@@ -33,7 +33,7 @@ export const builderPluginAdapterHtml = (
             htmlPaths: environment.htmlPaths,
           });
 
-          await injectAssetPrefix({
+          injectAssetPrefix({
             chain,
           });
         }
@@ -42,7 +42,7 @@ export const builderPluginAdapterHtml = (
   },
 });
 
-async function injectAssetPrefix({ chain }: { chain: RspackChain }) {
+function injectAssetPrefix({ chain }: { chain: RspackChain }) {
   const entries = chain.entryPoints.entries() || {};
 
   const publicPath = chain.output.get('publicPath');

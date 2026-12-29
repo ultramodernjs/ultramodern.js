@@ -24,10 +24,13 @@ type SSGRouteOptions =
   | string
   | {
       url: string;
+      hydrate?: boolean;
+      output?: string;
       headers?: Record<string, any>;
     };
 
 type SSGOptions = {
+  hydrate?: boolean;
   headers?: Record<string, any>;
   routes?: SSGRouteOptions[];
 };
@@ -35,6 +38,8 @@ type SSGOptions = {
 // ssgByEntries type
 type SSGMultiEntryOptions = Record<string, boolean | SSGOptions>;
 ```
+
+React routes inherit `hydrate` from their entry (default `true`). See [output.ssg](/configure/app/output/ssg) for route overrides.
 
 ## Examples
 

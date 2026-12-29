@@ -3,6 +3,7 @@ import type {
   RendererProfile,
   RendererRouterBindings,
 } from '@modern-js/backend-federation-contracts';
+import type { SSGFinalization } from '@modern-js/types';
 
 import {
   MICROVERTICAL_RELEASE_ENVELOPE_KIND,
@@ -60,10 +61,26 @@ export type MicroVerticalReleaseArtifactInputs = {
   surfaces: MicroVerticalReleaseSurfaces;
 };
 
+export type StaticDocument = SSGFinalization['expected'][number] & {
+  hydrate: boolean;
+};
+
+export type StaticReleaseMode = 'node' | 'worker' | 'assets-only';
+
+export type StaticReleaseDocuments = {
+  mode: StaticReleaseMode;
+  phase: 'build' | 'staged';
+  documents: StaticDocument[];
+  clientExecution: string[];
+  producer: boolean;
+  consumer: boolean;
+};
+
 export type MicroVerticalReleaseSurfaces = {
   uiClient: string[];
   ssr: string[];
   apiBackend: string[];
+  staticDocuments?: StaticReleaseDocuments;
   backendFederation?: {
     manifest: string;
     container: string;

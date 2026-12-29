@@ -137,7 +137,7 @@ describe('Module Federation Effect sharing', () => {
       treeShaking: false,
     };
     expect(shared['effect']).toEqual(effect);
-    expect(shared['effect/']).toEqual(effect);
+    expect(shared['effect/']).toEqual({ ...effect, packageName: 'effect' });
   });
 
   const federate = async (shared: object) => {

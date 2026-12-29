@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import { test } from 'node:test';
-import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+import { fs, upath } from '@modern-js/utils';
+import {
+  convertV4MiniflareOptions,
+  Miniflare,
+  fetch as workerFetch,
+} from 'miniflare';
 
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 const template = new URL(
   '../templates/workspace-scripts/proof-workerd-ssr.mjs',
   import.meta.url,
@@ -52,6 +59,7 @@ const appsFor = ports =>
   ports.map((port, index) => ({
     id: `app${index}`,
     kind: index !== 0 ? 'vertical' : 'shell',
+    mode: 'worker',
     port,
     wrangler: { name: `app${index}` },
   }));
@@ -172,6 +180,76 @@ test('real Miniflare loopback cannot take a later frontend; same listeners dispa
   }
   await assertReleased(ports);
 });
+
+test('an assets-only target serves its own files and 404 without a user Worker or binding', () =>
+  unusedPorts().then(ports => {
+    const apps = appsFor(ports);
+    const site = apps[1];
+    assert.ok(site);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workerd-listeners-'));
+    const outputRoot = path.join(root, '.output/cloudflare');
+    const directory = path.join(outputRoot, 'public/en/story');
+    Object.assign(site, {
+      mode: 'assets-only',
+      outputRoot,
+      wrangler: {
+        name: site.id,
+        compatibility_date: '2026-06-02',
+        assets: {
+          directory: './public',
+          html_handling: 'auto-trailing-slash',
+          not_found_handling: 'none',
+        },
+      },
+    });
+    return Promise.try(() => {
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(
+        path.join(directory, 'index.html'),
+        '<h1>Isolated site</h1>',
+      );
+      return withTargets(apps, targets => {
+        const shell = workers.slice(0, 1);
+        const runtime = new Miniflare(
+          convertV4MiniflareOptions({ host: '127.0.0.1', workers: shell }),
+        );
+        const failures = new Set();
+        const url = targets.targetUrls[site.id];
+        return targets
+          .start(runtime, failures, shell, fixture)
+          .then(() => workerFetch(`${url}/en/story/`))
+          .then(response => {
+            assert.equal(response.status, 200);
+            return response.text();
+          })
+          .then(html => {
+            assert.equal(html, '<h1>Isolated site</h1>');
+            return workerFetch(`${url}/missing`);
+          })
+          .then(missing => {
+            assert.equal(missing.status, 404);
+            return missing.body?.cancel();
+          })
+          .then(() =>
+            workerFetch(`${url}/_ultramodern-proof/service-binding-fault`, {
+              method: 'POST',
+              body: JSON.stringify({ appId: site.id, failed: true }),
+            }),
+          )
+          .then(fault => {
+            assert.equal(fault.status, 500);
+            return fault.text();
+          })
+          .then(message => {
+            assert.match(message, /Unknown service-binding fault target app1/u);
+            assert.equal(failures.size, 0);
+          })
+          .finally(() => runtime.dispose());
+      });
+    })
+      .finally(() => fs.rmSync(root, { recursive: true, force: true }))
+      .then(() => assertReleased(ports));
+  }));
 
 test('occupied target fails without stealing it and releases earlier reservations', async () => {
   const ports = await unusedPorts();

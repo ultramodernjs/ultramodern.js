@@ -5,6 +5,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { parse } from 'yaml';
+import adapter from '../../../packages/runtime/plugin-tanstack/package.json' with {
+  type: 'json',
+};
+import generator from '../../../packages/toolkit/ultramodern-create/package.json' with {
+  type: 'json',
+};
 import { createTemplateRequiredFiles } from '../../ultramodern-publish/lib/prepare-bleedingdev-packages/constants.mjs';
 import {
   canonicalJson,
@@ -289,7 +295,7 @@ function tarBytes(files) {
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {{react?:unknown,reactDom?:unknown,builderRsc?:string,rscCompiler?:string,reactRouter?:string,renderRsc?:string,policy?:string,toolsDependencies?:Record<string,string>,sidecars?:{name:string,version:string,dependencies?:Record<string,string>}[]}} [options]
+ * @param {{react?:unknown,reactDom?:unknown,builderRsc?:string,rscCompiler?:string,reactRouter?:string,routerPeers?:Record<string,string>,routerMetadata?:unknown,renderRsc?:string,policy?:string,toolsDependencies?:Record<string,string>,sidecars?:{name:string,version:string,dependencies?:Record<string,string>}[]}} [options]
  */
 function releaseFixture(
   t,
@@ -299,6 +305,8 @@ function releaseFixture(
     builderRsc = '0.1.0',
     rscCompiler = '0.1.1',
     reactRouter = '7.18.4',
+    routerPeers = {},
+    routerMetadata = adapter.ultramodern,
     renderRsc = '0.1.0',
     sidecars = [],
     toolsDependencies = {},
@@ -308,7 +316,10 @@ function releaseFixture(
   const root = ownedDirectory(t);
   const version = '3.9.0-ultramodern.1';
   const definitions = {
-    'ultramodern-create': { dependencies: { react, 'react-dom': reactDom } },
+    'ultramodern-create': {
+      dependencies: { react, 'react-dom': reactDom },
+      ultramodern: generator.ultramodern,
+    },
     builder: {
       peerDependencies: {
         'react-server-dom-rspack': builderRsc,
@@ -316,11 +327,15 @@ function releaseFixture(
       },
     },
     'plugin-tanstack': {
-      dependencies: {
-        '@tanstack/react-router': '1.170.44',
-        '@tanstack/router-core': '1.171.37',
+      ultramodern: routerMetadata,
+      peerDependencies: {
+        '@tanstack/react-router':
+          adapter.peerDependencies['@tanstack/react-router'],
+        '@tanstack/router-core':
+          adapter.peerDependencies['@tanstack/router-core'],
+        ...routerPeers,
+        'react-server-dom-rspack': '0.1.0',
       },
-      peerDependencies: { 'react-server-dom-rspack': '0.1.0' },
     },
     runtime: { dependencies: { 'react-router': reactRouter } },
     render: { peerDependencies: { 'react-server-dom-rspack': renderRsc } },
@@ -902,10 +917,20 @@ test('consumer inputs authenticate mapped tar bytes and retain their exact pins 
     'react-dom': '19.3.0',
     'react-server-dom-rspack': '0.1.0',
     'rsbuild-plugin-rsc': '0.1.1',
-    '@tanstack/react-router': '1.170.44',
-    '@tanstack/router-core': '1.171.37',
+    '@tanstack/react-router':
+      adapter.peerDependencies['@tanstack/react-router'],
+    '@tanstack/router-core': adapter.peerDependencies['@tanstack/router-core'],
     'react-router': '7.18.4',
   });
+  for (const name of /** @type {const} */ ([
+    '@tanstack/react-router',
+    '@tanstack/router-core',
+  ])) {
+    assert.equal(
+      inputs.manifest.dependencies[name],
+      adapter.devDependencies[name],
+    );
+  }
   assert.equal(inputs.manifest.devDependencies['rsbuild-plugin-rsc'], '0.1.1');
   assert(inspection.packageJson.dependencies !== undefined);
   for (const name of /** @type {const} */ (['react', 'react-dom'])) {
@@ -1193,12 +1218,42 @@ test('consumer inputs reject unsupported React declarations in either package', 
     null,
   ]) {
     for (const name of ['react', 'reactDom']) {
+      if (typeof invalid !== 'string') {
+        assert.throws(
+          () => releaseFixture(t, { [name]: invalid }),
+          /npm tarball dependencies\.react(?:-dom)? must be a string/u,
+        );
+        continue;
+      }
       const { release, template } = releaseFixture(t, { [name]: invalid });
       assert.throws(
         () => releaseConsumerInputs(release, template),
         /authenticated exact or single-caret numeric version/u,
       );
     }
+  }
+});
+
+test('consumer inputs require the same admitted TanStack archives and matching exact adapter peers', t => {
+  const routerMetadata = structuredClone(adapter.ultramodern);
+  routerMetadata.nativeArtifacts.packages['@tanstack/router-core'].request =
+    'https://other.invalid/pkg.tgz';
+  const inconsistent = releaseFixture(t, { routerMetadata });
+  assert.throws(
+    () => releaseConsumerInputs(inconsistent.release, inconsistent.template),
+    assert.AssertionError,
+  );
+  for (const [name, value] of /** @type {const} */ ([
+    ['@tanstack/react-router', '^1.170.46'],
+    ['@tanstack/router-core', '1.171.38'],
+  ])) {
+    const { release, template } = releaseFixture(t, {
+      routerPeers: { [name]: value },
+    });
+    assert.throws(
+      () => releaseConsumerInputs(release, template),
+      /authenticated exact version|peer does not match/u,
+    );
   }
 });
 

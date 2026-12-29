@@ -1,5 +1,8 @@
-import { compatibleRequire, SERVER_BUNDLE_DIRECTORY } from '@modern-js/utils';
-import path from 'path';
+import {
+  compatibleRequire,
+  upath as path,
+  SERVER_BUNDLE_DIRECTORY,
+} from '@modern-js/utils';
 import type { AgreedRoute } from '../types';
 
 function validateSegment(value: string): string {
@@ -75,45 +78,42 @@ export function createParamsResolver(buildDir: string) {
 
   return (entryName: string, route: AgreedRoute): Promise<string[]> => {
     const key = JSON.stringify([entryName, route.id]);
-    let paths = generated.get(key);
-    if (paths === undefined) {
-      paths = (async () => {
-        try {
-          let bundle = bundles.get(entryName);
-          if (bundle === undefined) {
-            bundle = (async () => {
-              const module = await compatibleRequire(
-                path.join(
-                  buildDir,
-                  SERVER_BUNDLE_DIRECTORY,
-                  `${entryName}-server-loaders.js`,
-                ),
-                false,
-              );
-              const loaded = Boolean(module.loadModules)
-                ? await module.loadModules()
-                : module;
-              return loaded.ssgParams;
-            })();
-            bundles.set(entryName, bundle);
-          }
-          const generators = await bundle;
-          const generator = generators?.[route.id!];
-          if (typeof generator !== 'function') {
-            throw new Error('expected ssgParams to be a function');
-          }
-          return generatePaths(route.path || '/', await generator());
-        } catch (cause) {
-          const message =
-            cause instanceof Error ? cause.message : String(cause);
-          throw new Error(
-            `ssgParams failed for route "${route.path || '/'}" (${route.ssgParams}): ${message}`,
-            { cause },
-          );
-        }
-      })();
-      generated.set(key, paths);
+    const previous = generated.get(key);
+    if (previous !== undefined) return previous;
+
+    let bundle = bundles.get(entryName);
+    if (bundle === undefined) {
+      bundle = compatibleRequire(
+        path.join(
+          buildDir,
+          SERVER_BUNDLE_DIRECTORY,
+          `${entryName}-server-loaders.js`,
+        ),
+        false,
+      )
+        .then(module =>
+          Boolean(module.loadModules) ? module.loadModules() : module,
+        )
+        .then(loaded => loaded.ssgParams);
+      bundles.set(entryName, bundle);
     }
+    const paths = bundle
+      .then(generators => {
+        const generator = generators?.[route.id!];
+        if (typeof generator !== 'function') {
+          throw new Error('expected ssgParams to be a function');
+        }
+        return generator();
+      })
+      .then(result => generatePaths(route.path || '/', result))
+      .catch((cause: unknown) => {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        throw new Error(
+          `ssgParams failed for route "${route.path || '/'}" (${route.ssgParams}): ${message}`,
+          { cause },
+        );
+      });
+    generated.set(key, paths);
     return paths;
   };
 }

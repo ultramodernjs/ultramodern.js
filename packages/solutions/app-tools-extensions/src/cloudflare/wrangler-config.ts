@@ -13,8 +13,10 @@ import {
   REQUIRED_COMPATIBILITY_FLAGS,
   WORKER_ENTRY,
 } from './constants';
+import { type CloudflarePublicationMode, resolveCloudflareMode } from './mode';
 import type { CloudflareModernConfig } from './types';
 import { isJsonRecord, normalizeRelativePath } from './utils';
+import { assertWranglerMode } from './wrangler-policy';
 
 // Workers only add Node.js built-ins at later dates, and the bundler
 // externalizes the set probed at DEFAULT_COMPATIBILITY_DATE; an earlier date
@@ -106,11 +108,20 @@ const createWranglerCompatibilityFlags = (
   return [...new Set([...configuredFlags, ...REQUIRED_COMPATIBILITY_FLAGS])];
 };
 
-// `wrangler deploy --env <name>` uses an environment's own compatibility_date
-// and compatibility_flags instead of the top-level values, so each override
-// is held to the same verified date floor and required flags.
+const getWranglerAssets = (assets: JsonValue | undefined, label: string) => {
+  if (assets === undefined) return {};
+  if (!isJsonRecord(assets)) {
+    throw new Error(`${label}.assets must be an object.`);
+  }
+  return assets;
+};
+
+// `wrangler deploy --env <name>` replaces each overridden block in full.
+// Complete a partial assets block here, but never overwrite an explicit value.
 const createWranglerEnvironments = (
   wranglerEnv: JsonValue | undefined,
+  mode: CloudflarePublicationMode,
+  assets: Record<string, JsonValue>,
 ): Record<string, Record<string, JsonValue>> | undefined => {
   if (wranglerEnv === undefined) {
     return undefined;
@@ -124,45 +135,31 @@ const createWranglerEnvironments = (
       if (!isJsonRecord(environment)) {
         throw new Error(`${label} must be an object.`);
       }
-      return [
-        name,
-        {
-          ...environment,
-          ...(environment['compatibility_date'] === undefined
-            ? {}
-            : {
-                compatibility_date: assertSupportedCompatibilityDate(
-                  environment['compatibility_date'],
-                  `${label}.compatibility_date`,
-                ),
-              }),
-          ...(environment['compatibility_flags'] === undefined
-            ? {}
-            : {
-                compatibility_flags: createWranglerCompatibilityFlags(
-                  environment['compatibility_flags'],
-                  `${label}.compatibility_flags`,
-                ),
-              }),
-        },
-      ];
+      const result = { ...environment };
+      if (environment['assets'] !== undefined) {
+        result['assets'] = {
+          ...assets,
+          ...getWranglerAssets(environment['assets'], label),
+        };
+      }
+      if (environment['compatibility_date'] !== undefined) {
+        assertSupportedCompatibilityDate(
+          environment['compatibility_date'],
+          `${label}.compatibility_date`,
+        );
+      }
+      if (
+        mode === 'worker' &&
+        environment['compatibility_flags'] !== undefined
+      ) {
+        result['compatibility_flags'] = createWranglerCompatibilityFlags(
+          environment['compatibility_flags'],
+          `${label}.compatibility_flags`,
+        );
+      }
+      return [name, result];
     }),
   );
-};
-
-const createWranglerAssetsConfig = (
-  configuredAssets: JsonValue | undefined,
-) => {
-  if (configuredAssets !== undefined && !isJsonRecord(configuredAssets)) {
-    throw new Error('deploy.worker.wrangler.assets must be an object.');
-  }
-
-  return {
-    ...(isJsonRecord(configuredAssets) ? configuredAssets : {}),
-    directory: `./${PUBLIC_ASSETS_DIRECTORY}`,
-    binding: ASSETS_BINDING,
-    run_worker_first: true,
-  };
 };
 
 const assertNonEmptyString = (value: unknown, label: string): string => {
@@ -632,9 +629,38 @@ export const createWorkerManifestServiceBindings = (
 export const createWranglerConfig = (
   appDirectory: string,
   modernConfig: CloudflareModernConfig,
+  mode: CloudflarePublicationMode = resolveCloudflareMode(
+    modernConfig.deploy?.worker,
+  ),
 ) => {
   const wrangler = getConfiguredWrangler(modernConfig);
-  const environments = createWranglerEnvironments(wrangler['env']);
+  const assets = {
+    directory: `./${PUBLIC_ASSETS_DIRECTORY}`,
+    ...(mode === 'worker'
+      ? { binding: ASSETS_BINDING, run_worker_first: true }
+      : { html_handling: 'auto-trailing-slash', not_found_handling: 'none' }),
+    ...getWranglerAssets(wrangler['assets'], 'deploy.worker.wrangler'),
+  };
+  const environments = createWranglerEnvironments(
+    wrangler['env'],
+    mode,
+    assets,
+  );
+  const config = {
+    $schema: 'node_modules/wrangler/config-schema.json',
+    name: getConfiguredWorkerName(appDirectory, modernConfig),
+    ...(mode === 'worker' ? { main: WORKER_ENTRY } : {}),
+    ...wrangler,
+    compatibility_date: getCompatibilityDate(
+      modernConfig,
+      wrangler['compatibility_date'],
+    ),
+    assets,
+    ...(environments === undefined ? {} : { env: environments }),
+  };
+  assertWranglerMode(config, mode);
+  if (mode === 'assets-only') return config;
+
   const d1Databases = createWranglerD1Databases(
     modernConfig,
     wrangler['d1_databases'],
@@ -645,19 +671,10 @@ export const createWranglerConfig = (
   );
   const wranglerServices = createWranglerServices(serviceBindings);
   const workerConfig = {
-    $schema: 'node_modules/wrangler/config-schema.json',
-    name: getConfiguredWorkerName(appDirectory, modernConfig),
-    ...wrangler,
-    compatibility_date: getCompatibilityDate(
-      modernConfig,
-      wrangler['compatibility_date'],
-    ),
-    main: WORKER_ENTRY,
+    ...config,
     compatibility_flags: createWranglerCompatibilityFlags(
       wrangler['compatibility_flags'],
     ),
-    assets: createWranglerAssetsConfig(wrangler['assets']),
-    ...(environments === undefined ? {} : { env: environments }),
     ...(d1Databases === undefined ? {} : { d1_databases: d1Databases }),
     ...(wranglerServices === undefined ? {} : { services: wranglerServices }),
   };

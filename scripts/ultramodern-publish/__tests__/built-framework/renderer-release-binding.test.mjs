@@ -13,19 +13,6 @@ import {
   assertRendererReleaseArtifactBinding,
 } from '../../lib/renderer-release-binding.mjs';
 
-// The fixture installs the Module Federation Rspack producer, so its version
-// must be the exact recipe the release gate verifies against.
-/** @type {{id:string, upstream:{version:string}}[]} */
-const recipes = JSON.parse(
-  fs.readFileSync(
-    new URL('../../../ultramodern-supply/sidecars.json', import.meta.url),
-    'utf8',
-  ),
-);
-const mfRspackRecipe = recipes.find(recipe => recipe.id === 'mf-rspack');
-assert.ok(mfRspackRecipe);
-const rspackVersion = mfRspackRecipe.upstream.version;
-
 function rendererUi(renderer = 'react', buildId = 'release-build') {
   return {
     rendererIdentity: {
@@ -80,7 +67,7 @@ function envelope({
   /** @type {{kind:string, logicalPath:string, runtime:string, byteLength:number, sha256:string}[]} */
   const artifacts = [];
   const value = {
-    schemaVersion: 5,
+    schemaVersion: 6,
     kind: 'ultramodern-target-microvertical-release-envelope',
     target: 'node',
     identity: {
@@ -92,8 +79,8 @@ function envelope({
     ...(headless ? {} : { ui: rendererUi(renderer, buildMarker) }),
     artifacts,
     surfaces: {
-      uiClient: headless ? [] : ['mf-manifest.json', 'static/main.js'],
-      ssr: headless ? [] : ['index.js'],
+      uiClient: headless ? [] : ['static/main.js'],
+      ssr: headless ? [] : ['bundles/main.js', 'index.js'],
       apiBackend: ['api/index.js'],
       backendFederation: {
         manifest: 'backend-mf-manifest.json',
@@ -285,6 +272,84 @@ test('a UI-only vertical binds its renderer without a backend producer', () => {
     assertRendererReleaseArtifactBinding(value, buildArtifact(value)),
     value.ui,
   );
+});
+
+test('only an explicit UI-only static discriminant can replace compiled SSR', () => {
+  const value = envelope();
+  const doc = {
+    entryName: 'main',
+    urlPath: '/guides',
+    entryPath: 'html/custom.htm',
+    hydrate: false,
+  };
+  const marker = {
+    mode: 'node',
+    phase: 'staged',
+    documents: [doc],
+    clientExecution: [],
+    producer: false,
+    consumer: false,
+  };
+  const surfaces = {
+    uiClient: [doc.entryPath],
+    ssr: [],
+    apiBackend: [],
+    staticDocuments: marker,
+  };
+  const release = { ...value, surfaces };
+  assert.deepEqual(
+    assertRendererReleaseArtifactBinding(release, buildArtifact(value)),
+    value.ui,
+  );
+  for (const change of [
+    { kind: 'ultramodern-target-shell-release-envelope' },
+    { target: 'cloudflare' },
+    { surfaces: { ...surfaces, ssr: ['bundles/live.js'] } },
+    { surfaces: { ...surfaces, apiBackend: ['api.js'] } },
+    {
+      surfaces: {
+        ...surfaces,
+        backendFederation: value.surfaces.backendFederation,
+      },
+    },
+    { surfaces: { ...surfaces, uiClient: ['unrelated.htm'] } },
+    ...[
+      { documents: [] },
+      { documents: [doc, doc] },
+      { documents: [{ ...doc, urlPath: '/%2e%2e' }] },
+      { documents: [{ ...doc, hydrate: true }] },
+      { documents: [{ ...doc, hydrate: 0 }] },
+      { documents: [{ ...doc, isSSR: true }] },
+      { phase: 'unknown' },
+      { producer: true },
+      { consumer: true },
+      { clientExecution: ['missing.js'] },
+      { extra: true },
+    ].map(fields => ({
+      surfaces: { ...surfaces, staticDocuments: { ...marker, ...fields } },
+    })),
+  ])
+    assert.throws(
+      () => assertReleaseEnvelopeRendererBinding({ ...release, ...change }),
+      /staticDocuments/u,
+    );
+  for (const [mode, file] of [
+    ['assets-only', 'public/guides/index.html'],
+    ['worker', 'public/html/custom.htm'],
+  ]) {
+    assert.deepEqual(
+      assertReleaseEnvelopeRendererBinding({
+        ...release,
+        target: 'cloudflare',
+        surfaces: {
+          ...surfaces,
+          uiClient: [file],
+          staticDocuments: { ...marker, mode },
+        },
+      }),
+      value.ui,
+    );
+  }
 });
 
 test('renderer binding accepts native Shell envelopes and rejects producer and headless Shells', () => {
@@ -764,7 +829,7 @@ function writeFinalizedRuntimeAuthority(projectDir, app, renderer) {
       { buildMarker, sourceRevision, ui },
       {
         appDirectory: appRoot,
-        distDirectory: path.join(appRoot, '.output'),
+        distDirectory: path.join(appRoot, '.output/node'),
         entrypoints: [{ entryName: 'main', isMainEntry: true }],
       },
     );
@@ -776,7 +841,7 @@ function writeFinalizedRuntimeAuthority(projectDir, app, renderer) {
   );
   if (manifest !== undefined)
     fs.writeFileSync(
-      path.join(appRoot, '.output/renderer-build.json'),
+      path.join(appRoot, '.output/node/renderer-build.json'),
       JSON.stringify(manifest),
     );
   return { finalized, ui };
@@ -816,59 +881,15 @@ function runtimeFixture(
     .digest('hex')
     .slice(0, 16);
   let value = envelope({ headless, renderer, buildMarker });
-  const outputRoot = path.join(projectDir, app.path, '.output');
+  const outputRoot = path.join(projectDir, app.path, '.output/node');
   fs.mkdirSync(outputRoot, { recursive: true });
   fs.writeFileSync(
     path.join(projectDir, app.path, 'package.json'),
     JSON.stringify({
       ...(finalized ? { name: '@test/inventory' } : {}),
       version: '1.0.0',
-      dependencies: { '@module-federation/runtime': '2.4.0' },
     }),
   );
-  if (!headless) {
-    const pluginRoot = path.join(
-      projectDir,
-      app.path,
-      'node_modules/@module-federation/modern-js-v3',
-    );
-    const producerRoot = path.join(
-      pluginRoot,
-      'node_modules/@module-federation/enhanced',
-    );
-    fs.mkdirSync(producerRoot, { recursive: true });
-    fs.writeFileSync(
-      path.join(pluginRoot, 'package.json'),
-      JSON.stringify({
-        name: '@module-federation/modern-js-v3',
-        main: './index.js',
-      }),
-    );
-    fs.writeFileSync(path.join(pluginRoot, 'index.js'), '');
-    fs.writeFileSync(
-      path.join(producerRoot, 'package.json'),
-      JSON.stringify({
-        name: '@module-federation/enhanced',
-        version: '2.4.0',
-        exports: { './rspack': './rspack.js' },
-      }),
-    );
-    fs.writeFileSync(path.join(producerRoot, 'rspack.js'), '');
-    const rspackRoot = path.join(
-      producerRoot,
-      'node_modules/@module-federation/rspack',
-    );
-    fs.mkdirSync(rspackRoot, { recursive: true });
-    fs.writeFileSync(
-      path.join(rspackRoot, 'package.json'),
-      JSON.stringify({
-        name: '@module-federation/rspack',
-        version: rspackVersion,
-        exports: { './plugin': './plugin.js' },
-      }),
-    );
-    fs.writeFileSync(path.join(rspackRoot, 'plugin.js'), '');
-  }
   const authority = finalized
     ? writeFinalizedRuntimeAuthority(projectDir, app, renderer)
     : undefined;
@@ -896,9 +917,25 @@ function runtimeFixture(
       ? {}
       : {
           'index.js': ['nodejs', 'export const ssr = true;'],
-          'mf-manifest.json': [
-            'browser',
-            JSON.stringify({ pluginVersion: rspackVersion }),
+          'bundles/main.js': ['nodejs', 'export const render = true;'],
+          'route.json': [
+            'nodejs-deployment',
+            JSON.stringify({
+              routes: [
+                {
+                  entryName: 'main',
+                  urlPath: '/en',
+                  isSSR: true,
+                  bundle: 'bundles/main.js',
+                },
+              ],
+            }),
+          ],
+          'routes-manifest.json': [
+            'nodejs-deployment',
+            JSON.stringify({
+              routeAssets: { main: { assets: ['static/main.js'] } },
+            }),
           ],
           'static/main.js': ['browser', 'export const client = true;'],
         }),
@@ -932,7 +969,7 @@ function runtimeFixture(
   return { app, carrier, outputRoot, projectDir, reseal, value };
 }
 
-test('the executed artifact reader accepts each renderer and exposes schema 5 renderer evidence', t => {
+test('the executed artifact reader accepts each renderer and exposes schema 6 renderer evidence', t => {
   for (const renderer of ['react', 'solid', 'octane']) {
     const fixture = runtimeFixture(t, {
       renderer,
@@ -940,7 +977,7 @@ test('the executed artifact reader accepts each renderer and exposes schema 5 re
       finalized: true,
     });
     const evidence = releaseIdentity(fixture.projectDir, fixture.app, 'node');
-    assert.equal(evidence.schemaVersion, 5);
+    assert.equal(evidence.schemaVersion, 6);
     assert.deepEqual(evidence.ui, fixture.value.ui);
   }
 });
@@ -952,15 +989,15 @@ test('the executed artifact reader accepts a native full-stack Shell without a f
   Reflect.deleteProperty(fixture.value.surfaces, 'backendFederation');
   fixture.reseal();
   const evidence = releaseIdentity(fixture.projectDir, fixture.app, 'node');
-  assert.equal(evidence.schemaVersion, 5);
+  assert.equal(evidence.schemaVersion, 6);
   assert.deepEqual(evidence.ui, fixture.value.ui);
   assert.ok(evidence.surfaces.api);
 });
 
-test('the executed artifact reader accepts a headless schema 5 release without renderer evidence', t => {
+test('the executed artifact reader accepts a headless schema 6 release without renderer evidence', t => {
   const fixture = runtimeFixture(t, { headless: true, finalized: true });
   const evidence = releaseIdentity(fixture.projectDir, fixture.app, 'node');
-  assert.equal(evidence.schemaVersion, 5);
+  assert.equal(evidence.schemaVersion, 6);
   assert.equal(Object.hasOwn(evidence, 'ui'), false);
 });
 
@@ -996,6 +1033,7 @@ test('valid envelope and artifact digests cannot hide a different immutable rend
 
 test('the executed artifact reader rejects unknown envelope versions and kinds even when resealed', t => {
   for (const change of [
+    { schemaVersion: 5 },
     { schemaVersion: 999 },
     { kind: 'unknown-release-envelope' },
   ]) {

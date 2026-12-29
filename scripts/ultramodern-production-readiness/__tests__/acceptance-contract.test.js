@@ -216,6 +216,87 @@ test('acceptance topology binds app manifests, federation remotes and API routes
   );
 });
 
+test('browser acceptance requires a public manifest from exposed producers, not their consumers', () => {
+  const { assertBrowserRuntimeAcceptance } = acceptanceAssertions;
+  const shell = {
+    id: 'shell',
+    kind: 'shell',
+    moduleFederation: { remotes: [{ id: 'inventory' }] },
+  };
+  const inventory = {
+    id: 'inventory',
+    kind: 'vertical',
+    moduleFederation: { exposes: ['./Route', './Widget'] },
+  };
+  const composition = {
+    status: 'pass',
+    declaredRemoteIds: ['inventory'],
+    matchedRemoteBoundaries: [{ remoteId: 'inventory' }],
+  };
+  const stylesheet = { type: 'stylesheet-evidence', status: 'pass' };
+  const report = {
+    shellRuntime: 'workerd',
+    status: 'pass',
+    skipped: [],
+    results: [
+      {
+        appId: 'shell',
+        status: 'pass',
+        assertions: [
+          stylesheet,
+          { type: 'shell-composition-boundary', ...composition },
+          { type: 'no-js-shell-composition-boundary', ...composition },
+        ],
+      },
+      {
+        appId: 'inventory',
+        status: 'pass',
+        assertions: [
+          stylesheet,
+          { type: 'effect-readiness', status: 'pass' },
+          {
+            type: 'localized-router-navigation',
+            status: 'pass',
+            documentContinuityPreserved: true,
+            source: {
+              pathname: '/en',
+              htmlLang: 'en',
+              text: 'Inventory',
+              navigationLabel: 'Stock',
+            },
+            target: {
+              pathname: '/cs',
+              htmlLang: 'cs',
+              text: 'Inventář',
+              navigationLabel: 'Zásoby',
+            },
+          },
+          { type: 'mf-manifest', status: 'pass' },
+        ],
+      },
+    ],
+  };
+  assert.equal(
+    assertBrowserRuntimeAcceptance(report, [shell, inventory]).appCount,
+    2,
+  );
+  assert.throws(
+    () =>
+      assertBrowserRuntimeAcceptance(report, [
+        { ...shell, exposes: { './Search': './Search.tsx' } },
+        inventory,
+      ]),
+    /shell browser\/runtime proof lacks an MF manifest/u,
+  );
+  const vertical = report.results[1];
+  assert.ok(vertical);
+  vertical.assertions.pop();
+  assert.throws(
+    () => assertBrowserRuntimeAcceptance(report, [shell, inventory]),
+    /inventory browser\/runtime proof lacks an MF manifest/u,
+  );
+});
+
 test('workspace check requires the installed backend proof command', t => {
   const { assertWorkspaceCheckContract } = acceptanceAssertions;
   const root = tempRoot('acceptance-installed-proof-');

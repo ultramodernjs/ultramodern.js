@@ -10,7 +10,7 @@ const MODULE_FEDERATION_MANIFEST_FILES = [
   MODULE_FEDERATION_MANIFEST_FILE,
   BACKEND_MODULE_FEDERATION_MANIFEST_FILE,
 ];
-const MODULE_FEDERATION_OPTIONAL_FILES = ['mf-stats.json'];
+const FEDERATION_ROUTE_CSS_FILE = 'mf-route-css.json';
 
 type ModuleFederationManifest = {
   metaData?: {
@@ -304,10 +304,11 @@ export const patchModuleFederationRemoteEntryPublicPath = (
 
 export const getModuleFederationAssetList = async (
   pwd: string,
+  nodeEnv?: string,
 ): Promise<ModuleFederationServeAssets> => {
   const assets = new Set<string>();
   const remoteEntries = new Set<string>();
-  let manifestFound = false;
+  const development = nodeEnv === 'development';
 
   for (const manifestFile of MODULE_FEDERATION_MANIFEST_FILES) {
     const manifestPath = path.join(pwd, manifestFile);
@@ -315,46 +316,54 @@ export const getModuleFederationAssetList = async (
       continue;
     }
 
-    manifestFound = true;
-    assets.add(manifestFile);
     const manifest = await readModuleFederationManifest(manifestPath);
     if (manifest == null) {
       continue;
     }
 
+    const frontend = manifestFile === MODULE_FEDERATION_MANIFEST_FILE;
+    const producer =
+      Array.isArray(manifest.exposes) && manifest.exposes.length > 0;
+    if (frontend && nodeEnv === 'production' && !producer) continue;
+    assets.add(manifestFile);
+    if (
+      frontend &&
+      producer &&
+      (await fs.pathExists(path.join(pwd, FEDERATION_ROUTE_CSS_FILE)))
+    ) {
+      assets.add(FEDERATION_ROUTE_CSS_FILE);
+    }
     try {
       const remoteEntry = joinModuleFederationAssetPath(
         manifest.metaData?.remoteEntry?.path,
         manifest.metaData?.remoteEntry?.name,
       );
-      const dtsZip = joinModuleFederationAssetPath(
-        manifest.metaData?.types?.path,
-        manifest.metaData?.types?.zip,
-      );
-      const dtsApi = joinModuleFederationAssetPath(
-        manifest.metaData?.types?.path,
-        manifest.metaData?.types?.api,
-      );
-
-      if (Boolean(remoteEntry)) {
+      if (remoteEntry !== '') {
         assets.add(remoteEntry);
         remoteEntries.add(remoteEntry);
       }
-      appendModuleFederationAsset(assets, dtsZip);
-      appendModuleFederationAsset(assets, dtsApi);
+      if (development) {
+        const types = manifest.metaData?.types;
+        appendModuleFederationAsset(
+          assets,
+          joinModuleFederationAssetPath(types?.path, types?.zip),
+        );
+        appendModuleFederationAsset(
+          assets,
+          joinModuleFederationAssetPath(types?.path, types?.api),
+        );
+        if (
+          frontend &&
+          (await fs.pathExists(path.join(pwd, 'mf-stats.json')))
+        ) {
+          assets.add('mf-stats.json');
+        }
+      }
       appendModuleFederationManifestAssets(assets, manifest);
-      if (manifestFile === MODULE_FEDERATION_MANIFEST_FILE) {
+      if (frontend) {
         await appendServerContainerAssets(pwd, assets, manifest.metaData);
       }
     } catch {}
-  }
-
-  if (manifestFound) {
-    for (const filename of MODULE_FEDERATION_OPTIONAL_FILES) {
-      if (await fs.pathExists(path.join(pwd, filename))) {
-        assets.add(filename);
-      }
-    }
   }
 
   return {

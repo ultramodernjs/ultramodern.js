@@ -57,6 +57,124 @@ const passthrough = () =>
     },
   });
 
+test.each([
+  ['stream', 'shell'],
+  ['string', 'shell'],
+  ['stream', 'suspense'],
+  ['string', 'suspense'],
+])(
+  'static %s rendering rejects React %s errors and ends the lifecycle once',
+  (mode, stage) => {
+    const hooks = installHooks();
+    const terminal = rs.fn();
+    hooks.extendStreamSSR.tap(() => ({ onTerminal: terminal }));
+    hooks.extendStringSSRCollectors.tap(() => ({
+      effect() {},
+      onTerminal: terminal,
+    }));
+    const error = new Error('client retry required');
+    const Article = (): never => {
+      throw error;
+    };
+    const render = mode === 'stream' ? renderStreaming : renderString;
+    return expect(
+      render(
+        new Request('http://localhost/en/blog/hello'),
+        stage === 'shell' ? (
+          <Article />
+        ) : (
+          <React.Suspense fallback="client-only">
+            <Article />
+          </React.Suspense>
+        ),
+        { ...createOptions(), staticGenerate: true },
+      ),
+    )
+      .rejects.toBe(error)
+      .then(() => {
+        expect(terminal).toHaveBeenCalledExactlyOnceWith({
+          status: 'error',
+          error,
+        });
+      });
+  },
+);
+
+test('a spoofed SSG header still permits live React shell fallback', () => {
+  const hooks = installHooks();
+  const terminal = rs.fn();
+  hooks.extendStreamSSR.tap(() => ({ onTerminal: terminal }));
+  const error = new Error('shell failed');
+  const Article = (): never => {
+    throw error;
+  };
+  return renderStreaming(
+    new Request('http://localhost/', {
+      headers: { 'x-modern-ssg-render': 'true' },
+    }),
+    <Article />,
+    createOptions(),
+  )
+    .then(stream => new Response(stream).text())
+    .then(html => {
+      expect(html).toBe('<html><head></head><body></body></html>');
+      expect(terminal).toHaveBeenCalledExactlyOnceWith({
+        status: 'fallback',
+        error,
+      });
+    });
+});
+
+test.each(['stream', 'string'])(
+  'nested static %s HTML awaits Suspense content and keeps hydration data free of raw NUL bytes',
+  mode => {
+    installHooks();
+    const options = createOptions();
+    const url = 'http://localhost/en/blog/hello';
+    Object.assign(options.runtimeContext.ssrContext!.request, {
+      url,
+      pathname: new URL(url).pathname,
+    });
+    options.runtimeContext.initialData = { value: 'before\0after' };
+    options.resource.htmlTemplate =
+      '<html><body><!--<?- html ?>--><!--<?- SSRDataScript ?>--></body></html>';
+    const pending = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const Article = () => {
+      started.resolve();
+      React.use(pending.promise);
+      return <h1>Article 🌍</h1>;
+    };
+    const render = mode === 'stream' ? renderStreaming : renderString;
+    const rendering = render(
+      new Request(url),
+      <React.Suspense fallback="loading">
+        <Article />
+      </React.Suspense>,
+      { ...options, staticGenerate: true },
+    );
+    return started.promise
+      .then(() => {
+        setImmediate(pending.resolve);
+        return rendering.then(body => new Response(body).bytes());
+      })
+      .then(bytes => {
+        expect(bytes.includes(0)).toBe(false);
+        const html = new TextDecoder().decode(bytes);
+        expect(html).toContain('<h1>Article 🌍</h1>');
+        expect(html).not.toContain('loading');
+        expect(html).toContain('window._SSR_DATA');
+        expect(html).toContain('before\\u0000after');
+        const payload = html
+          .split('window._SSR_DATA = ')[1]!
+          .split('</script>')[0]!;
+        expect(JSON.parse(payload).context.request.pathname).toBe(
+          '/en/blog/hello',
+        );
+      });
+  },
+);
+
 test('string lifecycle receives original context and completes body before head/effects', async () => {
   const hooks = installHooks();
   const options = createOptions();

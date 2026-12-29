@@ -7,12 +7,12 @@ import path from "node:path";
 import { parseEnv } from "node:util";
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare, Response } from "miniflare";
 
-// Runs every built Worker in workerd through Miniflare and writes the report
+// Proves each deployed Worker and static asset route through Miniflare and writes the report
 // below. Inputs:
 // - ULTRAMODERN_WORKSPACE_ROOT: workspace with topology/ and the report
 //   (default: the current directory).
 // - ULTRAMODERN_WORKERD_ARTIFACT_ROOT: root holding each app's built
-//   `<topology path>/.output` (default: the workspace root).
+//   `<topology path>/.output/cloudflare` (default: the workspace root).
 // - ULTRAMODERN_WORKERD_PROOF_FIXTURE: optional JSON runtime data; see
 //   validateWorkerdProofFixture for its format.
 // - ULTRAMODERN_KEEP_WORKERD=1: keep the Workers serving on their local ports.
@@ -26,26 +26,30 @@ const defaultSsrHtmlMaxBytes = 250_000;
  * @typedef {import("miniflare").V4FetchHandler} Handler
  * @typedef {{route: string, method?: string, id?: string, body?: {jsonrpc?: string, id?: unknown}, expect?: Record<string, unknown>}} SmokeCheck
  * @typedef {{id: string, path: string, kind: string, domain?: string, surfaceProfile?: string,
- *   portEnv?: string, verticalRefs?: string[], deliveryUnit?: {unitId: string},
+ *   portEnv?: string, verticalRefs?: string[], deliveryUnit?: {unitId: string, version: string},
  *   moduleFederation?: {verticalRefs?: string[], exposes?: string[]},
  *   api?: {protocol?: string, bff?: {prefix?: string}},
  *   cloudflare?: {distributedSsrProofRoutes?: string[], routes?: {ssr?: string, rpc?: string},
  *     qualityGates?: {budgets?: {ssrHtmlMaxBytes?: number}}, jsonSmokeChecks?: SmokeCheck[]}}} RawApp
  * @typedef {{schemaVersion: number, shell: RawApp, verticals: RawApp[], shells?: RawApp[]}} Topology
- * @typedef {{name: string, main?: string, compatibility_date?: string, compatibility_flags?: string[],
- *   vars?: Record<string, string>, assets?: {directory?: string, binding?: string, run_worker_first?: boolean},
+ * @typedef {{name: string, main?: string, compatibility_date: string, compatibility_flags?: string[],
+ *   vars?: Record<string, string>, assets: {directory: string, binding?: string, run_worker_first?: boolean,
+ *     html_handling?: "auto-trailing-slash" | "none", not_found_handling?: "none" | "404-page"},
  *   hyperdrive?: {binding: string, localConnectionString?: string}[],
  *   kv_namespaces?: {binding: string, id: string}[], services?: {binding: string, service: string}[]}} Wrangler
  * @typedef {{schemaVersion: number, kvSeeds: {appId: string, binding: string, entries: {key: string, value: string}[]}[],
  *   ownerTargets: {appId: string, baseUrl: string}[],
  *   shellApiTargets: {shellId: string, appId: string, routePrefix: string, headers: Record<string, string>}[]}} Fixture
- * @typedef {{identity: {unitId: string, buildMarker: string, releaseVersion: string}, envelopeDigest: string,
- *   surfaces: {apiBackend: string[], backendFederation?: unknown, uiClient: string[], ssr: string[]},
+ * @typedef {"worker" | "assets-only"} CloudflareMode
+ * @typedef {{entryName: string, entryPath: string, urlPath: string, hydrate: boolean}} StaticDocument
+ * @typedef {{mode: CloudflareMode, phase: string, documents: StaticDocument[], producer: boolean, consumer: boolean}} StaticDocuments
+ * @typedef {{kind: string, schemaVersion: number, identity: {unitId: string, buildMarker: string, releaseVersion: string, sourceRevision: string}, envelopeDigest: string,
+ *   surfaces: {apiBackend: string[], backendFederation?: unknown, uiClient: string[], ssr: string[], staticDocuments?: StaticDocuments},
  *   artifacts: {logicalPath: string, kind: string, byteLength: number, sha256: string, runtime: string}[]}} Envelope
  * @typedef {{path: string, type: "CommonJS" | "ESModule"}} WorkerModule
  * @typedef {Awaited<ReturnType<typeof loadApps>>[number]} App
  * @typedef {ReturnType<typeof createWorkerOptions>["executionEvidence"]} Execution
- * @typedef {Omit<ReturnType<typeof createWorkerOptions>, "executionEvidence">} WorkerConfig
+ * @typedef {import("miniflare").V4WorkerOptions} WorkerConfig
  * @typedef {{callerId: string, method: string, requestBody: {contentLength: string|null, contentType: string|null, present: boolean},
  *   response?: {contentType: string|null, status: number}}} RecordedRequest
  * @typedef {RecordedRequest & {url: string, targetAppId?: string}} Outbound
@@ -55,7 +59,7 @@ const defaultSsrHtmlMaxBytes = 250_000;
  * @typedef {{targetUrls: Record<string, string>, stop: () => Promise<void>,
  *   start: (runtime: Miniflare, failures: Set<string>, workers: WorkerConfig[], fixture: Fixture) => Promise<void>}} TargetServers
  * @typedef {Omit<Awaited<ReturnType<typeof proveRoute>>, "html">} RouteProof
- * @typedef {{executions: Execution[], apiProofs: Awaited<ReturnType<typeof runApiProofs>>,
+ * @typedef {{executions: Execution[], staticProofs: Awaited<ReturnType<typeof proveStaticDocuments>>[], apiProofs: Awaited<ReturnType<typeof runApiProofs>>,
  *   proofs: (RouteProof & {shellId: string})[], verticalProofs: (RouteProof & {appId: string})[]}} Report
  */
 
@@ -193,44 +197,64 @@ const createWorkerModules = (outputRoot, main) => {
  * @param {string} appId
  * @param {string} appRoot
  * @param {string} outputRoot
- * @param {string|undefined} expectedUnitId
+ * @param {RawApp} rawApp
  */
-const readExecutionEnvelope = async (appId, appRoot, outputRoot, expectedUnitId) => {
-  const envelopePath = path.join(
-    outputRoot,
-    "release/microvertical-release-envelope.json",
-  );
-  assert(fs.existsSync(envelopePath), `${appId} executed .output release envelope is missing`);
-  // The verifier is the workspace app's own toolchain, wherever its built
-  // artifacts were placed.
+const readExecutionEnvelope = (appId, appRoot, outputRoot, rawApp) => {
+  // Use the workspace app's own SDK even when proving downloaded output.
   const appRequire = createRequire(path.join(appRoot, "package.json"));
-  const sdkRequire = createRequire(
-    appRequire.resolve("@modern-js/ultramodern-app-tools"),
-  );
-  /** @type {{
-   *   MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION: number,
-   *   verifyMicroVerticalReleaseEnvelope: (input: unknown, options: {
-   *     artifactRoot: string, expectedTarget: "cloudflare"
-   *   }) => Promise<Envelope>
-   * }} */
+  const sdkRequire = createRequire(appRequire.resolve("@modern-js/ultramodern-app-tools"));
   const {
     MICROVERTICAL_RELEASE_ENVELOPE_SCHEMA_VERSION: schemaVersion,
-    verifyMicroVerticalReleaseEnvelope,
-  } = sdkRequire(
-    "@modern-js/app-tools-extensions/release-envelope",
-  );
-  assert(schemaVersion === 5, `${appId} executed envelope owner must use schema 5`);
-  const envelope = await verifyMicroVerticalReleaseEnvelope(
-    readJson(envelopePath),
-    { artifactRoot: outputRoot, expectedTarget: "cloudflare" },
-  );
-  assert(
-    typeof expectedUnitId === "string" &&
-      expectedUnitId.length > 0 &&
-      envelope.identity?.unitId === expectedUnitId,
-    `${appId} executed envelope unit identity is invalid`,
-  );
-  return { envelope, envelopePath };
+    MICROVERTICAL_RELEASE_ENVELOPE_KIND,
+    SHELL_RELEASE_ENVELOPE_KIND,
+  } = sdkRequire("@modern-js/app-tools-extensions/release-envelope");
+  assert(schemaVersion === 6, `${appId} executed envelope owner must use schema 6`);
+  /** @type {{MICROVERTICAL_RELEASE_ENVELOPE_PATH: string,
+   *   verifyCloudflareReleaseEnvelopeStaging: (root: string, mode: CloudflareMode) => Promise<Envelope | undefined>}} */
+  const { MICROVERTICAL_RELEASE_ENVELOPE_PATH, verifyCloudflareReleaseEnvelopeStaging } =
+    sdkRequire("@modern-js/app-tools-extensions/release-envelope/framework-output");
+  const { assertCloudflareOutput } = sdkRequire("@modern-js/app-tools-extensions/cloudflare-output-verifier");
+  const { resolveTopologyDeliveryUnit } = sdkRequire("@modern-js/app-tools-extensions/cloudflare/delivery-unit");
+  const envelopePath = path.join(outputRoot, MICROVERTICAL_RELEASE_ENVELOPE_PATH);
+  assert(fs.existsSync(envelopePath), `${appId} Cloudflare release envelope is missing`);
+  // This is a candidate mode, never inferred from main or missing bundles.
+  // The owner reclassifies the complete staging tree, including private route
+  // evidence, and requires exact equality with the digest-bound v6 surfaces.
+  /** @type {Envelope} */
+  const candidate = readJson(envelopePath);
+  const marker = candidate.surfaces?.staticDocuments;
+  const mode = marker === undefined ? "worker" : marker?.mode;
+  assert(mode === "worker" || mode === "assets-only", `${appId} invalid Cloudflare release mode`);
+  return Promise.all([
+    verifyCloudflareReleaseEnvelopeStaging(outputRoot, mode),
+    resolveTopologyDeliveryUnit(appRoot),
+  ]).then(([envelope, deliveryUnit]) => {
+    assert(
+      envelope?.schemaVersion === 6 &&
+        envelope.kind === (rawApp.kind === "shell" ? SHELL_RELEASE_ENVELOPE_KIND : MICROVERTICAL_RELEASE_ENVELOPE_KIND),
+      `${appId} Cloudflare release kind or schema does not match topology`,
+    );
+    assert(
+      deliveryUnit !== undefined && deliveryUnit.appId === appId &&
+        envelope.identity.unitId === deliveryUnit.unitId &&
+        envelope.identity.buildMarker === deliveryUnit.buildMarker &&
+        envelope.identity.sourceRevision === deliveryUnit.sourceRevision &&
+        envelope.identity.releaseVersion === rawApp.deliveryUnit?.version,
+      `${appId} executed envelope unit identity is invalid`,
+    );
+    const { surfaces } = envelope;
+    const expected = expectedEnvelopeSurfaces(rawApp.kind, rawApp.surfaceProfile);
+    assert(
+      matchesSurface(expected.apiBackend, surfaces.apiBackend.length > 0) &&
+        Boolean(surfaces.backendFederation) === expected.backendFederation &&
+        (surfaces.uiClient.length > 0) === expected.uiClient,
+      `${appId} executed envelope surfaces differ from its declared application profile`,
+    );
+    // Never import a downloaded Worker into Node. The actual entry runs below
+    // inside workerd, with the proof's restricted outbound network.
+    return Promise.resolve(assertCloudflareOutput({ outputDirectory: outputRoot, mode, deliveryUnit, importWorker: false }))
+      .then(() => ({ envelope, envelopePath, mode }));
+  });
 };
 
 /**
@@ -244,7 +268,7 @@ const bindExecutedModule = (app, envelope, module) => {
     logicalPath.length > 0 &&
       !logicalPath.startsWith("../") &&
       !path.posix.isAbsolute(logicalPath),
-    `${app.id} selected module escapes .output: ${logicalPath}`,
+    `${app.id} selected module escapes .output/cloudflare: ${logicalPath}`,
   );
   const artifact = envelope.artifacts.find(
     (candidate) => candidate.logicalPath === logicalPath,
@@ -293,8 +317,8 @@ const declaresDistributedSsrExpose = (rawApp) =>
 /**
  * Derive what the proof must execute from topology/reference-topology.json.
  *
- * - `ssrRoutes`: every route the app itself must server-render on its own
- *   Worker (`cloudflare.routes.ssr` plus `cloudflare.distributedSsrProofRoutes`).
+ * - `ssrRoutes`: routes to prove for a live SSR Worker. A verified static
+ *   vertical proves its staged documents instead, including every URL.
  * - `serverRenderedRoutes`: shell routes that must compose distributed SSR
  *   boundaries. `cloudflare.distributedSsrProofRoutes` declares them; without
  *   it the shell's `cloudflare.routes.ssr` is the composition route. An empty
@@ -310,9 +334,11 @@ export const planWorkerdSsrProof = (topology) => {
   );
   const rawApps = [topology.shell, ...topology.verticals, ...(topology.shells ?? [])];
   const rawAppsById = new Map(rawApps.map((rawApp) => [String(rawApp.id), rawApp]));
+  assert(rawAppsById.size === rawApps.length, "Workerd proof requires unique application ids");
   const plans = rawApps.map((rawApp) => {
     const id = String(rawApp.id);
-    const kind = rawApp.kind === "vertical" ? "vertical" : "shell";
+    const kind = rawApp.kind;
+    assert(kind === "vertical" || kind === "shell", `${id} has an invalid application kind`);
     const cloudflare = rawApp.cloudflare ?? {};
     const declaredServerRenderedRoutes = cloudflare.distributedSsrProofRoutes;
     const rawVerticalRefs = rawApp.verticalRefs ?? rawApp.moduleFederation?.verticalRefs;
@@ -320,7 +346,7 @@ export const planWorkerdSsrProof = (topology) => {
       ? rawVerticalRefs.filter((ref) => typeof ref === "string")
       : [];
     for (const ref of verticalRefs) {
-      assert(rawAppsById.has(ref), `${id} references missing MicroVertical ${ref}`);
+      assert(rawAppsById.get(ref)?.kind === "vertical", `${id} references missing MicroVertical ${ref}`);
     }
     const serverRenderedRemoteIds =
       kind === "shell"
@@ -345,7 +371,8 @@ export const planWorkerdSsrProof = (topology) => {
     ]);
     const apiOnly = rawApp.surfaceProfile === "api-only";
     assert(
-      apiOnly || normalizeRoutes([cloudflare.routes?.ssr]).length === 1,
+      apiOnly || (kind === "vertical" && rawApp.surfaceProfile === "ui-only" && cloudflare.routes?.ssr === undefined) ||
+        normalizeRoutes([cloudflare.routes?.ssr]).length === 1,
       `${id} declares no cloudflare.routes.ssr to prove on its own Worker`,
     );
     return {
@@ -367,13 +394,19 @@ export const planWorkerdSsrProof = (topology) => {
     plans.some((plan) => plan.kind === "vertical"),
     "Workerd SSR proof requires at least one MicroVertical or headless API",
   );
+  assert(
+    topology.shell.kind === "shell" && topology.verticals.every((vertical) => vertical.kind === "vertical") &&
+      (topology.shells ?? []).every((shell) => shell.kind === "shell") &&
+      plans.every((plan) => !plan.apiOnly || (plan.kind === "vertical" && plan.ssrRoutes.length === 0)),
+    "Workerd proof topology membership or API-only SSR routes are invalid",
+  );
   return { plans, rawApps };
 };
 
-/** @param {string} outputRoot */
-const readDevVars = (outputRoot) => {
-  // Wrangler's local-secret convention: `.dev.vars` beside the executed config.
-  const devVarsPath = path.join(outputRoot, ".dev.vars");
+/** @param {string} appRoot */
+const readDevVars = (appRoot) => {
+  // Local secrets belong to the app, never to the sealed release inventory.
+  const devVarsPath = path.join(appRoot, ".dev.vars");
   const vars = fs.existsSync(devVarsPath) ? parseEnv(fs.readFileSync(devVarsPath, "utf8")) : {};
   return Object.fromEntries(Object.entries(vars).map(([name, value]) => {
     assert(typeof value === "string", `Invalid local variable ${name}`);
@@ -381,9 +414,6 @@ const readDevVars = (outputRoot) => {
   }));
 };
 
-// A topology path names one app directory below the selected root. Built
-// artifacts may live in a separate root (ULTRAMODERN_WORKERD_ARTIFACT_ROOT),
-// but a topology path must never select output outside it.
 // Release envelope surfaces a unit may carry, from its topology profile. A
 // MicroVertical's profile fixes its API backend and backend federation pair. A
 // Shell never publishes backend federation; unless it is `ui-only` it may own
@@ -412,6 +442,7 @@ const matchesSurface = (expected, present) =>
   expected === "optional" || present === (expected === "required");
 
 /**
+ * A topology path must select one app below the chosen artifact root.
  * @param {string} artifactRoot
  * @param {string} appId
  * @param {string} appPath
@@ -419,13 +450,13 @@ const matchesSurface = (expected, present) =>
 export const resolveAppOutputRoot = (artifactRoot, appId, appPath) => {
   assert(typeof appPath === "string" && appPath.length > 0, `${appId} topology path is missing`);
   const segments = normalizePath(appPath).split("/");
-  const outputRoot = path.resolve(artifactRoot, appPath, ".output");
+  const outputRoot = path.resolve(artifactRoot, appPath, ".output", "cloudflare");
   const relativeOutput = path.relative(artifactRoot, outputRoot);
   assert(
     !path.isAbsolute(appPath) &&
       !path.posix.isAbsolute(normalizePath(appPath)) &&
       !segments.includes("..") &&
-      relativeOutput !== ".output" &&
+      relativeOutput !== path.join(".output", "cloudflare") &&
       relativeOutput !== `..` &&
       !relativeOutput.startsWith(`..${path.sep}`) &&
       !path.isAbsolute(relativeOutput),
@@ -442,12 +473,9 @@ export const resolveAppOutputRoot = (artifactRoot, appId, appPath) => {
  */
 const loadApps = async (workspaceRoot, artifactRoot, topology, overlay) => {
   const { plans, rawApps } = planWorkerdSsrProof(topology);
-  return Promise.all(rawApps.map(async (rawApp, index) => {
+  const apps = await Promise.all(rawApps.map((rawApp, index) => Promise.try(() => {
     const plan = plans[index];
     assert(plan !== undefined, "Missing Worker proof plan");
-    const expectedSurfaces = expectedEnvelopeSurfaces(plan.kind, rawApp.surfaceProfile);
-    // A MicroVertical API that the Shell reaches through a service binding.
-    const hasApiSurface = expectedSurfaces.backendFederation;
     const appPath = rawApp.path;
     const outputRoot = resolveAppOutputRoot(artifactRoot, plan.id, appPath);
     const wranglerPath = path.join(outputRoot, "wrangler.json");
@@ -471,47 +499,62 @@ const loadApps = async (workspaceRoot, artifactRoot, topology, overlay) => {
       Number.isInteger(port) && port > 0 && port <= 65535,
       `${plan.id} has an invalid local proof port from ${portEnv}`,
     );
-    // Every executed Worker is bound to its owner-verified release envelope,
-    // and the envelope surfaces must match the declared application profile.
-    const executedEnvelope = await readExecutionEnvelope(
-      plan.id,
-      path.join(workspaceRoot, appPath),
-      outputRoot,
-      rawApp.deliveryUnit?.unitId,
-    );
-    const { surfaces } = executedEnvelope.envelope;
-    assert(
-      matchesSurface(expectedSurfaces.apiBackend, surfaces.apiBackend.length > 0) &&
-        Boolean(surfaces.backendFederation) === expectedSurfaces.backendFederation &&
-        (surfaces.uiClient.length > 0) === expectedSurfaces.uiClient,
-      `${plan.id} executed envelope surfaces differ from its declared application profile`,
-    );
+    const appRoot = path.join(workspaceRoot, appPath);
+    return readExecutionEnvelope(plan.id, appRoot, outputRoot, rawApp).then((executedEnvelope) => {
+      const { surfaces } = executedEnvelope.envelope;
+      const { staticDocuments } = surfaces;
+      if (staticDocuments !== undefined) {
+        assert(
+          plan.kind === "vertical" && rawApp.surfaceProfile === "ui-only" &&
+            staticDocuments.phase === "staged" && staticDocuments.mode === executedEnvelope.mode &&
+            staticDocuments.documents.length > 0 && surfaces.ssr.length === 0 &&
+            ((rawApp.moduleFederation?.exposes?.length ?? 0) === 0 || staticDocuments.producer) &&
+            (plan.verticalRefs.length === 0 || staticDocuments.consumer) &&
+            (rawApp.cloudflare?.distributedSsrProofRoutes?.length ?? 0) === 0,
+          `${plan.id} static documents conflict with the declared application or distributed SSR topology`,
+        );
+      } else {
+        assert(
+          plan.apiOnly || normalizeRoutes([rawApp.cloudflare?.routes?.ssr]).length === 1,
+          `${plan.id} declares no cloudflare.routes.ssr to prove on its own Worker`,
+        );
+      }
 
-    return {
-      ...plan,
-      hasApiSurface,
-      ownsApiBackend: surfaces.apiBackend.length > 0,
-      path: appPath,
-      apiPrefix:
-        typeof rawApp.api?.bff?.prefix === "string"
-          ? rawApp.api.bff.prefix.replace(/\/+$/u, "")
-          : undefined,
-      apiProtocol: rawApp.api?.protocol ?? "rest",
-      rpcRoute: rawApp.api?.protocol === "rpc" ? rawApp.cloudflare?.routes?.rpc : undefined,
-      ssrHtmlMaxBytes: Number(
-        rawApp.cloudflare?.qualityGates?.budgets?.ssrHtmlMaxBytes ??
-          defaultSsrHtmlMaxBytes,
-      ),
-      jsonSmokeChecks: Array.isArray(rawApp.cloudflare?.jsonSmokeChecks)
-        ? rawApp.cloudflare.jsonSmokeChecks
-        : [],
-      ...executedEnvelope,
-      devVars: readDevVars(outputRoot),
-      outputRoot,
-      port,
-      wrangler,
-    };
-  }));
+      return {
+        ...plan,
+        ssrRoutes: staticDocuments === undefined ? plan.ssrRoutes : [],
+        staticDocuments,
+        hasApiSurface: Boolean(surfaces.backendFederation),
+        path: appPath,
+        apiPrefix:
+          typeof rawApp.api?.bff?.prefix === "string"
+            ? rawApp.api.bff.prefix.replace(/\/+$/u, "")
+            : undefined,
+        apiProtocol: rawApp.api?.protocol ?? "rest",
+        rpcRoute: rawApp.api?.protocol === "rpc" ? rawApp.cloudflare?.routes?.rpc : undefined,
+        ssrHtmlMaxBytes: Number(
+          rawApp.cloudflare?.qualityGates?.budgets?.ssrHtmlMaxBytes ??
+            defaultSsrHtmlMaxBytes,
+        ),
+        jsonSmokeChecks: Array.isArray(rawApp.cloudflare?.jsonSmokeChecks)
+          ? rawApp.cloudflare.jsonSmokeChecks
+          : [],
+        ...executedEnvelope,
+        devVars: executedEnvelope.mode === "worker" ? readDevVars(appRoot) : {},
+        outputRoot,
+        port,
+        wrangler,
+      };
+    });
+  })));
+  const staticIds = new Set(apps.filter((app) => app.staticDocuments).map((app) => app.id));
+  for (const app of apps) {
+    for (const remoteId of app.serverRenderedRemoteIds) {
+      assert(!staticIds.has(remoteId), `${app.id} cannot compose static MicroVertical ${remoteId} through distributed SSR`);
+    }
+  }
+  assert(new Set(apps.map((app) => app.wrangler.name)).size === apps.length, "Cloudflare deployment names must be unique");
+  return apps;
 };
 
 /** @param {App} app */
@@ -587,7 +630,7 @@ export const validateWorkerdProofFixture = (fixture, apps) => {
       Array.isArray(fixture.shellApiTargets),
     "Invalid Workerd proof fixture",
   );
-  const appsById = new Map(apps.map((app) => [app.id, app]));
+  const appsById = new Map(apps.filter((app) => app.mode === "worker").map((app) => [app.id, app]));
   const seededKeys = new Set();
   /** @type {Map<string, string>} */
   const sharedValues = new Map();
@@ -624,7 +667,7 @@ export const validateWorkerdProofFixture = (fixture, apps) => {
     const app = appsById.get(target?.appId);
     const url = typeof target?.baseUrl === "string" ? URL.parse(target.baseUrl) : null;
     assert(
-      app?.kind === "vertical" &&
+      app?.kind === "vertical" && app.staticDocuments === undefined &&
         url?.protocol === "https:" &&
         target.baseUrl === `${url.origin}/` &&
         !ownerOrigins.has(url.origin) &&
@@ -738,17 +781,45 @@ const seedWorkerdProofKv = async (miniflare, runtimeApps, apps, fixture) => {
   }
 };
 
+/** @param {App} app */
+const assetOptions = (app) => {
+  const { directory, html_handling, not_found_handling } = app.wrangler.assets;
+  return {
+    directory: path.resolve(app.outputRoot, directory),
+    assetConfig: {
+      ...(html_handling === undefined ? {} : { html_handling }),
+      ...(not_found_handling === undefined ? {} : { not_found_handling }),
+    },
+  };
+};
+
+/**
+ * Miniflare requires a source slot, even for its native assets router. An
+ * empty ES module registers no handlers. It is not a deployment entry, a
+ * binding target, or evidence of execution of a user Worker.
+ * @param {App} app
+ * @returns {WorkerConfig}
+ */
+const createAssetsOptions = (app) => ({
+  name: workerName(app),
+  compatibilityDate: app.wrangler.compatibility_date,
+  script: "",
+  modules: true,
+  assets: { ...assetOptions(app), routerConfig: { has_user_worker: false } },
+});
+
 /**
  * @param {App} app
  * @param {string} artifactRoot
  * @param {{serviceBindings:Record<string,Handler>,outboundService:Handler}} extra
  */
 const createWorkerOptions = (app, artifactRoot, extra) => {
-  const main = typeof app.wrangler.main === "string" ? app.wrangler.main : "server/index.mjs";
-  const assets =
-    app.wrangler.assets !== undefined && app.wrangler.assets !== null && typeof app.wrangler.assets === "object" ? app.wrangler.assets : {};
-  const directory = typeof assets.directory === "string" ? assets.directory : "./public";
-
+  const { main, assets } = app.wrangler;
+  assert(
+    app.mode === "worker" && main === "server/index.mjs" &&
+      assets.binding === "ASSETS" && assets.run_worker_first === true,
+    `${app.id} invalid Cloudflare Worker dispatch`,
+  );
   const modules = createWorkerModules(app.outputRoot, main);
   const boundModules = modules.map((module) =>
     bindExecutedModule(app, app.envelope, module),
@@ -756,30 +827,14 @@ const createWorkerOptions = (app, artifactRoot, extra) => {
   const mainLogicalPath = normalizePath(
     path.relative(app.outputRoot, path.resolve(app.outputRoot, main)),
   );
-  assert(
-    boundModules.some((module) => module.logicalPath === mainLogicalPath),
-    `${app.id} Miniflare main ${mainLogicalPath} is not in the selected module set`,
-  );
   const { apiBackend, ssr } = app.envelope.surfaces;
+  const dispatchOnly = app.apiOnly || app.staticDocuments !== undefined;
+  const selected = new Set(boundModules.map((module) => module.logicalPath));
+  const required = new Set([...ssr, ...apiBackend, mainLogicalPath]);
   assert(
-    !app.ownsApiBackend ||
-      (Array.isArray(apiBackend) &&
-        apiBackend.length > 0 &&
-        apiBackend.every((logicalPath) =>
-          boundModules.some((module) => module.logicalPath === logicalPath),
-        )),
-    `${app.id} BFF worker surface is not selected by Miniflare`,
-  );
-  assert(
-    Array.isArray(ssr) &&
-      (app.apiOnly
-        ? ssr.length === 0 && mainLogicalPath === "server/index.mjs"
-        : ssr.includes(mainLogicalPath)) &&
-      boundModules.every((module) =>
-        [...ssr, ...apiBackend, ...(app.apiOnly ? [mainLogicalPath] : [])]
-          .includes(module.logicalPath),
-      ),
-    `${app.id} Miniflare main/SSR modules do not match its envelope surfaces`,
+    (dispatchOnly ? ssr.length === 0 : ssr.includes(mainLogicalPath)) &&
+      selected.size === required.size && [...required].every((logicalPath) => selected.has(logicalPath)),
+    `${app.id} Miniflare main, SSR or API modules do not match its envelope surfaces`,
   );
 
   /** @satisfies {import("miniflare").V4WorkerOptions} */
@@ -798,9 +853,8 @@ const createWorkerOptions = (app, artifactRoot, extra) => {
     name: workerName(app),
     modules,
     modulesRoot: app.outputRoot,
-    ...(app.wrangler.compatibility_date === undefined ? {} : {
-      compatibilityDate: app.wrangler.compatibility_date,
-    }),
+    routes: [`${workerName(app)}.invalid/*`],
+    compatibilityDate: app.wrangler.compatibility_date,
     ...(app.wrangler.compatibility_flags === undefined ? {} : {
       compatibilityFlags: app.wrangler.compatibility_flags,
     }),
@@ -808,11 +862,11 @@ const createWorkerOptions = (app, artifactRoot, extra) => {
     hyperdrives: createLocalHyperdrives(app),
     kvNamespaces: createKvNamespaces(app),
     assets: {
-      binding: typeof assets.binding === "string" ? assets.binding : "ASSETS",
-      directory: path.resolve(app.outputRoot, directory),
+      ...assetOptions(app),
+      binding: assets.binding,
       routerConfig: {
         has_user_worker: true,
-        invoke_user_worker_ahead_of_assets: assets.run_worker_first !== false,
+        invoke_user_worker_ahead_of_assets: assets.run_worker_first,
       },
     },
     ...extra,
@@ -1182,7 +1236,7 @@ export const withWorkerdTargetServers = async (apps, run) => {
             /** @type {{appId?: unknown, failed?: unknown}} */
             const command = JSON.parse(body?.toString("utf8") ?? "{}");
             const targetApp = apps.find((candidate) => candidate.id === command.appId);
-            assert(targetApp !== undefined, `Unknown service-binding fault target ${String(command.appId)}`);
+            assert(targetApp?.mode === "worker", `Unknown service-binding fault target ${String(command.appId)}`);
             const service = workerName(targetApp);
             if (command.failed === true) {
               failedServices.add(service);
@@ -1229,12 +1283,10 @@ export const withWorkerdTargetServers = async (apps, run) => {
       stop,
       async start(miniflare, failures, workerConfigurations, fixture) {
         failedServices = failures;
-        for (const [index, app] of apps.entries()) {
-          const config = workerConfigurations[index];
-          assert(config !== undefined, `Missing Worker configuration for ${app.id}`);
+        for (const app of apps) {
           const runtime = app.kind === "vertical"
             ? await createIsolatedRuntime(
-                config, new ProofLog(), app, apps, fixture,
+                workerConfigurations, new ProofLog(), app, apps, fixture,
               )
             : miniflare;
           if (runtime !== miniflare) isolatedVerticalRuntimes.push(runtime);
@@ -1344,26 +1396,28 @@ const decodeDistributedSsrFragmentRequest = (request) => {
 // through the shared composition runtime. Its KV namespaces are its own, so
 // they receive the fixture seeds again.
 /**
- * @param {WorkerConfig} workerOptions
+ * @param {WorkerConfig[]} workers
  * @param {ProofLog} log
  * @param {App} app
  * @param {App[]} apps
  * @param {Fixture} fixture
  */
-const createIsolatedRuntime = async (workerOptions, log, app, apps, fixture) => {
+const createIsolatedRuntime = (workers, log, app, apps, fixture) => {
+  const workerOptions = app.mode === "assets-only"
+    ? createAssetsOptions(app)
+    : workers.find((worker) => worker.name === workerName(app));
+  assert(workerOptions !== undefined, `Missing Worker configuration for ${app.id}`);
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       log,
       workers: [workerOptions],
     }),
   );
-  try {
-    await seedWorkerdProofKv(runtime, [app], apps, fixture);
-    return runtime;
-  } catch (error) {
-    await runtime.dispose();
-    throw error;
-  }
+  if (app.mode === "assets-only") return Promise.resolve(runtime);
+  return seedWorkerdProofKv(runtime, [app], apps, fixture).then(
+    () => runtime,
+    (error) => runtime.dispose().then(() => { throw error; }),
+  );
 };
 
 /**
@@ -1492,7 +1546,11 @@ const proveRoute = async (app, route, fetchRoute, apps, recorders, log) => {
       `${app.id} ${boundary.key} is missing a verified SHA-256 digest`,
     );
     const remote = apps.find((candidate) => candidate.id === boundary.remote);
-    assert(remote !== undefined, `${app.id} rendered unknown remote ${boundary.remote}`);
+    assert(
+      remote?.kind === "vertical" && !remote.apiOnly && remote.staticDocuments === undefined &&
+        app.verticalRefs.includes(remote.id),
+      `${app.id} rendered unknown or non-SSR remote ${boundary.remote}`,
+    );
     const requests = routeFragmentBindingRequests.filter(
       (request) =>
         request.service === workerName(remote) &&
@@ -1535,6 +1593,61 @@ const proveRoute = async (app, route, fetchRoute, apps, recorders, log) => {
 };
 
 /**
+ * A successful status alone could be a generic fallback page. Match every
+ * response byte-for-byte against the owner's verified, staged HTML artifact.
+ * @param {App} app
+ * @param {Miniflare} runtime
+ * @param {string} artifactRoot
+ */
+const proveStaticDocuments = (app, runtime, artifactRoot) => {
+  assert(app.staticDocuments !== undefined, `${app.id} is missing static document evidence`);
+  const origin = `https://${workerName(app)}.invalid`;
+  return Array.fromAsync(app.staticDocuments.documents, (document) => {
+    const { entryPath, urlPath } = document;
+    const logicalPath = app.mode === "assets-only"
+      ? path.posix.join("public", decodeURIComponent(urlPath.slice(1)), "index.html")
+      : `public/${entryPath}`;
+    const artifact = app.envelope.artifacts.find((file) => file.logicalPath === logicalPath);
+    assert(
+      artifact?.kind === "file" && artifact.runtime === "browser" &&
+        app.envelope.surfaces.uiClient.includes(logicalPath),
+      `${app.id} static document ${urlPath} is not envelope-bound at ${logicalPath}`,
+    );
+    const url = new URL(urlPath, origin);
+    assert(url.origin === origin, `${app.id} invalid document URL ${urlPath}`);
+    const init = /** @type {const} */ ({ headers: { accept: "text/html" }, redirect: "manual" });
+    return runtime.dispatchFetch(url.href, init).then((response) => {
+      if (app.mode !== "assets-only" || ![301, 307, 308].includes(response.status)) return response;
+      const location = response.headers.get("location");
+      return Promise.resolve(response.body?.cancel()).then(() => {
+        assert(
+          location !== null && urlPath !== "/" && new URL(location, url).href === `${url.href}/`,
+          `${app.id} unexpected static redirect for ${urlPath}: ${location}`,
+        );
+        return runtime.dispatchFetch(`${url.href}/`, init);
+      });
+    }).then((response) => response.arrayBuffer().then((buffer) => {
+      const bytes = Buffer.from(buffer);
+      const digest = sha256(bytes);
+      assert(
+        response.status === 200 && response.headers.get("content-type")?.split(";")[0] === "text/html" &&
+          bytes.byteLength === artifact.byteLength && digest === artifact.sha256,
+        `${app.id} ${app.mode} response for ${urlPath} does not match ${logicalPath} (HTTP ${response.status})${response.status === 200 ? "" : `: ${diagnosticText(bytes.toString("utf8"), 1024).preview}`}`,
+      );
+      assert(bytes.byteLength <= app.ssrHtmlMaxBytes, `${app.id} static document ${urlPath} exceeds ssrHtmlMaxBytes`);
+      return { ...document, logicalPath, byteLength: bytes.byteLength, sha256: digest, status: response.status };
+    }));
+  }).then((documents) => ({
+    appId: app.id,
+    mode: app.mode,
+    envelopeDigest: app.envelope.envelopeDigest,
+    envelopePath: normalizePath(path.relative(artifactRoot, app.envelopePath)),
+    identity: app.envelope.identity,
+    documents,
+  }));
+};
+
+/**
  * @param {string} reportPath
  * @param {Report} report
  */
@@ -1557,7 +1670,7 @@ const writeReport = (reportPath, report) => {
 
 const main = async () => {
   const workspaceRoot = path.resolve(process.env["ULTRAMODERN_WORKSPACE_ROOT"] ?? process.cwd());
-  // Built `.output` directories may live outside the workspace, for example
+  // Built `.output/cloudflare` directories may live outside the workspace, for example
   // when a release job proves downloaded artifacts. Topology still comes from
   // the workspace.
   const artifactRoot = path.resolve(
@@ -1590,7 +1703,8 @@ const main = async () => {
   const composition = {};
   /** @param {TargetServers} [targetServers] */
   const run = async (targetServers) => {
-    const workerConfigurations = apps.map((app) =>
+    const workerApps = apps.filter((app) => app.mode === "worker");
+    const workerConfigurations = workerApps.map((app) =>
       createWorkerOptions(app, artifactRoot, {
         serviceBindings: createServiceBindings(app, { ...recorders, composition, failedServices }),
         // The network stays disabled except for the fixture's approved HTTPS
@@ -1643,10 +1757,10 @@ const main = async () => {
     );
     composition.miniflare = miniflare;
     /** @type {Report} */
-    const report = { executions, apiProofs: [], proofs: [], verticalProofs: [] };
+    const report = { executions, apiProofs: [], proofs: [], verticalProofs: [], staticProofs: [] };
 
     try {
-      await seedWorkerdProofKv(miniflare, apps, apps, fixture);
+      await seedWorkerdProofKv(miniflare, workerApps, apps, fixture);
       for (const shell of shells) {
         // Shell routes compose declared server-rendered boundaries through the
         // shell's entry Worker exactly as a browser request would.
@@ -1692,23 +1806,16 @@ const main = async () => {
         );
       }
 
-      // Every UI MicroVertical proves its own Worker at its declared SSR routes,
-      // whether or not a shell also composes it on the server.
-      for (const [index, vertical] of apps.entries()) {
-        if (vertical.kind !== "vertical" || vertical.ssrRoutes.length === 0) {
-          continue;
-        }
-        const config = workers[index];
-        assert(config !== undefined, `Missing Worker configuration for ${vertical.id}`);
+      // Prove each UI in isolation so a sibling can never supply its assets.
+      for (const vertical of apps) {
+        if (vertical.kind !== "vertical" || vertical.apiOnly) continue;
         const runtimeLog = new ProofLog();
-        const runtime = await createIsolatedRuntime(
-          config,
-          runtimeLog,
-          vertical,
-          apps,
-          fixture,
-        );
+        const runtime = await createIsolatedRuntime(workers, runtimeLog, vertical, apps, fixture);
         try {
+          if (vertical.staticDocuments !== undefined) {
+            report.staticProofs.push(await proveStaticDocuments(vertical, runtime, artifactRoot));
+            continue;
+          }
           for (const route of vertical.ssrRoutes) {
             const { html: _html, ...recorded } = await proveRoute(
               vertical,

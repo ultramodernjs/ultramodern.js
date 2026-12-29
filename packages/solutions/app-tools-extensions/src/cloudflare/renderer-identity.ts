@@ -7,6 +7,7 @@ import {
   validateRendererIdentity,
   validateRendererProfile,
 } from '@modern-js/backend-federation-contracts';
+import { RENDERER_BUILD_FILE } from './constants';
 import type { DeliveryUnitStamp } from './delivery-unit';
 import { isRecord } from './utils';
 
@@ -45,7 +46,7 @@ export async function readWorkerRendererBuild(
   let bytes: string;
   try {
     bytes = await fs.readFile(
-      path.join(distDirectory, 'renderer-build.json'),
+      path.join(distDirectory, RENDERER_BUILD_FILE),
       'utf8',
     );
   } catch (error) {

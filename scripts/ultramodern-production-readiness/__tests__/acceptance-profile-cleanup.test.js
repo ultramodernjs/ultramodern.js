@@ -125,15 +125,14 @@ test('retains a caller-owned workspace and its outputs on failure', async () => 
     path.join(os.tmpdir(), 'ultramodern-acceptance-caller-owned-'),
   );
   const workDir = path.join(callerRoot, 'work');
-  const deployedEntry = path.join(
-    workDir,
-    options.projectName,
-    'apps',
-    'shell',
-    '.output',
-    'index.js',
-  );
-  const deployedBytes = Buffer.from('export const retained = true;\n');
+  const output = path.join(workDir, options.projectName, 'apps/shell/.output');
+  const deployments = new Map([
+    [path.join(output, 'node/index.js'), 'export const retained = true;\n'],
+    [
+      path.join(output, 'cloudflare/wrangler.json'),
+      '{"main":"server/index.mjs"}\n',
+    ],
+  ]);
   fs.mkdirSync(workDir);
   try {
     const { runAcceptanceProfile } = await import(
@@ -149,14 +148,17 @@ test('retains a caller-owned workspace and its outputs on failure', async () => 
         runIdentity: 'test:acceptance-caller-owned-failure',
         workDir,
         runImpl() {
-          fs.mkdirSync(path.dirname(deployedEntry), { recursive: true });
-          fs.writeFileSync(deployedEntry, deployedBytes);
+          for (const [file, contents] of deployments) {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, contents);
+          }
           throw new Error('focused acceptance failed');
         },
       }),
       /focused acceptance failed/,
     );
-    assert.deepEqual(fs.readFileSync(deployedEntry), deployedBytes);
+    for (const [file, contents] of deployments)
+      assert.equal(fs.readFileSync(file, 'utf8'), contents);
     assert.equal(fs.existsSync(path.join(callerRoot, 'receipt.json')), false);
   } finally {
     fs.rmSync(callerRoot, { recursive: true, force: true });

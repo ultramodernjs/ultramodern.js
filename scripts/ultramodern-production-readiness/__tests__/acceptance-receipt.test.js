@@ -21,7 +21,7 @@ const receiptCliPath = path.resolve(
  * @typedef {{packageName:string,version:string}} FederationPackage
  * @typedef {{targetName:string,version:string,integrity:string}} ArtifactPackage
  * @typedef {{appId:string,buildMarker:string,releaseVersion:string,sourceRevision:string,moduleFederation:FederationPackage[]}} RuntimeApp
- * @typedef {{id:string,status:string,details:{apps?:RuntimeApp[],closureIdentities?:[{version:string},...{version:string}[]],artifactMode?:string,assertionCount?:number,evidencePath?:string,mutations?:{apiResponse:{value:string}}}}} ReceiptResult
+ * @typedef {{id:string,status:string,details:{command?:string,baselineRevision?:string,apps?:RuntimeApp[],closureIdentities?:[{version:string},...{version:string}[]],artifactMode?:string,assertionCount?:number,evidencePath?:string,mutations?:{apiResponse:{value:string}}}}} ReceiptResult
  * @typedef {{schemaVersion:number,profile:{version:number,requiredResults:string[]},binding:{profile:{version:number},manifest:{cohortDigest:string},runtimeIdentity:{node:[RuntimeApp,...RuntimeApp[]],workerd:[RuntimeApp,...RuntimeApp[]]},artifacts:{moduleFederation:FederationPackage[],runtimeModuleFederation:FederationPackage[],packages:[ArtifactPackage,...ArtifactPackage[]]},create:{targetName:string,integrity:string},supplyChain:{closureSha256:string}},results:ReceiptResult[]}} Receipt
  * @typedef {{rendererProfile:{compiler:{version:string},router:{coreVersion:string}},routerBindings:{main:{owner:string}}}} ChangedUi
  */
@@ -230,6 +230,31 @@ test('producer receipt preserves runtime-only MF identity and distinct native ta
 
     /** @type {[string,(receipt:Receipt)=>void,RegExp][]} */
     const mutations = [
+      [
+        'compile-only local command substituted for Node staging',
+        receipt => {
+          requiredResult(receipt, 'build').details.command = 'pnpm build';
+        },
+        /build must prove pnpm node:build/u,
+      ],
+      [
+        'Cloudflare stage reused Node command evidence',
+        receipt => {
+          requiredResult(receipt, 'cloudflare-build').details.command =
+            'pnpm node:build';
+        },
+        /cloudflare-build must prove pnpm cloudflare:build/u,
+      ],
+      [
+        'operational baseline differs from served application revision',
+        receipt => {
+          requiredResult(
+            receipt,
+            'operational-independence',
+          ).details.baselineRevision = '9'.repeat(40);
+        },
+        /runtime identities must match the operational C0 revision/u,
+      ],
       [
         'stale schema version',
         receipt => {

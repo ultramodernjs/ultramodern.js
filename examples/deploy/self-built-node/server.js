@@ -9,12 +9,12 @@ app.use(async (ctx, _next) => {
     const contentType = mime.lookup(ctx.path);
     ctx.type = contentType === false ? 'application/octet-stream' : contentType;
     ctx.body = fs.createReadStream(
-      path.resolve(__dirname, `.output${ctx.path}`),
+      path.resolve(__dirname, `.output/node${ctx.path}`),
     );
   } else {
     ctx.type = 'html';
     ctx.body = fs.createReadStream(
-      path.resolve(__dirname, '.output/html/index/index.html'),
+      path.resolve(__dirname, '.output/node/html/index/index.html'),
     );
   }
 });

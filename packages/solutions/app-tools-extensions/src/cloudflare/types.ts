@@ -1,17 +1,27 @@
 import type { BffUserConfig } from '@modern-js/server-core';
-import type { ServerPlugin } from '@modern-js/types';
+import type { UltramodernServerUserConfig } from '@modern-js/server-runtime-extensions/server-config';
+import type { ServerPlugin, ServerRoute } from '@modern-js/types';
+import type { DistPathConfig } from '@rsbuild/core';
 import type { CloudflareDeployConfig } from '../config';
+import type { DeployOutputContext } from '../deploy-output/target';
 
-export interface CloudflareAppContext {
+export interface CloudflareAppContext extends DeployOutputContext {
   apiOnly: boolean;
   appDirectory: string;
   distDirectory: string;
   serverPlugins: ServerPlugin[];
+  serverRoutes?: ServerRoute[];
+  resolveServerCompileSourceDirs?: () => string[];
 }
 
 export interface CloudflareModernConfig {
   bff?: BffUserConfig;
   deploy?: CloudflareDeployConfig;
+  server?: UltramodernServerUserConfig;
+  output?: {
+    assetPrefix?: string;
+    distPath?: DistPathConfig;
+  };
 }
 
 export interface CloudflarePresetApi {

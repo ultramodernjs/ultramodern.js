@@ -24,10 +24,13 @@ type SSGRouteOptions =
   | string
   | {
       url: string;
+      hydrate?: boolean;
+      output?: string;
       headers?: Record<string, any>;
     };
 
 type SSGOptions = {
+  hydrate?: boolean;
   headers?: Record<string, any>;
   routes?: SSGRouteOptions[];
 };
@@ -35,6 +38,8 @@ type SSGOptions = {
 // ssgByEntries 类型
 type SSGMultiEntryOptions = Record<string, boolean | SSGOptions>;
 ```
+
+React 路由继承所属入口的 `hydrate` 设置（默认为 `true`）。单独覆盖路由配置的方法见 [output.ssg](/configure/app/output/ssg)。
 
 ## 示例
 

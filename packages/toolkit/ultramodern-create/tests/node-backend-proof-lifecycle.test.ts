@@ -13,11 +13,52 @@ import {
   createRpcContractFile,
 } from '../src/ultramodern-workspace/api/rpc';
 
+test('Node proof reports the staged Node directory when no target is specified', () => {
+  const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'node-proof-'));
+  try {
+    const topology = path.join(workspaceRoot, 'topology');
+    fs.mkdirSync(path.join(topology, 'local-overlays'), { recursive: true });
+    fs.writeFileSync(
+      path.join(topology, 'reference-topology.json'),
+      JSON.stringify({ verticals: [] }),
+    );
+    fs.writeFileSync(
+      path.join(topology, 'local-overlays/development.json'),
+      JSON.stringify({ ports: {}, serverExecution: {} }),
+    );
+    const report = path.join(workspaceRoot, 'proof.json');
+    execFileSync(
+      process.execPath,
+      [
+        path.resolve(
+          __dirname,
+          '../templates/workspace-scripts/proof-node-backend-federation.mjs',
+        ),
+        '--out',
+        report,
+      ],
+      {
+        cwd: workspaceRoot,
+        env: { ...process.env, ULTRAMODERN_WORKSPACE_ROOT: workspaceRoot },
+      },
+    );
+    assert.equal(
+      JSON.parse(fs.readFileSync(report, 'utf8')).target,
+      '.output/node',
+    );
+  } finally {
+    fs.rmSync(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
 test('Node proof consumes the real API-only envelope and rejects changed artifacts', async () => {
   const workspaceRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'node-proof-api-envelope-'),
   );
-  const targetDirectory = path.join(workspaceRoot, 'verticals/catalog/dist');
+  const targetDirectory = path.join(
+    workspaceRoot,
+    'verticals/catalog/.output/node',
+  );
   const priorRoot = process.env['ULTRAMODERN_WORKSPACE_ROOT'];
   try {
     fs.mkdirSync(targetDirectory, { recursive: true });
@@ -171,7 +212,7 @@ test('Node proof consumes the real API-only envelope and rejects changed artifac
       authenticatedApp.manifestUrl,
       'http://user:pass@localhost:3021/backend-mf-manifest.json',
     );
-    const binding = await proof.readBoundReleaseEnvelope(app, 'dist');
+    const binding = await proof.readBoundReleaseEnvelope(app, '.output/node');
     assert.deepEqual(binding.envelope.surfaces.uiClient, []);
     assert.equal(Object.hasOwn(binding.envelope, 'ui'), false);
 
@@ -180,7 +221,7 @@ test('Node proof consumes the real API-only envelope and rejects changed artifac
       'exports.api = frue;',
     );
     await assert.rejects(
-      () => proof.readBoundReleaseEnvelope(app, 'dist'),
+      () => proof.readBoundReleaseEnvelope(app, '.output/node'),
       /envelope SHA-256/u,
     );
     fs.writeFileSync(
@@ -196,12 +237,12 @@ test('Node proof consumes the real API-only envelope and rejects changed artifac
       }),
     );
     await assert.rejects(
-      () => proof.readBoundReleaseEnvelope(app, 'dist'),
+      () => proof.readBoundReleaseEnvelope(app, '.output/node'),
       /empty UI\/client and SSR/u,
     );
     fs.writeFileSync(envelopePath, JSON.stringify({ ...envelope, ui: null }));
     await assert.rejects(
-      () => proof.readBoundReleaseEnvelope(app, 'dist'),
+      () => proof.readBoundReleaseEnvelope(app, '.output/node'),
       /ui is forbidden for an API-only release/u,
     );
   } finally {
@@ -218,7 +259,10 @@ test('Node proof verifies UI renderer identity, profile and router bindings with
   const workspaceRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'node-proof-ui-envelope-'),
   );
-  const targetDirectory = path.join(workspaceRoot, 'verticals/catalog/dist');
+  const targetDirectory = path.join(
+    workspaceRoot,
+    'verticals/catalog/.output/node',
+  );
   const priorRoot = process.env['ULTRAMODERN_WORKSPACE_ROOT'];
   try {
     const files = {
@@ -278,7 +322,7 @@ test('Node proof verifies UI renderer identity, profile and router bindings with
       apiOnly: false,
       rendererProfile: ui.rendererProfile,
     };
-    const binding = await proof.readBoundReleaseEnvelope(app, 'dist');
+    const binding = await proof.readBoundReleaseEnvelope(app, '.output/node');
     assert.deepEqual(binding.envelope.ui, ui);
     assert.equal(
       binding.manifestArtifact.logicalPath,
@@ -298,7 +342,7 @@ test('Node proof verifies UI renderer identity, profile and router bindings with
       () =>
         proof.readBoundReleaseEnvelope(
           { ...app, rendererProfile: undefined },
-          'dist',
+          '.output/node',
         ),
       /requires its resolved renderer profile/u,
     );
@@ -312,7 +356,7 @@ test('Node proof verifies UI renderer identity, profile and router bindings with
               hydration: { ...ui.rendererProfile.hydration, version: '19.3.1' },
             },
           },
-          'dist',
+          '.output/node',
         ),
       /rendererProfile\.hydration\.version/u,
     );
@@ -328,7 +372,7 @@ test('Node proof verifies UI renderer identity, profile and router bindings with
         JSON.stringify({ ...envelope, ui: invalidUi }),
       );
       await assert.rejects(
-        () => proof.readBoundReleaseEnvelope(app, 'dist'),
+        () => proof.readBoundReleaseEnvelope(app, '.output/node'),
         /buildId must match|must include the primary/u,
       );
     }
@@ -337,7 +381,7 @@ test('Node proof verifies UI renderer identity, profile and router bindings with
       JSON.stringify({ ...envelope, ui: undefined }),
     );
     await assert.rejects(
-      () => proof.readBoundReleaseEnvelope(app, 'dist'),
+      () => proof.readBoundReleaseEnvelope(app, '.output/node'),
       /envelope\.ui must be an object/u,
     );
   } finally {
@@ -479,7 +523,7 @@ try {
 
 // A real owned server + native federation loader, using public-addressed bytes.
 const { createMicroVerticalReleaseEnvelope } = await import('@modern-js/app-tools-extensions/release-envelope');
-const output = path.join(process.cwd(), 'verticals/catalog/.output');
+const output = path.join(process.cwd(), 'verticals/catalog/.output/node');
 fs.mkdirSync(path.join(output, 'api'), { recursive: true });
 fs.writeFileSync(path.join(output, 'package.json'), '{"type":"commonjs"}');
 function makeRestBackend({ Effect, HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup, HttpRouter, HttpServerResponse, OpenApi, Layer, Schema, defineEffectBff }) {
@@ -588,9 +632,9 @@ const [restApp] = proof.topologyApps({ verticals: [{
 } } } }, undefined, { VERTICAL_CATALOG_PORT: String(restLease.port), ULTRAMODERN_PUBLIC_URL_CATALOG: declaredOrigin });
 await restLease.release();
 const readRequests = () => fs.readFileSync(path.join(output, 'requests.jsonl'), 'utf8').trim().split(String.fromCharCode(10)).map(line => JSON.parse(line));
-const restRuntime = await proof.startNodeRuntime(restApp, '.output', { startupTimeoutMs: 5000 });
+const restRuntime = await proof.startNodeRuntime(restApp, '.output/node', { startupTimeoutMs: 5000 });
 try {
-  const result = await proof.proveBackend(restApp, runtime, '.output');
+  const result = await proof.proveBackend(restApp, runtime, '.output/node');
   const validation = validateNodeBackendFederationProofResult(result);
   assert.equal(validation.ok, true, validation.failures.join('; '));
   assert.equal(result.status, 'pass');
@@ -606,29 +650,29 @@ try {
   ]);
   assert.ok(readRequests().every(request => request.host === '127.0.0.1:' + restApp.port));
   // Existing mode invokes this same path without a separate readiness wait.
-  const existingResult = await proof.proveBackend(restApp, runtime, '.output');
+  const existingResult = await proof.proveBackend(restApp, runtime, '.output/node');
   assert.equal(existingResult.status, 'pass');
   assert.deepEqual(readRequests().slice(-3).map(request => request.route), [
     '/backend-mf-manifest.json', '/backendRemoteEntry.cjs', '/catalog-api/catalog/readiness',
   ]);
   assert.ok(readRequests().every(request => request.host === '127.0.0.1:' + restApp.port));
   const count = readRequests().length;
-  await assert.rejects(proof.proveBackend({ ...restApp, manifestUrl: 'https://wrong.example.test' + declaredManifestPath }, runtime, '.output'), /backend manifest URL/);
-  await assert.rejects(proof.proveBackend({ ...restApp, containerEntry: 'https://wrong.example.test' + declaredContainerPath }, runtime, '.output'), /backend manifest entry URL/);
+  await assert.rejects(proof.proveBackend({ ...restApp, manifestUrl: 'https://wrong.example.test' + declaredManifestPath }, runtime, '.output/node'), /backend manifest URL/);
+  await assert.rejects(proof.proveBackend({ ...restApp, containerEntry: 'https://wrong.example.test' + declaredContainerPath }, runtime, '.output/node'), /backend manifest entry URL/);
   if (declaredContainerPath.includes('#')) {
-    await assert.rejects(proof.proveBackend({ ...restApp, containerEntry: restApp.containerEntry.replace('#entry', '#wrong') }, runtime, '.output'), /backend manifest entry URL/);
-    await assert.rejects(proof.proveBackend({ ...restApp, manifestUrl: restApp.manifestUrl.replace('revision=1', 'revision=2') }, runtime, '.output'), /backend manifest URL/);
+    await assert.rejects(proof.proveBackend({ ...restApp, containerEntry: restApp.containerEntry.replace('#entry', '#wrong') }, runtime, '.output/node'), /backend manifest entry URL/);
+    await assert.rejects(proof.proveBackend({ ...restApp, manifestUrl: restApp.manifestUrl.replace('revision=1', 'revision=2') }, runtime, '.output/node'), /backend manifest URL/);
   }
   assert.equal(readRequests().length, count, 'wrong declared identities must fail before fetching');
   for (const route of ['/backend-mf-manifest.json', '/backendRemoteEntry.cjs', '/catalog-api/catalog/readiness']) {
     fs.writeFileSync(path.join(output, 'redirect-path'), route);
-    await assert.rejects(proof.proveBackend(restApp, runtime, '.output'), /fetch failed/);
+    await assert.rejects(proof.proveBackend(restApp, runtime, '.output/node'), /fetch failed/);
     assert.equal(readRequests().at(-1).route, route);
     assert.ok(!readRequests().some(request => request.route === '/escaped'));
   }
   fs.rmSync(path.join(output, 'redirect-path'));
   for (const route of ['/other-api/readiness', '//catalog.example.test/catalog-api/readiness', '/catalog-api/../other-api/readiness']) {
-    await assert.rejects(proof.proveBackend({ ...restApp, smokeChecks: [{ route }] }, runtime, '.output'), /unsupported or cross-app/);
+    await assert.rejects(proof.proveBackend({ ...restApp, smokeChecks: [{ route }] }, runtime, '.output/node'), /unsupported or cross-app/);
   }
   const misboundUrl = declaredOrigin + '/edge/backend-mf-manifest.json?revision=1#entry';
   await assert.rejects(proof.fetchBoundArtifact({ ...restApp, containerEntry: misboundUrl }, misboundUrl, result.liveArtifacts.container, 'container'), /unsupported Node proof artifact URL/);
@@ -641,7 +685,7 @@ try {
 // Readiness must also reject redirects, not follow even to another local path.
 fs.writeFileSync(path.join(output, 'redirect-path'), '/backend-mf-manifest.json');
 const beforeRedirectReadiness = readRequests().length;
-await assert.rejects(proof.startNodeRuntime(restApp, '.output', { startupTimeoutMs: 750 }), /did not serve/);
+await assert.rejects(proof.startNodeRuntime(restApp, '.output/node', { startupTimeoutMs: 750 }), /did not serve/);
 assert.ok(readRequests().length > beforeRedirectReadiness, 'readiness redirect was actually served');
 assert.ok(!readRequests().some(request => request.route === '/escaped'));
 
@@ -770,7 +814,10 @@ test('Node backend proof owns the runtime lifecycle for built MicroVerticals', a
   const workspaceRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'node-backend-proof-lifecycle-'),
   );
-  const appDirectory = path.join(workspaceRoot, 'verticals/catalog/.output');
+  const appDirectory = path.join(
+    workspaceRoot,
+    'verticals/catalog/.output/node',
+  );
   const lease = await leasePort();
   const { port } = lease;
   fs.mkdirSync(appDirectory, { recursive: true });
@@ -831,7 +878,7 @@ test('Node backend proof owns the runtime lifecycle for built MicroVerticals', a
         port,
         portEnv: 'VERTICAL_CATALOG_PORT',
       },
-      '.output',
+      '.output/node',
       {
         startupTimeoutMs: 5_000,
         workspaceRoot,

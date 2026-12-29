@@ -311,6 +311,123 @@ function rendererEvidence(
   };
 }
 
+/** @param {string} value @param {string} label */
+function checkSegments(value, label) {
+  for (const part of value.split('/')) {
+    const decoded = decodeURIComponent(part);
+    if (
+      decoded === '' ||
+      decoded === '.' ||
+      decoded === '..' ||
+      /[\x00-\x1f/\\:?#*]/u.test(decoded)
+    )
+      throw new Error(`${label} contains an unsafe path.`);
+  }
+}
+
+/**
+ * @typedef {import('../../../packages/solutions/app-tools-extensions/src/release-envelope/types.js').StaticReleaseDocuments} StaticDocuments
+ * @param {StaticDocuments['documents'][number]} document
+ * @param {Pick<StaticDocuments, 'mode'|'phase'>} delivery
+ */
+export function staticDocumentPath(document, { mode, phase }) {
+  if (phase === 'build' || mode === 'node') return document.entryPath;
+  if (mode === 'worker') return `public/${document.entryPath}`;
+  const directory = decodeURIComponent(document.urlPath.slice(1));
+  return directory !== '' ? `public/${directory}/index.html` : 'public/index.html';
+}
+
+/**
+ * Validate the discriminant before allowing the UI/client surface to omit SSR.
+ * The final-output readers separately check the private route spec and bytes.
+ * @param {unknown} value
+ * @param {unknown} target
+ * @param {unknown} client
+ * @returns {StaticDocuments}
+ */
+export function staticReleaseDocuments(value, target, client) {
+  const label = 'surfaces.staticDocuments';
+  assertExactKeys(
+    value,
+    ['mode', 'phase', 'documents', 'clientExecution', 'producer', 'consumer'],
+    label,
+  );
+  const { mode, phase, producer, consumer } = value;
+  if (
+    (mode !== 'node' && mode !== 'worker' && mode !== 'assets-only') ||
+    (mode === 'node') !== (target === 'node') ||
+    (phase !== 'build' && phase !== 'staged') ||
+    typeof producer !== 'boolean' ||
+    typeof consumer !== 'boolean' ||
+    !Array.isArray(client) ||
+    !Array.isArray(value.documents) ||
+    value.documents.length === 0 ||
+    !Array.isArray(value.clientExecution)
+  )
+    throw new Error(`${label} has an invalid target, mode or declaration.`);
+  const ui = new Set(client);
+  const inputs = new Set();
+  const outputs = new Set();
+  let previous = '';
+  const documents = value.documents.map(item => {
+    assertExactKeys(
+      item,
+      ['entryName', 'urlPath', 'entryPath', 'hydrate'],
+      label,
+    );
+    const entryName = assertString(item.entryName, `${label}.entryName`);
+    const urlPath = assertString(item.urlPath, `${label}.urlPath`);
+    const entryPath = assertString(item.entryPath, `${label}.entryPath`);
+    if (
+      !urlPath.startsWith('/') ||
+      urlPath <= previous ||
+      !/\.html?$/iu.test(entryPath) ||
+      typeof item.hydrate !== 'boolean'
+    )
+      throw new Error(
+        `${label} requires unique sorted URLs, HTML paths and hydration flags.`,
+      );
+    previous = urlPath;
+    if (urlPath !== '/') checkSegments(urlPath.slice(1), label);
+    checkSegments(entryPath, label);
+    const document = { entryName, urlPath, entryPath, hydrate: item.hydrate };
+    const file = staticDocumentPath(document, { mode, phase });
+    const input = entryPath.normalize('NFC').toLowerCase();
+    const output = file.normalize('NFC').toLowerCase();
+    if (inputs.has(input) || outputs.has(output) || !ui.has(file))
+      throw new Error(`${label} must bind a distinct UI document at ${file}.`);
+    inputs.add(input);
+    outputs.add(output);
+    return document;
+  });
+  previous = '';
+  const clientExecution = value.clientExecution.map(item => {
+    const script = assertString(item, `${label}.clientExecution`);
+    checkSegments(script, label);
+    if (
+      !/\.[cm]?js$/u.test(script) ||
+      !ui.has(script) ||
+      (previous !== '' && previous.localeCompare(script) >= 0) ||
+      (phase === 'staged' &&
+        target === 'cloudflare' &&
+        !script.startsWith('public/'))
+    )
+      throw new Error(
+        `${label}.clientExecution must bind sorted unique browser modules.`,
+      );
+    previous = script;
+    return script;
+  });
+  if (
+    (producer || consumer || documents.some(item => item.hydrate)) &&
+    clientExecution.length === 0
+  )
+    throw new Error(
+      `${label}.clientExecution is required for hydration or federation.`,
+    );
+  return { mode, phase, producer, consumer, documents, clientExecution };
+}
+
 /**
  * @param {unknown} envelope
  * @param {{label?:string,expectedAppId?:string|undefined,expectedRendererIdentity?:unknown,expectedRendererProfile?:unknown}} options
@@ -377,6 +494,7 @@ function assertReleaseEnvelopeRendererBinding(
     envelope['surfaces'],
     'backendFederation',
   );
+  const hasDocuments = Object.hasOwn(envelope['surfaces'], 'staticDocuments');
   assertExactKeys(
     envelope['surfaces'],
     [
@@ -384,6 +502,7 @@ function assertReleaseEnvelopeRendererBinding(
       'ssr',
       'apiBackend',
       ...(hasBackendFederation ? ['backendFederation'] : []),
+      ...(hasDocuments ? ['staticDocuments'] : []),
     ],
     `${label}.surfaces`,
   );
@@ -398,11 +517,21 @@ function assertReleaseEnvelopeRendererBinding(
   const hasUi = hasSurface('uiClient');
   const hasSsr = hasSurface('ssr');
   const hasApi = hasSurface('apiBackend');
-  if (hasUi !== hasSsr)
+  const shellConsumer = envelope['kind'] === shellReleaseEnvelopeKind;
+  if (hasDocuments) {
+    if (shellConsumer || !hasUi || hasSsr || hasApi || hasBackendFederation)
+      throw new Error(
+        `${label}.surfaces.staticDocuments requires a UI-only MicroVertical without SSR or backend surfaces.`,
+      );
+    staticReleaseDocuments(
+      surfaces['staticDocuments'],
+      envelope['target'],
+      surfaces['uiClient'],
+    );
+  } else if (hasUi !== hasSsr)
     throw new Error(
       `${label} UI/client and SSR surfaces must be declared together.`,
     );
-  const shellConsumer = envelope['kind'] === shellReleaseEnvelopeKind;
   if (shellConsumer && hasBackendFederation)
     throw new Error(
       `${label} Shell cannot declare a backend federation producer.`,

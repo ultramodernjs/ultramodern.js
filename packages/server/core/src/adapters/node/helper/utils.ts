@@ -38,6 +38,13 @@ export type NodeBindings = {
   node: {
     req: ExtendedNodeRequest;
     res: ExtendedNodeResponse;
+    /** Supplied only by the in-process SSG renderer, never from HTTP. */
+    prerender?: {
+      entryName: string;
+      entryPath: string;
+      hydrate: boolean;
+      htmlTemplate?: string | undefined;
+    };
   };
 };
 

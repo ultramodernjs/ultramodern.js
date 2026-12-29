@@ -10,8 +10,10 @@ export const skippedScanDirs = new Set([
   '.git',
   '.modernjs',
   '.nx',
+  '.output',
   '.turbo',
   'coverage',
   'dist',
+  'dist-cloudflare',
   'node_modules',
 ]);

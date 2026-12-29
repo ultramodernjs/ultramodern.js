@@ -745,8 +745,17 @@ assert.throws(
         .getHooks()
         ._internalServerPlugins.call({ plugins: [] });
       expect(plugins.some(plugin => plugin.name === descriptorName)).toBe(true);
+      const outputDirectory = path.join(
+        appDirectory,
+        '.output',
+        '.cloudflare-test',
+      );
       const preset = createCloudflarePreset({
         appContext: {
+          deployOutput: {
+            target: 'cloudflare',
+            stagingDirectory: outputDirectory,
+          },
           apiOnly: false,
           appDirectory,
           distDirectory,
@@ -758,7 +767,7 @@ assert.throws(
       await preset.prepare?.();
       await preset.writeOutput?.();
       await preset.genEntry?.();
-      const entryPath = path.join(appDirectory, '.output/server/index.mjs');
+      const entryPath = path.join(outputDirectory, 'server/index.mjs');
       const worker = (await import(pathToFileURL(entryPath).href)).default;
       const response = await worker.fetch(
         new Request('https://worker.example/'),

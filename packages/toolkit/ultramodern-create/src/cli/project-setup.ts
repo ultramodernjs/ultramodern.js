@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { upath } from '@modern-js/utils';
 
 export function runSetupCommand(
   command: string,
@@ -71,6 +72,44 @@ export function initializeGeneratedGitRepository(targetDir: string) {
   // The scaffold has no installed dependencies yet. Leave staging and the
   // first commit to the user after installation so configured hooks can run.
   return true;
+}
+
+// Check the directory where Lefthook will actually run, never an ancestor
+// inferred from the topology or an inherited workspace environment variable.
+export function assertGeneratedHooksInstallable(targetDir: string) {
+  const path = process.platform === 'win32' ? upath.win32 : upath.posix;
+  const gitDir = path.resolve(targetDir, '.git');
+  const hooks = path.join(gitDir, 'hooks');
+  if (fs.lstatSync(gitDir, { throwIfNoEntry: false })?.isDirectory() !== true) {
+    throw new Error(
+      'Hooks require a standalone Git repository at the workspace root. Run git init here first; parent and linked worktree hooks are not changed.',
+    );
+  }
+
+  const hooksPath = runSetupCommand(
+    'git',
+    ['rev-parse', '--git-path', 'hooks'],
+    {
+      cwd: targetDir,
+    },
+  ).trim();
+  if (
+    path.resolve(targetDir, hooksPath) !== hooks ||
+    fs.lstatSync(hooks, { throwIfNoEntry: false })?.isSymbolicLink() === true
+  ) {
+    throw new Error(
+      'Refusing to install hooks outside the workspace .git/hooks directory.',
+    );
+  }
+
+  for (const hook of ['pre-commit', 'pre-push']) {
+    if (
+      fs.lstatSync(path.join(hooks, hook), { throwIfNoEntry: false }) !==
+      undefined
+    ) {
+      throw new Error(`Refusing to replace existing ${hook} hook.`);
+    }
+  }
 }
 
 export function isDirectoryEmpty(dirPath: string): boolean {

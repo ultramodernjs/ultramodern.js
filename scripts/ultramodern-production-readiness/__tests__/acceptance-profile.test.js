@@ -20,6 +20,10 @@ const moduleUrl = relative =>
 
 // Replace expensive process/artifact boundaries, not the acceptance runner or
 // receipt/runtime contracts. No install, build, registry, Git or browser runs.
+const deployedApps = [
+  { id: 'shell-super-app', path: 'apps/shell' },
+  { id: 'inventory', path: 'verticals/inventory' },
+];
 const replacements = new Map([
   [
     moduleUrl('./registry-cohort.mjs'),
@@ -43,7 +47,7 @@ const replacements = new Map([
   ],
   [
     moduleUrl('../browser-smoke/contract.mjs'),
-    `export const readSmokeContract = () => ({ contract: {} });`,
+    `export const readSmokeContract = () => ({ contract: { apps: ${JSON.stringify(deployedApps)} } });`,
   ],
   [
     moduleUrl('../browser-smoke/targets.mjs'),
@@ -52,6 +56,7 @@ const replacements = new Map([
   [
     moduleUrl('./acceptance-assertions.mjs'),
     `
+    export { captureNodeDeployment } from ${JSON.stringify(moduleUrl('./acceptance-assertions.mjs'))};
     export const readWorkspaceAcceptanceArtifacts = () => ({});
     export const assertWorkspaceCheckContract = () => ({ checked: true });
     export const assertTopologyAcceptance = () => ({ checked: true });
@@ -296,6 +301,9 @@ for (const [mode, diagnostic] of Object.entries({
     let badPlatform;
     let badOperational = false;
     const provenTargets = new Set();
+    /** @type {string[]} */
+    const execution = [];
+    let corruptNode = false;
     /** @param {string} relative @param {unknown} source */
     function write(relative, source) {
       const file = path.join(projectDir, relative);
@@ -356,7 +364,7 @@ for (const [mode, diagnostic] of Object.entries({
       if (
         command === 'pnpm' &&
         args[0] !== undefined &&
-        ['install', 'check', 'build', 'cloudflare:build'].includes(args[0])
+        ['install', 'check', 'node:build', 'cloudflare:build'].includes(args[0])
       ) {
         if (args[0] === 'check') {
           assert.equal(
@@ -386,9 +394,40 @@ for (const [mode, diagnostic] of Object.entries({
         const stage = args.includes('--lockfile-only') ? 'lockfile' : args[0];
         if (stage === 'lockfile') assert.ok(args.includes('--ignore-scripts'));
         if (stage === 'install') assert.ok(args.includes('--frozen-lockfile'));
+        if (stage === 'node:build' || stage === 'cloudflare:build')
+          execution.push(stage);
+        if (stage === 'node:build') {
+          for (const app of deployedApps) {
+            const output = `${app.path}/.output/node`;
+            write(`${output}/index.js`, 'export const server = true;');
+            write(`${output}/package.json`, { name: app.id });
+            write(`${output}/renderer-build.json`, {
+              sourceRevision: revision,
+            });
+            write(`${output}/release/microvertical-release-envelope.json`, {
+              schemaVersion: 6,
+              target: 'node',
+              identity: { sourceRevision: revision },
+            });
+          }
+        }
+        if (stage === 'cloudflare:build') {
+          for (const app of deployedApps)
+            write(`${app.path}/.output/cloudflare/wrangler.json`, {
+              main: 'server/index.mjs',
+            });
+          if (corruptNode)
+            write(
+              'apps/shell/.output/node/index.js',
+              'replaced by the second build',
+            );
+        }
         if (stage === failCommand) {
           if (failCommand === 'cloudflare:build') {
-            const output = path.join(projectDir, 'verticals/inventory/.output');
+            const output = path.join(
+              projectDir,
+              'verticals/inventory/.output/cloudflare',
+            );
             fs.mkdirSync(path.join(output, 'server'), { recursive: true });
             for (const [name, content] of Object.entries({
               'wrangler.json': '{}',
@@ -429,6 +468,7 @@ for (const [mode, diagnostic] of Object.entries({
       auditDependencyClosureImpl: async () => audit,
       /** @param {{baseline: {target: string}}} input */
       proveOperationalTargetImpl: async ({ baseline }) => {
+        execution.push(`${baseline.target}:C1`);
         provenTargets.add(baseline.target);
         if (badOperational) throw new Error('Operational proof failed');
         return {};
@@ -436,6 +476,7 @@ for (const [mode, diagnostic] of Object.entries({
       /** @param {string} _projectDir @param {{platform: string, artifactMode: string}} invocation */
       browserSmokeImpl: async (_projectDir, invocation) => {
         const { platform, artifactMode } = invocation;
+        execution.push(`${platform}:C0`);
         const failure = platform === badPlatform ? badBrowser : undefined;
         if (failure === 'missing') return undefined;
         const apps = verticals.map(appId => ({
@@ -502,6 +543,14 @@ for (const [mode, diagnostic] of Object.entries({
     const readReceipt = () => JSON.parse(fs.readFileSync(outPath, 'utf8'));
     await runAcceptanceProfile(input);
     assert.deepEqual(provenTargets, new Set(['node', 'cloudflare']));
+    assert.deepEqual(execution, [
+      'node:build',
+      'node:C0',
+      'cloudflare:build',
+      'workerd:C0',
+      'node:C1',
+      'cloudflare:C1',
+    ]);
     const receipt = readReceipt();
     receiptApi.assertAcceptanceReceipt(receipt, {
       release,
@@ -528,7 +577,15 @@ for (const [mode, diagnostic] of Object.entries({
         assert.equal(result.status, 'fail');
         assert.match(result.error, pattern);
       }
-      assert(failed.results.some(result => result.status === 'not-run'));
+      if (resultId === 'operational-independence') {
+        assert(
+          failed.results.every(
+            result => result.id === resultId || result.status === 'pass',
+          ),
+        );
+      } else {
+        assert(failed.results.some(result => result.status === 'not-run'));
+      }
     }
 
     // Only failed Cloudflare builds have diagnostic-specific output.
@@ -539,7 +596,7 @@ for (const [mode, diagnostic] of Object.entries({
           ['lockfile', 'generate-lockfile'],
           ['install', 'install'],
           ['check', 'pnpm-check'],
-          ['build', 'build'],
+          ['node:build', 'build'],
         ];
     stages.push(['cloudflare:build', 'cloudflare-build']);
     for (const [command, resultId] of stages) {
@@ -566,6 +623,12 @@ for (const [mode, diagnostic] of Object.entries({
     }
     if (diagnostic) return;
     failCommand = undefined;
+    corruptNode = true;
+    await expectFailure(
+      /did not preserve the Node C0 artifact: .*shell.*index\.js/u,
+      'cloudflare-build',
+    );
+    corruptNode = false;
     for (const platform of ['node', 'workerd']) {
       badPlatform = platform;
       badBrowser = 'missing';

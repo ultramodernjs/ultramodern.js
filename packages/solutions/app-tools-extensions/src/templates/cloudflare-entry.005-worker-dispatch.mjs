@@ -8,7 +8,7 @@ import {
   DISTRIBUTED_SSR_FRAGMENTS_LOCALS_KEY,
 } from './cloudflare-entry.004-rendering-css.mjs';
 
-/** @import { DispatchRoute, DispatchIdentity, DispatchContext, DispatchEnv, WorkerManifest } from './cloudflare-entry.001-bootstrap-security.mjs' */
+/** @import { DispatchRoute, DispatchIdentity, DispatchContext, DispatchEnv, WorkerManifest, WorkerRoute } from './cloudflare-entry.001-bootstrap-security.mjs' */
 
 /** @typedef {ReturnType<typeof import('./cloudflare-entry.004-rendering-css.mjs').createWorkerRendering>} WorkerRendering */
 /** @typedef {Record<string, (() => Promise<DispatchModule>) | undefined>} WorkerModuleLoaders */
@@ -403,7 +403,7 @@ export function createWorkerDispatch(manifest, loaders, rendering) {
   // worker, like the Node server's data handler. Without a match the request
   // falls through to page rendering, as it does on Node.
   /**
-   * @param {DispatchRoute} route
+   * @param {WorkerRoute} route
    * @param {Request} request
    */
   async function dispatchRouteDataRequest(route, request) {
@@ -440,7 +440,9 @@ export function createWorkerDispatch(manifest, loaders, rendering) {
 
     return handleRouteDataRequest({
       request,
-      serverRoutes: manifest.routeSpec.routes,
+      // The loader derives its basename from this list. An exact document
+      // above the requested page is not a second application mount.
+      serverRoutes: [route],
       context: {
         loaderContext: new Map(),
         monitors: createNoopMonitors(),

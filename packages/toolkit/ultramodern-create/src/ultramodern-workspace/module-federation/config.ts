@@ -1,3 +1,4 @@
+import { resolveBrowserFederationDemand } from '@modern-js/app-tools-extensions/module-federation-config';
 import {
   appEmitsBrowserUi,
   appHasApi,
@@ -6,7 +7,6 @@ import {
   createRemoteManifestEnv,
   resolveApiPrefix,
   resolveApiProtocol,
-  resolveRemoteRefs,
 } from '../descriptors';
 import { renderFileTemplate } from '../fs-io';
 import { hasNativeAppGeneration } from '../renderer-generations';
@@ -77,6 +77,10 @@ ${resolveApiProtocol(app) === 'rest' ? "        openapi: { path: '/openapi.json'
   // is owned by presetUltramodernWorkspace from the declared topology; the
   // React config only authors its app-local plugins and BFF surface.
   const emitsUi = appEmitsBrowserUi(app);
+  // The host config is consumer-owned. Adding the first vertical updates the
+  // federation config, not modern.config.ts, so decide from its live options.
+  const conditionalFederation =
+    emitsUi && !resolveBrowserFederationDemand({ app }).producer;
   const bffImport = appHasApi(app)
     ? "import { bffPlugin } from '@modern-js/plugin-bff-build-extensions';\n"
     : '';
@@ -84,7 +88,13 @@ ${resolveApiProtocol(app) === 'rest' ? "        openapi: { path: '/openapi.json'
     ? `import { i18nPlugin } from '@modern-js/plugin-i18n';
 import { tanstackRouterPlugin } from '@modern-js/plugin-tanstack';
 import { moduleFederationPlugin } from '@module-federation/modern-js-v3';
-import { ultramodernLocalisedUrls } from './src/routes/ultramodern-route-metadata';
+${
+  conditionalFederation
+    ? `import { resolveBrowserFederationDemand } from '@modern-js/app-tools-extensions/module-federation-config';
+import federation from './module-federation.config';
+`
+    : ''
+}import { ultramodernLocalisedUrls } from './src/routes/ultramodern-route-metadata';
 `
     : '';
   const tailwindImport = enableTailwind
@@ -117,7 +127,14 @@ ${resolveApiProtocol(app) === 'rest' ? "          openapi: {\n            path: 
         })
       : '',
     bffPlugin: appHasApi(app) ? '        bffPlugin(),\n' : '',
-    federationPlugin: emitsUi ? '        moduleFederationPlugin(),\n' : '',
+    federationPlugin: conditionalFederation
+      ? `        ...(resolveBrowserFederationDemand({ config: federation }).enabled
+          ? [moduleFederationPlugin({ config: federation })]
+          : []),
+`
+      : emitsUi
+        ? '        moduleFederationPlugin(),\n'
+        : '',
     // A headless unit's topology declares renderer `none`; its config selects
     // no UI renderer, so presetUltramodernWorkspace accepts it unchanged.
     renderer: emitsUi ? `      renderer: '${renderer}',\n` : '',
@@ -159,6 +176,21 @@ function createModuleFederationDtsConfig(hasExposes: boolean): string {
   },`;
 }
 
+function emptyFederationConfig(app: WorkspaceApp, enableBridgeRouter: boolean) {
+  return `// ultramodern-mf: host-only
+import { createModuleFederationConfig } from '@module-federation/modern-js-v3';
+
+const moduleFederationConfig: Parameters<
+  typeof createModuleFederationConfig
+>[0] = createModuleFederationConfig({
+${createModuleFederationBridgeConfig(enableBridgeRouter)}
+  name: '${app.mfName}',
+});
+
+export default moduleFederationConfig;
+`;
+}
+
 export function createShellModuleFederationConfig(
   scope: string,
   shell: WorkspaceApp,
@@ -167,8 +199,13 @@ export function createShellModuleFederationConfig(
 ): string {
   const shellHost = {
     ...shell,
-    verticalRefs: shell.verticalRefs ?? remotes.map(remote => remote.id),
+    verticalRefs:
+      shell.verticalRefs ??
+      remotes.filter(appEmitsBrowserUi).map(remote => remote.id),
   };
+  if (!resolveBrowserFederationDemand({ app: shellHost }).enabled) {
+    return emptyFederationConfig(shellHost, enableBridgeRouter);
+  }
 
   return `// ultramodern-mf: host-only
 import { createRequire } from 'node:module';
@@ -279,8 +316,14 @@ export function createRemoteModuleFederationConfig(
   enableBridgeRouter = false,
 ): string {
   const exposes = formatTsObjectLiteral(app.exposes ?? {});
-  const hasExposes = Object.keys(app.exposes ?? {}).length > 0;
-  const hasRemoteRefs = resolveRemoteRefs(app, remotes).length > 0;
+  const {
+    producer: hasExposes,
+    consumer: hasRemoteRefs,
+    enabled,
+  } = resolveBrowserFederationDemand({ app });
+  if (!enabled) {
+    return emptyFederationConfig(app, enableBridgeRouter);
+  }
   const hostOnlyMarker = hasExposes ? '' : '\n// ultramodern-mf: no-exposes';
   const appToolsConfigImports = [
     ...(hasRemoteRefs ? ['createRemoteManifestUrl'] : []),

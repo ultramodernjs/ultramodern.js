@@ -40,6 +40,9 @@ function linkGeneratedConfigRuntime(
     '@modern-js/ultramodern-app-tools',
     '@modern-js/plugin-i18n',
     '@modern-js/plugin-tanstack',
+    '@modern-js/runtime',
+    'react',
+    'react-dom',
     '@module-federation/modern-js-v3',
   ]) {
     const destination = path.join(
@@ -243,6 +246,10 @@ test('generated configs resolve current topology and ports without being rewritt
   const appDirectory = 'apps/shell-super-app';
   const configPath = path.join(workspacePath, appDirectory, 'modern.config.ts');
   const environment = {
+    NODE_ENV: 'development',
+    MODERN_ARGV: 'node ultramodern dev',
+    VERTICAL_CATALOG_MF_MANIFEST: undefined,
+    ULTRAMODERN_PUBLIC_URL_CATALOG: undefined,
     MODERN_ASSET_PREFIX: undefined,
     ULTRAMODERN_ASSET_PREFIX: undefined,
     MODERNJS_DEPLOY: undefined,
@@ -320,6 +327,9 @@ test('generated configs resolve current topology and ports without being rewritt
 
     const deployed = loadGeneratedConfig(workspacePath, appDirectory, {
       ...environment,
+      NODE_ENV: 'production',
+      MODERN_ARGV: 'node ultramodern build --deploy-target cloudflare',
+      ULTRAMODERN_PUBLIC_URL_CATALOG: 'https://catalog.example',
       MODERNJS_DEPLOY: 'cloudflare',
     });
     assert.equal(deployed.output.distPath.root, 'dist-cloudflare');

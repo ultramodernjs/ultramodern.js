@@ -63,7 +63,7 @@ export type RequestHandlerOptions = {
   /** @deprecated  */
   locals?: Record<string, any> | undefined;
 
-  /** @deprecated  */
+  /** Set by the prerender server, never by a request header. */
   staticGenerate?: boolean;
 
   /** @deprecated ssr runtime code need reporter instance */
@@ -79,3 +79,8 @@ export type RequestHandler = (
   request: Request,
   options: RequestHandlerOptions,
 ) => Promise<Response>;
+
+/** Both the module namespace and the default export can expose the SSR handler. */
+export type RenderHandlerExports = {
+  requestHandler?: RequestHandler | Promise<RequestHandler>;
+};

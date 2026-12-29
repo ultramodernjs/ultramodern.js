@@ -1,15 +1,17 @@
 /**
  * @jest-environment node
  */
-import { readdir, readFile, rm } from 'node:fs/promises';
+
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
+import { fs } from '@modern-js/utils';
+import type { Miniflare } from 'miniflare';
 import {
   acquireFixtureLock,
   type ReleaseFixtureLock,
 } from '../../../utils/fixtureLock';
 import { setSuiteTimeout } from '../../../utils/setSuiteTimeout';
+import { startWorker } from './workerd';
 
 setSuiteTimeout(1000 * 60 * 5);
 
@@ -19,7 +21,7 @@ const {
   runModernCommand,
 } = require('../../../utils/modernTestUtils.js');
 const appDir = path.resolve(__dirname, '..');
-const outputDirectory = path.join(appDir, '.output');
+const outputDirectory = path.join(appDir, '.output', 'cloudflare');
 const cloudflareEnvironment = { MODERNJS_DEPLOY: 'cloudflare' };
 const requiredWorkspacePackages = [
   '@modern-js/app-tools',
@@ -45,57 +47,13 @@ const requireSuccessfulCommand = (label: string, result: CommandResult) => {
   }
 };
 
-const listWorkerModules = async (directory: string): Promise<string[]> =>
-  (await readdir(directory, { recursive: true, withFileTypes: true }))
-    .filter(entry => entry.isFile() && /\.(?:c|m)?js$/u.test(entry.name))
-    .map(entry => path.join(entry.parentPath, entry.name))
-    .sort();
-
-const startWorker = async () => {
-  const wrangler = JSON.parse(
-    await readFile(path.join(outputDirectory, 'wrangler.json'), 'utf8'),
-  ) as {
-    assets: { binding: string; directory: string };
-    compatibility_date: string;
-    compatibility_flags?: string[];
-    main: string;
-    name: string;
-  };
-  const main = path.join(outputDirectory, wrangler.main);
-  const modulePaths = [
-    main,
-    ...(await listWorkerModules(path.join(outputDirectory, 'server'))),
-    ...(await listWorkerModules(path.join(outputDirectory, 'worker'))),
-  ].filter((modulePath, index, paths) => paths.indexOf(modulePath) === index);
-
-  return new Miniflare(
-    convertV4MiniflareOptions({
-      log: new Log(LogLevel.ERROR),
-      workers: [
-        {
-          name: wrangler.name,
-          modules: modulePaths.map(modulePath => ({
-            path: modulePath,
-            type: modulePath.endsWith('.cjs') ? 'CommonJS' : 'ESModule',
-          })),
-          modulesRoot: outputDirectory,
-          compatibilityDate: wrangler.compatibility_date,
-          ...(wrangler.compatibility_flags === undefined
-            ? {}
-            : { compatibilityFlags: wrangler.compatibility_flags }),
-          assets: {
-            binding: wrangler.assets.binding,
-            directory: path.resolve(outputDirectory, wrangler.assets.directory),
-            routerConfig: {
-              has_user_worker: true,
-              invoke_user_worker_ahead_of_assets: true,
-            },
-          },
-        },
-      ],
-    }),
+function cleanOutputs() {
+  return Promise.all(
+    [path.join(appDir, 'dist'), outputDirectory].map(directory =>
+      fs.remove(directory),
+    ),
   );
-};
+}
 
 describe('Cloudflare worker route data loaders', () => {
   let releaseFixtureLock: ReleaseFixtureLock | undefined;
@@ -111,11 +69,7 @@ describe('Cloudflare worker route data loaders', () => {
 
   beforeAll(async () => {
     releaseFixtureLock = await acquireFixtureLock(appDir);
-    await Promise.all(
-      ['dist', '.output'].map(directory =>
-        rm(path.join(appDir, directory), { force: true, recursive: true }),
-      ),
-    );
+    await cleanOutputs();
 
     requireSuccessfulCommand(
       'Cloudflare build',
@@ -134,29 +88,27 @@ describe('Cloudflare worker route data loaders', () => {
         stdout: true,
       })) as CommandResult,
     );
-    worker = await startWorker();
+    worker = startWorker(outputDirectory);
+    await worker.ready;
   });
 
   afterAll(async () => {
     try {
       await worker?.dispose();
-      await Promise.all(
-        ['dist', '.output'].map(directory =>
-          rm(path.join(appDir, directory), { force: true, recursive: true }),
-        ),
-      );
+      await cleanOutputs();
     } finally {
       await releaseFixtureLock?.();
     }
   });
 
-  test('publishes the route data worker in the manifest', async () => {
-    const manifest = JSON.parse(
-      await readFile(
-        path.join(outputDirectory, 'server/modern-worker-manifest.json'),
-        'utf8',
-      ),
-    ) as { routeSpec: { routes: Array<Record<string, unknown>> } };
+  test('publishes the route data worker in the manifest', () => {
+    const manifest = fs.readJsonSync(
+      path.join(outputDirectory, 'server/modern-worker-manifest.json'),
+    ) as {
+      routeSpec: { routes: Array<Record<string, unknown>> };
+      resources: { routeManifest: string };
+      rendererIdentities: Record<string, unknown>;
+    };
 
     expect(manifest.routeSpec.routes).toEqual([
       expect.objectContaining({
@@ -166,7 +118,32 @@ describe('Cloudflare worker route data loaders', () => {
         workerExists: true,
       }),
     ]);
+    const routeManifest = fs.readJsonSync(
+      path.join(outputDirectory, 'server/routes-manifest.json'),
+    );
+    expect(JSON.parse(manifest.resources.routeManifest)).toEqual(routeManifest);
+    const renderer = fs.readJsonSync(
+      path.join(outputDirectory, 'server/renderer-build.json'),
+    );
+    expect(renderer.entries.index.renderer).toBe('react');
+    expect(manifest.rendererIdentities).toEqual(renderer.entries);
   });
+
+  test.each([
+    '/route.json',
+    '/routes-manifest.json',
+    '/renderer-build.json',
+    '/server/routes-manifest.json',
+    '/server/renderer-build.json',
+    '/server/modern-worker-manifest.json',
+    '/mf-manifest.json',
+    '/mf-route-css.json',
+    '/remoteEntry.js',
+  ])('keeps %s off the public origin', pathname =>
+    request(pathname).then(({ response }) => {
+      expect(response.status, pathname).toBe(404);
+    }),
+  );
 
   test('server-renders loader routes in workerd with in-process loaders', async () => {
     const index = await request('/');

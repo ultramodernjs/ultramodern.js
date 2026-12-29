@@ -41,6 +41,14 @@ export function buildShellAfterTemplate(
     lifecycle,
   } = options;
 
+  if (runtimeContext.ssrContext?.hydrate === false) {
+    return Promise.resolve(
+      afterAppTemplate
+        .replace(CHUNK_JS_PLACEHOLDER, '')
+        .replace(SSR_DATA_PLACEHOLDER, ''),
+    );
+  }
+
   const callbacks: BuildHtmlCb[] = [
     template => injectJs(template, entryName, config.nonce),
     createReplaceSSRData({

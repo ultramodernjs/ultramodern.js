@@ -1,3 +1,4 @@
+export { resolveBrowserFederationDemand } from './demand';
 export {
   readModuleFederationConfigInspection,
   readModuleFederationExposePaths,

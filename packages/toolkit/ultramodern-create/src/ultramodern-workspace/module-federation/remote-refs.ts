@@ -39,13 +39,18 @@ export function createModuleFederationRemotesConfig(
       manifestEnv: ${JSON.stringify(createRemoteManifestEnv(remote))},
       mfName: ${JSON.stringify(remote.mfName)},
       port: ${remote.port},
+      workspace: {
+        from: import.meta.url,
+        id: ${JSON.stringify(remote.id)},
+        portEnv: ${JSON.stringify(remote.portEnv)},
+      },
       publicUrlEnv: ${JSON.stringify(createCloudflarePublicUrlEnv(remote))},
       workerName: ${JSON.stringify(createCloudflareWorkerName(scope, remote))},
     }),`;
     })
     .join('\n');
 
-  if (!Boolean(remoteEntries)) {
+  if (remoteEntries.length === 0) {
     return '';
   }
 

@@ -157,9 +157,11 @@ describe('declared deploy public assets', () => {
     );
 
     await expect(
-      stage(appDirectory, outputDirectory, [{ from: 'missing', to: 'x' }]),
+      stage(appDirectory, outputDirectory, [
+        { from: 'missing/nested.txt', to: 'x' },
+      ]),
     ).rejects.toThrow(
-      'deploy.node.publicAssets[0].from does not exist: missing',
+      'deploy.node.publicAssets[0].from does not exist: missing/nested.txt',
     );
     await expect(
       stage(appDirectory, outputDirectory, [{ from: '../outside', to: 'x' }]),
@@ -189,16 +191,18 @@ describe('declared deploy public assets', () => {
   });
 
   it('stages deploy.node.publicAssets after the Node deploy output', async () => {
-    const { appDirectory, outputDirectory } = await createApp({
+    const { appDirectory } = await createApp({
       'staging/deck/index.html': 'deck',
-      '.output/index.js': 'server();',
+      '.output/.node-test/index.js': 'server();',
     });
+    const outputDirectory = path.join(appDirectory, '.output', '.node-test');
     const handlers: (() => Promise<void>)[] = [];
     createDeployOutputPublicAssetsPlugin().setup({
       getAppContext: () => ({
         appDirectory,
         metaName: 'modern-js',
         deployTarget: { target: 'node', explicit: true },
+        deployOutput: { target: 'node', stagingDirectory: outputDirectory },
       }),
       getNormalizedConfig: () => ({
         deploy: {

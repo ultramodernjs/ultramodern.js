@@ -20,6 +20,7 @@ export type CommandContext = {
 // These CLI commands do not share the generated-wrapper contract.
 export const AD_HOC_TOOLING_COMMANDS = {
   syncDeliveryUnit: 'sync-delivery-unit',
+  checkGitHooks: 'check-git-hooks',
   skills: 'skills',
   semanticLint: 'semantic-lint',
 } as const;
@@ -28,6 +29,7 @@ export function printHelp() {
   const commands = [
     ...generatedToolingCommandList().map(command => `  ${command}`),
     `  ${AD_HOC_TOOLING_COMMANDS.syncDeliveryUnit}`,
+    `  ${AD_HOC_TOOLING_COMMANDS.checkGitHooks}`,
     `  ${AD_HOC_TOOLING_COMMANDS.skills} install`,
     `  ${AD_HOC_TOOLING_COMMANDS.skills} check`,
     `  ${AD_HOC_TOOLING_COMMANDS.semanticLint} [--json] <source paths...>`,
