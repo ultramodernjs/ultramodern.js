@@ -18,6 +18,8 @@ import {
 import { validateBrowserTarget } from './browser-smoke/browser-validate.mjs';
 import {
   BrowserSmokeError,
+  isBrowserConsumer,
+  isBrowserProducer,
   normalizeSmokeContract,
   parseArgs,
   readSmokeContract,
@@ -78,7 +80,7 @@ const { writeStream } = processKit;
  * @typedef {Record<string, {status: string}>} RuntimeEvidence
  * @typedef {ReturnType<typeof readSmokeContract>['contract']['apps'][number]} TopologyApp
  * @typedef {ReturnType<typeof bindContractToReleaseIdentity>['apps'][number]} ReleaseApp
- * @typedef {Pick<TopologyApp | ReleaseApp, 'id' | 'kind' | 'path' | 'surfaceProfile' | 'marker' | 'deliveryUnit'>} SmokeApp
+ * @typedef {import('./browser-smoke/contract.mjs').BrowserApp & {staticDelivery?:import('./browser-smoke/runtime-evidence.mjs').StaticDelivery} & Pick<TopologyApp | ReleaseApp, 'id' | 'kind' | 'path' | 'surfaceProfile' | 'marker' | 'deliveryUnit'>} SmokeApp
  * @typedef {NonNullable<Parameters<typeof authenticatedCompilerTrustExclusions>[0]>} CompilerRelease
  * @typedef {{apps: SmokeApp[]}} SmokeContract
  * @typedef {{type: string, status: string, actual?: unknown, expected?: unknown,
@@ -302,11 +304,22 @@ export function readNodeBrowserContinuation({
       )
     )
       return reject();
+    if (target.app.staticDelivery) {
+      if (
+        isBrowserProducer(target.app) &&
+        !['mf-manifest', 'mf-manifest-json'].every(type =>
+          result.assertions.some(assertion => assertion.type === type),
+        )
+      )
+        reject();
+      continue;
+    }
     const requiredTypes = [
       'ssr-route',
       'css-root-marker',
-      'mf-manifest',
-      'mf-manifest-json',
+      ...(isBrowserProducer(target.app)
+        ? ['mf-manifest', 'mf-manifest-json']
+        : []),
       'locale-json',
       'browser-css-root-marker',
       'stylesheet-evidence',
@@ -316,19 +329,23 @@ export function readNodeBrowserContinuation({
       'no-js-stylesheet-href-dedupe',
       'no-js-ssr-failed-responses',
       ...(target.app.kind === 'shell'
-        ? [
-            'shell-server-rendered-composition',
-            'shell-hydration-dom-identity',
-            'shell-mf-network-evidence',
-            'shell-composition-boundary',
-            'no-js-shell-composition-boundary',
-          ]
-        : [
-            'effect-readiness',
-            'backend-json-smoke',
-            'backend-driven-ui',
-            'localized-router-navigation',
-          ]),
+        ? isBrowserConsumer(target.app)
+          ? [
+              'shell-server-rendered-composition',
+              'shell-hydration-dom-identity',
+              'shell-mf-network-evidence',
+              'shell-composition-boundary',
+              'no-js-shell-composition-boundary',
+            ]
+          : []
+        : target.app.surfaceProfile === 'ui-only'
+          ? ['localized-router-navigation']
+          : [
+              'effect-readiness',
+              'backend-json-smoke',
+              'backend-driven-ui',
+              'localized-router-navigation',
+            ]),
     ];
     if (
       requiredTypes.some(
@@ -351,7 +368,10 @@ export function readNodeBrowserContinuation({
       )
         reject();
     }
-    if (target.app.kind === 'vertical') {
+    if (
+      target.app.kind === 'vertical' &&
+      target.app.surfaceProfile !== 'ui-only'
+    ) {
       const observed = result.assertions.find(
         assertion => assertion.type === 'backend-driven-ui',
       );
@@ -380,10 +400,19 @@ export function readNodeBrowserContinuation({
   });
   for (const dimension of [
     'ssr',
-    'browser-mf',
+    ...(contract.apps.some(
+      app =>
+        isBrowserProducer(app) ||
+        (app.kind === 'shell' && isBrowserConsumer(app)),
+    )
+      ? ['browser-mf']
+      : []),
     'api',
     'backend-driven-ui',
     'release-identity',
+    ...(contract.apps.some(app => app.staticDelivery)
+      ? ['static-documents']
+      : []),
   ]) {
     if (evidence[dimension]?.status !== 'pass') reject();
   }
@@ -484,7 +513,9 @@ export async function runUltramodernBrowserSmoke(options) {
       : options;
   const currentBackendArtifacts = () =>
     contract.apps
-      .filter(app => app.kind === 'vertical')
+      .filter(
+        app => app.kind === 'vertical' && app.surfaceProfile !== 'ui-only',
+      )
       .map(app => {
         const evidence = readNodeBackendArtifactEvidence(
           options.projectDir,
@@ -500,7 +531,9 @@ export async function runUltramodernBrowserSmoke(options) {
         };
       });
   const expectedBackendArtifacts =
-    continuation !== undefined ? currentBackendArtifacts() : undefined;
+    strictRelease && options.platform === 'node'
+      ? currentBackendArtifacts()
+      : undefined;
   const compilerPins =
     continuation !== undefined
       ? contract.apps
@@ -511,7 +544,7 @@ export async function runUltramodernBrowserSmoke(options) {
                 path.join(
                   options.projectDir,
                   app.path,
-                  '.output/renderer-build.json',
+                  '.output/node/renderer-build.json',
                 ),
               ).pin,
           )
@@ -597,10 +630,13 @@ export async function runUltramodernBrowserSmoke(options) {
           target.baseUrl = targetUrl;
           target.port = Number(new URL(targetUrl).port);
           serversByAppId.set(target.app.id, server);
-          report.targetRuntimes[target.app.id] = 'workerd';
+          report.targetRuntimes[target.app.id] =
+            target.app.staticDelivery?.mode === 'assets-only'
+              ? 'assets-only'
+              : 'workerd';
           await waitForTarget(target, {
             fetchImpl: options.fetchImpl ?? fetch,
-            requireManifest: target.app.kind !== 'shell',
+            requireManifest: isBrowserProducer(target.app),
             ...waitOptions,
             serverExit: server.exited,
             serverLogPath: server.logPath,
@@ -619,7 +655,7 @@ export async function runUltramodernBrowserSmoke(options) {
             layerServers.map(({ target, server }) =>
               waitForTarget(target, {
                 fetchImpl: options.fetchImpl ?? fetch,
-                requireManifest: true,
+                requireManifest: isBrowserProducer(target.app),
                 ...waitOptions,
                 serverExit: server.exited,
                 serverLogPath: server.logPath,
@@ -634,6 +670,7 @@ export async function runUltramodernBrowserSmoke(options) {
           report.targetRuntimes[target.app.id] = 'node';
           await waitForTarget(target, {
             fetchImpl: options.fetchImpl ?? fetch,
+            requireManifest: isBrowserProducer(target.app),
             ...waitOptions,
             serverExit: server.exited,
             serverLogPath: server.logPath,
@@ -691,7 +728,12 @@ export async function runUltramodernBrowserSmoke(options) {
     }
 
     if (strictRelease) {
-      if (options.platform === 'node') {
+      if (
+        options.platform === 'node' &&
+        contract.apps.some(
+          app => app.kind === 'vertical' && app.surfaceProfile !== 'ui-only',
+        )
+      ) {
         const backendReportPin = hasBackendReport
           ? pinnedJson(backendReport).pin
           : undefined;
@@ -747,7 +789,10 @@ export async function runUltramodernBrowserSmoke(options) {
         );
         result?.assertions.push(assertion);
       }
-      if (report.continuation !== undefined)
+      if (
+        report.continuation !== undefined &&
+        failureIsolationAssertions.length
+      )
         report.continuation.completedStages.push('node-failure-isolation');
       report.evidence = createRuntimeEvidence({
         artifactMode: options.artifactMode,

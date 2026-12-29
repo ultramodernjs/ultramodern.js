@@ -126,7 +126,7 @@ function createEnvelopeFixture(
   /** @type {Record<string,string>} */
   const runtimes = {
     'public/client.js': 'browser',
-    'server/ssr.js': 'nodejs',
+    'server/ssr.js': target === 'node' ? 'nodejs' : 'workerd',
     'api/index.js': 'nodejs',
     'backend-mf-manifest.json': 'module-federation-manifest',
     'backendRemoteEntry.cjs': 'nodejs',
@@ -154,7 +154,23 @@ function createEnvelopeFixture(
       },
     }),
   };
-  if (!uiEnabled) {
+  if (uiEnabled) {
+    const prefix = target === 'node' ? '' : 'server/';
+    const deployment =
+      target === 'node' ? 'nodejs-deployment' : 'cloudflare-deployment';
+    const route = {
+      entryName: 'main',
+      urlPath: '/en',
+      isSSR: true,
+      [target === 'node' ? 'bundle' : 'worker']: 'server/ssr.js',
+    };
+    files[`${prefix}route.json`] = JSON.stringify({ routes: [route] });
+    files[`${prefix}routes-manifest.json`] = JSON.stringify({
+      routeAssets: { main: { assets: ['public/client.js'] } },
+    });
+    runtimes[`${prefix}route.json`] = deployment;
+    runtimes[`${prefix}routes-manifest.json`] = deployment;
+  } else {
     delete files['public/client.js'];
     delete files['server/ssr.js'];
   }
@@ -237,7 +253,7 @@ function createEnvelopeFixture(
   );
   const envelope = {
     envelopeDigest: '',
-    schemaVersion: 5,
+    schemaVersion: 6,
     kind: 'ultramodern-target-microvertical-release-envelope',
     target,
     identity,
@@ -381,7 +397,7 @@ test('baseline build coverage fails closed on a missing or wrong-target MicroVer
     path.join(
       root,
       appPath,
-      '.output/release/microvertical-release-envelope.json',
+      '.output/node/release/microvertical-release-envelope.json',
     );
   const configPath = path.join(root, 'topology', 'reference-topology.json');
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
@@ -428,15 +444,30 @@ test('baseline build coverage fails closed on a missing or wrong-target MicroVer
       JSON.stringify({ name }),
     );
   }
-  fs.mkdirSync(path.join(root, 'apps/shell/.output'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'apps/shell/.output/index.js'), 'served');
+  fs.mkdirSync(path.join(root, 'apps/shell/.output/node'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'apps/shell/.output/node/index.js'),
+    'served',
+  );
   for (const appPath of ['verticals/catalog', 'verticals/checkout']) {
     fs.mkdirSync(path.dirname(envelopeOf(appPath)), { recursive: true });
-    fs.writeFileSync(envelopeOf(appPath), JSON.stringify({ target: 'node' }));
+    fs.writeFileSync(
+      envelopeOf(appPath),
+      JSON.stringify({ schemaVersion: 6, target: 'node' }),
+    );
   }
 
   assertBaselineBuildCoverage(root, 'node');
-
+  assert.throws(
+    () => assertBaselineBuildCoverage(root, 'cloudflare'),
+    /without \.output\/cloudflare artifacts/u,
+  );
+  writeFile(root, 'apps/shell/.output/cloudflare/wrangler.json', '{}');
+  writeFile(
+    root,
+    'verticals/catalog/.output/cloudflare/release/microvertical-release-envelope.json',
+    JSON.stringify({ schemaVersion: 6, target: 'node' }),
+  );
   assert.throws(
     () => assertBaselineBuildCoverage(root, 'cloudflare'),
     /baseline envelope target must be cloudflare/,
@@ -449,7 +480,7 @@ test('baseline build coverage fails closed on a missing or wrong-target MicroVer
   );
 });
 
-test('final-envelope verification accepts v5 UI-only output with paired UI and SSR carriers', t => {
+test('final-envelope verification accepts v6 UI-only output with paired UI and SSR carriers', t => {
   const { readAndVerifyEnvelope } = proof;
   const root = makeRoot(t, 'operational-ui-only-envelope');
   const fixture = createEnvelopeFixture(root, { apiEnabled: false });
@@ -472,7 +503,7 @@ test('final-envelope verification accepts v5 UI-only output with paired UI and S
   }
 });
 
-test('final-envelope verification accepts v5 API-only output without UI metadata', t => {
+test('final-envelope verification accepts v6 API-only output without UI metadata', t => {
   const { readAndVerifyEnvelope } = proof;
   const root = makeRoot(t, 'operational-api-only-envelope');
   const fixture = createEnvelopeFixture(root, { uiEnabled: false });
@@ -493,7 +524,7 @@ test('final-envelope verification accepts v5 API-only output without UI metadata
   ]);
 });
 
-test('final-envelope verification rejects incomplete or inconsistent v5 surface pairs', t => {
+test('final-envelope verification rejects incomplete or inconsistent v6 surface pairs', t => {
   const { readAndVerifyEnvelope } = proof;
   for (const [failure, message] of /** @type {const} */ ([
     [
@@ -779,8 +810,8 @@ test('operational proof fails when the sibling differs from its C0 build snapsho
   const c0 = gitIn(root, ['rev-parse', 'HEAD']);
 
   /** @param {string} appPath */
-  const outputOf = appPath => path.join(root, appPath, '.output');
-  writeFile(root, 'apps/shell/.output/index.js', 'served');
+  const outputOf = appPath => path.join(root, appPath, '.output/node');
+  writeFile(root, 'apps/shell/.output/node/index.js', 'served');
   createEnvelopeFixture(outputOf('verticals/catalog'), {
     appId: 'catalog',
     identity: createIdentity(c0, '1111111111111111'),
@@ -790,6 +821,8 @@ test('operational proof fails when the sibling differs from its C0 build snapsho
     identity: createIdentity(c0, '2222222222222222'),
   });
   const ids = { shell: 'shell', changed: 'catalog', sibling: 'checkout' };
+  const otherTarget = 'verticals/catalog/.output/cloudflare/wrangler.json';
+  writeFile(root, otherTarget, 'other target');
   const baseline = captureOperationalBaseline({
     workspace: root,
     target: 'node',
@@ -839,7 +872,11 @@ test('operational proof fails when the sibling differs from its C0 build snapsho
     }),
     /node checkout final output bytes changed unexpectedly/,
   );
-  assert.deepEqual(builds, ['pnpm --filter @fixture/catalog run build']);
+  assert.equal(
+    fs.readFileSync(path.join(root, otherTarget), 'utf8'),
+    'other target',
+  );
+  assert.deepEqual(builds, ['pnpm --filter @fixture/catalog run node:build']);
   assert.equal(gitIn(root, ['rev-parse', 'HEAD']), c0);
   assert.equal(
     JSON.parse(
@@ -857,7 +894,7 @@ test('diagnostic runtime snapshot retains nested deploy bytes while excluding cr
   const root = makeRoot(t, 'erp-runtime-diagnostic-');
   const workspace = path.join(root, 'workspace');
   const app = { id: 'inventory', path: 'verticals/inventory' };
-  const output = `${app.path}/.output`;
+  const output = `${app.path}/.output/node`;
   for (const [relative, body] of /** @type {const} */ ([
     ['index.js', 'genuine-entry'],
     ['route.json', '{"routes":[]}'],
@@ -877,7 +914,13 @@ test('diagnostic runtime snapshot retains nested deploy bytes while excluding cr
   fs.symlinkSync('.env', path.join(workspace, output, 'credential-alias.js'));
   fs.symlinkSync('.', path.join(workspace, output, 'self'));
   const directory = path.join(root, 'diagnostics');
-  captureRuntimeDiagnostic({ workspace, app, directory, phase: 'C1-node' });
+  captureRuntimeDiagnostic({
+    workspace,
+    app,
+    directory,
+    phase: 'C1-node',
+    target: 'node',
+  });
   const nativeLog = path.join(root, 'native-serve.log');
   fs.writeFileSync(
     nativeLog,
@@ -930,7 +973,13 @@ test('diagnostic runtime snapshot retains nested deploy bytes while excluding cr
   );
   assert.throws(
     () =>
-      captureRuntimeDiagnostic({ workspace, app, directory, phase: 'foreign' }),
+      captureRuntimeDiagnostic({
+        workspace,
+        app,
+        directory,
+        phase: 'foreign',
+        target: 'node',
+      }),
     /escapes the owned fixture/,
   );
 });

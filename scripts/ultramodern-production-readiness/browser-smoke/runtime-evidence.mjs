@@ -9,7 +9,15 @@ import {
   assertReleaseEnvelopeRendererBinding,
   assertRendererReleaseArtifactBinding,
   releaseEnvelopePayload,
+  staticDocumentPath,
 } from '../../ultramodern-publish/lib/renderer-release-binding.mjs';
+
+import { isBrowserConsumer, isBrowserProducer } from './contract.mjs';
+import { isolationAppIds } from './failure-isolation.mjs';
+import {
+  verifyBrowserPublication,
+  verifyStagedDocuments,
+} from './staged-documents.mjs';
 
 const PROMOTABLE_SOURCE_REVISION_PATTERN = /^(?:[a-f\d]{40}|[a-f\d]{64})$/u;
 const dependencyBlocks = [
@@ -29,7 +37,9 @@ const workerRuntimeManifestProbe = [
 /**
  * @typedef {Record<string, unknown>} Fields
  * @typedef {{id:string,method?:string,route:string,body?:unknown,expect?:unknown}} Check
- * @typedef {{id:string, surfaceProfile?:string, api?:{protocol?:string,bff?:{prefix?:string}},deploy?:{cloudflare?:{routes?:{rpc?:string,mfManifest?:string,ssr?:string},jsonSmokeChecks?:Check[]}}}} ApiApp
+ * @typedef {import('./staged-documents.mjs').StaticDocuments} StaticDocuments
+ * @typedef {{mode:StaticDocuments['mode'],documents:import('./staged-documents.mjs').DocumentEvidence[]}} StaticDelivery
+ * @typedef {import('./contract.mjs').BrowserApp & {staticDelivery?:StaticDelivery, surfaceProfile?:string, api?:{protocol?:string,prefix?:string,bff?:{prefix?:string}},deploy?:{cloudflare?:{distributedSsrProofRoutes?:string[],routes?:{rpc?:string,mfManifest?:string,ssr?:string},jsonSmokeChecks?:Check[]}}}} ApiApp
  * @typedef {ApiApp & {path:string,kind?:string,domain?:string,deliveryUnit?:unknown,marker?:{build?:string,appId?:string}}} App
  * @typedef {{apps:(ApiApp & {kind:string,path?:string,deliveryUnit?:unknown})[]}} Contract
  * @typedef {{projectDir:string,platform?:string|undefined,contract:unknown}} Binding
@@ -37,7 +47,7 @@ const workerRuntimeManifestProbe = [
  * @typedef {{appId:string,assertions:unknown[]}} Result
  * @typedef {{artifactMode?:string|undefined,platform?:string|undefined}} Mode
  * @typedef {{root:string}} Root
- * @typedef {{envelope:{identity:Fields,envelopeDigest:string,artifacts:{logicalPath:string,kind:string,byteLength?:number,sha256?:string}[],surfaces:{uiClient:string[],apiBackend:string[],ssr:string[]}}}} WorkerLocation
+ * @typedef {{envelope:{identity:Fields,envelopeDigest:string,artifacts:{logicalPath:string,kind:string,byteLength?:number,sha256?:string}[],surfaces:{uiClient:string[],apiBackend:string[],ssr:string[],staticDocuments?: StaticDocuments}}}} WorkerLocation
  */
 
 /** @param {unknown} value @param {string} label @returns {Fields[]} */
@@ -422,24 +432,19 @@ function finalizedBuildArtifact(projectDir, app, sourceRevision, platform) {
       `${app.id} selected SDK has no canonical renderer build manifest`,
     );
   const renderer = source.surfaces.ui.rendererIdentity.renderer;
-  const outputRoot = path.join(appRoot, '.output');
-  const manifestDirectory =
-    platform === 'workerd'
-      ? ownerRequire(
-          '@modern-js/app-tools-extensions/cloudflare-output-plan',
-        ).createCloudflareOutputPlan(outputRoot).paths.publicAssets
-      : outputRoot;
+  const outputRoot = path.join(
+    appRoot,
+    '.output',
+    platform === 'workerd' ? 'cloudflare' : 'node',
+  );
   // This is the compiler's finalized authority. Envelope verification below
   // independently checks its immutable build carriers and executed artifacts.
   const manifest = sdk.validateRendererBuildManifest(
     readRegularJson(
       outputRoot,
-      path
-        .relative(
-          outputRoot,
-          path.join(manifestDirectory, sdk.RENDERER_BUILD_MANIFEST_FILE),
-        )
-        .replace(/\\/gu, '/'),
+      platform === 'workerd'
+        ? `server/${sdk.RENDERER_BUILD_MANIFEST_FILE}`
+        : sdk.RENDERER_BUILD_MANIFEST_FILE,
       `${app.id} finalized renderer manifest`,
     ),
     sdk.resolveRendererProfile(renderer),
@@ -486,7 +491,7 @@ function finalizedBuildArtifact(projectDir, app, sourceRevision, platform) {
     },
     {
       appDirectory: appRoot,
-      distDirectory: path.join(appRoot, '.output'),
+      distDirectory: outputRoot,
       entrypoints: Object.keys(manifest.entries).map(entryName => ({
         entryName,
         isMainEntry: entryName === primaryEntryName,
@@ -521,7 +526,7 @@ function assertFinalizedBuildCarriers(location, app, expected, carriers) {
 function envelopeLocation(projectDir, app, platform) {
   const appRoot = path.join(projectDir, app.path);
   const expectedTarget = platform === 'workerd' ? 'cloudflare' : 'node';
-  const location = { root: path.join(appRoot, '.output'), staged: true };
+  const location = { root: path.join(appRoot, '.output', expectedTarget) };
   const envelopePath = path.join(
     location.root,
     'release/microvertical-release-envelope.json',
@@ -757,7 +762,10 @@ function verifyEnvelope(location, appId, apiOnly = false) {
     label: `${appId} release envelope`,
     expectedAppId: appId,
   };
-  assertReleaseEnvelopeRendererBinding(envelope, bindingOptions);
+  const renderer = assertReleaseEnvelopeRendererBinding(
+    envelope,
+    bindingOptions,
+  );
   assertExactKeys(
     envelope.identity,
     ['unitId', 'buildMarker', 'sourceRevision', 'releaseVersion'],
@@ -811,6 +819,9 @@ function verifyEnvelope(location, appId, apiOnly = false) {
       'uiClient',
       'ssr',
       'apiBackend',
+      ...(Object.hasOwn(envelope.surfaces, 'staticDocuments')
+        ? ['staticDocuments']
+        : []),
       ...(Object.hasOwn(envelope.surfaces, 'backendFederation')
         ? ['backendFederation']
         : []),
@@ -832,7 +843,7 @@ function verifyEnvelope(location, appId, apiOnly = false) {
     ssr: assertSortedUniquePaths(
       envelope.surfaces.ssr,
       `${appId} surfaces.ssr`,
-      apiOnly,
+      apiOnly || envelope.surfaces.staticDocuments !== undefined,
     ),
     apiBackend: assertSortedUniquePaths(
       envelope.surfaces.apiBackend,
@@ -927,7 +938,34 @@ function verifyEnvelope(location, appId, apiOnly = false) {
       }
     }
   }
-  return { buildCarriers, surfaces, artifacts };
+  const { marker, documents } = verifyStagedDocuments({
+    root: location.root,
+    target: envelope.target,
+    identity: envelope.identity,
+    artifacts,
+    surfaces: envelope.surfaces,
+    renderer,
+  });
+  if (
+    !apiOnly &&
+    !marker &&
+    (!surfaces.uiClient.some(file => /\.[cm]?js$/u.test(file)) ||
+      !surfaces.ssr.some(
+        file =>
+          /\.[cm]?js$/u.test(file) &&
+          file !== 'index.js' &&
+          file !== 'server/index.mjs',
+      ))
+  )
+    throw new Error(
+      `${appId} live UI requires compiled client and SSR execution modules`,
+    );
+  return {
+    buildCarriers,
+    surfaces: { ...surfaces, ...(marker ? { staticDocuments: marker } : {}) },
+    artifacts,
+    documents,
+  };
 }
 
 /**
@@ -1123,7 +1161,9 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
     report.schemaVersion !== 3 ||
     report.runtime !== 'workerd' ||
     !Array.isArray(report.executions) ||
-    !Array.isArray(report.apiProofs)
+    !Array.isArray(report.apiProofs) ||
+    !Array.isArray(report.staticProofs) ||
+    !Array.isArray(report.verticalProofs)
   ) {
     throw new Error(
       `${app.id} workerd execution correlation report is invalid`,
@@ -1132,6 +1172,86 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
   const executions = records(report.executions, 'executions').filter(
     item => item['appId'] === app.id,
   );
+  const expectedRoot = path.posix.join(app.path, '.output/cloudflare');
+  const envelopePath = `${expectedRoot}/release/microvertical-release-envelope.json`;
+  const { envelope } = location;
+  const { staticDocuments, ssr, apiBackend } = envelope.surfaces;
+  const staticProofs = records(report.staticProofs, 'staticProofs').filter(
+    item => item['appId'] === app.id,
+  );
+  const verticalProofs = records(
+    report.verticalProofs,
+    'verticalProofs',
+  ).filter(item => item['appId'] === app.id);
+  const apiProofs = records(report.apiProofs, 'apiProofs').filter(
+    item => item['appId'] === app.id,
+  );
+  const artifactByPath = new Map(
+    envelope.artifacts.map(artifact => [artifact.logicalPath, artifact]),
+  );
+  if (staticDocuments) {
+    const { mode, documents } = staticDocuments;
+    if (
+      app.surfaceProfile !== 'ui-only' ||
+      staticDocuments.phase !== 'staged' ||
+      mode === 'node' ||
+      !documents.length ||
+      ssr.length ||
+      apiBackend.length ||
+      apiProofs.length ||
+      verticalProofs.length ||
+      app.deploy?.cloudflare?.distributedSsrProofRoutes?.length
+    )
+      throw new Error(
+        `${app.id} static delivery conflicts with live runtime evidence`,
+      );
+    const expected = documents.map(document => {
+      const logicalPath = staticDocumentPath(document, staticDocuments);
+      const artifact = artifactByPath.get(logicalPath);
+      if (
+        artifact?.kind !== 'file' ||
+        !envelope.surfaces.uiClient.includes(logicalPath) ||
+        !artifact.byteLength ||
+        !artifact.sha256
+      )
+        throw new Error(
+          `${app.id} static document is not envelope-bound: ${logicalPath}`,
+        );
+      return {
+        ...document,
+        logicalPath,
+        byteLength: artifact.byteLength,
+        sha256: artifact.sha256,
+        status: 200,
+      };
+    });
+    if (
+      !isDeepStrictEqual(staticProofs, [
+        {
+          appId: app.id,
+          mode,
+          envelopeDigest: envelope.envelopeDigest,
+          envelopePath,
+          identity: envelope.identity,
+          documents: expected,
+        },
+      ])
+    )
+      throw new Error(
+        `${app.id} static response evidence does not match the deployed release`,
+      );
+    if (mode === 'assets-only') {
+      if (executions.length)
+        throw new Error(
+          `${app.id} assets-only release cannot claim Worker execution`,
+        );
+      return { mode, documentCount: documents.length, apiProofCount: 0 };
+    }
+  } else if (staticProofs.length || (!ssr.length && verticalProofs.length)) {
+    throw new Error(
+      `${app.id} workerd report claims an undeclared document surface`,
+    );
+  }
   const execution = executions[0];
   if (execution === undefined || executions.length !== 1) {
     throw new Error(
@@ -1140,25 +1260,26 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
   }
   const { modulesRoot, envelopeDigest, identity, worker, modules, main } =
     execution;
-  const expectedRoot = path.posix.join(app.path, '.output');
   if (
     modulesRoot !== expectedRoot ||
+    (artifactByPath.has('wrangler.json') &&
+      readRegularJson(
+        path.join(projectDir, expectedRoot),
+        'wrangler.json',
+        `${app.id} deployed Wrangler config`,
+      ).name !== worker) ||
+    execution['envelopePath'] !== envelopePath ||
+    !isDeepStrictEqual(execution['apiBackend'], apiBackend) ||
     envelopeDigest !== location.envelope.envelopeDigest ||
     !isDeepStrictEqual(identity, location.envelope.identity) ||
     typeof worker !== 'string' ||
     worker.length === 0 ||
-    typeof main !== 'string' ||
+    main !== 'server/index.mjs' ||
     !Array.isArray(modules) ||
     modules.length === 0
   ) {
     throw new Error(`${app.id} workerd execution identity is invalid`);
   }
-  const artifactByPath = new Map(
-    location.envelope.artifacts.map(artifact => [
-      artifact.logicalPath,
-      artifact,
-    ]),
-  );
   /** @type {Set<string>} */
   const selectedPaths = new Set();
   for (const module of records(modules, 'modules')) {
@@ -1178,8 +1299,8 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
       !/^[a-f\d]{64}$/u.test(artifact.sha256) ||
       module['byteLength'] !== artifact.byteLength ||
       module['sha256'] !== artifact.sha256 ||
-      typeof module['type'] !== 'string' ||
-      module['type'].length === 0
+      (module['type'] !== 'ESModule' && module['type'] !== 'CommonJS') ||
+      (logicalPath === main && module['type'] !== 'ESModule')
     ) {
       throw new Error(
         `${app.id} selected workerd module ${logicalPath} is not envelope-bound`,
@@ -1189,6 +1310,8 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
   }
   if (
     !selectedPaths.has(main) ||
+    selectedPaths.size !== new Set([main, ...ssr, ...apiBackend]).size ||
+    (ssr.length > 0 && !ssr.includes(main)) ||
     !location.envelope.surfaces.ssr.every(logicalPath =>
       selectedPaths.has(logicalPath),
     ) ||
@@ -1216,6 +1339,49 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
     );
   }
 
+  const runtime = {
+    main,
+    moduleCount: modules.length,
+    modulesRoot,
+    worker,
+    apiProofCount: apiProofs.length,
+  };
+  if (ssr.length) {
+    const configured = app.deploy?.cloudflare;
+    const routes = new Set([
+      ...(configured?.distributedSsrProofRoutes ?? []),
+      configured?.routes?.ssr,
+    ]);
+    for (const proof of verticalProofs) {
+      const route = proof['route'];
+      if (
+        typeof route !== 'string' ||
+        !routes.delete(route) ||
+        proof['worker'] !== worker ||
+        proof['status'] !== 200 ||
+        proof['degradedBoundaryCount'] !== 0 ||
+        typeof proof['htmlBytes'] !== 'number' ||
+        !Number.isSafeInteger(proof['htmlBytes']) ||
+        proof['htmlBytes'] <= 0
+      )
+        throw new Error(`${app.id} invalid live Worker SSR proof`);
+    }
+    if (routes.size) throw new Error(`${app.id} missing live Worker SSR proof`);
+  }
+  if (!apiBackend.length) {
+    if (apiProofs.length || app.surfaceProfile !== 'ui-only')
+      throw new Error(`${app.id} unexpected API evidence for UI-only Worker`);
+    return {
+      ...runtime,
+      ...(staticDocuments
+        ? {
+            mode: staticDocuments.mode,
+            documentCount: staticDocuments.documents.length,
+          }
+        : {}),
+    };
+  }
+
   const topology = JSON.parse(
     fs.readFileSync(
       path.join(projectDir, 'topology/reference-topology.json'),
@@ -1240,7 +1406,7 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
       throw new Error('Invalid workerd shell configuration');
     const wrangler = JSON.parse(
       fs.readFileSync(
-        path.join(projectDir, shellPath, '.output/wrangler.json'),
+        path.join(projectDir, shellPath, '.output/cloudflare/wrangler.json'),
         'utf8',
       ),
     );
@@ -1258,9 +1424,6 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
     return { shell: { id, cloudflare }, binding: bindings[0] };
   });
 
-  const apiProofs = records(report.apiProofs, 'apiProofs').filter(
-    item => item['appId'] === app.id,
-  );
   const expectedChecks = app.deploy?.cloudflare?.jsonSmokeChecks ?? [];
   /** @param {Fields} check */
   const checkKey = check =>
@@ -1272,6 +1435,7 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
       ).toUpperCase(),
       route: assertNonEmptyString(check['route'], 'check route'),
     });
+  const apiPrefix = app.api?.prefix ?? app.api?.bff?.prefix;
   const expectedProofs = shellBindings.flatMap(({ shell, binding }) => {
     const shellChecks = records(
       shell.cloudflare?.['jsonSmokeChecks'] ?? [],
@@ -1283,11 +1447,9 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
       }))
       .filter(
         check =>
-          typeof app.api?.bff?.prefix === 'string' &&
-          (check.route === app.api.bff.prefix ||
-            check.route?.startsWith(
-              `${app.api.bff.prefix.replace(/\/+$/u, '')}/`,
-            )),
+          typeof apiPrefix === 'string' &&
+          (check.route === apiPrefix ||
+            check.route?.startsWith(`${apiPrefix.replace(/\/+$/u, '')}/`)),
       );
     const uniqueChecks = new Map(
       [...expectedChecks, ...shellChecks].map(check => [
@@ -1348,13 +1510,7 @@ function verifyWorkerdRuntimeCorrelation(projectDir, app, location) {
       }
     }
   }
-  return {
-    apiProofCount: apiProofs.length,
-    main,
-    moduleCount: modules.length,
-    modulesRoot,
-    worker,
-  };
+  return runtime;
 }
 
 /**
@@ -1418,16 +1574,30 @@ function releaseIdentity(
     verified.buildCarriers,
   );
   const apiOnly = app.surfaceProfile === 'api-only';
-  const frontendManifest = verified.surfaces.uiClient.find(
-    logicalPath =>
-      logicalPath ===
-      (platform === 'workerd' ? 'public/mf-manifest.json' : 'mf-manifest.json'),
-  );
-  if (frontendManifest === undefined && !apiOnly) {
+  const { staticDocuments } = verified.surfaces;
+  if (
+    (app.kind === 'shell') !==
+      (location.envelope.kind === SHELL_RELEASE_ENVELOPE_KIND) ||
+    (app.surfaceProfile === 'ui-only' &&
+      verified.surfaces.apiBackend.length > 0) ||
+    (app.kind === 'vertical' &&
+      app.surfaceProfile !== 'ui-only' &&
+      !verified.surfaces.apiBackend.length) ||
+    (staticDocuments &&
+      (app.kind !== 'vertical' ||
+        app.surfaceProfile !== 'ui-only' ||
+        app.api !== undefined ||
+        app.deploy?.cloudflare?.distributedSsrProofRoutes?.length))
+  )
     throw new Error(
-      `${app.id} release envelope does not bind its executed mf-manifest.json`,
+      `${app.id} release envelope differs from the declared application surface profile`,
     );
-  }
+  const frontendManifest = verifyBrowserPublication(
+    location.root,
+    location.envelope.target,
+    verified,
+    app,
+  );
   const moduleFederation =
     frontendManifest === undefined
       ? undefined
@@ -1472,7 +1642,17 @@ function releaseIdentity(
             backend: { ...identity },
           }
         : {}),
-      ...(apiOnly ? {} : { frontend: { ...identity }, ssr: { ...identity } }),
+      ...(apiOnly ? {} : { frontend: { ...identity } }),
+      ...(staticDocuments
+        ? {
+            staticDocuments: {
+              ...identity,
+              mode: staticDocuments.mode,
+              documents: verified.documents,
+            },
+          }
+        : {}),
+      ...(verified.surfaces.ssr.length ? { ssr: { ...identity } } : {}),
     },
   };
 }
@@ -1483,9 +1663,15 @@ function releaseIdentity(
  * @param {Fields} identity
  */
 function verifyShellWorkerdIdentity(projectDir, app, identity) {
-  const outputRoot = path.join(projectDir, app.path, '.output');
+  const outputRoot = path.join(projectDir, app.path, '.output/cloudflare');
   const location = envelopeLocation(projectDir, app, 'workerd');
-  verifyEnvelope(location, app.id, false);
+  const verified = verifyEnvelope(location, app.id, false);
+  verifyBrowserPublication(
+    location.root,
+    location.envelope.target,
+    verified,
+    app,
+  );
   for (const field of [
     'unitId',
     'buildMarker',
@@ -1611,6 +1797,10 @@ function strictApps(contract) {
   return records(contract['apps'], 'Browser smoke apps').map(raw => {
     const { id, path, kind, domain, surfaceProfile, deliveryUnit, marker } =
       raw;
+    if (Object.hasOwn(raw, 'staticDelivery'))
+      throw new Error(
+        `${String(id)} staticDelivery must come from the verified release`,
+      );
     if (
       typeof id !== 'string' ||
       typeof path !== 'string' ||
@@ -1751,6 +1941,7 @@ function bindContractToExpectedReleaseIdentities({
     const release = releaseIdentity(projectDir, app, platform, {
       verifyRuntime: false,
     });
+    const staticDelivery = release.surfaces.staticDocuments;
     const identity =
       app.surfaceProfile === 'api-only'
         ? release.surfaces.api
@@ -1762,6 +1953,7 @@ function bindContractToExpectedReleaseIdentities({
     }
     return {
       ...app,
+      ...(staticDelivery ? { staticDelivery } : {}),
       marker: {
         ...app.marker,
         build: identity.buildMarker,
@@ -1898,7 +2090,52 @@ function createRuntimeEvidence({
   );
   const verticalIds = verticalApps.map(app => app.id);
   const allAppIds = (contract.apps ?? []).map(app => app.id);
-  const ssrAssertions = resultAssertions(results, allAppIds, [
+  const liveApps = contract.apps.filter(
+    app => !app.staticDelivery && app.surfaceProfile !== 'api-only',
+  );
+  const liveIds = liveApps.map(app => app.id);
+  const apiIds = verticalApps
+    .filter(app => app.surfaceProfile !== 'ui-only')
+    .map(app => app.id);
+  const producerIds = contract.apps
+    .filter(isBrowserProducer)
+    .map(app => app.id);
+  const shellIds = contract.apps
+    .filter(app => app.kind === 'shell' && isBrowserConsumer(app))
+    .map(app => app.id);
+  const staticApps = verticalApps.filter(app => app.staticDelivery);
+  const staticIds = staticApps.map(app => app.id);
+  const isolationIds = isolationAppIds(verticalApps, platform);
+  const staticAssertions = staticApps.flatMap(app => {
+    const observations = results
+      .filter(result => result.appId === app.id)
+      .flatMap(result => records(result.assertions, 'static observations'));
+    return ['static-document', 'static-browser-document'].map(type => {
+      const actual = observations.filter(item => item['type'] === type);
+      const expected = app.staticDelivery?.documents ?? [];
+      const matches =
+        expected.length > 0 &&
+        actual.length === expected.length &&
+        expected.every((document, index) => {
+          const item = actual[index];
+          return (
+            item?.['status'] === 'pass' &&
+            Object.entries(document).every(
+              ([key, value]) => item[key] === value,
+            ) &&
+            (type === 'static-document'
+              ? item['statusCode'] === 200
+              : typeof item['scriptCount'] === 'number' &&
+                Number.isSafeInteger(item['scriptCount']) &&
+                (document.hydrate
+                  ? item['scriptCount'] > 0
+                  : item['scriptCount'] === 0))
+          );
+        });
+      return { appId: app.id, type, status: matches ? 'pass' : 'fail' };
+    });
+  });
+  const ssrAssertions = resultAssertions(results, liveIds, [
     'ssr-route',
     'ui-marker-html',
     'no-js-ssr-ui-marker',
@@ -1909,10 +2146,16 @@ function createRuntimeEvidence({
     artifactMode,
     assertions: [
       ...ssrAssertions,
-      ...requireAppCoverage(ssrAssertions, allAppIds, 'ssr-app-coverage'),
+      ...requireAppCoverage(
+        ssrAssertions.filter(item => item.type === 'ssr-route'),
+        liveIds,
+        'ssr-app-coverage',
+      ),
     ],
     platform,
-    verticalIds,
+    verticalIds: liveApps
+      .filter(app => app.kind === 'vertical')
+      .map(app => app.id),
   });
 
   const browserMfAssertions = resultAssertions(results, allAppIds, [
@@ -1930,28 +2173,33 @@ function createRuntimeEvidence({
         browserMfAssertions.filter(
           assertion => assertion.type === 'mf-manifest',
         ),
-        allAppIds,
+        producerIds,
         'browser-mf-app-coverage',
+      ),
+      ...requireAppCoverage(
+        browserMfAssertions.filter(
+          item => item.type === 'shell-mf-network-evidence',
+        ),
+        shellIds,
+        'browser-mf-shell-coverage',
       ),
     ],
     platform,
-    verticalIds,
+    verticalIds: verticalIds.filter(id => producerIds.includes(id)),
   });
 
-  const apiAssertions = resultAssertions(results, verticalIds, [
-    'effect-readiness',
-  ]);
+  const apiAssertions = resultAssertions(results, apiIds, ['effect-readiness']);
   const api = dimensionEvidence({
     artifactMode,
     assertions: [
       ...apiAssertions,
-      ...requireAppCoverage(apiAssertions, verticalIds, 'api-app-coverage'),
+      ...requireAppCoverage(apiAssertions, apiIds, 'api-app-coverage'),
     ],
     platform,
-    verticalIds,
+    verticalIds: apiIds,
   });
 
-  const backendAssertions = resultAssertions(results, verticalIds, [
+  const backendAssertions = resultAssertions(results, apiIds, [
     'backend-json-smoke',
     ...(platform === 'node' ? ['backend-federation-network'] : []),
   ]);
@@ -1967,29 +2215,25 @@ function createRuntimeEvidence({
       ...backendAssertions,
       ...requireAppCoverage(
         backendFederationAssertions,
-        verticalIds,
+        apiIds,
         'backend-app-coverage',
       ),
     ],
     platform,
-    verticalIds,
+    verticalIds: apiIds,
   });
 
-  /** @param {string} dimension */
-  function verticalEvidence(dimension) {
-    const assertions = resultAssertions(results, verticalIds, [dimension]);
+  /** @param {string} dimension @param {string[]} ids */
+  function verticalEvidence(dimension, ids) {
+    const assertions = resultAssertions(results, ids, [dimension]);
     return dimensionEvidence({
       artifactMode,
       assertions: [
         ...assertions,
-        ...requireAppCoverage(
-          assertions,
-          verticalIds,
-          `${dimension}-app-coverage`,
-        ),
+        ...requireAppCoverage(assertions, ids, `${dimension}-app-coverage`),
       ],
       platform,
-      verticalIds,
+      verticalIds: ids,
     });
   }
 
@@ -1999,6 +2243,13 @@ function createRuntimeEvidence({
     try {
       const path = assertNonEmptyString(app.path, `${app.id} app path`);
       const identity = releaseIdentity(projectDir, { ...app, path }, platform);
+      if (
+        !isDeepStrictEqual(
+          identity.surfaces.staticDocuments,
+          app.staticDelivery,
+        )
+      )
+        throw new Error(`${app.id} static delivery changed after binding`);
       apps.push(identity);
       identityAssertions.push({
         appId: app.id,
@@ -2027,12 +2278,35 @@ function createRuntimeEvidence({
   };
 
   return {
-    ssr,
-    'browser-mf': browserMf,
-    api,
-    backend,
-    'backend-driven-ui': verticalEvidence('backend-driven-ui'),
-    'failure-isolation': verticalEvidence('failure-isolation'),
+    ...(liveIds.length ? { ssr } : {}),
+    ...(producerIds.length || shellIds.length || browserMfAssertions.length
+      ? { 'browser-mf': browserMf }
+      : {}),
+    ...(apiIds.length
+      ? {
+          api,
+          backend,
+          'backend-driven-ui': verticalEvidence('backend-driven-ui', apiIds),
+        }
+      : {}),
+    ...(isolationIds.length
+      ? {
+          'failure-isolation': verticalEvidence(
+            'failure-isolation',
+            isolationIds,
+          ),
+        }
+      : {}),
+    ...(staticIds.length
+      ? {
+          'static-documents': dimensionEvidence({
+            artifactMode,
+            assertions: staticAssertions,
+            platform,
+            verticalIds: staticIds,
+          }),
+        }
+      : {}),
     'release-identity': releaseIdentityEvidence,
   };
 }

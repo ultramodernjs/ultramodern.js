@@ -158,7 +158,11 @@ export function startServer(
       ? { [target.publicUrlEnv]: target.baseUrl }
       : {}),
   });
-  const nodeDeployDirectory = path.join(projectDir, target.app.path, '.output');
+  const nodeDeployDirectory = path.join(
+    projectDir,
+    target.app.path,
+    '.output/node',
+  );
   const nodeDeployEntry = path.join(nodeDeployDirectory, 'index.js');
   if (!fs.existsSync(nodeDeployEntry)) {
     throw new BrowserSmokeError(

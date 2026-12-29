@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import fsKit from '../../lib/fs-kit.js';
@@ -9,7 +10,7 @@ import { assertion, assertPass, joinUrl } from './http-validate.mjs';
  * @typedef {{id:string, alias?:string, name?:string, manifestUrl?:string, entry?:string}} Remote
  * @typedef {{moduleFederation?:{remotes?:Remote[], verticalRefs?:readonly string[]}}} FederationApp
  * @typedef {{app:{id:string},baseUrl:string,routes:{mfManifest:string}}} Deployment
- * @typedef {{baseUrl:string,app:FederationApp & {id:string,kind:string, marker?:{build:string}, styling?:{federation?:{rootSelector?:string}}}, routes:{ssr:string, distributedSsr?:string}}} SsrTarget
+ * @typedef {{baseUrl:string,app:FederationApp & {id:string,kind:string,staticDelivery?:import('./runtime-evidence.mjs').StaticDelivery, marker?:{build:string}, styling?:{federation?:{rootSelector?:string}}}, routes:{ssr:string, distributedSsr?:string}}} SsrTarget
  * @typedef {SsrTarget & Deployment & {app:{api?:{prefix:string}}}} SmokeTarget
  * @typedef {{status:number,url:string}} ResponseEvidence
  * @typedef {ResponseEvidence & {kind:string}} FederationResponse
@@ -271,7 +272,7 @@ export function remoteFederationNetworkEvidence(
     const observedKinds = [
       ...new Set(
         remoteResponses
-          .filter(response => response.status >= 200 && response.status < 400)
+          .filter(response => response.status >= 200 && response.status < 300)
           .filter(response => {
             if (response.kind !== 'manifest') return true;
             const responseUrl = new URL(response.url);
@@ -447,6 +448,16 @@ async function readHydrationIdentityProbe(page, runtime) {
   };
 }
 
+/** @param {FederationApp} app @returns {Remote[]} */
+function shellRemotes(app) {
+  const remotes = new Map(
+    (app.moduleFederation?.remotes ?? []).map(remote => [remote.id, remote]),
+  );
+  for (const id of app.moduleFederation?.verticalRefs ?? [])
+    if (!remotes.has(id)) remotes.set(id, { id });
+  return [...remotes.values()];
+}
+
 /**
  * @param {Page} page
  * @param {FederationApp} app
@@ -456,11 +467,7 @@ async function collectShellRemoteBoundaries(
   app,
   { runtime = 'node', withinDistributedSsr = false } = {},
 ) {
-  const remotes =
-    app.moduleFederation?.remotes !== undefined &&
-    app.moduleFederation.remotes.length > 0
-      ? app.moduleFederation.remotes
-      : (app.moduleFederation?.verticalRefs ?? []).map(id => ({ id }));
+  const remotes = shellRemotes(app);
   const matchedRemoteBoundaries = [];
   const triedRemoteBoundaries = [];
 
@@ -507,11 +514,7 @@ async function collectShellRemoteBoundaries(
  * @param {string} runtime
  */
 async function waitForEveryShellRemoteBoundary(page, app, runtime) {
-  const remotes =
-    app.moduleFederation?.remotes !== undefined &&
-    app.moduleFederation.remotes.length > 0
-      ? app.moduleFederation.remotes
-      : (app.moduleFederation?.verticalRefs ?? []).map(id => ({ id }));
+  const remotes = shellRemotes(app);
   const expectations = remotes.map(remote => ({
     boundaryIds: remoteBoundaryCandidates(remote),
     remoteId: remote.id,
@@ -693,9 +696,16 @@ export async function validateNoJavaScriptSsrTarget(
       target.routes.distributedSsr ?? target.routes.ssr;
     const usesDedicatedDistributedSsrRoute =
       distributedSsrRoute !== target.routes.ssr;
-    await page.goto(joinUrl(target.baseUrl, distributedSsrRoute), {
-      waitUntil: 'domcontentloaded',
-    });
+    const navigation = await page.goto(
+      joinUrl(target.baseUrl, distributedSsrRoute),
+      {
+        waitUntil: 'domcontentloaded',
+      },
+    );
+    assertPass(
+      navigation?.status() === 200 && isSameOriginAsset(target, page.url()),
+      `${app.id} failed cold no-JS SSR navigation`,
+    );
     if (usesDedicatedDistributedSsrRoute) {
       await page.waitForSelector(
         distributedSsrServerBoundarySelector(runtime),
@@ -747,10 +757,7 @@ export async function validateNoJavaScriptSsrTarget(
       );
     }
 
-    if (
-      app.kind === 'shell' &&
-      (app.moduleFederation?.verticalRefs?.length ?? 0) > 0
-    ) {
+    if (app.kind === 'shell' && shellRemotes(app).length > 0) {
       const { matchedRemoteBoundaries, remotes, triedRemoteBoundaries } =
         await collectShellRemoteBoundaries(page, app, {
           runtime,
@@ -902,9 +909,56 @@ export async function validateBrowserTarget(
 
   const assertions = [];
   try {
+    if (app.staticDelivery) {
+      const scripts = new Set();
+      page.on('request', request => {
+        if (
+          request.resourceType() === 'script' ||
+          /\.[cm]?js$/iu.test(new URL(request.url()).pathname)
+        )
+          scripts.add(request.url());
+      });
+      for (const document of app.staticDelivery.documents) {
+        scripts.clear();
+        const url = joinUrl(target.baseUrl, document.urlPath);
+        const response = await page.goto(url, { waitUntil: 'load' });
+        if (!response)
+          throw new BrowserSmokeError(
+            `${app.id} missing static navigation response`,
+          );
+        const bytes = await response.body();
+        assertPass(
+          response.status() === 200 &&
+            bytes.byteLength === document.byteLength &&
+            createHash('sha256').update(bytes).digest('hex') ===
+              document.sha256 &&
+            (page.url() === url ||
+              (app.staticDelivery.mode === 'assets-only' &&
+                page.url() === `${url}/`)),
+          `${app.id} failed static navigation ${document.urlPath}`,
+        );
+        assertPass(
+          document.hydrate ? scripts.size > 0 : scripts.size === 0,
+          `${app.id} browser script demand differs from ${document.urlPath} hydration`,
+          { scripts: [...scripts] },
+        );
+        assertPass(
+          !pageErrors.length &&
+            !consoleMessages.some(isFatalConsoleMessage) &&
+            !failedResponses.length,
+          `${app.id} static browser diagnostics failed`,
+        );
+        assertions.push(
+          assertion('static-browser-document', 'pass', {
+            ...document,
+            scriptCount: scripts.size,
+          }),
+        );
+      }
+      return assertions;
+    }
     const shellWithRemotes =
-      app.kind === 'shell' &&
-      (app.moduleFederation?.verticalRefs?.length ?? 0) > 0;
+      app.kind === 'shell' && shellRemotes(app).length > 0;
     const apiPrefix = app.api?.prefix;
     const backendDrivenUiResponsePromise =
       app.kind === 'vertical' &&
@@ -913,6 +967,7 @@ export async function validateBrowserTarget(
         ? page.waitForResponse(
             response => {
               try {
+                if (!isSameOriginAsset(target, response.url())) return false;
                 const pathname = new URL(response.url()).pathname;
                 return (
                   pathname === apiPrefix || pathname.startsWith(`${apiPrefix}/`)
@@ -945,14 +1000,15 @@ export async function validateBrowserTarget(
         }
       };
       await page.route(federationRouteMatcher, federationRouteHandler);
-      await page.goto(joinUrl(target.baseUrl, target.routes.ssr), {
-        waitUntil: 'commit',
-      });
-    } else {
-      await page.goto(joinUrl(target.baseUrl, target.routes.ssr), {
-        waitUntil: 'domcontentloaded',
-      });
     }
+    const navigation = await page.goto(
+      joinUrl(target.baseUrl, target.routes.ssr),
+      { waitUntil: shellWithRemotes ? 'commit' : 'domcontentloaded' },
+    );
+    assertPass(
+      navigation?.status() === 200 && isSameOriginAsset(target, page.url()),
+      `${app.id} failed SSR navigation`,
+    );
     activePhase = 'hydration';
     await page.waitForSelector('[data-testid="ultramodern-ui-marker"]', {
       state: shellWithRemotes ? 'attached' : 'visible',
@@ -1219,17 +1275,35 @@ export async function validateBrowserTarget(
 
       const successfulKinds = new Set(
         federationResponses
-          .filter(response => response.status >= 200 && response.status < 400)
+          .filter(response => response.status >= 200 && response.status < 300)
           .map(response => response.kind),
       );
       const requiredKinds = ['manifest', 'remote-entry', 'exposed-chunk'];
+      const declaredRemotes = app.moduleFederation?.remotes ?? [];
       const remoteNetworkEvidence = remoteFederationNetworkEvidence(
-        app.moduleFederation?.remotes ?? [],
+        shellRemotes(app).map(({ id }) => {
+          const remote = declaredRemotes.find(item => item.id === id);
+          const deployed = targets.find(item => item.app.id === id);
+          return (
+            remote ??
+            (deployed
+              ? {
+                  id,
+                  manifestUrl: joinUrl(
+                    deployed.baseUrl,
+                    deployed.routes.mfManifest,
+                  ),
+                }
+              : { id })
+          );
+        }),
         targets,
         federationResponses,
         runtime,
       );
-      const hasConfiguredRemoteUrls = remoteNetworkEvidence.length > 0;
+      const everyRemoteObserved =
+        remoteNetworkEvidence.length > 0 &&
+        remoteNetworkEvidence.every(remote => remote.status === 'pass');
       const networkEvidence = {
         interceptedRequests: interceptedFederationRequests,
         missingKinds: requiredKinds.filter(kind => !successfulKinds.has(kind)),
@@ -1242,8 +1316,7 @@ export async function validateBrowserTarget(
           'shell-mf-network-evidence',
           interceptedFederationRequests.length > 0 &&
             networkEvidence.missingKinds.length === 0 &&
-            (!hasConfiguredRemoteUrls ||
-              remoteNetworkEvidence.every(remote => remote.status === 'pass'))
+            everyRemoteObserved
             ? 'pass'
             : 'fail',
           networkEvidence,
@@ -1252,17 +1325,13 @@ export async function validateBrowserTarget(
       assertPass(
         interceptedFederationRequests.length > 0 &&
           networkEvidence.missingKinds.length === 0 &&
-          (!hasConfiguredRemoteUrls ||
-            remoteNetworkEvidence.every(remote => remote.status === 'pass')),
+          everyRemoteObserved,
         `${app.id} did not consume every remote MF manifest, remote entry, and exposed chunk during hydration`,
         networkEvidence,
       );
     }
 
-    if (
-      app.kind === 'shell' &&
-      (app.moduleFederation?.verticalRefs?.length ?? 0) > 0
-    ) {
+    if (app.kind === 'shell' && shellRemotes(app).length > 0) {
       const { matchedRemoteBoundaries, remotes, triedRemoteBoundaries } =
         await collectShellRemoteBoundaries(page, app, {
           runtime,
@@ -1519,10 +1588,7 @@ export async function validateBrowserTarget(
       preFederationHydrationStylesheetLinks,
       { atomic: false },
     );
-    if (
-      app.kind === 'shell' &&
-      (app.moduleFederation?.verticalRefs?.length ?? 0) > 0
-    ) {
+    if (app.kind === 'shell' && shellRemotes(app).length > 0) {
       writeJsonFile(
         path.join(appArtifactDir, 'hydration-identity.json'),
         hydrationIdentity ?? { status: 'not-completed' },

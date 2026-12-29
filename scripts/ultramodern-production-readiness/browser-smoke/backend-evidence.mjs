@@ -74,15 +74,15 @@ function readNodeBackendFederationProof({
       },
     );
   }
+  if (report['schemaVersion'] !== 1 || report['target'] !== '.output/node') {
+    throw new BrowserSmokeError(
+      'Node backend federation proof report must use schema 1 and final .output/node artifacts',
+      { reportPath: resolvedReportPath },
+    );
+  }
   /** @type {Map<string, Record<string, unknown>>} */
   const expectedByApp = new Map();
   if (expectedArtifacts !== undefined) {
-    if (report['schemaVersion'] !== 1 || report['target'] !== '.output') {
-      throw new BrowserSmokeError(
-        'Node backend federation proof report must use schema 1 and final .output artifacts',
-        { reportPath: resolvedReportPath },
-      );
-    }
     if (!Array.isArray(expectedArtifacts) || expectedArtifacts.length === 0) {
       throw new BrowserSmokeError(
         'Node backend federation proof requires current artifact evidence',

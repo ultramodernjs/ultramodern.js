@@ -1,5 +1,9 @@
-import { BrowserSmokeError } from './contract.mjs';
-import { joinUrl, waitForTarget } from './http-validate.mjs';
+import { BrowserSmokeError, isBrowserProducer } from './contract.mjs';
+import {
+  joinUrl,
+  validateStaticDocument,
+  waitForTarget,
+} from './http-validate.mjs';
 import { assertLocalTargetPorts } from './targets.mjs';
 
 /**
@@ -76,7 +80,13 @@ async function validateNodeFailureIsolation({
     }
 
     const unavailable = await fetchOk(
-      joinUrl(target.baseUrl, target.routes.mfManifest),
+      joinUrl(
+        target.baseUrl,
+        isBrowserProducer(target.app)
+          ? target.routes.mfManifest
+          : (target.app.staticDelivery?.documents[0]?.urlPath ??
+              target.routes.ssr),
+      ),
       fetchImpl,
     );
     const shellDuringFailure = await fetchOk(
@@ -86,7 +96,9 @@ async function validateNodeFailureIsolation({
     const unrelatedDuringFailure = await fetchOk(
       joinUrl(
         unrelated.baseUrl,
-        unrelated.routes.effectReadiness ?? unrelated.routes.ssr,
+        unrelated.routes.effectReadiness ??
+          unrelated.app.staticDelivery?.documents[0]?.urlPath ??
+          unrelated.routes.ssr,
       ),
       fetchImpl,
     );
@@ -96,7 +108,7 @@ async function validateNodeFailureIsolation({
     serversByAppId.set(target.app.id, restarted);
     await waitForTarget(target, {
       fetchImpl,
-      requireManifest: true,
+      requireManifest: isBrowserProducer(target.app),
       ...(options.retryDelayMs !== undefined
         ? { retryDelayMs: options.retryDelayMs }
         : {}),
@@ -107,7 +119,13 @@ async function validateNodeFailureIsolation({
         : {}),
     });
     const recovered = await fetchOk(
-      joinUrl(target.baseUrl, target.routes.mfManifest),
+      joinUrl(
+        target.baseUrl,
+        isBrowserProducer(target.app)
+          ? target.routes.mfManifest
+          : (target.app.staticDelivery?.documents[0]?.urlPath ??
+              target.routes.ssr),
+      ),
       fetchImpl,
     );
     const shellAfterRecovery = await fetchOk(
@@ -163,13 +181,17 @@ async function validateWorkerdFailureIsolation({
   verticals,
 }) {
   const assertions = [];
-  for (const [index, target] of verticals.entries()) {
-    const unrelated = verticals[(index + 1) % verticals.length];
-    if (unrelated === undefined) {
+  const live = verticals.filter(target => !target.app.staticDelivery);
+  for (const [index, target] of live.entries()) {
+    const unrelated =
+      live.length > 1
+        ? live[(index + 1) % live.length]
+        : verticals.find(item => item.app.staticDelivery);
+    if (!unrelated)
       throw new BrowserSmokeError(
         'failure isolation requires an unrelated MicroVertical',
       );
-    }
+    const document = unrelated.app.staticDelivery?.documents[0];
     await setWorkerdBindingFailure(shell, target.app.id, true, fetchImpl);
     let failureHtml = '';
     let shellDuringFailure;
@@ -182,13 +204,19 @@ async function validateWorkerdFailureIsolation({
       if (shellDuringFailure.response !== undefined) {
         failureHtml = await shellDuringFailure.response.text();
       }
-      unrelatedDuringFailure = await fetchOk(
-        joinUrl(
-          unrelated.baseUrl,
-          unrelated.routes.effectReadiness ?? unrelated.routes.ssr,
-        ),
-        fetchImpl,
-      );
+      unrelatedDuringFailure = document
+        ? {
+            ok:
+              (await validateStaticDocument(unrelated, document, fetchImpl))
+                .status === 'pass',
+          }
+        : await fetchOk(
+            joinUrl(
+              unrelated.baseUrl,
+              unrelated.routes.effectReadiness ?? unrelated.routes.ssr,
+            ),
+            fetchImpl,
+          );
     } finally {
       await setWorkerdBindingFailure(shell, target.app.id, false, fetchImpl);
     }
@@ -202,11 +230,9 @@ async function validateWorkerdFailureIsolation({
       target.app.id,
       'degraded',
     );
-    const unrelatedReady = boundaryStatus(
-      failureHtml,
-      unrelated.app.id,
-      'ready',
-    );
+    const unrelatedReady = document
+      ? undefined
+      : boundaryStatus(failureHtml, unrelated.app.id, 'ready');
     const recovered = boundaryStatus(recoveredHtml, target.app.id, 'ready');
     assertions.push({
       appId: target.app.id,
@@ -214,12 +240,14 @@ async function validateWorkerdFailureIsolation({
       recovered,
       shellHealthyDuringFailure: shellDuringFailure?.ok === true,
       unrelatedAppId: unrelated.app.id,
-      unrelatedBoundaryReady: unrelatedReady,
+      ...(document
+        ? { unrelatedDocument: document.urlPath }
+        : { unrelatedBoundaryReady: unrelatedReady }),
       unrelatedHealthyDuringFailure: unrelatedDuringFailure?.ok === true,
       status:
         shellDuringFailure?.ok === true &&
         degradedTarget &&
-        unrelatedReady &&
+        unrelatedReady !== false &&
         unrelatedDuringFailure?.ok === true &&
         recoveredResponse.ok &&
         recovered
@@ -243,6 +271,13 @@ async function validateFailureIsolation({
 }) {
   const shell = targets.find(target => target.app.kind === 'shell');
   const verticals = targets.filter(target => target.app.kind === 'vertical');
+  if (
+    !isolationAppIds(
+      verticals.map(target => target.app),
+      platform,
+    ).length
+  )
+    return [];
   if (shell === undefined || verticals.length < 2) {
     throw new BrowserSmokeError(
       'failure isolation requires one shell and at least two MicroVerticals',
@@ -259,6 +294,18 @@ async function validateFailureIsolation({
         startServerImpl,
         verticals,
       });
+}
+
+/** Static documents are not service-binding fault targets. Node can stop a
+ * static server, but a single standalone document host has no sibling to probe.
+ * @param {{id:string,staticDelivery?:unknown}[]} verticals @param {string|undefined} platform */
+export function isolationAppIds(verticals, platform) {
+  return verticals
+    .filter(
+      app =>
+        !app.staticDelivery || (platform === 'node' && verticals.length > 1),
+    )
+    .map(app => app.id);
 }
 
 export { validateFailureIsolation };
