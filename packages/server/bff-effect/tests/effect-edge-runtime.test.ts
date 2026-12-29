@@ -193,7 +193,7 @@ describe('effect edge runtime', () => {
     ).toBe(true);
   });
 
-  test('rejects factories spoofing the former global validator brand', async () => {
+  test('rejects factories spoofing the former global validator brand', () => {
     const createHandler = () => ({
       handler: () => new Response('forged'),
       dispose: () => Promise.resolve(),
@@ -204,7 +204,7 @@ describe('effect edge runtime', () => {
       { value: true },
     );
 
-    await expect(
+    return expect(
       createEffectBffEdgeHandler({ module: { createHandler } }),
     ).rejects.toThrow(/Invalid Effect edge module/u);
   });

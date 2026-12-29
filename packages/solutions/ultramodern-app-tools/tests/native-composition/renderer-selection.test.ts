@@ -67,13 +67,12 @@ describe('native compiler ownership', () => {
     );
   });
 
-  it('propagates a rejected promised plugin', async () => {
-    await expect(
+  it('propagates a rejected promised plugin', () =>
+    expect(
       resolveRendererBuilderPlugins([
         Promise.reject(new Error('Compiler plugin failed to load')),
       ]),
-    ).rejects.toThrow('Compiler plugin failed to load');
-  });
+    ).rejects.toThrow('Compiler plugin failed to load'));
   it.each(['solid', 'octane'] as const)(
     'accepts one complete %s ownership claim',
     renderer => {

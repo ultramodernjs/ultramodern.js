@@ -137,7 +137,7 @@ describe('test api function', () => {
     return expect(pending).resolves.toBe('ok');
   });
 
-  test('should throw expected error', async () => {
+  test('should throw expected error', () => {
     const DataSchema = z.object({
       stars: z.number(),
       email: z.string().email(),
@@ -147,7 +147,7 @@ describe('test api function', () => {
       data,
     }));
 
-    await expect(
+    return expect(
       handler({
         data: {
           stars: 14,

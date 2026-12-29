@@ -219,14 +219,13 @@ describe('backend federation integrity plugin', () => {
     ).resolves.toEqual({ brand: 'specific' });
   });
 
-  test('names the remote when its entry scheme has no load path', async () => {
-    await expect(
+  test('names the remote when its entry scheme has no load path', () =>
+    expect(
       createRuntime({
         entry: 'ftp://catalog.example.test/backendRemoteEntry.cjs',
         name: remoteName,
       }).runtime.loadRemote(`${remoteName}/effect-api`),
-    ).rejects.toThrow(`${remoteName} uses unsupported entry ftp:`);
-  });
+    ).rejects.toThrow(`${remoteName} uses unsupported entry ftp:`));
 
   test.each([
     EFFECT_BFF_HANDLER_FACTORY_REGISTRY_SHARE,

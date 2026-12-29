@@ -21,11 +21,11 @@ describe('configure', () => {
   //   nock.cleanAll();
   // });
 
-  test('should support custom request', async () => {
+  test('should support custom request', () => {
     const url = 'http://127.0.0.1:9090';
     const port = 9090;
 
-    await storage.run(
+    return storage.run(
       {
         headers: {
           referer: url,
@@ -49,11 +49,11 @@ describe('configure', () => {
     );
   });
 
-  test('query should support array', async () => {
+  test('query should support array', () => {
     const url = 'http://127.0.0.1:9090';
     const port = 9090;
 
-    await storage.run(
+    return storage.run(
       {
         headers: {
           referer: url,
@@ -85,8 +85,8 @@ describe('configure', () => {
     );
   });
 
-  test('should support interceptor', async () => {
-    await storage.run(
+  test('should support interceptor', () =>
+    storage.run(
       {
         monitors: {} as any,
         headers: {},
@@ -106,11 +106,10 @@ describe('configure', () => {
         expect(res instanceof Response).toBe(true);
         expect(data).toStrictEqual(response);
       },
-    );
-  });
+    ));
 
-  test('should has correct priority', async () => {
-    await storage.run(
+  test('should has correct priority', () =>
+    storage.run(
       {
         monitors: {} as any,
         headers: {},
@@ -137,13 +136,12 @@ describe('configure', () => {
         expect(res instanceof Response).toBe(true);
         expect(data).toStrictEqual(response);
       },
-    );
-  });
+    ));
 
-  test('should support custom headers in ssr environment', async () => {
+  test('should support custom headers in ssr environment', () => {
     const authKey = 'aaa';
 
-    await storage.run(
+    return storage.run(
       {
         headers: {
           authorization: authKey,
@@ -168,8 +166,8 @@ describe('configure', () => {
     );
   });
 
-  test('should support params', async () => {
-    await storage.run(
+  test('should support params', () =>
+    storage.run(
       {
         monitors: {} as any,
         headers: {},
@@ -193,11 +191,10 @@ describe('configure', () => {
         expect(res instanceof Response).toBe(true);
         expect(data).toStrictEqual(response);
       },
-    );
-  });
+    ));
 
-  test('should support params with schema', async () => {
-    await storage.run(
+  test('should support params with schema', () =>
+    storage.run(
       {
         monitors: {} as any,
         headers: {},
@@ -225,6 +222,5 @@ describe('configure', () => {
         expect(res instanceof Response).toBe(true);
         expect(data).toStrictEqual(response);
       },
-    );
-  });
+    ));
 });

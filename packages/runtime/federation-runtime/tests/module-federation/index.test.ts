@@ -216,8 +216,8 @@ describe('bounded fallback reporting', () => {
     ]);
   });
 
-  test('noncritical handler failure resolves undefined even if observation throws', async () => {
-    await expect(
+  test('noncritical handler failure resolves undefined even if observation throws', () =>
+    expect(
       consumeSurface<string>({
         ref: 'acme/checkout#cart',
         env: 'prod',
@@ -234,6 +234,5 @@ describe('bounded fallback reporting', () => {
           },
         },
       }),
-    ).resolves.toBeUndefined();
-  });
+    ).resolves.toBeUndefined());
 });

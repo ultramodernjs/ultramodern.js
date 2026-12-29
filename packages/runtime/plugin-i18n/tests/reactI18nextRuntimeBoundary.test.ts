@@ -10,8 +10,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 const runtimeRoot = resolve(__dirname, '../src/runtime');
 
 describe('react-i18next runtime boundary', () => {
-  test('bundles the disabled runtime entry when react-i18next is unavailable', async () => {
-    await expect(
+  test('bundles the disabled runtime entry when react-i18next is unavailable', () =>
+    expect(
       build({
         bundle: true,
         entryPoints: [resolve(runtimeRoot, 'no-react-i18next.tsx')],
@@ -32,11 +32,10 @@ describe('react-i18next runtime boundary', () => {
         ],
         write: false,
       }),
-    ).resolves.toBeDefined();
-  });
+    ).resolves.toBeDefined());
 
-  test('gets router capabilities from the selected runtime provider', async () => {
-    await expect(
+  test('gets router capabilities from the selected runtime provider', () =>
+    expect(
       build({
         bundle: true,
         entryPoints: [resolve(runtimeRoot, 'routerAdapter.tsx')],
@@ -60,8 +59,7 @@ describe('react-i18next runtime boundary', () => {
         ],
         write: false,
       }),
-    ).resolves.toBeDefined();
-  });
+    ).resolves.toBeDefined());
 
   test('independently bundled runtime copies share the contexts subpath', async () => {
     const tempDir = await mkdtemp(

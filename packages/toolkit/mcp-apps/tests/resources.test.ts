@@ -324,9 +324,9 @@ it.each([
   },
 );
 
-it('requires an explicit manifest instead of guessing from the working directory', async () => {
+it('requires an explicit manifest instead of guessing from the working directory', () => {
   const server = new McpServer({ name: 'missing-manifest', version: '1' });
-  await expect(registerUiResources(server)).rejects.toThrow(
+  return expect(registerUiResources(server)).rejects.toThrow(
     'MCP UI manifest is required',
   );
 });

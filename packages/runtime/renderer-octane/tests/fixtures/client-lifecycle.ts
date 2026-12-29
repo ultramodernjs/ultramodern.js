@@ -137,18 +137,17 @@ async function assertPendingImportCancellation(hydrating: boolean) {
   const element = container();
   const controller = new AbortController();
   const reason = new Error('Pending native application canceled');
-  let resolveImport!: (application: OctaneApplicationModule) => void;
   let importResolved = false;
   let abandonedDisposals = 0;
   let replacementDisposals = 0;
   let nativeCleanups = 0;
   let replacement: OctaneApplicationHandle | undefined;
-  const importing = new Promise<OctaneApplicationModule>(resolve => {
-    resolveImport = application => {
-      importResolved = true;
-      resolve(application);
-    };
-  });
+  const { promise: importing, resolve } =
+    Promise.withResolvers<OctaneApplicationModule>();
+  const resolveImport = (application: OctaneApplicationModule) => {
+    importResolved = true;
+    resolve(application);
+  };
   const documentId = 'cancelable-native-document';
   try {
     if (hydrating) prepareHydrationRoot(element);
@@ -377,12 +376,10 @@ export async function assertCanceledImportsPreserveSharedResources() {
     const element = container();
     const controller = new AbortController();
     const reason = new Error('Superseded cached application import');
-    let resolveImport!: (application: OctaneApplicationModule) => void;
     let disposals = 0;
     let replacement: OctaneApplicationHandle | undefined;
-    const importing = new Promise<OctaneApplicationModule>(resolve => {
-      resolveImport = resolve;
-    });
+    const { promise: importing, resolve: resolveImport } =
+      Promise.withResolvers<OctaneApplicationModule>();
     const sharedModule = {
       default: ClientApplication,
       props: { label: 'Shared module replacement' },
@@ -564,10 +561,12 @@ export async function assertRootClaimsAndImportFailures() {
     container: element,
     identity,
     nativeHydrationBuildId,
-    load: () =>
-      new Promise(resolve => {
-        resolveLoad = resolve;
-      }),
+    load: () => {
+      const { promise, resolve } =
+        Promise.withResolvers<OctaneApplicationModule>();
+      resolveLoad = resolve;
+      return promise;
+    },
   });
   await assert.rejects(
     mountOctaneApplication({
@@ -1059,11 +1058,9 @@ export async function assertHydrationIdentityAndBootstrap() {
     installServerMailbox();
     const controller = new AbortController();
     const reason = new Error('Hydration canceled before its import');
-    let resolveImport!: (application: OctaneApplicationModule) => void;
     let abandonedDisposals = 0;
-    const importing = new Promise<OctaneApplicationModule>(resolve => {
-      resolveImport = resolve;
-    });
+    const { promise: importing, resolve: resolveImport } =
+      Promise.withResolvers<OctaneApplicationModule>();
     const startup = hydrateOctaneApplication({
       container: element,
       identity,

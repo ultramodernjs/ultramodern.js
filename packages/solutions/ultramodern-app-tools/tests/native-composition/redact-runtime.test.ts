@@ -432,14 +432,14 @@ describe('default React runtime composition', () => {
     expect(callback).toHaveBeenCalledWith(undefined, 'commonjs unrelated');
   });
 
-  it('rejects a missing patch marker with an actionable opt-out', async () => {
+  it('rejects a missing patch marker with an actionable opt-out', () => {
     expect(() => assertRedactPatch(() => '// unpatched\n')).toThrow(
       'redact: false',
     );
     expect(() =>
       assertRedactPatch(() => `${REDACT_PATCH_MARKER}\n`),
     ).not.toThrow();
-    await expect(
+    return expect(
       resolveConfigs({
         assertPatch: () => assertRedactPatch(() => 'missing'),
       }),

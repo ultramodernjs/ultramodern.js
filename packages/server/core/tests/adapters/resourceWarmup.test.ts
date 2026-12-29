@@ -228,10 +228,12 @@ describe('production SSR manifest warmup', () => {
     expect(errorLogger).toHaveBeenCalledTimes(1);
   });
 
-  it('does not swallow existing request-time loadModules errors', async () => {
+  it('does not swallow existing request-time loadModules errors', () => {
     const error = new Error('loader failed');
     available.set(loaderPath, { loadModules: () => Promise.reject(error) });
-    await expect(getServerManifest(pwd, [route], monitors)).rejects.toBe(error);
+    return expect(getServerManifest(pwd, [route], monitors)).rejects.toBe(
+      error,
+    );
   });
 });
 

@@ -62,8 +62,8 @@ test('Cloudflare command resolves the native provider and reports output diagnos
   }
 });
 
-test('Cloudflare command rejects conflicting selectors before loading a provider', async () => {
-  await expect(
+test('Cloudflare command rejects conflicting selectors before loading a provider', () =>
+  expect(
     runCloudflareOutputVerify(
       ['--app', 'shell-super-app', '--output', 'missing-output'],
       {
@@ -71,8 +71,7 @@ test('Cloudflare command rejects conflicting selectors before loading a provider
         invocationCwd: '/nonexistent',
       },
     ),
-  ).rejects.toThrow('Use either --app or --output, not both.');
-});
+  ).rejects.toThrow('Use either --app or --output, not both.'));
 
 test('--require-public-urls fails an app without a public origin before verifying output', async () => {
   const { tempRoot, workspaceDir } = await createWorkspace(
@@ -116,8 +115,8 @@ test('--require-public-urls fails an app without a public origin before verifyin
   }
 });
 
-test('--require-public-urls needs --app to know the public URL env', async () => {
-  await expect(
+test('--require-public-urls needs --app to know the public URL env', () =>
+  expect(
     runCloudflareOutputVerify(
       ['--output', 'missing-output', '--require-public-urls'],
       {
@@ -125,5 +124,4 @@ test('--require-public-urls needs --app to know the public URL env', async () =>
         invocationCwd: '/nonexistent',
       },
     ),
-  ).rejects.toThrow('--require-public-urls needs --app, not --output');
-});
+  ).rejects.toThrow('--require-public-urls needs --app, not --output'));

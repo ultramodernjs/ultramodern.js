@@ -105,13 +105,13 @@ test('cancellation waits for the owned source cancellation to finish once', asyn
   expect(cancel).toHaveBeenCalledExactlyOnceWith('stop');
 });
 
-test('cancellation propagates an owned source cleanup failure', async () => {
+test('cancellation propagates an owned source cleanup failure', () => {
   const source = new ReadableStream<Uint8Array>({
     cancel() {
       throw new Error('cleanup failed');
     },
   });
-  await expect(
+  return expect(
     createConservingWebShellStream(source, {}, MARKER).cancel('stop'),
   ).rejects.toThrow('cleanup failed');
 });

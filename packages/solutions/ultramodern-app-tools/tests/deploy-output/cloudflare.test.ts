@@ -447,14 +447,13 @@ afterEach(async () => {
 });
 
 describe('cloudflare deploy preset', () => {
-  it('fails clearly when Effect BFF is configured but its worker bundle is missing', async () => {
-    await expect(createFixture({ includeBffWorker: false })).rejects.toThrow(
+  it('fails clearly when Effect BFF is configured but its worker bundle is missing', () =>
+    expect(createFixture({ includeBffWorker: false })).rejects.toThrow(
       /Cloudflare Effect API runtime is configured, but the BFF worker bundle is missing/u,
-    );
-  });
+    ));
 
-  it('fails closed when an Effect cross-project policy cannot be serialized into the worker manifest', async () => {
-    await expect(
+  it('fails closed when an Effect cross-project policy cannot be serialized into the worker manifest', () =>
+    expect(
       createFixture({
         bffCrossProjectPolicy: {
           enabled: true,
@@ -463,11 +462,10 @@ describe('cloudflare deploy preset', () => {
       }),
     ).rejects.toThrow(
       /Cloudflare Effect BFF cannot serialize bff\.crossProjectPolicy\.verifyProducerIdentity/u,
-    );
-  });
+    ));
 
-  it('fails closed when the finalized UI build marker drifts from its delivery-unit record', async () => {
-    await expect(
+  it('fails closed when the finalized UI build marker drifts from its delivery-unit record', () =>
+    expect(
       createFixture({
         deliveryUnit: {
           unitId: 'acme/checkout',
@@ -476,8 +474,7 @@ describe('cloudflare deploy preset', () => {
         },
         buildArtifactUiBuildId: 'd'.repeat(64),
       }),
-    ).rejects.toThrow(/rendererIdentity\.buildId.*must match/u);
-  });
+    ).rejects.toThrow(/rendererIdentity\.buildId.*must match/u));
 
   it('preserves the finalized build marker when the topology still carries the generation marker', async () => {
     const compiledBuildMarker = 'b'.repeat(64);

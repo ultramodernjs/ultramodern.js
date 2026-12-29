@@ -30,9 +30,9 @@ it('serves Fetch requests without loading the optional Modern.js runtime', async
   expect(await response.text()).toContain('ping');
 });
 
-it('loads the optional runtime only when invoking a BFF handler', async () => {
+it('loads the optional runtime only when invoking a BFF handler', () => {
   const { POST } = createBffHandlers(factory);
-  await expect(POST({})).rejects.toThrow(
+  return expect(POST({})).rejects.toThrow(
     'Optional server-runtime is not installed',
   );
 });

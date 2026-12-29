@@ -97,14 +97,14 @@ test('isolates resolver registrations across concurrent request contexts', async
   expect(responses.map(response => response?.status)).toEqual([200, 403, 403]);
 });
 
-test('propagates resolver failures without dispatching another route', async () => {
+test('propagates resolver failures without dispatching another route', () => {
   const failure = new Error('route resolution failed');
   const loaderContext = new Map<string, unknown>();
   setLoaderRouteIdResolver(loaderContext, () => {
     throw failure;
   });
 
-  await expect(load('alias', loaderContext)).rejects.toBe(failure);
+  return expect(load('alias', loaderContext)).rejects.toBe(failure);
 });
 
 test('keeps cached handlers separate for request-transformed route arrays', async () => {

@@ -122,7 +122,7 @@ describe('effect lane cross-project policy enforcement', () => {
     }
   });
 
-  test('denies a valid client contract when it does not match the observed request method', async () => {
+  test('denies a valid client contract when it does not match the observed request method', () => {
     const response = checkCrossProjectPolicyForRequest(
       new Request('http://localhost/ping', {
         method: 'POST',
@@ -133,7 +133,7 @@ describe('effect lane cross-project policy enforcement', () => {
 
     expect(response).toBeInstanceOf(Response);
     expect(response!.status).toBe(403);
-    await expect(response!.json()).resolves.toMatchObject({
+    return expect(response!.json()).resolves.toMatchObject({
       reason: 'operation_context_mismatch',
     });
   });
@@ -161,7 +161,7 @@ describe('effect lane cross-project policy enforcement', () => {
     }
   });
 
-  test('denies requests when no operation contracts were reflected', async () => {
+  test('denies requests when no operation contracts were reflected', () => {
     const policy = resolveCrossProjectPolicy({
       crossProjectPolicy: { enabled: true },
       handlers: [],
@@ -178,7 +178,7 @@ describe('effect lane cross-project policy enforcement', () => {
 
     expect(response).toBeInstanceOf(Response);
     expect(response!.status).toBe(403);
-    await expect(response!.json()).resolves.toMatchObject({
+    return expect(response!.json()).resolves.toMatchObject({
       code: 'BFF_CROSS_PROJECT_POLICY_DENIED',
       reason: 'operation_context_mismatch',
     });

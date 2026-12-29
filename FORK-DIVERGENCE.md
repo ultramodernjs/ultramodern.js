@@ -1140,6 +1140,16 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/plugin-bff/tests/honoAdapter.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the rejected Hono adapter assertion directly so Rstest observes the unsupported framework error.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-data-loader/tests/routeIdResolver.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the route loader rejection check with the original resolver error identity.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-i18n/tests/reactI18nextRuntimeBoundary.test.ts","owner":"bleedingdev","reason":"2026-12-29: Let Rstest own the final bundler checks for the disabled i18n entry and provider selection.","dispositions":["inline-patch"]},
+    {"path":"packages/server/bff-core/tests/operators/http.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the HTTP operator rejection assertion without wrapping the test in another promise.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/adapters/loadPlugins.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the missing server plugin rejection check directly to the test runner.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/adapters/resourceWarmup.test.ts","owner":"bleedingdev","reason":"2026-12-29: Let the resource warmup case return its assertion on the original request-time load error.","dispositions":["inline-patch"]},
+    {"path":"packages/server/create-request/tests/node.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return request storage lifetimes to Rstest so inner assertions and their rejections finish with each case.","dispositions":["inline-patch"]},
+    {"path":"packages/server/utils/tests/ts.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the excluded relative path rejection assertion from the compiler test.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/tests/resources.test.ts","owner":"bleedingdev","reason":"2026-12-29: Keep the missing MCP manifest assertion as the result of its resource registration test.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/tests/standalone-fetch.test.ts","owner":"bleedingdev","reason":"2026-12-29: Return the optional runtime rejection check from the standalone BFF invocation test.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts","owner":"bleedingdev","reason":"2026-12-29: Attach response cancellation start and release directly to the promises asserted by the lifecycle tests.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/ssr/deferredScriptOutputCoordinator.test.ts","owner":"bleedingdev","reason":"2026-12-29: Keep pending script resolution and template completion typed and remove uninitialized resolver variables.","dispositions":["inline-patch"]},
     {"path":"packages/runtime/plugin-runtime/tests/ssr/serverRender/requestHandler.test.tsx","owner":"bleedingdev","reason":"2026-12-29: Use native gates to order stream tails, response cancellation and end-hook disposal in request tests.","dispositions":["inline-patch"]},
@@ -4545,6 +4555,16 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/plugin-bff/tests/honoAdapter.test.ts` | bleedingdev | 2026-12-29: Return the rejected Hono adapter assertion directly so Rstest observes the unsupported framework error. | `inline-patch` |
+| `packages/cli/plugin-data-loader/tests/routeIdResolver.test.ts` | bleedingdev | 2026-12-29: Return the route loader rejection check with the original resolver error identity. | `inline-patch` |
+| `packages/runtime/plugin-i18n/tests/reactI18nextRuntimeBoundary.test.ts` | bleedingdev | 2026-12-29: Let Rstest own the final bundler checks for the disabled i18n entry and provider selection. | `inline-patch` |
+| `packages/server/bff-core/tests/operators/http.test.ts` | bleedingdev | 2026-12-29: Return the HTTP operator rejection assertion without wrapping the test in another promise. | `inline-patch` |
+| `packages/server/core/tests/adapters/loadPlugins.test.ts` | bleedingdev | 2026-12-29: Return the missing server plugin rejection check directly to the test runner. | `inline-patch` |
+| `packages/server/core/tests/adapters/resourceWarmup.test.ts` | bleedingdev | 2026-12-29: Let the resource warmup case return its assertion on the original request-time load error. | `inline-patch` |
+| `packages/server/create-request/tests/node.test.ts` | bleedingdev | 2026-12-29: Return request storage lifetimes to Rstest so inner assertions and their rejections finish with each case. | `inline-patch` |
+| `packages/server/utils/tests/ts.test.ts` | bleedingdev | 2026-12-29: Return the excluded relative path rejection assertion from the compiler test. | `inline-patch` |
+| `packages/toolkit/mcp-apps/tests/resources.test.ts` | bleedingdev | 2026-12-29: Keep the missing MCP manifest assertion as the result of its resource registration test. | `inline-patch` |
+| `packages/toolkit/mcp-apps/tests/standalone-fetch.test.ts` | bleedingdev | 2026-12-29: Return the optional runtime rejection check from the standalone BFF invocation test. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/core/server/requestResponse.test.ts` | bleedingdev | 2026-12-29: Attach response cancellation start and release directly to the promises asserted by the lifecycle tests. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/ssr/deferredScriptOutputCoordinator.test.ts` | bleedingdev | 2026-12-29: Keep pending script resolution and template completion typed and remove uninitialized resolver variables. | `inline-patch` |
 | `packages/runtime/plugin-runtime/tests/ssr/serverRender/requestHandler.test.tsx` | bleedingdev | 2026-12-29: Use native gates to order stream tails, response cancellation and end-hook disposal in request tests. | `inline-patch` |

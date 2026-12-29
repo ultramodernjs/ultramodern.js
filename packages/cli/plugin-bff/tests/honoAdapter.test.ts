@@ -291,9 +291,8 @@ describe('BFF HTTP dispatch', () => {
     },
   );
 
-  it('rejects a non-Hono runtime', async () => {
-    await expect(createBffServer('/api', 'express' as never)).rejects.toThrow(
+  it('rejects a non-Hono runtime', () =>
+    expect(createBffServer('/api', 'express' as never)).rejects.toThrow(
       'Native BFF server plugin requires Hono',
-    );
-  });
+    ));
 });

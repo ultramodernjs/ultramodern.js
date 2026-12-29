@@ -4,9 +4,9 @@
   "upstreamRef": "2f4d9c4559e26209a0d77f02c6757f29fe3699a2",
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
-  "totalFiles": 1791,
-  "totalHunks": 7002,
-  "totalChangedLines": 138280,
+  "totalFiles": 1792,
+  "totalHunks": 7017,
+  "totalChangedLines": 138322,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -446,7 +446,7 @@
     {
       "file": "packages/cli/plugin-bff/tests/honoAdapter.test.ts",
       "hunks": 14,
-      "changedLines": 124
+      "changedLines": 123
     },
     {
       "file": "packages/cli/plugin-bff/tests/loader.test.ts",
@@ -2961,7 +2961,7 @@
     {
       "file": "packages/runtime/plugin-i18n/tests/reactI18nextRuntimeBoundary.test.ts",
       "hunks": 1,
-      "changedLines": 122
+      "changedLines": 120
     },
     {
       "file": "packages/runtime/plugin-i18n/tests/redirectPolicy.test.ts",
@@ -4385,8 +4385,8 @@
     },
     {
       "file": "packages/server/bff-core/tests/operators/http.test.ts",
-      "hunks": 18,
-      "changedLines": 157
+      "hunks": 19,
+      "changedLines": 161
     },
     {
       "file": "packages/server/bff-core/tests/operators/standardSchema.test.ts",
@@ -4766,7 +4766,7 @@
     {
       "file": "packages/server/core/tests/adapters/loadPlugins.test.ts",
       "hunks": 1,
-      "changedLines": 16
+      "changedLines": 15
     },
     {
       "file": "packages/server/core/tests/adapters/loadPlugins.ts",
@@ -4791,7 +4791,7 @@
     {
       "file": "packages/server/core/tests/adapters/resourceWarmup.test.ts",
       "hunks": 1,
-      "changedLines": 333
+      "changedLines": 335
     },
     {
       "file": "packages/server/core/tests/adapters/sendResponse.test.ts",
@@ -5012,6 +5012,11 @@
       "file": "packages/server/create-request/tests/browser.test.ts",
       "hunks": 11,
       "changedLines": 184
+    },
+    {
+      "file": "packages/server/create-request/tests/node.test.ts",
+      "hunks": 14,
+      "changedLines": 40
     },
     {
       "file": "packages/server/create-request/tests/requestHooks.test.ts",
