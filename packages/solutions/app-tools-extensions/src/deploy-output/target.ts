@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { getArgv } from '@modern-js/utils';
+import { fs, getArgv, upath } from '@modern-js/utils';
 import { provider as detectedProvider } from 'std-env';
+import { getBuildConfigEnvironment } from '../build-config/build-environment';
+
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 
 export const DEPLOY_TARGETS = [
   'node',
@@ -71,7 +71,7 @@ const assertDeployTarget = (target: string, source: string): DeployTarget => {
 export const resolveDeployTarget = ({
   argv = getArgv(),
   configTarget,
-  env = process.env['MODERNJS_DEPLOY'],
+  env = getBuildConfigEnvironment('MODERNJS_DEPLOY'),
   provider = detectedProvider,
 }: ResolveDeployTargetOptions = {}): ResolvedDeployTarget => {
   const explicit = (
@@ -145,83 +145,87 @@ interface DeployOutputApi {
   updateAppContext(update: { deployOutput: DeployOutput | undefined }): void;
 }
 
-async function runStagedHooks(
-  api: DeployOutputApi,
-  deployOutput: DeployOutput,
-  runHooks: () => Promise<void>,
-) {
-  api.updateAppContext({ deployOutput });
-  try {
-    await runHooks();
-  } finally {
-    api.updateAppContext({ deployOutput: undefined });
-  }
-}
-
 /**
- * The exclusive directory protects a single target across CLI processes.
- * The old tree stays live through the last verifier. Both renames are on
- * the same filesystem and the previous tree is never inside the new one.
+ * Hold a per-target lock until publication or restoration is complete. A failed
+ * restoration deliberately leaves the lock containing the only good copy.
  */
-export async function withDeployOutput(
+export function withDeployOutput(
   api: DeployOutputApi,
   runHooks: () => Promise<void>,
-) {
+): Promise<StagedTarget | undefined> {
   const context = api.getAppContext();
   const target = getDeployingTarget(context);
   if (target !== 'node' && target !== 'cloudflare' && target !== 'ghPages') {
-    await runHooks();
-    return;
+    return Promise.try(runHooks).then(() => undefined);
   }
 
   const output = resolveDeployOutputDirectory(context.appDirectory, target);
   const root = path.dirname(output);
   const lock = path.join(root, `.${target}.deploy`);
   const previous = path.join(lock, 'previous');
-  const stagingDirectory = path.join(root, `.${target}-${randomUUID()}`);
-  await fs.mkdir(root, { recursive: true });
-  try {
-    await fs.mkdir(lock);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    throw new Error(
-      `A ${target} deployment is already in progress or was interrupted. Check ${lock}.`,
-      { cause: error },
-    );
-  }
-
+  const stagingDirectory = path.join(root, `.${target}-${crypto.randomUUID()}`);
+  const remove = { recursive: true, force: true };
   let needsRestore = false;
-  try {
-    await fs.mkdir(stagingDirectory);
-    try {
-      await runStagedHooks(api, { target, stagingDirectory }, runHooks);
 
-      try {
-        await fs.rename(output, previous);
+  const acquire = () =>
+    fs.promises.mkdir(lock).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') throw error;
+      throw new Error(
+        `A ${target} deployment is already in progress or was interrupted. Check ${lock}.`,
+        { cause: error },
+      );
+    });
+
+  const backup = () =>
+    fs.promises.rename(output, previous).then(
+      () => {
         needsRestore = true;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
-      await fs.rename(stagingDirectory, output);
-      needsRestore = false;
-    } catch (error) {
-      if (needsRestore) {
-        try {
-          await fs.rename(previous, output);
-          needsRestore = false;
-        } catch (rollbackError) {
-          throw new AggregateError(
-            [error, rollbackError],
-            `Failed to restore ${target} deployment. Previous output preserved at ${previous}.`,
-          );
-        }
-      }
-      throw error;
-    } finally {
-      await fs.rm(stagingDirectory, { recursive: true, force: true });
-    }
-  } finally {
-    if (!needsRestore) await fs.rm(lock, { recursive: true, force: true });
-  }
-  return target;
+      },
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      },
+    );
+  const rollback = (error: unknown): Promise<never> => {
+    if (!needsRestore) throw error;
+    return fs.promises.rename(previous, output).then(
+      () => {
+        needsRestore = false;
+        throw error;
+      },
+      rollbackError => {
+        throw new AggregateError(
+          [error, rollbackError],
+          `Failed to restore ${target} deployment. Previous output preserved at ${previous}.`,
+        );
+      },
+    );
+  };
+
+  const stage = () =>
+    Promise.try(() => {
+      api.updateAppContext({ deployOutput: { target, stagingDirectory } });
+      return runHooks();
+    })
+      .finally(() => {
+        api.updateAppContext({ deployOutput: undefined });
+      })
+      .then(backup)
+      .then(() => fs.promises.rename(stagingDirectory, output))
+      .then(() => {
+        needsRestore = false;
+      }, rollback)
+      .finally(() => fs.promises.rm(stagingDirectory, remove));
+
+  return fs.promises
+    .mkdir(root, { recursive: true })
+    .then(acquire)
+    .then(() =>
+      fs.promises
+        .mkdir(stagingDirectory)
+        .then(stage)
+        .finally(() =>
+          needsRestore ? undefined : fs.promises.rm(lock, remove),
+        ),
+    )
+    .then(() => target);
 }

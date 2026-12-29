@@ -5,7 +5,7 @@ import {
   resolveDeployOutputDirectory,
   withDeployOutput,
 } from '@modern-js/app-tools-extensions/deploy-output/target';
-import { chalk } from '@modern-js/utils';
+import { chalk, logger } from '@modern-js/utils';
 import type {
   AppTools,
   AppToolsNormalizedConfig,
@@ -29,19 +29,18 @@ const deployPresets = {
 };
 
 // Only advertise a preview after the last hook and the publication swap.
-export async function publishDeployment(
+export function publishDeployment(
   api: PluginAPI,
   runHooks: () => Promise<void>,
 ) {
-  const target = await withDeployOutput(api, runHooks);
-  if (target === 'node') {
+  return withDeployOutput(api, runHooks).then(target => {
+    if (target !== 'node') return;
     const root = resolveDeployOutputDirectory('.', target).replace(/\\/g, '/');
-    console.log('Static directory:', chalk.blue(`${root}/static`));
-    console.log(
-      'You can preview this build by',
-      chalk.blue(`node ${root}/index.js`),
+    logger.log(`Static directory: ${chalk.blue(`${root}/static`)}`);
+    logger.log(
+      `You can preview this build by ${chalk.blue(`node ${root}/index.js`)}`,
     );
-  }
+  });
 }
 
 function getDeployPreset(

@@ -1,6 +1,5 @@
-import path from 'node:path';
 import type { AppTools, CliPlugin } from '@modern-js/app-tools/cli-config';
-import { getArgv } from '@modern-js/utils';
+import { getArgv, upath } from '@modern-js/utils';
 import { execa } from '@modern-js/utils/execa';
 import { REQUIRE_PUBLIC_ORIGIN } from './native-entry-command';
 
@@ -13,15 +12,15 @@ export const workspacePublicSurfacePlugin = (
   pre: ['@modern-js/headless-cloudflare-worker', '@modern-js/plugin-ssg'],
   post: ['@modern-js/ultramodern-release-envelope'],
   setup(api) {
-    api.onAfterBuild(async () => {
+    api.onAfterBuild(() => {
       const { target } = api.getAppContext().deployTarget;
       if (target !== 'node' && target !== 'cloudflare') return;
       // This is the generated workspace's pinned CLI, not a dependency of
       // app-tools. Resolve it only at build time, never during scaffolding.
-      await execa(
+      return execa(
         process.execPath,
         [
-          path.join(
+          upath.join(
             workspaceRoot,
             'node_modules/@modern-js/ultramodern-create/bin/run.js',
           ),
@@ -39,7 +38,7 @@ export const workspacePublicSurfacePlugin = (
           cwd: workspaceRoot,
           env: { ULTRAMODERN_WORKSPACE_ROOT: workspaceRoot },
         },
-      );
+      ).then(() => undefined);
     });
   },
 });

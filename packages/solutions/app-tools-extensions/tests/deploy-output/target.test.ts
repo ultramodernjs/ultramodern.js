@@ -110,10 +110,10 @@ it('never gives writers an unscoped or another target’s output', () => {
 
 it.each(['netlify', 'vercel'] as const)(
   'keeps %s on its own output convention',
-  async target => {
+  target => {
     const updateAppContext = rstest.fn();
-    const run = rstest.fn(async () => {});
-    await withDeployOutput(
+    const run = rstest.fn(() => Promise.resolve());
+    return withDeployOutput(
       {
         getAppContext: () => ({
           appDirectory: '/unused',
@@ -123,8 +123,9 @@ it.each(['netlify', 'vercel'] as const)(
         updateAppContext,
       },
       run,
-    );
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(updateAppContext).not.toHaveBeenCalled();
+    ).then(() => {
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(updateAppContext).not.toHaveBeenCalled();
+    });
   },
 );

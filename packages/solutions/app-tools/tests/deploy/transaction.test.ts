@@ -1,8 +1,5 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 import {
   createDeployOutputAliasesPlugin,
   createDeployOutputPublicAssetsPlugin,
@@ -17,6 +14,7 @@ import {
   createAsyncHook,
   createPluginManager,
 } from '@modern-js/plugin';
+import { execaSync, fs, logger, upath } from '@modern-js/utils';
 import { deploy } from '../../src/commands/deploy';
 import deployPlugin from '../../src/plugins/deploy';
 import * as deployUtils from '../../src/plugins/deploy/utils' with {
@@ -31,6 +29,8 @@ rstest.mock('../../src/plugins/deploy/utils', () => ({
   ...deployUtils,
   resolveESMDependency,
 }));
+
+const path = process.platform === 'win32' ? upath.win32 : upath.posix;
 
 type Target = DeployOutput['target'];
 const targets: Target[] = ['node', 'cloudflare', 'ghPages'];
@@ -116,14 +116,14 @@ beforeEach(() => {
   resolveESMDependency.mockResolvedValue(
     path.join(appDirectory, server, 'index.js'),
   );
-  rstest.spyOn(console, 'log').mockImplementation(() => {});
+  rstest.spyOn(logger, 'log').mockImplementation(() => {});
 });
 
 afterEach(() => {
   fs.rmSync(appDirectory, { recursive: true, force: true });
 });
 
-const command = async (target: Target, missingArtifact = false) => {
+const command = (target: Target, missingArtifact = false) => {
   const context = {
     appDirectory,
     distDirectory: path.join(appDirectory, 'dist'),
@@ -171,77 +171,91 @@ const command = async (target: Target, missingArtifact = false) => {
     deploy: hooks.deploy.tap,
     onAfterDeploy: hooks.onAfterDeploy.tap,
   } as unknown as CLIPluginAPI<AppTools>;
-  for (const plugin of manager.getPlugins()) await plugin.setup?.(api);
-  return { context, hooks, run: () => deploy(api) };
+  return manager
+    .getPlugins()
+    .reduce(
+      (ready, plugin) =>
+        ready.then(() => plugin.setup?.(api)).then(() => undefined),
+      Promise.resolve(),
+    )
+    .then(() => ({ context, hooks, run: () => deploy(api) }));
 };
 
 it.each([targets, [...targets].reverse()].map(order => ({ order })))(
   'publishes isolated artifacts in order $order',
-  async ({ order }) => {
+  ({ order }) => {
     const app = JSON.parse(
       fs.readFileSync(path.join(appDirectory, 'package.json'), 'utf8'),
     );
     const snapshots = new Map<Target, string>();
-    for (const target of order) {
-      const { context, hooks, run } = await command(target);
-      const destination = path.join(output, target);
-      let stage: string;
-      hooks.onBeforeDeploy.tap(async () => {
-        stage = getDeployStagingDirectory(context, target);
-        expect(path.dirname(stage)).toBe(output);
-        expect(stage).not.toBe(destination);
-        fs.writeFileSync(path.join(stage, 'prepared'), target);
+    const publish = (target: Target) =>
+      command(target).then(({ context, hooks, run }) => {
+        const destination = path.join(output, target);
+        let stage: string;
+        hooks.onBeforeDeploy.tap(() => {
+          stage = getDeployStagingDirectory(context, target);
+          expect(path.dirname(stage)).toBe(output);
+          expect(stage).not.toBe(destination);
+          return fs.promises.writeFile(path.join(stage, 'prepared'), target);
+        });
+        hooks.onAfterDeploy.tap(() => {
+          expect(getDeployStagingDirectory(context, target)).toBe(stage);
+          expect(fs.existsSync(destination)).toBe(false);
+          expect(fs.readFileSync(path.join(stage, 'prepared'), 'utf8')).toBe(
+            target,
+          );
+          if (target !== 'ghPages') {
+            expect(
+              fs.readFileSync(path.join(stage, 'public/robots.txt'), 'utf8'),
+            ).toBe('declared');
+          }
+          return Promise.resolve();
+        });
+        return run().then(() => {
+          expect(context.deployOutput).toBeUndefined();
+          for (const [sibling, before] of snapshots) {
+            expect(digest(path.join(output, sibling))).toBe(before);
+          }
+          for (const sibling of targets) {
+            expect(fs.existsSync(path.join(destination, sibling))).toBe(false);
+          }
+          snapshots.set(target, digest(destination));
+        });
       });
-      hooks.onAfterDeploy.tap(async () => {
-        expect(getDeployStagingDirectory(context, target)).toBe(stage);
-        expect(fs.existsSync(destination)).toBe(false);
-        expect(fs.readFileSync(path.join(stage, 'prepared'), 'utf8')).toBe(
-          target,
-        );
-        if (target !== 'ghPages') {
-          expect(
-            fs.readFileSync(path.join(stage, 'public/robots.txt'), 'utf8'),
-          ).toBe('declared');
-        }
+    return order
+      .reduce(
+        (done, target) => done.then(() => publish(target)),
+        Promise.resolve(),
+      )
+      .then(() => {
+        expect(fs.readdirSync(output).sort()).toEqual([...targets].sort());
+        expect(
+          fs.readFileSync(path.join(output, 'ghPages/index.html'), 'utf8'),
+        ).toBe('<h1>static page</h1>');
+        expect(
+          fs.readFileSync(
+            path.join(output, 'ghPages/en/blog/hello/index.html'),
+            'utf8',
+          ),
+        ).toBe('<h1>Hello</h1>');
+        expect(
+          fs.existsSync(path.join(output, 'cloudflare/server/index.mjs')),
+        ).toBe(true);
+        expect(
+          fs.existsSync(path.join(output, 'cloudflare/wrangler.json')),
+        ).toBe(true);
+        const node = path.join(output, 'node');
+        expect(
+          JSON.parse(fs.readFileSync(path.join(node, 'package.json'), 'utf8'))
+            .dependencies['app-runtime'],
+        ).toBe(app.dependencies['app-runtime']);
+        fs.rmSync(path.join(appDirectory, 'node_modules'), { recursive: true });
+        expect(
+          execaSync(process.execPath, [path.join(node, 'index.js')], {
+            stripFinalNewline: false,
+          }).stdout,
+        ).toBe('booted/');
       });
-      await run();
-      expect(context.deployOutput).toBeUndefined();
-      for (const [sibling, before] of snapshots) {
-        expect(digest(path.join(output, sibling))).toBe(before);
-      }
-      for (const sibling of targets) {
-        expect(fs.existsSync(path.join(destination, sibling))).toBe(false);
-      }
-      snapshots.set(target, digest(destination));
-    }
-
-    expect(fs.readdirSync(output).sort()).toEqual([...targets].sort());
-    expect(
-      fs.readFileSync(path.join(output, 'ghPages/index.html'), 'utf8'),
-    ).toBe('<h1>static page</h1>');
-    expect(
-      fs.readFileSync(
-        path.join(output, 'ghPages/en/blog/hello/index.html'),
-        'utf8',
-      ),
-    ).toBe('<h1>Hello</h1>');
-    expect(
-      fs.existsSync(path.join(output, 'cloudflare/server/index.mjs')),
-    ).toBe(true);
-    expect(fs.existsSync(path.join(output, 'cloudflare/wrangler.json'))).toBe(
-      true,
-    );
-    const node = path.join(output, 'node');
-    expect(
-      JSON.parse(fs.readFileSync(path.join(node, 'package.json'), 'utf8'))
-        .dependencies['app-runtime'],
-    ).toBe(app.dependencies['app-runtime']);
-    fs.rmSync(path.join(appDirectory, 'node_modules'), { recursive: true });
-    expect(
-      execFileSync(process.execPath, [path.join(node, 'index.js')], {
-        encoding: 'utf8',
-      }),
-    ).toBe('booted/');
   },
 );
 
@@ -261,96 +275,127 @@ it.each([
   { phase: 'rename', target: 'node', error: /ENOENT.*rename/u },
 ] as const)(
   'keeps both siblings and the previous $target deployment on $phase failure',
-  async ({ phase, target, error }) => {
+  ({ phase, target, error }) => {
     for (const target of targets) write(`.output/${target}/previous`, target);
     const before = digest(output);
-    const { context, hooks, run } = await command(target, phase === 'copy');
-    hooks.onBeforeDeploy.tap(async () => {
-      if (phase === 'prepare') throw new Error('prepare failed');
-    });
-    hooks.onAfterDeploy.tap(async () => {
-      const stage = getDeployStagingDirectory(context, target);
-      await fs.promises.access(
-        path.join(stage, target === 'node' ? 'index.js' : 'server/index.mjs'),
-      );
-      expect(
-        fs.readFileSync(path.join(output, target, 'previous'), 'utf8'),
-      ).toBe(target);
-      if (phase === 'verification') throw new Error('late verification failed');
-      if (phase === 'rename') fs.rmSync(stage, { recursive: true });
-    });
-    await expect(run()).rejects.toThrow(error);
-    expect(context.deployOutput).toBeUndefined();
-    expect(digest(output)).toBe(before);
-
-    const retry = await command(target);
-    await retry.run();
-    expect(fs.existsSync(path.join(output, target, 'previous'))).toBe(false);
-    for (const sibling of targets.filter(name => name !== target)) {
-      expect(
-        fs.readFileSync(path.join(output, sibling, 'previous'), 'utf8'),
-      ).toBe(sibling);
-    }
+    return command(target, phase === 'copy')
+      .then(({ context, hooks, run }) => {
+        hooks.onBeforeDeploy.tap(() =>
+          phase === 'prepare'
+            ? Promise.reject(new Error('prepare failed'))
+            : Promise.resolve(),
+        );
+        hooks.onAfterDeploy.tap(() => {
+          const stage = getDeployStagingDirectory(context, target);
+          fs.accessSync(
+            path.join(
+              stage,
+              target === 'node' ? 'index.js' : 'server/index.mjs',
+            ),
+          );
+          expect(
+            fs.readFileSync(path.join(output, target, 'previous'), 'utf8'),
+          ).toBe(target);
+          if (phase === 'verification')
+            throw new Error('late verification failed');
+          return phase === 'rename'
+            ? fs.promises.rm(stage, { recursive: true })
+            : Promise.resolve();
+        });
+        return expect(run())
+          .rejects.toThrow(error)
+          .then(() => {
+            expect(context.deployOutput).toBeUndefined();
+            expect(digest(output)).toBe(before);
+          });
+      })
+      .then(() => command(target))
+      .then(retry => retry.run())
+      .then(() => {
+        expect(fs.existsSync(path.join(output, target, 'previous'))).toBe(
+          false,
+        );
+        for (const sibling of targets.filter(name => name !== target)) {
+          expect(
+            fs.readFileSync(path.join(output, sibling, 'previous'), 'utf8'),
+          ).toBe(sibling);
+        }
+      });
   },
 );
 
-it('holds the target lock through verification without locking siblings', async () => {
+it('holds the target lock through verification without locking siblings', () => {
   write('.output/node/previous', 'still live');
-  const active = await command('node');
-  const contender = await command('node');
-  const independent = await command('ghPages');
-  active.hooks.onAfterDeploy.tap(async () => {
-    const before = digest(output);
-    await expect(contender.run()).rejects.toThrow(
-      /node deployment is already in progress/u,
-    );
-    expect(digest(output)).toBe(before);
-    expect(contender.context.deployOutput).toBeUndefined();
-    await independent.run();
-    throw new Error('verification rejected');
-  });
-  await expect(active.run()).rejects.toThrow('verification rejected');
-  expect(fs.readFileSync(path.join(output, 'node/previous'), 'utf8')).toBe(
-    'still live',
-  );
-  expect(fs.readFileSync(path.join(output, 'ghPages/index.html'), 'utf8')).toBe(
-    '<h1>static page</h1>',
-  );
-  expect(fs.readdirSync(output).sort()).toEqual(['ghPages', 'node']);
-  await contender.run();
-  expect(fs.existsSync(path.join(output, 'node/previous'))).toBe(false);
+  return Promise.all([command('node'), command('node'), command('ghPages')])
+    .then(([active, contender, independent]) => {
+      active.hooks.onAfterDeploy.tap(() => {
+        const before = digest(output);
+        return expect(contender.run())
+          .rejects.toThrow(/node deployment is already in progress/u)
+          .then(() => {
+            expect(digest(output)).toBe(before);
+            expect(contender.context.deployOutput).toBeUndefined();
+            return independent.run();
+          })
+          .then(() => {
+            throw new Error('verification rejected');
+          });
+      });
+      return expect(active.run())
+        .rejects.toThrow('verification rejected')
+        .then(() => {
+          expect(
+            fs.readFileSync(path.join(output, 'node/previous'), 'utf8'),
+          ).toBe('still live');
+          expect(
+            fs.readFileSync(path.join(output, 'ghPages/index.html'), 'utf8'),
+          ).toBe('<h1>static page</h1>');
+          expect(fs.readdirSync(output).sort()).toEqual(['ghPages', 'node']);
+          return contender.run();
+        });
+    })
+    .then(() => {
+      expect(fs.existsSync(path.join(output, 'node/previous'))).toBe(false);
+    });
 });
 
-it('does not inherit package metadata left in the parent directory', async () => {
+it('does not inherit package metadata left in the parent directory', () => {
   write('.output/package.json', '{"name":"stale","type":"commonjs"}');
-  const { run } = await command('node');
-  await run();
-  const manifest = fs.readFileSync(
-    path.join(output, 'node/package.json'),
-    'utf8',
-  );
-  expect(JSON.parse(manifest)).toMatchObject({
-    name: 'deploy-test-prod',
-    type: 'module',
-  });
+  return command('node')
+    .then(({ run }) => run())
+    .then(() => {
+      const manifest = fs.readFileSync(
+        path.join(output, 'node/package.json'),
+        'utf8',
+      );
+      expect(JSON.parse(manifest)).toMatchObject({
+        name: 'deploy-test-prod',
+        type: 'module',
+      });
+    });
 });
 
-it('preserves the backup for recovery if the filesystem also rejects rollback', async () => {
+it('preserves the backup for recovery if the filesystem also rejects rollback', () => {
   write('.output/node/previous', 'only good copy');
-  const { run } = await command('node');
   const rename = fs.promises.rename;
-  rstest.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
-    if (to === path.join(output, 'node')) throw new Error('device busy');
-    await rename(from, to);
+  rstest.spyOn(fs.promises, 'rename').mockImplementation((from, to) => {
+    if (to === path.join(output, 'node'))
+      return Promise.reject(new Error('device busy'));
+    return rename(from, to);
   });
-  await expect(run()).rejects.toThrow(/Previous output preserved at/u);
-  expect(fs.readdirSync(output)).toEqual(['.node.deploy']);
-  expect(
-    fs.readFileSync(
-      path.join(output, '.node.deploy/previous/previous'),
-      'utf8',
-    ),
-  ).toBe('only good copy');
+  return command('node')
+    .then(({ run }) =>
+      expect(run()).rejects.toThrow(/Previous output preserved at/u),
+    )
+    .then(() => {
+      expect(fs.readdirSync(output)).toEqual(['.node.deploy']);
+      expect(
+        fs.readFileSync(
+          path.join(output, '.node.deploy/previous/previous'),
+          'utf8',
+        ),
+      ).toBe('only good copy');
+    });
 });
 
 it.each([
@@ -358,12 +403,16 @@ it.each([
   { entryPath: 'html/main/index.html', urlPath: '/../node' },
 ])(
   'does not move ghPages HTML across target boundaries: $entryPath → $urlPath',
-  async route => {
+  route => {
     write('.output/node/previous', 'still live');
     const before = digest(output);
-    const { context, run } = await command('ghPages');
-    context.serverRoutes = [{ ...routes[0]!, ...route }];
-    await expect(run()).rejects.toThrow(/escapes the ghPages output/u);
-    expect(digest(output)).toBe(before);
+    return command('ghPages')
+      .then(({ context, run }) => {
+        context.serverRoutes = [{ ...routes[0]!, ...route }];
+        return expect(run()).rejects.toThrow(/escapes the ghPages output/u);
+      })
+      .then(() => {
+        expect(digest(output)).toBe(before);
+      });
   },
 );
