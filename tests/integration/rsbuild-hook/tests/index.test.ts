@@ -1,7 +1,6 @@
-import path from 'path';
-import { modernBuild } from '../../../utils/modernTestUtils';
+import { modernBuild, resolveTestApp } from '../../../utils/modernTestUtils';
 
-const appDir = path.resolve(__dirname, '../');
+const appDir = resolveTestApp(__dirname);
 
 function processStdout(stdout: string) {
   const cleaned = stdout.replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, '');

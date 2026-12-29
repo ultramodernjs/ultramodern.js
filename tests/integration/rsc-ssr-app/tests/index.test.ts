@@ -1,4 +1,3 @@
-import path from 'path';
 import type { Browser, Page } from 'puppeteer';
 import puppeteer from 'puppeteer';
 import {
@@ -8,9 +7,10 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 
-const appDir = path.resolve(__dirname, '../');
+const appDir = resolveTestApp(__dirname);
 
 interface TestConfig {
   mode: 'dev' | 'build';

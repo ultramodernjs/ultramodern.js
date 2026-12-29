@@ -1,18 +1,18 @@
 import dns from 'node:dns';
-import path from 'node:path';
 import { buildFixtureOnce } from '../../../utils/fixtureBuild';
 import {
   getPort,
   killApp,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 import { setSuiteTimeout } from '../../../utils/setSuiteTimeout';
 
 dns.setDefaultResultOrder('ipv4first');
 setSuiteTimeout(1000 * 60 * 8);
 
-const appDir = path.resolve(__dirname, '../');
+const appDir = resolveTestApp(__dirname);
 const host = 'http://localhost';
 const fullModuleSet = [
   'rides',

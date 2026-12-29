@@ -1,4 +1,3 @@
-import path from 'path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import { collectBrowserErrors } from '../../../utils/browserErrors';
 import {
@@ -7,12 +6,13 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 import { setSuiteTimeout } from '../../../utils/setSuiteTimeout';
 
 setSuiteTimeout(1000 * 60 * 5);
 
-const appDir = path.resolve(__dirname, '../');
+const appDir = resolveTestApp(__dirname);
 
 async function expectPageTextContent(target: Page, expected: string) {
   await target.waitForFunction(

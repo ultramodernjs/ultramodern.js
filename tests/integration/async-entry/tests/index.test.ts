@@ -1,5 +1,4 @@
 import dns from 'node:dns';
-import path from 'node:path';
 import puppeteer from 'puppeteer';
 import {
   getPort,
@@ -8,13 +7,14 @@ import {
   launchOptions,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 
 dns.setDefaultResultOrder('ipv4first');
 
 describe('generate async entry', () => {
   test('loads the application through the generated async browser boundary', async () => {
-    const appDir = path.resolve(__dirname, '..');
+    const appDir = resolveTestApp(__dirname);
     const port = await getPort();
     await modernBuild(appDir);
     const app = await modernServe(appDir, port);
@@ -35,7 +35,7 @@ describe('generate async entry', () => {
   });
 
   test('dev keeps the async entry boundary out of lazy compilation', async () => {
-    const appDir = path.resolve(__dirname, '..');
+    const appDir = resolveTestApp(__dirname);
     const port = await getPort();
     const output: string[] = [];
     const app = await launchApp(appDir, port, {

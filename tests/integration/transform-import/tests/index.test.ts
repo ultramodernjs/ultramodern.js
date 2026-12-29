@@ -1,7 +1,6 @@
-import path from 'path';
-import { modernBuild } from '../../../utils/modernTestUtils';
+import { modernBuild, resolveTestApp } from '../../../utils/modernTestUtils';
 
-const appDir = path.resolve(__dirname, '../');
+const appDir = resolveTestApp(__dirname);
 
 rstest.setConfig({ testTimeout: 1000 * 60 * 2, hookTimeout: 1000 * 60 * 2 });
 

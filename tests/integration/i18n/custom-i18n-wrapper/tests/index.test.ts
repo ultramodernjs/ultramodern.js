@@ -1,4 +1,3 @@
-import path from 'path';
 import puppeteer, {
   type Browser,
   type BrowserContext,
@@ -9,14 +8,15 @@ import {
   killApp,
   launchApp,
   launchOptions,
+  resolveTestApp,
 } from '../../../../utils/modernTestUtils';
 import { waitForHydration, waitForText } from '../../test-utils';
 
-const projectDir = path.resolve(__dirname, '..');
+const projectDir = resolveTestApp(__dirname);
 const traditionalText = '你好，世界（繁體中文）';
 
 describe('i18n-custom-i18n-wrapper', () => {
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  const resources = new AsyncDisposableStack();
   let browser: Browser;
   let context: BrowserContext;
   let page: Page;
@@ -24,8 +24,11 @@ describe('i18n-custom-i18n-wrapper', () => {
 
   beforeAll(async () => {
     appPort = await getPort();
-    app = await launchApp(projectDir, appPort);
-    browser = await puppeteer.launch(launchOptions as any);
+    const app = await launchApp(projectDir, appPort);
+    resources.defer(() => killApp(app));
+    const launchedBrowser = await puppeteer.launch(launchOptions);
+    resources.defer(() => launchedBrowser.close());
+    browser = launchedBrowser;
   });
 
   beforeEach(async () => {
@@ -34,18 +37,9 @@ describe('i18n-custom-i18n-wrapper', () => {
     await page.setExtraHTTPHeaders({ 'Accept-Language': 'en' });
   });
 
-  afterEach(async () => {
-    await context?.close();
-  });
+  afterEach(() => context?.close());
 
-  afterAll(async () => {
-    if (browser !== undefined) {
-      await browser.close();
-    }
-    if (app !== undefined) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   const getText = async (selector: string) => {
     await page.waitForSelector(selector, { timeout: 5_000 });

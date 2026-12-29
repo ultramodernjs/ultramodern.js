@@ -186,9 +186,10 @@ describe('native selected asset responder', () => {
 
   it('propagates a responder rejection to the native server error handler', async () => {
     const failure = new Error('responder failed');
-    const server = await createServer(await fixture(), async () => {
-      throw failure;
-    });
+    const respondAsset = rstest
+      .fn<StaticAssetResponder>()
+      .mockRejectedValue(failure);
+    const server = await createServer(await fixture(), respondAsset);
     const seen: Error[] = [];
     server.onError((error, context) => {
       seen.push(error);
@@ -197,7 +198,9 @@ describe('native selected asset responder', () => {
     const response = await server.request('/static/asset.txt');
     expect(response.status).toBe(503);
     expect(await response.text()).toBe('handled failure');
-    expect(seen).toEqual([failure]);
+    expect(respondAsset).toHaveBeenCalledTimes(1);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBe(failure);
   });
 });
 

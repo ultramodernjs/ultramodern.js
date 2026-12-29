@@ -1,15 +1,13 @@
-import path, { join } from 'path';
 import {
   getPort,
   killApp,
   launchApp,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 
 rstest.setConfig({ testTimeout: 1000 * 60, hookTimeout: 1000 * 60 });
-
-const fixtureDir = path.resolve(__dirname, '../fixtures');
 
 function expectFlightScriptsBeforeClosingTags(html: string) {
   const lastFlightScriptIndex = html.lastIndexOf(
@@ -26,11 +24,11 @@ function expectFlightScriptsBeforeClosingTags(html: string) {
 }
 
 describe('RSC serve HTML closing tags', () => {
-  let app: any;
+  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
   let appPort: number;
 
   beforeAll(async () => {
-    const appDir = join(fixtureDir, 'rsc-closing-tags');
+    const appDir = resolveTestApp(__dirname, 'rsc-closing-tags');
     appPort = await getPort();
     const buildRes = await modernBuild(appDir);
     expect(buildRes.code === 0).toBe(true);
@@ -39,11 +37,7 @@ describe('RSC serve HTML closing tags', () => {
     });
   });
 
-  afterAll(async () => {
-    if (Boolean(app)) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => killApp(app));
 
   test('modern serve should end the response with body and html closing tags', async () => {
     const res = await fetch(`http://127.0.0.1:${appPort}`);
@@ -58,20 +52,16 @@ describe('RSC serve HTML closing tags', () => {
 });
 
 describe('RSC dev HTML closing tags', () => {
-  let app: any;
+  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   let appPort: number;
 
   beforeAll(async () => {
-    const appDir = join(fixtureDir, 'rsc-closing-tags');
+    const appDir = resolveTestApp(__dirname, 'rsc-closing-tags');
     appPort = await getPort();
     app = await launchApp(appDir, appPort);
   });
 
-  afterAll(async () => {
-    if (Boolean(app)) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => killApp(app));
 
   test('modern dev should not duplicate body and html closing tags', async () => {
     const res = await fetch(`http://127.0.0.1:${appPort}`);

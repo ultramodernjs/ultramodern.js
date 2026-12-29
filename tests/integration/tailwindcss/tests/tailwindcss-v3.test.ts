@@ -1,10 +1,10 @@
-import path from 'path';
-import { fixtures, launchAppWithPage } from './utils';
+import { resolveTestApp } from '../../../utils/modernTestUtils';
+import { launchAppWithPage } from './utils';
 
 rstest.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
 describe('use tailwindcss v3', () => {
-  const appDir = path.resolve(fixtures, 'tailwindcss-v3');
+  const appDir = resolveTestApp(__dirname, 'tailwindcss-v3');
 
   test(`should show style by use tailwindcss theme`, async () => {
     const { page, clear } = await launchAppWithPage(appDir);

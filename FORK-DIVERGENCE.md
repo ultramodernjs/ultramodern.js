@@ -1140,6 +1140,11 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/plugin-bff/tests/clientGenerator.test.ts","owner":"bleedingdev","reason":"2026-12-29: Prove the artifact hook receives the original generation once and that its exact rejection prevents publication.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/adapters/resourceWarmup.test.ts","owner":"bleedingdev","reason":"2026-12-29: Check that module warmup does not retry failed initialization before reporting the original failure.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/tests/plugins/staticAssetResponder.test.ts","owner":"bleedingdev","reason":"2026-12-29: Verify a rejected static responder runs only once and forwards its original error to the server.","dispositions":["inline-patch"]},
+    {"path":"packages/server/prod-server/tests/runtimeLifecycle.test.ts","owner":"bleedingdev","reason":"2026-12-29: Require exactly one zero-argument server initialization on both successful startup and cleanup after rejection.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts","owner":"bleedingdev","reason":"2026-12-29: Check the shared-key reader is not invoked on a writer hit and runs exactly once after invalidation.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/tests/environment.test.ts","owner":"bleedingdev","reason":"2026-12-29: Run client and worker environment assertions from the same package root as the builder test fixture.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/tests/helper.ts","owner":"bleedingdev","reason":"2026-12-29: Define the builder test root once beside its config reader so every builder scenario uses the same working directory.","dispositions":["inline-patch"]},
     {"path":"packages/cli/builder/tests/reactCompiler.test.ts","owner":"bleedingdev","reason":"2026-12-29: Use the builder fixture root for compiler transforms and for both worker-target exclusion cases.","dispositions":["inline-patch"]},
@@ -4599,6 +4604,11 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/plugin-bff/tests/clientGenerator.test.ts` | bleedingdev | 2026-12-29: Prove the artifact hook receives the original generation once and that its exact rejection prevents publication. | `inline-patch` |
+| `packages/server/core/tests/adapters/resourceWarmup.test.ts` | bleedingdev | 2026-12-29: Check that module warmup does not retry failed initialization before reporting the original failure. | `inline-patch` |
+| `packages/server/core/tests/plugins/staticAssetResponder.test.ts` | bleedingdev | 2026-12-29: Verify a rejected static responder runs only once and forwards its original error to the server. | `inline-patch` |
+| `packages/server/prod-server/tests/runtimeLifecycle.test.ts` | bleedingdev | 2026-12-29: Require exactly one zero-argument server initialization on both successful startup and cleanup after rejection. | `inline-patch` |
+| `packages/toolkit/runtime-utils/tests/universal/cache-container.test.ts` | bleedingdev | 2026-12-29: Check the shared-key reader is not invoked on a writer hit and runs exactly once after invalidation. | `inline-patch` |
 | `packages/cli/builder/tests/environment.test.ts` | bleedingdev | 2026-12-29: Run client and worker environment assertions from the same package root as the builder test fixture. | `inline-patch` |
 | `packages/cli/builder/tests/helper.ts` | bleedingdev | 2026-12-29: Define the builder test root once beside its config reader so every builder scenario uses the same working directory. | `inline-patch` |
 | `packages/cli/builder/tests/reactCompiler.test.ts` | bleedingdev | 2026-12-29: Use the builder fixture root for compiler transforms and for both worker-target exclusion cases. | `inline-patch` |

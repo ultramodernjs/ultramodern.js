@@ -8,8 +8,6 @@ import {
   launchOptions,
 } from '../../../utils/modernTestUtils';
 
-export const fixtures = path.resolve(__dirname, '../fixtures');
-
 const { readdirSync, readFileSync, copySync } = fs;
 
 export const getCssFiles = (appDir: string) =>

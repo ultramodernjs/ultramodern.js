@@ -1,4 +1,3 @@
-import path from 'node:path';
 import type { Browser, Page } from 'playwright';
 import { buildFixtureOnce } from '../../../utils/fixtureBuild';
 import {
@@ -6,6 +5,7 @@ import {
   killApp,
   modernBuild,
   modernServe,
+  resolveTestApp,
 } from '../../../utils/modernTestUtils';
 import { setSuiteTimeout } from '../../../utils/setSuiteTimeout';
 import {
@@ -15,7 +15,7 @@ import {
 
 setSuiteTimeout(1000 * 60 * 10);
 
-const appDir = path.resolve(__dirname, '../');
+const appDir = resolveTestApp(__dirname);
 const host = 'http://localhost';
 const bootstrapApiPattern = '**/bff-api/effect/bootstrap';
 const offlineErrorPattern =
