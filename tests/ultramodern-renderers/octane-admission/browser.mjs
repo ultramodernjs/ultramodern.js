@@ -3,14 +3,19 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
+/** @typedef {Window & {admissionServerLazy?:Element|null,admissionServerCounter?:Element|null,admissionNativeHydrationBuildId?:string,admissionUnmount?:()=>void,admissionDocumentSentinel?:Document}} AdmissionWindow */
+
 fs.writeFileSync(
   'browser-evidence.json',
   `${JSON.stringify({ admission: 'running', rootHost: 'element-fragment' })}\n`,
 );
 const require = createRequire(path.join(process.cwd(), 'package.json'));
+/** @type {Pick<typeof import('playwright-core'), 'chromium'>} */
 const { chromium } = require('playwright-core');
 const url = process.argv[2];
 assert.ok(url, 'Pass the URL printed by run.mjs --serve');
+/** @typedef {{passed:boolean, rootHost:string, browserErrors:string[], hydrationDiagnostics:string[], failure?:string}} BrowserReceipt */
+/** @type {BrowserReceipt & {nativeHydration:boolean,lazyHydration:boolean,rootDisposal:boolean,nativeBuildIdentity:boolean,nativeHydrationBuildId:string|null,manifestBuildId:string|null}} */
 const evidence = {
   passed: false,
   rootHost: 'element-fragment',
@@ -24,7 +29,8 @@ const evidence = {
   hydrationDiagnostics: [],
 };
 let browser;
-let allowClient;
+/** @type {PromiseWithResolvers<void>} */
+const { promise: clientReady, resolve: allowClient } = Promise.withResolvers();
 let fragmentFailure;
 try {
   browser = await chromium.launch({ headless: true });
@@ -35,9 +41,6 @@ try {
     if (/Octane hydration mismatch/.test(message.text()))
       evidence.hydrationDiagnostics.push(message.text());
   });
-  const clientReady = new Promise(resolve => {
-    allowClient = resolve;
-  });
   await page.route('**/client.js', async route => {
     await clientReady;
     await route.continue();
@@ -46,27 +49,31 @@ try {
   await page.getByTestId('counter').waitFor({ state: 'attached' });
   await page.getByTestId('lazy').waitFor({ state: 'attached' });
   await page.evaluate(() => {
-    globalThis.admissionServerCounter = document.querySelector(
+    /** @type {AdmissionWindow} */
+    const host = window;
+    host.admissionServerCounter = document.querySelector(
       '[data-testid="counter"]',
     );
-    globalThis.admissionServerLazy = document.querySelector(
-      '[data-testid="lazy"]',
-    );
+    host.admissionServerLazy = document.querySelector('[data-testid="lazy"]');
   });
   allowClient();
   await page.waitForLoadState('networkidle');
-  await page.waitForFunction(
-    () => typeof globalThis.admissionUnmount === 'function',
-  );
+  await page.waitForFunction(() => {
+    /** @type {AdmissionWindow} */
+    const host = window;
+    return typeof host.admissionUnmount === 'function';
+  });
   const manifestResponse = await page.request.get(
     `${url}/octane-client-build.json`,
   );
   assert.equal(manifestResponse.ok(), true);
   const manifest = await manifestResponse.json();
-  const nativeBuildId = await page.evaluate(
-    () => globalThis.admissionNativeHydrationBuildId,
-  );
-  assert.equal(typeof nativeBuildId, 'string');
+  const nativeBuildId = await page.evaluate(() => {
+    /** @type {AdmissionWindow} */
+    const host = window;
+    return host.admissionNativeHydrationBuildId;
+  });
+  assert.ok(typeof nativeBuildId === 'string');
   assert.ok(nativeBuildId.length > 0);
   assert.equal(typeof manifest.buildId, 'string');
   assert.ok(manifest.buildId.length > 0);
@@ -75,19 +82,25 @@ try {
   evidence.nativeHydrationBuildId = nativeBuildId;
   evidence.manifestBuildId = manifest.buildId;
   assert.equal(
-    await page.evaluate(
-      () =>
-        globalThis.admissionServerCounter ===
-        document.querySelector('[data-testid="counter"]'),
-    ),
+    await page.evaluate(() => {
+      /** @type {AdmissionWindow} */
+      const host = window;
+      return (
+        host.admissionServerCounter ===
+        document.querySelector('[data-testid="counter"]')
+      );
+    }),
     true,
   );
   assert.equal(
-    await page.evaluate(
-      () =>
-        globalThis.admissionServerLazy ===
-        document.querySelector('[data-testid="lazy"]'),
-    ),
+    await page.evaluate(() => {
+      /** @type {AdmissionWindow} */
+      const host = window;
+      return (
+        host.admissionServerLazy ===
+        document.querySelector('[data-testid="lazy"]')
+      );
+    }),
     true,
   );
   assert.deepEqual(evidence.hydrationDiagnostics, []);
@@ -102,27 +115,34 @@ try {
   );
   evidence.nativeHydration = true;
   evidence.lazyHydration = true;
-  await page.evaluate(() => globalThis.admissionUnmount());
+  await page.evaluate(() => {
+    /** @type {AdmissionWindow} */
+    const host = window;
+    if (typeof host.admissionUnmount !== 'function')
+      throw new TypeError('globalThis.admissionUnmount is not a function');
+    return host.admissionUnmount();
+  });
   assert.equal(await page.locator('#app').innerText(), '');
   evidence.rootDisposal = true;
   assert.deepEqual(errors, []);
 } catch (error) {
-  fragmentFailure = error;
+  fragmentFailure = { error };
 } finally {
-  allowClient?.();
+  allowClient();
   try {
     await browser?.close();
   } catch (error) {
-    fragmentFailure ??= error;
+    fragmentFailure ??= { error };
   }
 }
-evidence.passed = !fragmentFailure;
-if (fragmentFailure) evidence.failure = String(fragmentFailure);
+evidence.passed = fragmentFailure === undefined;
+if (fragmentFailure !== undefined)
+  evidence.failure = String(fragmentFailure.error);
 fs.writeFileSync(
   'browser-evidence.json',
   `${JSON.stringify(evidence, null, 2)}\n`,
 );
-if (fragmentFailure) throw fragmentFailure;
+if (fragmentFailure !== undefined) throw fragmentFailure.error;
 console.log(JSON.stringify(evidence));
 
 if (process.argv.includes('--raw-full-document-diagnostic')) {
@@ -131,6 +151,7 @@ if (process.argv.includes('--raw-full-document-diagnostic')) {
     receipt,
     `${JSON.stringify({ admission: 'running', rootHost: 'raw-full-document' })}\n`,
   );
+  /** @type {BrowserReceipt & {supported:boolean,nativeNavigation:boolean,nativeLoaderData:boolean,preservedLayoutState:boolean}} */
   const diagnostic = {
     passed: false,
     rootHost: 'raw-full-document',
@@ -160,9 +181,10 @@ if (process.argv.includes('--raw-full-document-diagnostic')) {
     assert.equal(await page.title(), 'Native Octane router');
     await page.getByTestId('counter').click();
     assert.equal(await page.getByTestId('counter').innerText(), 'Count: 1');
-    const sentinel = await page.evaluate(() => {
-      globalThis.admissionDocumentSentinel = crypto.randomUUID();
-      return globalThis.admissionDocumentSentinel;
+    await page.evaluate(() => {
+      /** @type {AdmissionWindow} */
+      const host = window;
+      host.admissionDocumentSentinel = document;
     });
     await page.getByRole('link', { name: 'About', exact: true }).click();
     await page.waitForURL('**/about');
@@ -171,8 +193,12 @@ if (process.argv.includes('--raw-full-document-diagnostic')) {
       'Native about loader',
     );
     assert.equal(
-      await page.evaluate(() => globalThis.admissionDocumentSentinel),
-      sentinel,
+      await page.evaluate(() => {
+        /** @type {AdmissionWindow} */
+        const host = window;
+        return host.admissionDocumentSentinel === document;
+      }),
+      true,
     );
     assert.equal(await page.getByTestId('counter').innerText(), 'Count: 1');
     await page.getByRole('link', { name: 'Home', exact: true }).click();
@@ -186,17 +212,18 @@ if (process.argv.includes('--raw-full-document-diagnostic')) {
     diagnostic.nativeLoaderData = true;
     diagnostic.preservedLayoutState = true;
   } catch (error) {
-    diagnosticFailure = error;
+    diagnosticFailure = { error };
   } finally {
     try {
       await diagnosticBrowser?.close();
     } catch (error) {
-      diagnosticFailure ??= error;
+      diagnosticFailure ??= { error };
     }
   }
-  diagnostic.passed = !diagnosticFailure;
-  if (diagnosticFailure) diagnostic.failure = String(diagnosticFailure);
+  diagnostic.passed = diagnosticFailure === undefined;
+  if (diagnosticFailure !== undefined)
+    diagnostic.failure = String(diagnosticFailure.error);
   fs.writeFileSync(receipt, `${JSON.stringify(diagnostic, null, 2)}\n`);
   console.log(JSON.stringify(diagnostic));
-  if (diagnosticFailure) throw diagnosticFailure;
+  if (diagnosticFailure !== undefined) throw diagnosticFailure.error;
 }

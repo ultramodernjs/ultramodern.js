@@ -4,11 +4,12 @@ import { pathToFileURL } from 'node:url';
 
 const root = process.cwd();
 const require = createRequire(path.join(root, 'package.json'));
+/** @type {typeof import('@rsbuild/core')} */
 const { createRsbuild } = await import(
-  pathToFileURL(require.resolve('@rsbuild/core'))
+  pathToFileURL(require.resolve('@rsbuild/core')).href
 );
 const { OctaneRspackPlugin } = await import(
-  pathToFileURL(require.resolve('@octanejs/rspack-plugin'))
+  pathToFileURL(require.resolve('@octanejs/rspack-plugin')).href
 );
 const rsbuild = await createRsbuild({
   cwd: root,
@@ -21,26 +22,33 @@ const rsbuild = await createRsbuild({
       {
         name: 'ultramodern:octane:admission-host',
         setup(api) {
-          api.modifyRspackConfig(config => {
-            config.plugins.push(
-              new OctaneRspackPlugin({
-                root,
-                environment: 'client',
-                transpile: false,
-                parallel: false,
-              }),
-            );
-            config.module.rules.push({
-              test: /\.tsrx$/,
-              type: 'javascript/auto',
-              use: [
-                {
-                  loader: 'builtin:swc-loader',
-                  options: { detectSyntax: 'auto' },
-                },
-              ],
-            });
-          });
+          api.modifyRspackConfig(
+            /** @param {import('@rsbuild/core').Rspack.Configuration} config */ config => {
+              if (
+                config.plugins === undefined ||
+                config.module?.rules === undefined
+              )
+                throw new Error('Missing Rsbuild plugins or module rules');
+              config.plugins.push(
+                new OctaneRspackPlugin({
+                  root,
+                  environment: 'client',
+                  transpile: false,
+                  parallel: false,
+                }),
+              );
+              config.module.rules.push({
+                test: /\.tsrx$/,
+                type: 'javascript/auto',
+                use: [
+                  {
+                    loader: 'builtin:swc-loader',
+                    options: { detectSyntax: 'auto' },
+                  },
+                ],
+              });
+            },
+          );
         },
       },
     ],

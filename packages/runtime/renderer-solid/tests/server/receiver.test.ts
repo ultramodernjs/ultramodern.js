@@ -41,7 +41,8 @@ function nativeWriter(value: Promise<unknown>) {
   return renderToStream(
     () => {
       const writer = getHydrationWriter();
-      if (!writer) throw new Error('Expected a real native hydration writer.');
+      if (writer == null)
+        throw new Error('Expected a real native hydration writer.');
       writer.write(key, { ready: 'native-receiver-critical', later: value });
       return [
         createComponent(HydrationScript, {}),
@@ -63,7 +64,7 @@ function nativeDecoder() {
       Object.getOwnPropertyDescriptor(globalThis, name),
     ]),
   );
-  if (previous.get('_$HY'))
+  if (previous.get('_$HY') !== undefined)
     throw new Error('Receiver decoder requires its own clean native registry.');
   Object.defineProperty(globalThis, 'window', {
     value: globalThis,
@@ -85,6 +86,7 @@ function nativeDecoder() {
         /<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g,
       )) {
         // Only our native writer's emitted scripts are executed.
+        if (script[1] === undefined) throw new Error('Missing script body');
         new Function(script[1])();
       }
     },
@@ -94,7 +96,7 @@ function nativeDecoder() {
         '_$HY',
       )?.value;
       const record = registry?.r?.[key];
-      if (!record || typeof record !== 'object')
+      if (record === null || typeof record !== 'object')
         throw new Error(
           'The actual native writer did not emit its keyed record.',
         );
@@ -103,7 +105,8 @@ function nativeDecoder() {
     close() {
       for (const name of names) {
         const descriptor = previous.get(name);
-        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        if (descriptor !== undefined)
+          Object.defineProperty(globalThis, name, descriptor);
         else Reflect.deleteProperty(globalThis, name);
       }
     },

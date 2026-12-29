@@ -35,6 +35,12 @@ function nativeUi(renderer: Exclude<RendererName, 'react'>, buildId: string) {
     coreName: '@tanstack/router-core',
     coreVersion: '1.0.0-unit',
   } as const;
+  const binding = {
+    owner: `@modern-js/renderer-${renderer}`,
+    evidence: 'file-routes' as const,
+    defaultProvider: provider,
+    providers: [provider] as const,
+  };
   return {
     rendererIdentity: { ...source.rendererIdentity, renderer },
     rendererProfile: {
@@ -49,17 +55,7 @@ function nativeUi(renderer: Exclude<RendererName, 'react'>, buildId: string) {
         coreVersion: provider.coreVersion,
       },
     },
-    routerBindings: Object.fromEntries(
-      ['main', 'csr'].map(entry => [
-        entry,
-        {
-          owner: `@modern-js/renderer-${renderer}`,
-          evidence: 'file-routes' as const,
-          defaultProvider: provider,
-          providers: [provider],
-        },
-      ]),
-    ),
+    routerBindings: { main: binding, csr: { ...binding } },
   };
 }
 
@@ -101,11 +97,11 @@ async function fixture(renderer: 'solid' | 'octane') {
   await fs.mkdir(path.dirname(source));
   const sourceBytes = `${JSON.stringify(artifact)}\n`;
   await fs.writeFile(source, sourceBytes);
-  const output: FinalizedRendererBuildOutput = {
+  const output = {
     buildMarker: 'compiled-marker',
     sourceRevision: 'actual-application-revision',
     ui: nativeUi(renderer, 'compiled-marker'),
-  };
+  } satisfies FinalizedRendererBuildOutput;
   const options = {
     rendererBuildPlugin:
       `@modern-js/renderer-${renderer}-infrastructure` as const,
@@ -126,7 +122,8 @@ describe('finalized native UI output stamping', () => {
       expect(result?.surfaces.ui?.routerBindings).toEqual(
         output.ui.routerBindings,
       );
-      expect(Object.keys(result!.surfaces)).toEqual(
+      if (result === undefined) throw new Error('Missing stamped artifact');
+      expect(Object.keys(result.surfaces)).toEqual(
         Object.keys(artifact.surfaces),
       );
       const root = await fs.readFile(
@@ -161,7 +158,8 @@ describe('finalized native UI output stamping', () => {
       },
     });
     expect(resolver).not.toHaveBeenCalled();
-    await callback!();
+    if (callback === undefined) throw new Error('Missing build callback');
+    await callback();
     expect(resolver).toHaveBeenCalledExactlyOnceWith(context);
     plugin.setup({
       getAppContext: () => ({ ...context, apiOnly: true }),
@@ -169,7 +167,8 @@ describe('finalized native UI output stamping', () => {
         callback = handler;
       },
     });
-    await callback!();
+    if (callback === undefined) throw new Error('Missing build callback');
+    await callback();
     expect(resolver).toHaveBeenCalledTimes(1);
   });
 
@@ -208,15 +207,35 @@ describe('finalized native UI output stamping', () => {
       else if (mode === 'headless') {
         const headless = createUltramodernBuildArtifact(artifact.deliveryUnit);
         await fs.writeFile(source, JSON.stringify(headless));
-      } else if (mode === 'profile')
-        output.ui.rendererProfile.compiler.version = '0.0.2-unit';
-      else if (mode === 'map')
-        output.ui.routerBindings.csr.owner = '@unit/another-owner';
-      else if (mode === 'primary') output.ui.rendererIdentity.entryName = 'csr';
-      else
-        context.entrypoints = [...context.entrypoints, { entryName: 'main' }];
+      }
+      const { rendererProfile, routerBindings, rendererIdentity } = output.ui;
+      const ui = { ...output.ui };
+      if (mode === 'profile')
+        ui.rendererProfile = {
+          ...rendererProfile,
+          compiler: { ...rendererProfile.compiler, version: '0.0.2-unit' },
+        };
+      if (mode === 'map')
+        ui.routerBindings = {
+          ...routerBindings,
+          csr: { ...routerBindings.csr, owner: '@unit/another-owner' },
+        };
+      if (mode === 'primary')
+        ui.rendererIdentity = { ...rendererIdentity, entryName: 'csr' };
+      const buildContext =
+        mode === 'duplicate'
+          ? {
+              ...context,
+              entrypoints: [...context.entrypoints, { entryName: 'main' }],
+            }
+          : context;
       await expect(
-        emitRendererBuildArtifact(context, options),
+        emitRendererBuildArtifact(buildContext, {
+          ...options,
+          resolveRendererBuild: rstest
+            .fn<typeof options.resolveRendererBuild>()
+            .mockResolvedValue({ ...output, ui }),
+        }),
       ).rejects.toThrow();
       await expect(fs.stat(context.distDirectory)).rejects.toThrow('ENOENT');
     }
@@ -225,10 +244,25 @@ describe('finalized native UI output stamping', () => {
   it('names the drifted entry and the recapture command when modern.config renames the main entry after capture', async () => {
     const { context, output, options } = await fixture('solid');
     // The generator captured `main`; the edited config keeps the default `index`.
-    context.entrypoints = [{ entryName: 'index', isMainEntry: true }];
-    output.ui.rendererIdentity.entryName = 'index';
-    output.ui.routerBindings = { index: output.ui.routerBindings.main };
-    const failure = emitRendererBuildArtifact(context, options);
+    const failure = emitRendererBuildArtifact(
+      { ...context, entrypoints: [{ entryName: 'index', isMainEntry: true }] },
+      {
+        ...options,
+        resolveRendererBuild: rstest
+          .fn<() => Promise<FinalizedRendererBuildOutput>>()
+          .mockResolvedValue({
+            ...output,
+            ui: {
+              ...output.ui,
+              rendererIdentity: {
+                ...output.ui.rendererIdentity,
+                entryName: 'index',
+              },
+              routerBindings: { index: output.ui.routerBindings.main },
+            },
+          }),
+      },
+    );
     await expect(failure).rejects.toThrow(
       'rendererIdentity (captured entry main, built entry index); routerBindings (captured entries main, csr, built entries index) differ from shared/ultramodern-build.json',
     );
@@ -240,9 +274,12 @@ describe('finalized native UI output stamping', () => {
 
   it('preserves the exact selected fourth metadata producer without substituting a built-in owner', () => {
     const rendererBuildPlugin = '@fixture/fourth-native-infrastructure';
+    const resolveRendererBuild = () => {
+      throw new Error('Unexpected metadata resolution');
+    };
     const plugin = rendererBuildArtifactStampPlugin({
       rendererBuildPlugin,
-      resolveRendererBuild: async () => ({}) as FinalizedRendererBuildOutput,
+      resolveRendererBuild,
     });
     expect(plugin.pre).toEqual([rendererBuildPlugin]);
     expect(plugin.required).toEqual([rendererBuildPlugin]);
@@ -250,19 +287,23 @@ describe('finalized native UI output stamping', () => {
       expect(() =>
         rendererBuildArtifactStampPlugin({
           rendererBuildPlugin: invalid,
-          resolveRendererBuild: async () =>
-            ({}) as FinalizedRendererBuildOutput,
+          resolveRendererBuild,
         }),
       ).toThrow('owning metadata producer');
     }
   });
 
   it('rejects an unbound metadata resolver before registering a callback', () => {
-    expect(() =>
-      rendererBuildArtifactStampPlugin({
-        resolveRendererBuild: async () => ({}) as FinalizedRendererBuildOutput,
-      } as Parameters<typeof rendererBuildArtifactStampPlugin>[0]),
-    ).toThrow('owning metadata producer');
+    const options = {
+      rendererBuildPlugin: '@fixture/producer',
+      resolveRendererBuild: () => {
+        throw new Error('Unexpected metadata resolution');
+      },
+    };
+    Reflect.deleteProperty(options, 'rendererBuildPlugin');
+    expect(() => rendererBuildArtifactStampPlugin(options)).toThrow(
+      'owning metadata producer',
+    );
   });
 
   it('retires a newly opened partial temp while preserving an existing output on write failure', async () => {
@@ -288,7 +329,8 @@ describe('finalized native UI output stamping', () => {
       'Failed owned temp write',
     );
     expect(temporary).toBeDefined();
-    await expect(fs.stat(temporary!)).rejects.toThrow('ENOENT');
+    if (temporary === undefined) throw new Error('Missing temp path');
+    await expect(fs.stat(temporary)).rejects.toThrow('ENOENT');
     expect(await fs.readFile(target, 'utf8')).toBe(
       'previous-successful-carrier',
     );
@@ -312,7 +354,8 @@ describe('finalized native UI output stamping', () => {
     await expect(emitRendererBuildArtifact(context, options)).rejects.toThrow(
       'EEXIST',
     );
-    expect(await fs.readFile(temporary!, 'utf8')).toBe('another-owner');
+    if (temporary === undefined) throw new Error('Missing temp path');
+    expect(await fs.readFile(temporary, 'utf8')).toBe('another-owner');
     expect(await fs.readFile(target, 'utf8')).toBe(
       'previous-successful-carrier',
     );

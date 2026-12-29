@@ -10,18 +10,19 @@ const getCompilerPlugins = async (
     bundlerType: 'rspack',
     config: {
       output: { disableTsChecker: true },
-      plugins: plugins.length
-        ? [
-            {
-              name: 'test:existing-rsdoctor',
-              setup(api) {
-                api.modifyRspackConfig(config => {
-                  config.plugins = [...(config.plugins ?? []), ...plugins];
-                });
+      plugins:
+        plugins.length > 0
+          ? [
+              {
+                name: 'test:existing-rsdoctor',
+                setup(api) {
+                  api.modifyRspackConfig((config: Rspack.Configuration) => {
+                    config.plugins = [...(config.plugins ?? []), ...plugins];
+                  });
+                },
               },
-            },
-          ]
-        : [],
+            ]
+          : [],
     },
     cwd: join(__dirname, '../../../../../cli/builder'),
   });

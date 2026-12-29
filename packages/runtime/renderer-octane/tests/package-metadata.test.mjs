@@ -47,12 +47,16 @@ test('the published SDK preserves application peers, accepted artifacts and fram
     collectModernPackages(options).sourceNames,
   );
   assert.equal(published.name, '@bleedingdev/modern-js-renderer-octane');
+  /** @param {string} name */
   const alias = name =>
     `npm:@bleedingdev/modern-js-${name.slice('@modern-js/'.length)}@${options.dependencyVersion}`;
   for (const block of ['dependencies', 'devDependencies'])
-    for (const [name, request] of Object.entries(manifest[block]))
-      if (name.startsWith('@modern-js/') && request.startsWith('workspace:'))
+    for (const [name, request] of Object.entries(manifest[block])) {
+      if (!name.startsWith('@modern-js/')) continue;
+      assert(typeof request === 'string', name);
+      if (request.startsWith('workspace:'))
         assert.equal(published[block][name], alias(name), name);
+    }
   assert.equal(
     published.dependencies['@modern-js/renderer-core'],
     alias('@modern-js/renderer-core'),

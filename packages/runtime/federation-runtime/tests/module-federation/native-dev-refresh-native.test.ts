@@ -92,7 +92,7 @@ test('refreshing a native remote preserves Octane server hook providers retained
   try {
     const stats = await new Promise<any>((resolve, reject) =>
       compiler.run((error: Error | null, stats: unknown) =>
-        error ? reject(error) : resolve(stats),
+        error != null ? reject(error) : resolve(stats),
       ),
     );
     expect(stats.toJson({ all: false, errors: true }).errors).toEqual([]);
@@ -100,7 +100,7 @@ test('refreshing a native remote preserves Octane server hook providers retained
   } finally {
     await new Promise<void>((resolve, reject) =>
       compiler.close((error: Error | null) =>
-        error ? reject(error) : resolve(),
+        error != null ? reject(error) : resolve(),
       ),
     );
     rmSync(root, { recursive: true, force: true });
@@ -213,7 +213,7 @@ test('refreshing a native remote preserves Octane server hook providers retained
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (!address || typeof address === 'string')
+  if (address === null || typeof address === 'string')
     throw new Error('missing Octane server address');
   origin = `http://127.0.0.1:${address.port}`;
   const remote = { name, alias: 'store', entry: `${origin}/mf-manifest.json` };
@@ -278,7 +278,7 @@ test('refreshing a native remote preserves Octane server hook providers retained
     host.registerRemotes([remote], { force: true });
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
-      server.close(error => (error ? reject(error) : resolve())),
+      server.close(error => (error != null ? reject(error) : resolve())),
     );
   }
 });
@@ -375,7 +375,7 @@ test('the same native CJS host reloads a lazy-only revision, reruns admission, a
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (!address || typeof address === 'string')
+  if (address === null || typeof address === 'string')
     throw new Error('missing native server address');
   origin = `http://127.0.0.1:${address.port}`;
   const remote = { name, alias: 'store', entry: `${origin}/mf-manifest.json` };
@@ -702,7 +702,7 @@ test('the same native CJS host reloads a lazy-only revision, reruns admission, a
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
-      server.close(error => (error ? reject(error) : resolve())),
+      server.close(error => (error != null ? reject(error) : resolve())),
     );
     host.remoteHandler.removeRemote(remote);
     hostB?.remoteHandler.removeRemote(remote);

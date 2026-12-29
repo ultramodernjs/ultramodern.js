@@ -62,8 +62,11 @@ describe('runtime package resolution', () => {
         handlers.push(() => handler({ bundlerConfigs: configs })),
     } as any);
 
-    handlers[0](configs[0]);
-    handlers[1]({});
+    const [modify, before] = handlers;
+    if (modify === undefined || before === undefined)
+      throw new Error('Expected both resolution hooks');
+    modify(configs[0]);
+    before({});
 
     // The app's own upward `node_modules` search keeps priority.
     expect(configs[0].resolve.modules).toEqual([

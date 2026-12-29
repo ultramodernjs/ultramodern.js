@@ -51,7 +51,7 @@ describe('browser target defaults', () => {
 
   it('keeps the Sandpack starter on the same browser targets', () => {
     expect(
-      ultramodernSandpackFiles['/.browserslistrc'].trim().split('\n'),
+      ultramodernSandpackFiles['/.browserslistrc']?.trim().split('\n'),
     ).toEqual(browserTargets);
   });
 

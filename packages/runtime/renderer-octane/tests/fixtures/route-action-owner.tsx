@@ -7,6 +7,8 @@ export const routeActionOwner: {
 } = {};
 
 export function RouteActionOwner() {
+  if (routeActionOwner.fetch === undefined)
+    throw new Error('Missing owner fetch');
   routeActionOwner.submit = useOctaneRouteAction({
     fetch: routeActionOwner.fetch,
   });

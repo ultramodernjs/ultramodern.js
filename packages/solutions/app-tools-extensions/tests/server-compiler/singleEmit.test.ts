@@ -12,40 +12,48 @@ let omittedOutput: string | undefined;
 rstest.mock('@rslib/core', () => ({
   ...actualRslib,
   createRslib: (options: Parameters<typeof actualRslib.createRslib>[0]) => {
-    builds.push(options?.config?.lib ?? []);
+    const input = options?.config;
+    if (input === undefined || typeof input === 'function' || !('lib' in input))
+      throw new Error('Expected inline Rslib libraries');
+    builds.push(input.lib);
     return actualRslib.createRslib({
       ...options,
       config: {
-        ...options?.config,
+        ...input,
         plugins: [
-          ...(options?.config?.plugins ?? []),
+          ...(input.plugins ?? []),
           {
             name: 'test:omit-server-output',
             setup(api) {
-              api.modifyRspackConfig(config => {
-                config.plugins ??= [];
-                config.plugins.push({
-                  apply(compiler) {
-                    compiler.hooks.thisCompilation.tap(
-                      'test:omit-output',
-                      compilation => {
-                        compilation.hooks.processAssets.tap(
-                          {
-                            name: 'test:omit-output',
-                            stage:
-                              compiler.webpack.Compilation
-                                .PROCESS_ASSETS_STAGE_REPORT,
-                          },
-                          () => {
-                            if (omittedOutput)
-                              compilation.deleteAsset(omittedOutput);
-                          },
-                        );
-                      },
-                    );
-                  },
-                });
-              });
+              api.modifyRspackConfig(
+                (config: actualRslib.Rspack.Configuration) => {
+                  config.plugins ??= [];
+                  config.plugins.push({
+                    apply(compiler: actualRslib.Rspack.Compiler) {
+                      compiler.hooks.thisCompilation.tap(
+                        'test:omit-output',
+                        compilation => {
+                          compilation.hooks.processAssets.tap(
+                            {
+                              name: 'test:omit-output',
+                              stage:
+                                compiler.webpack.Compilation
+                                  .PROCESS_ASSETS_STAGE_REPORT,
+                            },
+                            () => {
+                              if (
+                                omittedOutput !== undefined &&
+                                omittedOutput !== ''
+                              )
+                                compilation.deleteAsset(omittedOutput);
+                            },
+                          );
+                        },
+                      );
+                    },
+                  });
+                },
+              );
             },
           },
         ],

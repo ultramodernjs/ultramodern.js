@@ -110,9 +110,9 @@ export async function assertRouterHydrationAndNativeNavigation() {
       options: { onUncaughtError: error => reported.push(error) },
       load: async () => {
         await prepareOctaneRouterHydration(router);
-        assert.ok(router.stores.matchesId.get().length > 0);
+        assert.ok(router.stores.ids.get().length > 0);
         preparedState = {
-          ids: router.stores.matchesId.get(),
+          ids: router.stores.ids.get(),
           matches: router.stores.matches.get().map(match => ({
             id: match.id,
             routeId: match.routeId,

@@ -27,7 +27,7 @@ test('a component-only CSR document starts with the handed-off instance and chan
       return translator.getFixedT(instance.language);
     },
     changeLanguage: async language => {
-      if (!language) return;
+      if (language === undefined || language === '') return;
       instance.language = language;
       for (const listener of listeners) listener(language);
     },
@@ -84,7 +84,7 @@ test('a component-only CSR document starts with the handed-off instance and chan
     });
     for (
       let attempt = 0;
-      attempt < 100 && (!view || listeners.size === 0);
+      attempt < 100 && (view === undefined || listeners.size === 0);
       attempt++
     )
       await new Promise(resolve => setTimeout(resolve, 10));

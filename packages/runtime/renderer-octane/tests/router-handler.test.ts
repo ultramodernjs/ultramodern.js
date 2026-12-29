@@ -46,7 +46,7 @@ afterEach(async () => {
 test('native matching and document callback follow guarded serialization', async () => {
   const owner = createOwner('/product/7');
   const loader = rs.fn(({ params }: { params: Record<string, string> }) => ({
-    id: params.id,
+    id: params['id'],
   }));
   const root = createRootRoute({
     beforeLoad: () => ({ publicTitle: 'native public context' }),
@@ -62,18 +62,16 @@ test('native matching and document callback follow guarded serialization', async
     getParentRoute: () => root,
     path: 'product/$id',
     loader,
-    headers: () => {
-      const headers = new Headers({
-        'x-product': '7',
-        vary: 'Accept-Language, cookie',
-        'content-security-policy': "script-src 'self'",
-        'server-timing': 'product;dur=2',
-        link: '</product.css>; rel=preload; as=style',
-      });
-      headers.append('set-cookie', 'a=1; Path=/');
-      headers.append('set-cookie', 'b=2; Path=/');
-      return headers;
-    },
+    headers: () => ({
+      'x-product': '7',
+      vary: 'Accept-Language, cookie',
+      'content-security-policy': "script-src 'self'",
+      'server-timing': 'product;dur=2',
+      link: '</product.css>; rel=preload; as=style',
+      // Distinct record keys become two values of the same HTTP field.
+      'Set-Cookie': 'a=1; Path=/',
+      'set-cookie': 'b=2; Path=/',
+    }),
   });
   const router = createRouter({
     routeTree: root.addChildren([product]),
@@ -138,7 +136,7 @@ test.each([
     expect(response.headers.get('location')).toBe(href);
     expect(response.body).toBeNull();
     expect(callback).not.toHaveBeenCalled();
-    expect(router.serverSsr?.takeBufferedHtml()).toBeUndefined();
+    expect(router.serverSsr).toBeUndefined();
   },
 );
 

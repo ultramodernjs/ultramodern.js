@@ -17,7 +17,7 @@ const item = createRoute({
     scripts: [{ children: 42 }, { children: ['a', 'b'] }],
   }),
   validateSearch: (search: Record<string, unknown>) => ({
-    page: typeof search.page === 'number' ? search.page : 1,
+    page: typeof search['page'] === 'number' ? search['page'] : 1,
   }),
 });
 const router = createRouter({ routeTree: root.addChildren([item]) });

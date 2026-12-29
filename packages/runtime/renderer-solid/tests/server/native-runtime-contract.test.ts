@@ -64,6 +64,8 @@ describe('Solid 2 native dependency ownership', () => {
   });
 
   test('shares native runtime owners without replacing the independent HTTP codec', () => {
+    if (rendererAdapter.federation === undefined)
+      throw new Error('Missing federation contract');
     expect(rendererAdapter.federation.shared).toEqual(
       expect.arrayContaining(['solid-js', '@solidjs/web', '@solidjs/signals']),
     );

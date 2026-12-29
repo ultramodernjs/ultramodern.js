@@ -51,7 +51,7 @@ test('a component-only entry renders with its request localization instance and 
       rewrite: () => ({}),
       handoff,
       clientHandoff: () => ({ language: 'cs' }),
-      syncWithRouter: () => {},
+      syncWithRouter: () => () => {},
     },
   });
   const request = new Request('https://component.test/cs/');

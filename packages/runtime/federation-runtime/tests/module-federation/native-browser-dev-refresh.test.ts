@@ -75,12 +75,12 @@ function harness() {
           nativeCalls++;
           factoryCalls++;
           const result = factory();
-          if (result && typeof result === 'object' && 'then' in result)
+          if (result !== null && typeof result === 'object' && 'then' in result)
             throw new Error(
               'Native capability rejects asynchronous factories.',
             );
           commitStarted = true;
-          if (commitFailure) throw commitFailure;
+          if (commitFailure !== undefined) throw commitFailure;
           return result;
         },
       };
@@ -91,7 +91,7 @@ function harness() {
         received,
         released: 0,
         host: {
-          name: String(received.name),
+          name: String(received['name']),
           options: received,
           shareScopeMap,
           moduleCache: new Map<string, unknown>([['candidate', {}]]),
@@ -111,7 +111,7 @@ function harness() {
         host: stage.host,
         release() {
           stage.released++;
-          if (releaseFailure) throw releaseFailure;
+          if (releaseFailure !== undefined) throw releaseFailure;
         },
       };
     },
@@ -141,11 +141,11 @@ test('stages once with actual shared providers and normal admission before nativ
   const h = harness();
   const module = await h.refresh.replace<{ singleton: object }>(graph('1'));
   expect(module.singleton).toBe(h.singleton);
-  expect(h.stages[0]!.host.shareScopeMap.default).toBe(
-    h.host.shareScopeMap.default,
+  expect(h.stages[0]!.host.shareScopeMap['default']).toBe(
+    h.host.shareScopeMap['default'],
   );
-  expect(h.stages[0]!.received.plugins).toBe(h.plugins);
-  expect(h.stages[0]!.received.shared).toEqual({});
+  expect(h.stages[0]!.received['plugins']).toBe(h.plugins);
+  expect(h.stages[0]!.received['shared']).toEqual({});
   expect(h.counts()).toEqual({
     factoryCalls: 1,
     nativeCalls: 1,
@@ -212,7 +212,7 @@ test('dispose during loading prevents factory execution and releases only its st
 test('selected shared provider replacement is rejected before expose execution', async () => {
   const h = harness();
   h.setLoad(async () => {
-    h.host.shareScopeMap.default!.octane!['0.13.8'] = {
+    h.host.shareScopeMap['default']!['octane']!['0.13.8'] = {
       loaded: true,
       lib: () => ({}),
     };

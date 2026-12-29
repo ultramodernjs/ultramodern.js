@@ -21,7 +21,7 @@ function hook(
   options: ModuleFederationManifestRecoveryPluginOptions = {},
 ): RecoveryHook {
   const recovery = createModuleFederationManifestRecoveryPlugin(options);
-  if (!recovery.errorLoadRemote) {
+  if (typeof recovery.errorLoadRemote !== 'function') {
     throw new Error('manifest recovery plugin did not register its hook');
   }
   return recovery.errorLoadRemote;
@@ -276,6 +276,7 @@ describe('Module Federation manifest recovery runtime plugin', () => {
           }),
       });
 
+      if (listener === undefined) throw new Error('Missing fetch listener');
       await expect(
         listener('http://127.0.0.1:3999/remoteEntry.js', {}),
       ).rejects.toMatchObject({ name: 'TimeoutError' });
@@ -290,6 +291,7 @@ describe('Module Federation manifest recovery runtime plugin', () => {
         },
       });
       const [listener] = listeners;
+      if (listener === undefined) throw new Error('Missing fetch listener');
       listeners.add(() => Response.json(manifest));
 
       expect(listener('http://127.0.0.1:3999/mf-manifest.json')).toBe(

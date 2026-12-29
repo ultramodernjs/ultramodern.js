@@ -4,13 +4,14 @@
 import * as contracts from './fixtures/routes-lifecycle';
 
 describe('native Octane filesystem routes and serialization', () => {
-  for (const [name, contract] of Object.entries(contracts)) {
+  const { nativeRouterActionRedirect: _redirect, ...unparameterized } =
+    contracts;
+  for (const [name, contract] of Object.entries(unparameterized)) {
     // Native mounts and parameterized action redirects run in the browser project.
     if (
       [
         'nativeDataCompletionCommitFailure',
         'nativeRouterActionOwnerDisposal',
-        'nativeRouterActionRedirect',
         'nativeRouterPreloadAndInvalidationCounts',
         'nativeRouterReversedPendingNavigation',
         'nativeRouterRouteChainHydration',

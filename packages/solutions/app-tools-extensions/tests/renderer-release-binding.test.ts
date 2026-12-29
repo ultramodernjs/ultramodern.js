@@ -42,7 +42,7 @@ const deliveryUnit = {
   schemaVersion: DELIVERY_UNIT_SCHEMA_VERSION,
   kind: DELIVERY_UNIT_KIND,
   deployProfile: DELIVERY_UNIT_DEPLOY_PROFILE,
-};
+} as const;
 
 const nativeUi = (
   renderer: 'react' | 'solid' | 'octane',
@@ -120,7 +120,7 @@ const fixture = async (ui: MicroVerticalReleaseUi) => {
     await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true });
     await fs.writeFile(path.join(root, name), contents);
   }
-  const input: CreateMicroVerticalReleaseEnvelopeInput = {
+  const input = {
     artifactRoot: root,
     target: 'node',
     identity,
@@ -145,7 +145,7 @@ const fixture = async (ui: MicroVerticalReleaseUi) => {
         container: 'backendRemoteEntry.cjs',
       },
     },
-  };
+  } satisfies CreateMicroVerticalReleaseEnvelopeInput;
   return { root, input };
 };
 
@@ -158,29 +158,35 @@ afterEach(async () => {
 describe('immutable renderer release binding', () => {
   it('retains and freezes nonprimary router bindings and rejects bound map drift', async () => {
     const ui = nativeUi('solid');
+    const main = ui.routerBindings['main'];
+    if (main === undefined) throw new Error('Missing primary binding');
     const fullUi = {
       ...ui,
       routerBindings: {
         ...ui.routerBindings,
-        csr: { ...ui.routerBindings.main!, owner: 'csr-source-owner' },
+        csr: { ...main, owner: 'csr-source-owner' },
       },
     };
     const { root } = await fixture(fullUi);
-    const envelope = (await emitFrameworkMicroVerticalReleaseEnvelope({
+    const envelope = await emitFrameworkMicroVerticalReleaseEnvelope({
       apiOnly: false,
       distDirectory: root,
       target: 'node',
-    }))!;
-    expect(envelope.ui!.routerBindings).toEqual(fullUi.routerBindings);
-    expect(Object.isFrozen(envelope.ui!.routerBindings.csr!.providers[0])).toBe(
-      true,
-    );
+    });
+    if (envelope?.ui === undefined) throw new Error('Missing release UI');
+    expect(envelope.ui.routerBindings).toEqual(fullUi.routerBindings);
+    const csr = envelope.ui.routerBindings['csr'];
+    if (csr === undefined) throw new Error('Missing CSR binding');
+    expect(Object.isFrozen(csr.providers[0])).toBe(true);
     const changed = structuredClone(envelope);
     changed.ui = {
-      ...changed.ui!,
+      ...envelope.ui,
       routerBindings: {
-        ...changed.ui!.routerBindings,
-        csr: { ...changed.ui!.routerBindings.csr!, owner: 'different-owner' },
+        ...envelope.ui.routerBindings,
+        csr: {
+          ...csr,
+          owner: 'different-owner',
+        },
       },
     };
     changed.envelopeDigest = digestMicroVerticalReleaseEnvelopePayload(
@@ -200,15 +206,21 @@ describe('immutable renderer release binding', () => {
     for (const routerBindings of [
       undefined,
       {},
-      { csr: input.ui!.routerBindings.main },
+      { csr: input.ui.routerBindings['main'] },
       {
-        main: { ...input.ui!.routerBindings.main, evidence: 'plugin-presence' },
+        main: {
+          ...input.ui.routerBindings['main'],
+          evidence: 'plugin-presence',
+        },
       },
     ]) {
       await expect(
         createMicroVerticalReleaseEnvelope({
           ...input,
-          ui: { ...input.ui!, routerBindings } as MicroVerticalReleaseUi,
+          ui: Object.defineProperty({ ...input.ui }, 'routerBindings', {
+            value: routerBindings,
+            enumerable: true,
+          }),
         }),
       ).rejects.toThrow(/routerBindings|evidence/);
     }
@@ -262,8 +274,9 @@ describe('immutable renderer release binding', () => {
     const envelope = await createMicroVerticalReleaseEnvelope(input);
     for (const field of ['entryName', 'appId'] as const) {
       const changed = structuredClone(envelope);
-      changed.ui!.rendererIdentity = {
-        ...changed.ui!.rendererIdentity,
+      if (changed.ui === undefined) throw new Error('Missing release UI');
+      changed.ui.rendererIdentity = {
+        ...changed.ui.rendererIdentity,
         [field]: 'different',
       };
       await expect(
@@ -271,10 +284,11 @@ describe('immutable renderer release binding', () => {
       ).rejects.toThrow(/canonical payload|primary/);
     }
     const compiler = structuredClone(envelope);
-    compiler.ui!.rendererProfile = {
-      ...compiler.ui!.rendererProfile,
+    if (compiler.ui === undefined) throw new Error('Missing release UI');
+    compiler.ui.rendererProfile = {
+      ...compiler.ui.rendererProfile,
       compiler: {
-        ...compiler.ui!.rendererProfile.compiler,
+        ...compiler.ui.rendererProfile.compiler,
         version: '2.0.0-rc.12',
       },
     };
@@ -282,8 +296,9 @@ describe('immutable renderer release binding', () => {
       verifyMicroVerticalReleaseEnvelope(compiler, { artifactRoot: root }),
     ).rejects.toThrow(/canonical payload/);
     const build = structuredClone(envelope);
-    build.ui!.rendererIdentity = {
-      ...build.ui!.rendererIdentity,
+    if (build.ui === undefined) throw new Error('Missing release UI');
+    build.ui.rendererIdentity = {
+      ...build.ui.rendererIdentity,
       buildId: 'stale-build',
     };
     await expect(
@@ -293,14 +308,16 @@ describe('immutable renderer release binding', () => {
 
   it('rejects conflicting bound build carriers even when the envelope digest is valid', async () => {
     const { root } = await fixture(nativeUi('solid'));
-    const envelope = (await emitFrameworkMicroVerticalReleaseEnvelope({
+    const envelope = await emitFrameworkMicroVerticalReleaseEnvelope({
       apiOnly: false,
       distDirectory: root,
       target: 'node',
-    }))!;
+    });
+    if (envelope?.ui === undefined) throw new Error('Missing release UI');
     const changed = structuredClone(envelope);
-    changed.ui!.rendererIdentity = {
-      ...changed.ui!.rendererIdentity,
+    if (changed.ui === undefined) throw new Error('Missing release UI');
+    changed.ui.rendererIdentity = {
+      ...changed.ui.rendererIdentity,
       entryName: 'other-entry',
     };
     changed.envelopeDigest = digestMicroVerticalReleaseEnvelopePayload(
@@ -317,8 +334,7 @@ describe('immutable renderer release binding', () => {
 
   it('requires native UI evidence and rejects legacy envelopes', async () => {
     const { root, input } = await fixture(nativeUi('octane'));
-    const missing = { ...input };
-    delete missing.ui;
+    const { ui: _ui, ...missing } = input;
     await expect(createMicroVerticalReleaseEnvelope(missing)).rejects.toThrow(
       /envelope.ui must be an object/,
     );
@@ -365,11 +381,12 @@ describe('immutable renderer release binding', () => {
 
   it('rejects a sealed envelope that discards its immutable build carrier', async () => {
     const { root } = await fixture(nativeUi('octane'));
-    const envelope = (await emitFrameworkMicroVerticalReleaseEnvelope({
+    const envelope = await emitFrameworkMicroVerticalReleaseEnvelope({
       apiOnly: false,
       distDirectory: root,
       target: 'node',
-    }))!;
+    });
+    if (envelope?.ui === undefined) throw new Error('Missing release UI');
     const changed = structuredClone(envelope);
     changed.artifacts = changed.artifacts.filter(
       artifact => artifact.logicalPath !== 'ultramodern-build.json',
@@ -388,21 +405,26 @@ describe('immutable renderer release binding', () => {
 
   it('omits renderer evidence for headless releases and rejects a UI stamp', async () => {
     const { root, input } = await fixture(nativeUi('react'));
+    const { ui, ...base } = input;
     const headless = {
-      ...input,
+      ...base,
       surfaces: { ...input.surfaces, uiClient: [], ssr: [] },
     };
-    delete headless.ui;
     const envelope = await createMicroVerticalReleaseEnvelope(headless);
     expect(Object.hasOwn(envelope, 'ui')).toBe(false);
     await expect(
       verifyMicroVerticalReleaseEnvelope(envelope, { artifactRoot: root }),
     ).resolves.toEqual(envelope);
     await expect(
-      createMicroVerticalReleaseEnvelope({ ...headless, ui: input.ui }),
+      createMicroVerticalReleaseEnvelope({ ...headless, ui }),
     ).rejects.toThrow(/forbidden.*API-only/);
     await expect(
-      createMicroVerticalReleaseEnvelope({ ...headless, ui: undefined }),
+      createMicroVerticalReleaseEnvelope(
+        Object.defineProperty({ ...headless }, 'ui', {
+          value: undefined,
+          enumerable: true,
+        }),
+      ),
     ).rejects.toThrow(/forbidden.*API-only/);
   });
 });

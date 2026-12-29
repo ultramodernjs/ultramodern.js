@@ -141,9 +141,22 @@ describe('Cloudflare Effect BFF request scope', () => {
       // Disposal runs through waitUntil after the discarded body is cancelled.
       let next: { id: number; disposedWhenDispatched: number } | undefined;
       for (let attempt = 0; attempt < 50; attempt += 1) {
-        next = await (
+        const data: unknown = await (
           await worker.dispatchFetch('https://app.invalid/api/ping')
         ).json();
+        if (
+          typeof data !== 'object' ||
+          data === null ||
+          !('id' in data) ||
+          typeof data.id !== 'number' ||
+          !('disposedWhenDispatched' in data) ||
+          typeof data.disposedWhenDispatched !== 'number'
+        )
+          throw new Error('Expected dispatcher counters');
+        next = {
+          id: data.id,
+          disposedWhenDispatched: data.disposedWhenDispatched,
+        };
         if (next.disposedWhenDispatched >= 1) break;
         await new Promise(resolve => setTimeout(resolve, 20));
       }

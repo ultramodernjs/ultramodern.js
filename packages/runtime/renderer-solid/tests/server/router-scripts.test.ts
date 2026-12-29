@@ -49,7 +49,11 @@ function expectNativeScripts(html: string) {
   expect(html.match(/\$tsr-stream-boundary/g)).toHaveLength(1);
   const scripts = [
     ...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g),
-  ].map(match => ({ attributes: match[1], source: match[2] }));
+  ].map(([, attributes, source]) => {
+    if (attributes === undefined || source === undefined)
+      throw new Error('Missing script capture');
+    return { attributes, source };
+  });
   const bootstrap = scripts.findIndex(script =>
     script.source.includes('$_TSR.router='),
   );

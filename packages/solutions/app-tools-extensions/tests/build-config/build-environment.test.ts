@@ -21,7 +21,7 @@ test('build and API consumers select the same official Rust executable without a
 });
 
 test('reads build config environment without process-global state', () => {
-  assert.equal(getBuildConfigEnvironment('PATH'), process.env.PATH);
+  assert.equal(getBuildConfigEnvironment('PATH'), process.env['PATH']);
   assert.equal(getBuildConfigEnvironment('ULTRAMODERN_MISSING_KEY'), undefined);
   assert.deepEqual(
     Object.getOwnPropertySymbols(process).filter(symbol =>

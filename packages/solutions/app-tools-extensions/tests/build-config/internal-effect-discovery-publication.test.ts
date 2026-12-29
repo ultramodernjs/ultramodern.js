@@ -183,9 +183,9 @@ try {
 
 test('renamed standalone publication selects the same native artifact through public CJS and native ESM config', () => {
   const environment = { ...process.env };
-  delete environment.TSRS_BINARY;
-  delete environment.NODE_OPTIONS;
-  delete environment.NODE_PATH;
+  delete environment['TSRS_BINARY'];
+  delete environment['NODE_OPTIONS'];
+  delete environment['NODE_PATH'];
   execFileSync(
     process.execPath,
     [

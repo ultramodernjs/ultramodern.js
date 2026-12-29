@@ -32,7 +32,10 @@ function routerWithMatches(
   };
   const router = {
     options: {} as { serializationAdapters?: unknown[] },
-    update(options: { serializationAdapters?: unknown[] }) {
+    update(
+      this: { options: { serializationAdapters?: unknown[] } },
+      options: { serializationAdapters?: unknown[] },
+    ) {
       this.options = options;
     },
     stores: {

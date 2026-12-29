@@ -5,17 +5,23 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { resolveEffectTsrsCompiler } from '@modern-js/app-tools-extensions/build-config';
-import { typescriptVersion } from 'tsrs';
-import { serverFS } from 'tsrs/fs';
-import { API } from 'tsrs/sync';
 import {
   checkOctaneProject,
   formatOctaneDiagnostic,
   runOctaneTypecheck,
-} from '../dist/esm-node/typecheck.mjs';
+} from '@modern-js/renderer-octane/typecheck';
+import { typescriptVersion } from 'tsrs';
+import { serverFS } from 'tsrs/fs';
+import { API } from 'tsrs/sync';
 
 const packageRoot = fileURLToPath(new URL('../', import.meta.url));
 
+/**
+ * @template T
+ * @param {Record<string, string>} files
+ * @param {(root: string) => T} run
+ * @param {Record<string, unknown>} [config]
+ */
 function withProject(files, run, config = {}) {
   const root = fs.mkdtempSync(
     path.join(packageRoot, '.octane-typecheck-test-'),
@@ -58,17 +64,20 @@ test('batch checking does not open an additional authored language-server projec
     { 'main.tsrx': "export const count: number = 'batch-error';\n" },
     root => {
       const authoredConfig = path.join(root, 'tsconfig.json');
-      const createSnapshot = Object.getOwnPropertyDescriptor(
+      /** @type {TypedPropertyDescriptor<API['createSnapshot']> | undefined} */
+      const descriptor = Object.getOwnPropertyDescriptor(
         API.prototype,
         'createSnapshot',
-      ).get;
+      );
+      const createSnapshot = descriptor?.get;
+      assert.ok(createSnapshot);
       let snapshots = 0;
       const observer = t.mock.getter(
         API.prototype,
         'createSnapshot',
-        function () {
+        /** @this {API} */ function () {
           const create = createSnapshot.call(this);
-          return options => {
+          return /** @param {{openProjects: [string, ...string[]]}} options */ options => {
             const snapshot = create(options);
             snapshots++;
             assert.equal(
@@ -196,12 +205,15 @@ test('native TS7 rejects imported component props at the authored UTF16 location
     const result = checkOctaneProject({ project: 'tsconfig.json', cwd: root });
     assert.equal(result.diagnostics.length, 1);
     const diagnostic = result.diagnostics[0];
+    assert.ok(diagnostic);
     assert.equal(diagnostic.origin, 'typescript');
     assert.equal(diagnostic.code, 2322);
     assert.equal(diagnostic.fileName, path.join(root, 'main.tsrx'));
     assert.equal(main.slice(diagnostic.pos, diagnostic.end), 'title');
     assert.equal(diagnostic.line, 3);
-    assert.equal(diagnostic.column, main.split('\n')[2].indexOf('title') + 1);
+    const authoredLine = main.split('\n')[2];
+    assert.ok(authoredLine);
+    assert.equal(diagnostic.column, authoredLine.indexOf('title') + 1);
     assert.match(
       formatOctaneDiagnostic(diagnostic, root),
       /^main\.tsrx\(3,\d+\): error TS2322:/u,
@@ -227,8 +239,8 @@ test('native TS7 checks explicit TSRX files in inherited JSONC configs', () => {
     );
     const result = checkOctaneProject({ project: 'tsconfig.json', cwd: root });
     assert.equal(result.diagnostics.length, 1);
-    assert.equal(result.diagnostics[0].code, 2322);
-    assert.equal(result.diagnostics[0].fileName, path.join(root, 'main.tsrx'));
+    assert.equal(result.diagnostics[0]?.code, 2322);
+    assert.equal(result.diagnostics[0]?.fileName, path.join(root, 'main.tsrx'));
   });
 });
 
@@ -273,9 +285,9 @@ test('native discovery preserves authored TSX includes and exclusions', () => {
         cwd: root,
       });
       assert.equal(result.diagnostics.length, 1);
-      assert.equal(result.diagnostics[0].code, 2322);
+      assert.equal(result.diagnostics[0]?.code, 2322);
       assert.equal(
-        result.diagnostics[0].fileName,
+        result.diagnostics[0]?.fileName,
         path.join(root, 'src/native.tsrx'),
       );
     },
@@ -289,9 +301,9 @@ test('native discovery preserves authored TSX includes and exclusions', () => {
         cwd: root,
       });
       assert.equal(result.diagnostics.length, 1);
-      assert.equal(result.diagnostics[0].code, 2322);
+      assert.equal(result.diagnostics[0]?.code, 2322);
       assert.equal(
-        result.diagnostics[0].fileName,
+        result.diagnostics[0]?.fileName,
         path.join(root, 'src/plain.tsx'),
       );
       assert.ok(!result.files.includes(path.join(root, 'src/native.tsrx')));
@@ -301,10 +313,10 @@ test('native discovery preserves authored TSX includes and exclusions', () => {
 });
 
 test('physical TSRX-suffixed TSX files remain ordinary authored TSX', () => {
-  for (const [source, expectedErrors] of [
+  for (const [source, expectedErrors] of /** @type {const} */ ([
     ['export const count: number = 1;', 0],
     ["export const count: number = 'ordinary-tsx-error';", 1],
-  ]) {
+  ])) {
     withProject(
       { 'plain.tsrx.tsx': source },
       root => {
@@ -315,10 +327,10 @@ test('physical TSRX-suffixed TSX files remain ordinary authored TSX', () => {
         const file = path.join(root, 'plain.tsrx.tsx');
         assert.ok(result.files.includes(file));
         assert.equal(result.diagnostics.length, expectedErrors);
-        if (expectedErrors) {
-          assert.equal(result.diagnostics[0].code, 2322);
-          assert.equal(result.diagnostics[0].fileName, file);
-          assert.equal(result.diagnostics[0].origin, 'typescript');
+        if (expectedErrors !== 0) {
+          assert.equal(result.diagnostics[0]?.code, 2322);
+          assert.equal(result.diagnostics[0]?.fileName, file);
+          assert.equal(result.diagnostics[0]?.origin, 'typescript');
         }
         assert.equal(fs.readFileSync(file, 'utf8'), source);
       },
@@ -333,10 +345,10 @@ test('imported JSON objects and arrays keep their authored types and contents', 
   const array = '[{"files":["./authored.tsrx"],"count":2}]\n';
   const valid =
     "import object from './object.json';\nimport array from './array.json';\nexport const name: string = object.files[0];\nexport const count: number = object.count;\nexport const arrayName = (index: number): string => array[index]?.files[0] ?? '';\nexport const arrayCount = (index: number): number => array[index]?.count ?? 0;\n";
-  for (const [source, expectedErrors] of [
+  for (const [source, expectedErrors] of /** @type {const} */ ([
     [valid, 0],
     [`${valid}export const invalid: number = object.files[0];\n`, 1],
-  ]) {
+  ])) {
     withProject(
       { 'main.tsrx': source, 'object.json': object, 'array.json': array },
       root => {
@@ -345,23 +357,26 @@ test('imported JSON objects and arrays keep their authored types and contents', 
         config.compilerOptions.resolveJsonModule = true;
         fs.writeFileSync(configFile, JSON.stringify(config));
         const checkedJSON = new Map();
-        const createSnapshot = Object.getOwnPropertyDescriptor(
+        /** @type {TypedPropertyDescriptor<API['createSnapshot']> | undefined} */
+        const descriptor = Object.getOwnPropertyDescriptor(
           API.prototype,
           'createSnapshot',
-        ).get;
+        );
+        const createSnapshot = descriptor?.get;
+        assert.ok(createSnapshot);
         const observer = t.mock.getter(
           API.prototype,
           'createSnapshot',
-          function () {
+          /** @this {API} */ function () {
             const create = createSnapshot.call(this);
-            return options => {
+            return /** @param {{openProjects: [string, ...string[]]}} options */ options => {
               const snapshot = create(options);
               const program = snapshot.getConfiguredProject(
                 options.openProjects[0],
               )?.program;
               for (const name of ['object.json', 'array.json']) {
                 const source = program?.getSourceFile(path.join(root, name));
-                if (source) checkedJSON.set(name, source.text);
+                if (source !== undefined) checkedJSON.set(name, source.text);
               }
               return snapshot;
             };
@@ -377,17 +392,17 @@ test('imported JSON objects and arrays keep their authored types and contents', 
           observer.mock.restore();
         }
         assert.equal(result.diagnostics.length, expectedErrors);
-        if (expectedErrors) {
-          assert.equal(result.diagnostics[0].code, 2322);
+        if (expectedErrors !== 0) {
+          assert.equal(result.diagnostics[0]?.code, 2322);
           assert.equal(
-            result.diagnostics[0].fileName,
+            result.diagnostics[0]?.fileName,
             path.join(root, 'main.tsrx'),
           );
         }
-        for (const [name, authored] of [
+        for (const [name, authored] of /** @type {const} */ ([
           ['object.json', object],
           ['array.json', array],
-        ]) {
+        ])) {
           assert.ok(result.files.includes(path.join(root, name)));
           assert.equal(checkedJSON.get(name), authored);
           assert.equal(
@@ -434,10 +449,10 @@ test('physical TSRX projection collisions reject the actual project and CLI', ()
 });
 
 test('native config discovery follows referenced projects and their inherited configs', () => {
-  for (const [assignment, expectedErrors] of [
+  for (const [assignment, expectedErrors] of /** @type {const} */ ([
     ['export const selected: number = count;', 0],
     ['export const selected: string = count;', 1],
-  ]) {
+  ])) {
     withProject(
       {
         'main.tsrx': `import { count } from './reference/value.tsrx';\n${assignment}\n`,
@@ -462,10 +477,10 @@ test('native config discovery follows referenced projects and their inherited co
           cwd: root,
         });
         assert.equal(result.diagnostics.length, expectedErrors);
-        if (expectedErrors) {
-          assert.equal(result.diagnostics[0].code, 2322);
+        if (expectedErrors !== 0) {
+          assert.equal(result.diagnostics[0]?.code, 2322);
           assert.equal(
-            result.diagnostics[0].fileName,
+            result.diagnostics[0]?.fileName,
             path.join(root, 'main.tsrx'),
           );
         }
@@ -483,7 +498,13 @@ test('native config discovery follows referenced projects and their inherited co
 });
 
 test('referenced projects preserve authored TSX glob membership in native programs', t => {
-  for (const [selectors, selected, ignored, selectedSource, ignoredSource] of [
+  for (const [
+    selectors,
+    selected,
+    ignored,
+    selectedSource,
+    ignoredSource,
+  ] of /** @type {const} */ ([
     [
       { include: ['./*.tsx'] },
       'Plain.tsx',
@@ -498,11 +519,11 @@ test('referenced projects preserve authored TSX glob membership in native progra
       'export const count: number = 1;',
       "export const count: number = 'excluded-tsx-error';",
     ],
-  ]) {
-    for (const [type, expectedErrors] of [
+  ])) {
+    for (const [type, expectedErrors] of /** @type {const} */ ([
       ['number', 0],
       ['string', 1],
-    ]) {
+    ])) {
       withProject(
         {
           'main.tsrx': `import { count } from './reference/${selected}';\nexport const selected: ${type} = count;\n`,
@@ -523,19 +544,23 @@ test('referenced projects preserve authored TSX glob membership in native progra
           'reference/tsconfig.json': '{"extends":"./base.json"}',
         },
         root => {
+          /** @type {readonly string[] | undefined} */
           let referencedFiles;
           let referencedDiagnostics;
           const referenceFile = path.join(root, 'reference/tsconfig.json');
-          const createSnapshot = Object.getOwnPropertyDescriptor(
+          /** @type {TypedPropertyDescriptor<API['createSnapshot']> | undefined} */
+          const descriptor = Object.getOwnPropertyDescriptor(
             API.prototype,
             'createSnapshot',
-          ).get;
+          );
+          const createSnapshot = descriptor?.get;
+          assert.ok(createSnapshot);
           const observer = t.mock.getter(
             API.prototype,
             'createSnapshot',
-            function () {
+            /** @this {API} */ function () {
               const create = createSnapshot.call(this);
-              return options => {
+              return /** @param {{openProjects: [string, ...string[]]}} options */ options => {
                 const snapshot = create({
                   ...options,
                   openProjects: [...options.openProjects, referenceFile],
@@ -569,13 +594,14 @@ test('referenced projects preserve authored TSX glob membership in native progra
           }
           assert.deepEqual(referencedDiagnostics, []);
           assert.equal(result.diagnostics.length, expectedErrors);
-          if (expectedErrors) {
-            assert.equal(result.diagnostics[0].code, 2322);
+          if (expectedErrors !== 0) {
+            assert.equal(result.diagnostics[0]?.code, 2322);
             assert.equal(
-              result.diagnostics[0].fileName,
+              result.diagnostics[0]?.fileName,
               path.join(root, 'main.tsrx'),
             );
           }
+          assert.ok(referencedFiles);
           const selectedFile = path.join(root, 'reference', selected);
           const ignoredFile = path.join(root, 'reference', ignored);
           assert.ok(
@@ -657,9 +683,9 @@ test('native discovery respects inherited directory includes and directory exclu
         cwd: root,
       });
       assert.equal(result.diagnostics.length, 1);
-      assert.equal(result.diagnostics[0].code, 2322);
+      assert.equal(result.diagnostics[0]?.code, 2322);
       assert.equal(
-        result.diagnostics[0].fileName,
+        result.diagnostics[0]?.fileName,
         path.join(root, 'src/checked.tsrx'),
       );
       assert.ok(
@@ -713,15 +739,15 @@ test('BOM JSONC and dangling symlinks do not hide authored type errors', () => {
         cwd: root,
       });
       assert.equal(result.diagnostics.length, 1);
-      assert.equal(result.diagnostics[0].code, 2322);
-      assert.equal(result.diagnostics[0].fileName, path.join(root, 'z.tsrx'));
+      assert.equal(result.diagnostics[0]?.code, 2322);
+      assert.equal(result.diagnostics[0]?.fileName, path.join(root, 'z.tsrx'));
       fs.writeFileSync(
         path.join(root, 'tsconfig.json'),
         '{"include":["./**/*.tsrx"],"compilerOptions":{"types":[]}}',
       );
       assert.equal(
         checkOctaneProject({ project: 'tsconfig.json', cwd: root })
-          .diagnostics[0].code,
+          .diagnostics[0]?.code,
         2322,
       );
     },
@@ -751,6 +777,7 @@ test('CLI checks actual programs and rejects unsupported or check-suppressing fl
     { 'main.tsrx': "export const count: number = 'invalid';" },
     root => {
       let output = '';
+      /** @type {Parameters<typeof runOctaneTypecheck>[1]} */
       const io = {
         cwd: root,
         stdout: text => {
@@ -803,17 +830,21 @@ for (const severity of ['error', 'warning']) {
       ];
       fs.writeFileSync(configFile, JSON.stringify(config));
       const before = fs.readdirSync(root);
+      /** @type {import('tsrs/sync').Diagnostic | undefined} */
       let nativeDiagnostic;
-      const createSnapshot = Object.getOwnPropertyDescriptor(
+      /** @type {TypedPropertyDescriptor<API['createSnapshot']> | undefined} */
+      const descriptor = Object.getOwnPropertyDescriptor(
         API.prototype,
         'createSnapshot',
-      ).get;
+      );
+      const createSnapshot = descriptor?.get;
+      assert.ok(createSnapshot);
       const observer = t.mock.getter(
         API.prototype,
         'createSnapshot',
-        function () {
+        /** @this {API} */ function () {
           const create = createSnapshot.call(this);
-          return options => {
+          return /** @param {{openProjects: [string, ...string[]]}} options */ options => {
             const snapshot = create(options);
             nativeDiagnostic = snapshot
               .getConfiguredProject(options.openProjects[0])
@@ -851,15 +882,17 @@ for (const severity of ['error', 'warning']) {
         assert.equal(diagnostic.line, 2);
         assert.equal(
           diagnostic.column,
-          source.split('\n')[1].indexOf('Effect') + 1,
+          source.indexOf('Effect', source.indexOf('\n') + 1) -
+            source.indexOf('\n'),
         );
         assert.ok(
           source
             .slice(diagnostic.pos, diagnostic.end)
             .includes('Effect.succeed'),
         );
+        assert.ok(nativeDiagnostic);
         assert.equal(diagnostic.source, nativeDiagnostic.source);
-        const code = `${nativeDiagnostic.source || 'TS'}377001:`;
+        const code = `${nativeDiagnostic.source === undefined || nativeDiagnostic.source === '' ? 'TS' : nativeDiagnostic.source}377001:`;
         assert.ok(
           formatOctaneDiagnostic(diagnostic, root).includes(
             `${severity} ${code}`,
@@ -925,6 +958,7 @@ test('real Effect API does not report floatingEffect for an assigned Effect', ()
 });
 
 test('diagnostic formatting keeps custom native sources and related information', () => {
+  /** @type {import('@modern-js/renderer-octane/typecheck').OctaneTypeDiagnostic} */
   const diagnostic = {
     fileName: '/app/main.tsrx',
     pos: 0,

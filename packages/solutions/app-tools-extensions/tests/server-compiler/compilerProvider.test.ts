@@ -399,7 +399,11 @@ describe('neutral server compiler provider', () => {
       for (const [index, appDirectory] of apps.entries()) {
         const dist = path.join(appDirectory, 'dist');
         // The plugin writes to a private directory; only its output moves.
-        const [requested, ...others] = builds[index].requested;
+        const build = builds[index];
+        if (build === undefined) throw new Error('Missing compiler build');
+        const [requested, ...others] = build.requested;
+        if (requested === undefined)
+          throw new Error('Missing declaration request');
         expect(others).toEqual([]);
         expect(requested).toMatchObject({
           abortOnError: true,
@@ -409,18 +413,18 @@ describe('neutral server compiler provider', () => {
           /^\.\./u,
         );
         expect(await fs.pathExists(requested.distPath)).toBe(false);
-        expect(builds[index].result.emittedFiles).toEqual(
+        expect(build.result.emittedFiles).toEqual(
           expect.arrayContaining(
             ['api/index.js', 'api/esm.mjs', 'lib/value.js']
               .concat(['api/index.d.ts', 'api/esm.d.mts', 'lib/value.d.ts'])
               .map(file => path.join(dist, file)),
           ),
         );
-        expect(builds[index].result.rootFiles.slice().sort()).toEqual([
+        expect(build.result.rootFiles.slice().sort()).toEqual([
           path.join(dist, 'api/esm.mjs'),
           path.join(dist, 'api/index.js'),
         ]);
-        expect(builds[index].emits()).toBe(1);
+        expect(build.emits()).toBe(1);
         expect(require(path.join(dist, 'api/index.js')).value).toBe(index);
         expect(
           await fs.readFile(path.join(dist, 'lib/value.d.ts'), 'utf8'),

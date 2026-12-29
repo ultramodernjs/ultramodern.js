@@ -12,7 +12,7 @@ import {
 interface LinkCase {
   name: string;
   current: string;
-  search: { page: number; filter?: string };
+  search: { page: number; filter?: string | undefined };
   activeOptions?: ActiveOptions;
   active: boolean;
 }
@@ -84,7 +84,9 @@ describe('native Link search activity', () => {
             <Link
               to="/"
               search={input.search}
-              activeOptions={input.activeOptions}
+              {...(input.activeOptions === undefined
+                ? {}
+                : { activeOptions: input.activeOptions })}
             >
               Native link
             </Link>

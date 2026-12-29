@@ -31,7 +31,9 @@ function sessionFor(
 ) {
   const session = createRequestSession({
     request: new Request('https://metadata.test/', {
-      headers: input.requestHeaders,
+      ...(input.requestHeaders === undefined
+        ? {}
+        : { headers: input.requestHeaders }),
     }),
     identity: {
       renderer: 'solid',
@@ -56,8 +58,10 @@ function sessionFor(
 
 function nativeStub() {
   const event = getRequestEvent();
-  if (!event) throw new Error('Expected the real native request event.');
-  return Object.getOwnPropertyDescriptor(event, 'response')!.value;
+  if (event == null) throw new Error('Expected the real native request event.');
+  const descriptor = Object.getOwnPropertyDescriptor(event, 'response');
+  if (descriptor === undefined) throw new Error('Missing native response');
+  return descriptor.value;
 }
 
 describe('native Solid response metadata before session commit', () => {
@@ -440,7 +444,8 @@ describe('native Solid response metadata before session commit', () => {
     const bootstrap =
       /<script[^>]*id="__ULTRAMODERN_RENDERER__"[^>]*>(.*?)<\/script>/su.exec(
         html,
-      )![1];
+      )?.[1];
+    if (bootstrap === undefined) throw new Error('Missing renderer bootstrap');
     expect(JSON.parse(bootstrap)).toMatchObject({ hydrating: false });
     expect((await session.completion).cacheEligible).toBe(false);
   });
@@ -553,7 +558,8 @@ describe('native Solid response metadata before session commit', () => {
         let cleanup = 0;
         const substitute = () => {
           const event = getRequestEvent();
-          if (!event) throw new Error('Expected the native request event.');
+          if (event == null)
+            throw new Error('Expected the native request event.');
           const stub = nativeStub();
           const getter = () => {
             calls++;
@@ -569,6 +575,8 @@ describe('native Solid response metadata before session commit', () => {
               });
               break;
             case 'replacement response':
+              if (!('response' in event))
+                throw new Error('Missing native response');
               event.response = Object.defineProperty({ ...stub }, 'headers', {
                 get() {
                   calls++;

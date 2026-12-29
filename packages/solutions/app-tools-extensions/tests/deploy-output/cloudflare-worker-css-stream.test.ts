@@ -155,15 +155,16 @@ function htmlResponse(body: BodyInit | null) {
 }
 
 function chunkedBody(chunks: Uint8Array[]) {
-  let index = 0;
+  const pending = chunks.values();
   let pulls = 0;
   const cancellations: unknown[] = [];
   const body = new ReadableStream<Uint8Array>(
     {
       pull(controller) {
         pulls += 1;
-        if (index < chunks.length) controller.enqueue(chunks[index++]);
-        else controller.close();
+        const chunk = pending.next();
+        if (chunk.done === true) controller.close();
+        else controller.enqueue(chunk.value);
       },
       cancel(reason) {
         cancellations.push(reason);
@@ -179,7 +180,7 @@ function textChunks(chunks: string[]) {
 }
 
 function readerFor(response: Response) {
-  if (!response.body) throw new Error('Expected a response body');
+  if (response.body === null) throw new Error('Expected a response body');
   return response.body.getReader();
 }
 
@@ -798,7 +799,8 @@ it('reads fresh verified fragment CSS for later markers and repeated markers wit
     new Request('https://worker.example/'),
     env,
   );
-  if (!context) throw new Error('Configured fragment context is absent');
+  if (context === undefined)
+    throw new Error('Configured fragment context is absent');
   await expect(
     Promise.resolve(
       context.resolve('catalog', './Catalog', { version: 'initial' }),
@@ -912,7 +914,7 @@ describe('fragments whose components render the remote alias as their boundary i
   const exploreCss = 'https://explore.example/static/explore.css';
   const legacyCss = 'https://legacy.example/static/legacy.css';
   const decideCss = 'https://decide.example/static/decide.css';
-  const binding = (fragments: Fragment[]): ServiceBinding => ({
+  const binding = (fragments: [Fragment, ...Fragment[]]): ServiceBinding => ({
     binding: fragments[0].remote.toUpperCase(),
     prefix: `/services/${fragments[0].remote}`,
     fragments,
@@ -971,7 +973,8 @@ describe('fragments whose components render the remote alias as their boundary i
       new Request('https://worker.example/'),
       env,
     );
-    if (!context) throw new Error('Configured fragment context is absent');
+    if (context === undefined)
+      throw new Error('Configured fragment context is absent');
     const render = async (body: string) =>
       (
         await decorate(
@@ -1059,7 +1062,8 @@ describe('fragments whose components render the remote alias as their boundary i
       },
     };
     const context = runtime.createDistributedSsrFragmentContext(request, env);
-    if (!context) throw new Error('Configured fragment context is absent');
+    if (context === undefined)
+      throw new Error('Configured fragment context is absent');
     await context.resolve('explore', './Header', {});
 
     const response = await runtime.withRouteCssLinks(

@@ -60,7 +60,12 @@ beforeAll(async () => {
 });
 
 function emittedWorker(
-  manifest: Record<string, unknown>,
+  manifest: Record<string, unknown> & {
+    rendererIdentities: {
+      main: { renderer: string };
+      [entry: string]: { renderer: string; [key: string]: unknown };
+    };
+  },
   loaders: Record<string, () => Promise<WorkerModule>>,
 ): Worker {
   const source = templateSource
@@ -76,9 +81,7 @@ function emittedWorker(
       resources: { html: {} },
       // A native build's manifest names its native-document renderer.
       renderer: {
-        name: Object.values(
-          manifest.rendererIdentities as Record<string, { renderer: string }>,
-        )[0].renderer,
+        name: manifest.rendererIdentities.main.renderer,
         nativeDocuments: true,
         rsc: false,
       },

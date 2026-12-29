@@ -116,7 +116,8 @@ describe('native Solid Node stream', () => {
     const json =
       /<script[^>]*id="__ULTRAMODERN_RENDERER__"[^>]*>(.*?)<\/script>/s.exec(
         html,
-      )![1];
+      )?.[1];
+    if (json === undefined) throw new Error('Missing renderer bootstrap');
     expect(JSON.parse(json)).toEqual({
       identity: session.identity,
       documentId: 'shop%22%20%3C%26%27%20main:main:build-a:',
@@ -187,7 +188,8 @@ describe('native Solid Node stream', () => {
     const json =
       /<script[^>]*id="__ULTRAMODERN_RENDERER__"[^>]*>(.*?)<\/script>/s.exec(
         html,
-      )![1];
+      )?.[1];
+    if (json === undefined) throw new Error('Missing renderer bootstrap');
     expect(JSON.parse(json)).toEqual({
       identity: session.identity,
       documentId: 'app-zone:',
@@ -300,7 +302,8 @@ describe('native Solid Node stream', () => {
     const json =
       /<script[^>]*id="__ULTRAMODERN_RENDERER__"[^>]*>(.*?)<\/script>/s.exec(
         html,
-      )![1];
+      )?.[1];
+    if (json === undefined) throw new Error('Missing renderer bootstrap');
     expect(JSON.parse(json)).toEqual({
       identity: session.identity,
       documentId: 'csr:',
@@ -419,10 +422,12 @@ describe('native Solid Node stream', () => {
     const ownerCleanup = rstest.fn();
     const nativeDisposed = deferred<void>();
     const firstEncoded = deferred<void>();
-    const values = Array.from({ length: 8 }, () => deferred<string>());
-    const payloads = values.map(
-      (_, index) => `solid-pressure-${index}:${'x'.repeat(32_768)}`,
-    );
+    const values = Array.from({ length: 8 }, (_, index) => ({
+      value: deferred<string>(),
+      payload: `solid-pressure-${index}:${'x'.repeat(32_768)}`,
+    }));
+    const [first, ...remaining] = values;
+    if (first === undefined) throw new Error('Missing pressure fixture');
     session.registerCleanup(cleanup);
     const originalEncode = TextEncoder.prototype.encode;
     let payloadWrites = 0;
@@ -431,7 +436,7 @@ describe('native Solid Node stream', () => {
       .spyOn(TextEncoder.prototype, 'encode')
       .mockImplementation(function (this: TextEncoder, input?: string) {
         const bytes = originalEncode.call(this, input);
-        if (input?.includes('solid-pressure-')) {
+        if (input?.includes('solid-pressure-') === true) {
           payloadWrites++;
           payloadBytes += bytes.byteLength;
           firstEncoded.resolve();
@@ -447,7 +452,7 @@ describe('native Solid Node stream', () => {
             ownerCleanup();
             nativeDisposed.resolve();
           });
-          const children = values.map((value, index) => {
+          const children = values.map(({ value }, index) => {
             const data = createMemo(async () => await value.promise);
             return createComponent(Loading, {
               fallback: ssr(`<i>WAIT-${index}</i>`),
@@ -465,17 +470,15 @@ describe('native Solid Node stream', () => {
       expect(shell).toContain('WAIT-7');
       expect(shell).not.toContain('solid-pressure-');
 
-      values[0].resolve(payloads[0]);
+      first.value.resolve(first.payload);
       await firstEncoded.promise;
-      values
-        .slice(1)
-        .forEach((value, index) => value.resolve(payloads[index + 1]));
+      remaining.forEach(({ value, payload }) => value.resolve(payload));
       await nativeDisposed.promise;
       // Solid may finish computing and queue resolved strings during a pause.
       // This bounds actual native transport encodings, not those string buffers.
       expect(payloadWrites).toBe(1);
       expect(payloadBytes).toBeLessThan(
-        Buffer.byteLength(payloads[0]) * 2 + 8_192,
+        Buffer.byteLength(first.payload) * 2 + 8_192,
       );
       expect(session.state).toBe('committed');
       expect(cleanup).not.toHaveBeenCalled();
@@ -483,7 +486,7 @@ describe('native Solid Node stream', () => {
 
       const resumed = await reader.read();
       expect(resumed.done).toBe(false);
-      expect(new TextDecoder().decode(resumed.value)).toContain(payloads[0]);
+      expect(new TextDecoder().decode(resumed.value)).toContain(first.payload);
       await reader.cancel('paused consumer disconnected');
       await session.abort('repeated cancellation');
       expect((await session.completion).state).toBe('aborted');

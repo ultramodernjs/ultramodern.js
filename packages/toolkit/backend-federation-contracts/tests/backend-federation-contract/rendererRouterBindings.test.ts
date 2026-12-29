@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import { describe, expect, it } from '@rstest/core';
 import {
   immutableRendererRouterBindings,
@@ -233,7 +234,7 @@ describe('per-entry renderer router bindings', () => {
         evidence: 'file-routes',
         defaultProvider: ownedProvider,
         providers: [ownedProvider],
-      },
+      } satisfies RendererRouterBinding,
       '商店/结算': {
         owner: '@modern-js/plugin-router',
         evidence: 'owned-default',
@@ -249,6 +250,7 @@ describe('per-entry renderer router bindings', () => {
     expect(Object.isFrozen(snapshot)).toBe(true);
     for (const [entryName, inputBinding] of Object.entries(bindings)) {
       const binding = snapshot[entryName];
+      ok(binding);
       expect(binding).not.toBe(inputBinding);
       expect(Object.isFrozen(binding)).toBe(true);
       expect(binding.defaultProvider).not.toBe(inputBinding.defaultProvider);
@@ -263,16 +265,13 @@ describe('per-entry renderer router bindings', () => {
       }
     }
     expect(Object.hasOwn(snapshot, 'constructor')).toBe(true);
-    expect(Reflect.set(snapshot.main, 'owner', 'changed')).toBe(false);
-    expect(
-      Reflect.set(snapshot.main.defaultProvider, 'version', '99.0.0'),
-    ).toBe(false);
-    expect(Reflect.set(snapshot.main.providers, '0', registeredProvider)).toBe(
-      false,
-    );
-    expect(
-      Reflect.set(snapshot.main.providers[1], 'coreVersion', '99.0.0'),
-    ).toBe(false);
+    const main = snapshot['main'];
+    ok(main);
+    ok(main.providers[1]);
+    expect(Reflect.set(main, 'owner', 'changed')).toBe(false);
+    expect(Reflect.set(main.defaultProvider, 'version', '99.0.0')).toBe(false);
+    expect(Reflect.set(main.providers, '0', registeredProvider)).toBe(false);
+    expect(Reflect.set(main.providers[1], 'coreVersion', '99.0.0')).toBe(false);
     expect(Reflect.deleteProperty(snapshot, 'main')).toBe(false);
 
     bindings.main.owner = 'changed';

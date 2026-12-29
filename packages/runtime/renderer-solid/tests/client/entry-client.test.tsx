@@ -109,7 +109,7 @@ test('HMR replacement releases mounted entries before the next browser router st
       try {
         startNativeClient({
           identity,
-          hot: { dispose: callback => (dispose = callback) },
+          hot: { dispose: (callback: () => void) => (dispose = callback) },
           load: async () => ({
             basePath: '/',
             routeIR: [{ id: 'home', index: true, children: [] }],
@@ -118,7 +118,7 @@ test('HMR replacement releases mounted entries before the next browser router st
           }),
         });
         await ready.promise;
-        expect(root.querySelector('p')?.dataset.entryGeneration).toBe(
+        expect(root.querySelector('p')?.dataset['entryGeneration']).toBe(
           String(generation),
         );
         dispose!();

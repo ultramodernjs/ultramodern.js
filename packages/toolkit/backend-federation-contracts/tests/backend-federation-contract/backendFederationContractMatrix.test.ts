@@ -16,7 +16,6 @@ import {
   validateUltramodernBuildArtifact,
 } from '../../src/backend-federation-contract';
 
-type MutableRecord = Record<string, unknown>;
 const identityFields = ['unitId', 'buildMarker', 'sourceRevision'] as const;
 
 const deliveryUnit: DeliveryUnitRecord = {
@@ -99,21 +98,9 @@ const createValidManifest = () => ({
   },
 });
 
-type ValidManifest = ReturnType<typeof createValidManifest>;
-type BuildArtifact = ReturnType<typeof createUltramodernBuildArtifact>;
-
 const errorPaths = (
   errors: BackendFederationContractValidationError[],
 ): string[] => errors.map(error => error.path);
-
-const manifestDeliveryUnit = (manifest: ValidManifest): MutableRecord =>
-  manifest.backendFederation.deliveryUnit as unknown as MutableRecord;
-
-const manifestVersionBoundaryDeliveryUnit = (
-  manifest: ValidManifest,
-): MutableRecord =>
-  manifest.backendFederation.versionBoundary
-    .deliveryUnit as unknown as MutableRecord;
 
 describe('backend federation contract validation matrix', () => {
   it('accepts a valid backend federation manifest', () => {
@@ -138,8 +125,8 @@ describe('backend federation contract validation matrix', () => {
   it.each(identityFields)(
     'rejects a missing delivery-unit identity field %s',
     field => {
-      const candidate = createDeliveryUnit() as unknown as MutableRecord;
-      delete candidate[field];
+      const candidate = createDeliveryUnit();
+      expect(Reflect.deleteProperty(candidate, field)).toBe(true);
 
       const result = validateDeliveryUnitIdentity(candidate);
 
@@ -149,8 +136,7 @@ describe('backend federation contract validation matrix', () => {
   );
 
   it('rejects a non-string delivery-unit identity value', () => {
-    const candidate = createDeliveryUnit() as unknown as MutableRecord;
-    candidate.unitId = 0;
+    const candidate = { ...createDeliveryUnit(), unitId: 0 };
 
     const result = validateDeliveryUnitIdentity(candidate);
 
@@ -171,7 +157,9 @@ describe('backend federation contract validation matrix', () => {
 
   it('rejects a missing manifest delivery-unit identity field', () => {
     const manifest = createValidManifest();
-    delete manifestDeliveryUnit(manifest).unitId;
+    expect(
+      Reflect.deleteProperty(manifest.backendFederation.deliveryUnit, 'unitId'),
+    ).toBe(true);
 
     const result = validateBackendFederationManifest(
       manifest,
@@ -186,7 +174,12 @@ describe('backend federation contract validation matrix', () => {
 
   it('rejects a missing version-boundary identity field', () => {
     const manifest = createValidManifest();
-    delete manifestVersionBoundaryDeliveryUnit(manifest).sourceRevision;
+    expect(
+      Reflect.deleteProperty(
+        manifest.backendFederation.versionBoundary.deliveryUnit,
+        'sourceRevision',
+      ),
+    ).toBe(true);
 
     const result = validateBackendFederationManifest(
       manifest,
@@ -203,9 +196,8 @@ describe('backend federation contract validation matrix', () => {
     'rejects version-boundary identity mismatch for %s',
     field => {
       const manifest = createValidManifest();
-      manifestVersionBoundaryDeliveryUnit(manifest)[field] = `${String(
-        deliveryUnit[field],
-      )}-mismatch`;
+      manifest.backendFederation.versionBoundary.deliveryUnit[field] =
+        `${String(deliveryUnit[field])}-mismatch`;
 
       const result = validateBackendFederationManifest(
         manifest,
@@ -220,18 +212,17 @@ describe('backend federation contract validation matrix', () => {
   );
 
   it('merges metadata expose and compatibility fields during manifest validation', () => {
-    const manifest = createValidManifest();
-    const metadata = manifest.backendFederation as unknown as MutableRecord;
-
-    delete (manifest as unknown as MutableRecord).exposes;
-    delete metadata.contractVersion;
-    delete metadata.nodeAdapterVersion;
-    metadata.exposes = [{ name: BACKEND_FEDERATION_EFFECT_EXPOSE }];
-    metadata.compatibility = {
-      contractVersion: BACKEND_FEDERATION_CONTRACT_VERSION,
-    };
-    metadata.executionSurfaces = {
-      node: { adapterVersion: BACKEND_FEDERATION_NODE_ADAPTER_VERSION },
+    const { schemaVersion, backendFederation } = createValidManifest();
+    const { contractVersion, nodeAdapterVersion, ...metadata } =
+      backendFederation;
+    const manifest = {
+      schemaVersion,
+      backendFederation: {
+        ...metadata,
+        exposes: [{ name: BACKEND_FEDERATION_EFFECT_EXPOSE }],
+        compatibility: { contractVersion },
+        executionSurfaces: { node: { adapterVersion: nodeAdapterVersion } },
+      },
     };
 
     expect(
@@ -241,7 +232,7 @@ describe('backend federation contract validation matrix', () => {
 
   it('rejects a build artifact without its delivery-unit build alias', () => {
     const artifact = createReactArtifact();
-    delete (artifact.deliveryUnit as unknown as MutableRecord).build;
+    expect(Reflect.deleteProperty(artifact.deliveryUnit, 'build')).toBe(true);
 
     const result = validateUltramodernBuildArtifact(artifact);
 
@@ -273,7 +264,7 @@ describe('backend federation contract validation matrix', () => {
           buildMarker: 'different-build',
         },
       },
-    } as BuildArtifact;
+    };
     const result = validateUltramodernBuildArtifact(driftedArtifact);
 
     expect(result.ok).toBe(false);
@@ -285,11 +276,14 @@ describe('backend federation contract validation matrix', () => {
   });
 
   it('accepts the singular metadata expose emitted by backend federation codegen', () => {
-    const manifest = createValidManifest();
-    const metadata = manifest.backendFederation as unknown as MutableRecord;
-
-    delete (manifest as unknown as MutableRecord).exposes;
-    metadata.expose = BACKEND_FEDERATION_EFFECT_EXPOSE;
+    const { schemaVersion, backendFederation } = createValidManifest();
+    const manifest = {
+      schemaVersion,
+      backendFederation: {
+        ...backendFederation,
+        expose: BACKEND_FEDERATION_EFFECT_EXPOSE,
+      },
+    };
 
     expect(
       validateBackendFederationManifest(manifest, manifestValidationOptions),

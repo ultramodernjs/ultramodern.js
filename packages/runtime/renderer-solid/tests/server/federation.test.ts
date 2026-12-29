@@ -14,6 +14,10 @@ import {
 } from '../../src/federation-ssr';
 import { renderDocumentApplication } from '../../src/server';
 
+afterEach(() => {
+  rstest.restoreAllMocks();
+});
+
 function createHost(
   loadRemote: (id: string) => Promise<unknown>,
   name = 'host',
@@ -21,7 +25,9 @@ function createHost(
 ) {
   const instance = {
     name,
-    loadRemote: rstest.fn(loadRemote),
+    loadRemote<T>(_id: string): Promise<T | null> {
+      throw new Error('Unmocked federation load');
+    },
     remoteHandler: {
       idToRemoteMap: {
         'remote/Widget': { name: 'remote', expose: './Widget' },
@@ -46,6 +52,7 @@ function createHost(
       }),
     },
   };
+  rstest.spyOn(instance, 'loadRemote').mockImplementation(loadRemote);
   const binding: NativeFederationBinding = {
     instance: () => instance,
     hydrationModule: 'static/js/federation-hydration.test.js',
@@ -278,13 +285,14 @@ describe('federated Solid components on the server', () => {
   });
 
   test('co-located hosts render a remote through their own instances and assets', async () => {
-    const [first, second] = ['first', 'second'].map(name =>
+    const hostFor = (name: string) =>
       createHost(
         async () => ({ default: () => ssr(`<b data-remote="">${name}</b>`) }),
         name,
         `http://${name}.test/`,
-      ),
-    );
+      );
+    const first = hostFor('first');
+    const second = hostFor('second');
     // One component definition, rendered by two applications in one process.
     const Widget = federatedComponent('remote/Widget', { fallback });
     const view = () => createComponent(Widget, {});

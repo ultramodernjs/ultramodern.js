@@ -311,6 +311,12 @@ describe('Octane compiler manifest admission', () => {
     const input = createManifest();
     const expected = createManifest();
     const admitted = validateOctaneModuleManifest(input, identity);
+    if (
+      admitted.sourceModules[0] === undefined ||
+      input.sourceModules[0] === undefined ||
+      input.assets[0] === undefined
+    )
+      throw new Error('Missing manifest fixture entries');
     expect(admitted).not.toBe(input);
     expect(admitted.rendererIdentity).not.toBe(input.rendererIdentity);
     expect(admitted.sourceModules).not.toBe(input.sourceModules);

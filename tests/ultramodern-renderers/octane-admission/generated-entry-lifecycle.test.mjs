@@ -64,15 +64,21 @@ export async function launchBrowser(root, mode) {
 }
 `;
 
+/** @param {number} pid */
 function alive(pid) {
   return execFileSync('ps', ['-axo', 'pid=,stat='], { encoding: 'utf8' })
     .split('\n')
     .some(line => {
       const [candidate, state] = line.trim().split(/\s+/u);
-      return Number(candidate) === pid && state && !state.startsWith('Z');
+      return (
+        Number(candidate) === pid &&
+        state !== undefined &&
+        !state.startsWith('Z')
+      );
     });
 }
 
+/** @param {import('node:test').TestContext} t */
 async function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'octane-lifecycle-test-'));
   const script = path.join(root, 'worker.mjs');
@@ -91,16 +97,29 @@ async function fixture(t) {
         const pid = Number(fs.readFileSync(pidFile));
         if (alive(pid)) process.kill(-pid, 'SIGKILL');
       } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
+        if (
+          !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+        )
+          throw error;
       }
     }
     fs.rmSync(root, { recursive: true, force: true });
   });
-  const { launchBrowser } = await import(pathToFileURL(hostScript));
+  /** @type {{launchBrowser:(root:string, mode:string)=>Promise<import('./generated-entry-lifecycle.mjs').BrowserHost>}} */
+  const { launchBrowser } = await import(pathToFileURL(hostScript).href);
   return { root, script, hostScript, probeParent, sibling, launchBrowser };
 }
 
+/**
+ * @typedef {Awaited<ReturnType<typeof fixture>>} Fixture
+ * @typedef {import('./generated-entry-lifecycle.mjs').ControllerOptions} ControllerOptions
+ * @param {Fixture} f
+ * @param {string} mode
+ * @param {Partial<ControllerOptions>} changes
+ * @returns {{events:string[], options:ControllerOptions}}
+ */
 function controllerOptions(f, mode, changes = {}) {
+  /** @type {string[]} */
   const events = [];
   return {
     events,
@@ -128,9 +147,10 @@ function controllerOptions(f, mode, changes = {}) {
   };
 }
 
+/** @param {Fixture} f */
 function assertReleased(f) {
   const receipt = JSON.parse(
-    fs.readFileSync(path.join(f.root, 'generated-entry-evidence.json')),
+    fs.readFileSync(path.join(f.root, 'generated-entry-evidence.json'), 'utf8'),
   );
   assert.equal(receipt.cleanup.workerStopped, true);
   assert.equal(receipt.cleanup.processOwnersStopped, true);
@@ -199,8 +219,11 @@ test('a registration that fails after writing is still released without starting
 test('post-removal registry cleanup uses the exact absent-record prune and preserves another registration', async t => {
   const f = await fixture(t);
   const registry = new Map([[f.sibling, fs.statSync(f.sibling).ino]]);
+  /** @type {string[][]} */
   const commands = [];
+  /** @param {string[]} args */
   const execute = async args => {
+    assert.ok(args[1]);
     commands.push(args);
     if (args[0] === 'release' && !fs.existsSync(args[1]))
       throw new Error('DiskGuardian release requires the original path/inode.');
@@ -211,6 +234,7 @@ test('post-removal registry cleanup uses the exact absent-record prune and prese
       args[3],
       '--no-caches',
     ]);
+    assert.ok(args[3]);
     assert.equal(fs.existsSync(args[3]), false);
     registry.delete(args[3]);
   };
@@ -268,11 +292,16 @@ test('a bounded hard stop closes native owners and preserves unrelated processes
     ['-e', 'setInterval(() => {}, 1000)'],
     { detached: true, stdio: 'ignore' },
   );
+  const siblingPid = sibling.pid;
+  assert.ok(siblingPid);
   t.after(() => {
     try {
-      process.kill(-sibling.pid, 'SIGKILL');
+      process.kill(-siblingPid, 'SIGKILL');
     } catch (error) {
-      if (error.code !== 'ESRCH') throw error;
+      if (
+        !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+      )
+        throw error;
     }
   });
   const { options } = controllerOptions(f, 'force', {
@@ -281,7 +310,7 @@ test('a bounded hard stop closes native owners and preserves unrelated processes
   });
   await assert.rejects(runGeneratedEntryController(options), /exceeded 250ms/u);
   assert.equal(assertReleased(f).cleanup.forcedWorkerStop, true);
-  assert.equal(alive(sibling.pid), true);
+  assert.equal(alive(siblingPid), true);
 });
 
 test('native host close rejection preserves failure while OS-owner termination permits cleanup', async t => {
@@ -371,6 +400,7 @@ try {
     output += bytes;
     if (!signalled && output.includes('BROWSER_INITIALIZING')) {
       signalled = true;
+      assert.ok(controller.pid);
       process.kill(controller.pid, 'SIGTERM');
     }
   });

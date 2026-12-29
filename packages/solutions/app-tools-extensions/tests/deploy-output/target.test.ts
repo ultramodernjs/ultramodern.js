@@ -26,13 +26,16 @@ describe('resolveDeployTarget', () => {
       explicit: true,
     });
     expect(
-      resolveDeployTarget({ ...all, argv: argv(), configTarget: undefined }),
+      resolveDeployTarget({
+        argv: argv(),
+        env: all.env,
+        provider: all.provider,
+      }),
     ).toEqual({ target: 'ghPages', explicit: true });
     expect(
       resolveDeployTarget({
-        ...all,
+        provider: all.provider,
         argv: argv(),
-        configTarget: undefined,
         env: '',
       }),
     ).toEqual({ target: 'cloudflare', explicit: false });

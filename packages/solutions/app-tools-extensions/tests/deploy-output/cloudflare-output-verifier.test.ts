@@ -181,16 +181,17 @@ const createOutputFixture = async ({
     },
     routeSpec: {
       file: 'server/route.json',
-      routes: routeWorker
-        ? [
-            {
-              urlPath: '/route-worker',
-              entryName: 'main',
-              worker: routeWorker,
-              workerExists: false,
-            },
-          ]
-        : [],
+      routes:
+        routeWorker !== undefined && routeWorker !== ''
+          ? [
+              {
+                urlPath: '/route-worker',
+                entryName: 'main',
+                worker: routeWorker,
+                workerExists: false,
+              },
+            ]
+          : [],
     },
     security: {
       enabled: true,

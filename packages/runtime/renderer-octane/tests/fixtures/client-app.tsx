@@ -12,7 +12,7 @@ export function ClientApplication({
   onRender?: () => void;
 }) {
   onRender?.();
-  if (shouldFail) throw new Error('Native scheduled render failed');
+  if (shouldFail === true) throw new Error('Native scheduled render failed');
   const [count, setCount] = useState(0);
   useLayoutEffect(() => () => onCleanup?.(), []);
   return (

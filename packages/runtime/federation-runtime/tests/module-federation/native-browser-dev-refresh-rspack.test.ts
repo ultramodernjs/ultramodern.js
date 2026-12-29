@@ -13,7 +13,7 @@ const compilerRequire = createRequire(
 // This is a compiler timing canary, not a native owner-transfer acceptance.
 // Own one unique child of the caller's temp root, or the runner's OS temp.
 test('actual Rspack container get loads chunks before executing the exposed graph', async () => {
-  const ownedRoot = process.env.ULTRAMODERN_PROOF_WORK_DIR ?? tmpdir();
+  const ownedRoot = process.env['ULTRAMODERN_PROOF_WORK_DIR'] ?? tmpdir();
   const root = mkdtempSync(path.join(ownedRoot, 'native-factory-timing-'));
   const rootIdentity = lstatSync(root);
   const sentinel = `__native_factory_timing_${process.pid}`;
@@ -60,13 +60,13 @@ test('actual Rspack container get loads chunks before executing the exposed grap
     closeCompiler = () =>
       new Promise<void>((resolve, reject) =>
         compiler.close((error: Error | null) =>
-          error ? reject(error) : resolve(),
+          error != null ? reject(error) : resolve(),
         ),
       );
     global[sentinel] = 0;
     const stats = await new Promise<any>((resolve, reject) =>
       compiler.run((error: Error | null, result: unknown) =>
-        error ? reject(error) : resolve(result),
+        error != null ? reject(error) : resolve(result),
       ),
     );
     expect(stats.toJson({ all: false, errors: true }).errors).toEqual([]);

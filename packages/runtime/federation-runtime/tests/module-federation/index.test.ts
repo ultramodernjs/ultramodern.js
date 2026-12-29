@@ -149,7 +149,7 @@ describe('bounded fallback reporting', () => {
   });
 
   test('preserves local browser events and authenticated HTTP reporting', async () => {
-    const dispatchEvent = rs.fn();
+    const dispatchEvent = rs.fn<(event: CustomEvent) => boolean>();
     const fetchImpl = rs.fn(
       async (_url: string | URL | Request, _init?: RequestInit) =>
         new Response(null, { status: 202 }),
@@ -171,9 +171,11 @@ describe('bounded fallback reporting', () => {
         posted: true,
         postStatus: 202,
       });
-      const event = dispatchEvent.mock.calls[0][0] as CustomEvent;
+      const event = dispatchEvent.mock.calls[0]?.[0];
+      if (event === undefined) throw new Error('Missing browser event');
       expect(event.type).toBe('modernjs:mf-runtime-fallback');
-      const init = fetchImpl.mock.calls[0][1] as RequestInit;
+      const init = fetchImpl.mock.calls[0]?.[1];
+      if (init === undefined) throw new Error('Missing telemetry request');
       expect(
         new Headers(init.headers).get('x-modernjs-runtime-signal-token'),
       ).toBe('local-test-token');

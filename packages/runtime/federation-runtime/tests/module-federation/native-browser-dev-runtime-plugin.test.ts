@@ -100,7 +100,7 @@ function fixture() {
     },
     createHost(options) {
       const host: NativeBrowserDevHost = {
-        name: String(options.name),
+        name: String(options['name']),
         options,
         shareScopeMap: {},
         moduleCache: new Map(),
@@ -108,10 +108,11 @@ function fixture() {
           this.shareScopeMap[name] = scope;
         },
         async loadRemote<T>(id: string) {
-          loads.push(String(options.name));
+          loads.push(String(options['name']));
           return (() => {
             factories++;
-            if (failFactory?.(id)) throw new Error('second expose refused');
+            if (failFactory?.(id) === true)
+              throw new Error('second expose refused');
             return { singleton };
           }) as T;
         },

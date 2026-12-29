@@ -1,10 +1,25 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+
+/**
+ * @typedef {typeof globalThis & {
+ *   admissionCounterLifecycle?: { mounts: number, cleanups: number },
+ *   generatedServerCounter?: Element | null, generatedServerLazy?: Element | null,
+ *   generatedDocumentSentinel?: Document
+ * }} AdmissionWindow
+ * @typedef {{close(): Promise<void>}} Closable
+ * @typedef {{server: Closable, urls: string[]}} ListeningServer
+ * @typedef {Closable & {listen(): Promise<ListeningServer>}} DevServer
+ * @typedef {{modules: Iterable<{identifier(): string}>, entrypoints: Map<string, {getFiles(): string[]}>}} Compilation
+ * @typedef {{compilation: Compilation}} BuildStats
+ * @typedef {{onAfterBuild(handler: (result: {stats: BuildStats | {stats: [BuildStats, ...BuildStats[]]}}) => void): void}} BuildApi
+ */
 
 const admissionRoot = process.cwd();
 const workspace = process.argv[2];
@@ -27,18 +42,20 @@ const {
       workspace,
       'tests/ultramodern-renderers/octane-admission/generated-entry-lifecycle.mjs',
     ),
-  )
+  ).href
 );
+/** @type {string | undefined} */
 const workerProbe = generatedEntryWorkerProbe();
-if (!workerProbe) {
+if (workerProbe === undefined || workerProbe === '') {
   const { createAdmissionProcessScope } = await import(
     pathToFileURL(
       path.join(
         workspace,
         'tests/ultramodern-renderers/solid-admission/processes.mjs',
       ),
-    )
+    ).href
   );
+  /** @param {string[]} args */
   const artifactCommand = async args => {
     const commands = createAdmissionProcessScope();
     let primary;
@@ -55,7 +72,7 @@ if (!workerProbe) {
     } catch (error) {
       primary ??= error;
     }
-    if (primary) throw primary;
+    if (primary !== undefined) throw primary;
     return result;
   };
   await runGeneratedEntryController({
@@ -63,6 +80,7 @@ if (!workerProbe) {
     args: [workspace],
     admissionRoot,
     probeParent: path.join(tools, 'node_modules/.cache'),
+    /** @param {string} probe @param {number} ownerPid */
     register: (probe, ownerPid) =>
       artifactCommand([
         'register',
@@ -76,6 +94,7 @@ if (!workerProbe) {
         '--grace-hours',
         '0',
       ]),
+    /** @param {string} probe */
     release: probe =>
       pruneRemovedGeneratedEntryArtifact(probe, artifactCommand),
     launchBrowser: () =>
@@ -86,13 +105,14 @@ if (!workerProbe) {
   // a second private builder or native runtime would invalidate the composition.
   const toolsRequire = createRequire(path.join(tools, 'package.json'));
   const { createRsbuild } = await import(
-    pathToFileURL(toolsRequire.resolve('@rsbuild/core'))
+    pathToFileURL(toolsRequire.resolve('@rsbuild/core')).href
   );
   const rsbuildDirectory = path.dirname(
     toolsRequire.resolve('@rsbuild/core/package.json'),
   );
   const { createJiti } = await import(
     pathToFileURL(path.join(rsbuildDirectory, 'compiled/jiti/lib/jiti.mjs'))
+      .href
   );
   // An owning-source probe uses explicit source exports. This is not packed proof.
   const sourceExports = {
@@ -131,22 +151,31 @@ if (!workerProbe) {
   );
   const { validateOctaneModuleManifest, octaneModuleManifestFileName } =
     await jiti.import(path.join(adapter, 'src/manifest.ts'));
+  /** @type {import('playwright-core').Browser | undefined} */
   let browser;
+  /** @type {Promise<void> | undefined} */
   let browserClosure;
+  /** @type {http.Server | undefined} */
   let server;
+  /** @type {ListeningServer | undefined} */
   let devServer;
+  /** @type {DevServer | undefined} */
   let partialDevServer;
+  /** @type {Promise<DevServer> | undefined} */
   let devCreation;
   let failure;
+  /** @type {Error | undefined} */
   let interruption;
   const interrupted = new AbortController();
+  /** @type {Closable[]} */
   const buildResults = [];
+  /** @type {unknown[]} */
   const nativeShutdownFailures = [];
   const checkpoint = () => {
-    if (interruption) throw interruption;
+    if (interruption !== undefined) throw interruption;
   };
   const closeBrowser = () => {
-    if (!browser) return Promise.resolve();
+    if (browser === undefined) return Promise.resolve();
     return (browserClosure ??= (async () => {
       const releases = await Promise.allSettled([
         Promise.resolve().then(() => browser?.close()),
@@ -154,7 +183,7 @@ if (!workerProbe) {
       const errors = releases
         .filter(result => result.status === 'rejected')
         .map(result => result.reason);
-      if (errors.length)
+      if (errors.length > 0)
         throw new AggregateError(
           errors,
           'Generated-entry browser cleanup failed.',
@@ -236,6 +265,7 @@ if (!workerProbe) {
     );
     // Resolve the actual native entry hooks/provider registry. A renderer
     // profile or an installed router import is not provider admission evidence.
+    /** @type {{entries: {entryName: string}[], routerBindings: Record<string, unknown>}} */
     const sourceHostMetadata = await resolveUltramodernEntryIdentities({
       appDirectory: probe,
       config: defineConfig(sourceHostConfigInput),
@@ -277,6 +307,7 @@ if (!workerProbe) {
         isMainEntry: true,
         isAutoMount: true,
       },
+      /** @template T @param {T} routes */
       modifyRoutes: async routes => routes,
     };
     const generator = createNativeEntryGenerator('octane');
@@ -288,8 +319,9 @@ if (!workerProbe) {
     const alias = Object.fromEntries(
       Object.entries(sourceExports).map(([name, file]) => [`${name}$`, file]),
     );
+    /** @type {Partial<Record<"web" | "node", Compilation>>} */
     const compilations = {};
-    for (const target of ['web', 'node']) {
+    for (const target of /** @type {const} */ (['web', 'node'])) {
       const host = await createRsbuild({
         cwd: probe,
         rsbuildConfig: {
@@ -299,11 +331,13 @@ if (!workerProbe) {
             }),
             {
               name: `admission:generated-${target}`,
+              /** @param {BuildApi} api */
               setup(api) {
                 api.onAfterBuild(({ stats }) => {
-                  compilations[target] = stats.stats
-                    ? stats.stats[0].compilation
-                    : stats.compilation;
+                  compilations[target] =
+                    'stats' in stats
+                      ? stats.stats[0].compilation
+                      : stats.compilation;
                 });
               },
             },
@@ -337,12 +371,14 @@ if (!workerProbe) {
       'The actual application and framework cohort must stay immutable through production compilation.',
     );
     const clientOutput = path.join(probe, 'dist/web');
+    /** @type {{buildId: string}} */
     const nativeBuild = JSON.parse(
       fs.readFileSync(
         path.join(clientOutput, 'octane-client-build.json'),
         'utf8',
       ),
     );
+    /** @type {{sourceModules: {resource: string, assets: string[]}[]}} */
     const manifest = validateOctaneModuleManifest(
       JSON.parse(
         fs.readFileSync(
@@ -363,8 +399,9 @@ if (!workerProbe) {
       ),
       false,
     );
-    const clientAssets = compilations.web.entrypoints
-      .get('main')
+    const clientEntryPoint = compilations.web?.entrypoints.get('main');
+    assert.ok(clientEntryPoint);
+    const clientAssets = clientEntryPoint
       .getFiles()
       .filter(file => file.endsWith('.js'))
       .map(file => ({
@@ -376,7 +413,7 @@ if (!workerProbe) {
       manifest.sourceModules
         .filter(
           source =>
-            path.resolve(probe, source.resource.split('?')[0]) ===
+            path.resolve(probe, source.resource.replace(/\?.*$/su, '')) ===
             path.join(probe, 'src/App.tsx'),
         )
         .flatMap(source => source.assets),
@@ -392,10 +429,12 @@ if (!workerProbe) {
       false,
       'The authored application must load through the generated startup callback.',
     );
-    const serverAsset = compilations.node.entrypoints
-      .get('main')
+    const serverEntryPoint = compilations.node?.entrypoints.get('main');
+    assert.ok(serverEntryPoint);
+    const serverAsset = serverEntryPoint
       .getFiles()
       .find(file => file.endsWith('.js'));
+    assert.ok(serverAsset);
     const generated = require(path.join(probe, 'dist/node', serverAsset));
     assert.deepEqual(generated.rendererIdentity, identity);
     const render = async (route = '/') => {
@@ -428,6 +467,7 @@ if (!workerProbe) {
     const bootstrap =
       /(<script[^>]*id="__ULTRAMODERN_RENDERER__"[^>]*>)(.*?)(<\/script>)/su;
     assert.match(ssr, bootstrap);
+    /** @type {(html: string, kind: 'shared' | 'native') => string} */
     const stale = (html, kind) =>
       html.replace(bootstrap, (_, open, value, close) => {
         const data = JSON.parse(value);
@@ -436,6 +476,7 @@ if (!workerProbe) {
         return open + JSON.stringify(data) + close;
       });
     server = http.createServer((request, response) => {
+      assert.ok(request.url);
       const url = new URL(request.url, 'http://localhost');
       if (url.pathname.startsWith('/assets/')) {
         const file = path.resolve(
@@ -469,15 +510,28 @@ if (!workerProbe) {
               : ssr,
       );
     });
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const origin = `http://127.0.0.1:${server.address().port}`;
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address !== null && typeof address !== 'string');
+    const origin = `http://127.0.0.1:${address.port}`;
     const browserEndpoint = await new Promise((resolve, reject) => {
       const abort = () => {
         process.removeListener('message', ready);
         reject(interruption);
       };
+      /** @param {unknown} message */
       const ready = message => {
-        if (message?.type !== 'generated-entry-browser-ready') return;
+        if (
+          typeof message !== 'object' ||
+          message === null ||
+          !('type' in message) ||
+          message.type !== 'generated-entry-browser-ready'
+        )
+          return;
+        assert.ok(
+          'endpoint' in message && typeof message.endpoint === 'string',
+        );
         process.removeListener('message', ready);
         interrupted.signal.removeEventListener('abort', abort);
         resolve(message.endpoint);
@@ -488,8 +542,9 @@ if (!workerProbe) {
         abort();
         return;
       }
+      assert.ok(process.send);
       process.send({ type: 'generated-entry-request-browser' }, error => {
-        if (error) {
+        if (error !== null) {
           process.removeListener('message', ready);
           interrupted.signal.removeEventListener('abort', abort);
           reject(error);
@@ -499,13 +554,12 @@ if (!workerProbe) {
     checkpoint();
     browser = await chromium.connect(browserEndpoint, { timeout: 10_000 });
     checkpoint();
+    assert.ok(browser);
     const page = await browser.newPage();
+    /** @type {string[]} */
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    let releaseClient;
-    const held = new Promise(resolve => {
-      releaseClient = resolve;
-    });
+    const { promise: held, resolve: releaseClient } = Promise.withResolvers();
     await page.route('**/*.js', async route => {
       const file = new URL(route.request().url()).pathname.slice(
         '/assets/'.length,
@@ -517,24 +571,24 @@ if (!workerProbe) {
     await page.locator('[data-testid="counter"]').waitFor();
     await page.locator('[data-testid="lazy"]').waitFor();
     await page.evaluate(() => {
-      globalThis.generatedServerCounter = document.querySelector(
-        '[data-testid="counter"]',
-      );
-      globalThis.generatedServerLazy = document.querySelector(
-        '[data-testid="lazy"]',
-      );
+      /** @type {AdmissionWindow} */ (globalThis).generatedServerCounter =
+        document.querySelector('[data-testid="counter"]');
+      /** @type {AdmissionWindow} */ (globalThis).generatedServerLazy =
+        document.querySelector('[data-testid="lazy"]');
     });
-    releaseClient();
+    releaseClient(undefined);
     await page.waitForFunction(
-      () => globalThis.admissionCounterLifecycle?.mounts === 1,
+      () =>
+        /** @type {AdmissionWindow} */ (globalThis).admissionCounterLifecycle
+          ?.mounts === 1,
     );
     await page.locator('[data-testid="lazy"]').waitFor();
     assert.equal(
       await page.evaluate(
         () =>
-          globalThis.generatedServerCounter ===
+          /** @type {AdmissionWindow} */ (globalThis).generatedServerCounter ===
             document.querySelector('[data-testid="counter"]') &&
-          globalThis.generatedServerLazy ===
+          /** @type {AdmissionWindow} */ (globalThis).generatedServerLazy ===
             document.querySelector('[data-testid="lazy"]'),
       ),
       true,
@@ -546,7 +600,7 @@ if (!workerProbe) {
         ?.textContent.includes('Count: 1'),
     );
     assert.equal(await page.locator('[data-testid="counter"]').count(), 1);
-    assert.deepEqual(errors, []);
+    assert.deepEqual([...errors], []);
     await page.close();
     const csrPage = await browser.newPage();
     csrPage.on('pageerror', error => errors.push(error.message));
@@ -557,10 +611,11 @@ if (!workerProbe) {
         .querySelector('[data-testid="counter"]')
         ?.textContent.includes('Count: 1'),
     );
-    assert.deepEqual(errors, []);
+    assert.deepEqual([...errors], []);
     await csrPage.close();
     for (const kind of ['shared', 'native']) {
       const rejected = await browser.newPage();
+      /** @type {string[]} */
       const failures = [];
       let applicationRequests = 0;
       rejected.on('pageerror', error => failures.push(error.message));
@@ -570,7 +625,9 @@ if (!workerProbe) {
       });
       await rejected.goto(`${origin}/stale-${kind}`);
       await rejected.waitForFunction(
-        () => globalThis.admissionCounterLifecycle === undefined,
+        () =>
+          /** @type {AdmissionWindow} */ (globalThis)
+            .admissionCounterLifecycle === undefined,
       );
       assert.ok(
         failures.some(message =>
@@ -580,7 +637,11 @@ if (!workerProbe) {
       );
       assert.equal(applicationRequests, 0);
       assert.equal(
-        await rejected.evaluate(() => globalThis.admissionCounterLifecycle),
+        await rejected.evaluate(
+          () =>
+            /** @type {AdmissionWindow} */ (globalThis)
+              .admissionCounterLifecycle,
+        ),
         undefined,
       );
       assert.equal(
@@ -622,9 +683,11 @@ if (!workerProbe) {
     // Creation and listen are the two native steps used by startDevServer().
     // Await creation (never listen) inside the native close hook: listen's own
     // error handler awaits server.close() and would otherwise create a cycle.
-    hmrHost.onBeforeStartDevServer(({ server: created }) => {
-      partialDevServer = created;
-    });
+    hmrHost.onBeforeStartDevServer(
+      /** @param {{server: DevServer}} event */ ({ server: created }) => {
+        partialDevServer = created;
+      },
+    );
     hmrHost.onCloseDevServer(async () => {
       await devCreation?.catch(() => {});
       try {
@@ -635,17 +698,22 @@ if (!workerProbe) {
     });
     checkpoint();
     devCreation = hmrHost.createDevServer();
+    assert.ok(devCreation);
     partialDevServer = await devCreation;
     checkpoint();
     devServer = await partialDevServer.listen();
     checkpoint();
     const hmrPage = await browser.newPage();
+    /** @type {string[]} */
     const hmrErrors = [];
     hmrPage.on('pageerror', error => hmrErrors.push(error.message));
+    assert.ok(devServer.urls[0]);
     await hmrPage.goto(devServer.urls[0], { waitUntil: 'networkidle' });
     await hmrPage.locator('[data-testid="lazy"]').waitFor();
     await hmrPage.waitForFunction(
-      () => globalThis.admissionCounterLifecycle?.mounts === 1,
+      () =>
+        /** @type {AdmissionWindow} */ (globalThis).admissionCounterLifecycle
+          ?.mounts === 1,
     );
     await hmrPage.locator('[data-testid="counter"]').click();
     await hmrPage.waitForFunction(() =>
@@ -654,9 +722,10 @@ if (!workerProbe) {
         ?.textContent.includes('Count: 1'),
     );
     const sentinel = await hmrPage.evaluate(() => {
-      globalThis.generatedDocumentSentinel = crypto.randomUUID();
+      /** @type {AdmissionWindow} */
+      const state = globalThis;
+      state.generatedDocumentSentinel = document;
       return {
-        sentinel: globalThis.generatedDocumentSentinel,
         timeOrigin: performance.timeOrigin,
         location: location.href,
       };
@@ -671,10 +740,15 @@ if (!workerProbe) {
       .filter({ hasText: 'Count HMR: 1' })
       .waitFor();
     await hmrPage.waitForFunction(
-      () => globalThis.admissionCounterLifecycle?.mounts === 2,
+      () =>
+        /** @type {AdmissionWindow} */ (globalThis).admissionCounterLifecycle
+          ?.mounts === 2,
     );
     assert.deepEqual(
-      await hmrPage.evaluate(() => globalThis.admissionCounterLifecycle),
+      await hmrPage.evaluate(
+        () =>
+          /** @type {AdmissionWindow} */ (globalThis).admissionCounterLifecycle,
+      ),
       { mounts: 2, cleanups: 1 },
     );
     const lazyFile = path.join(probe, 'src/Lazy.tsx');
@@ -693,16 +767,23 @@ if (!workerProbe) {
       'Count HMR: 1',
     );
     assert.deepEqual(
-      await hmrPage.evaluate(() => globalThis.admissionCounterLifecycle),
+      await hmrPage.evaluate(
+        () =>
+          /** @type {AdmissionWindow} */ (globalThis).admissionCounterLifecycle,
+      ),
       { mounts: 2, cleanups: 1 },
     );
     assert.deepEqual(
-      await hmrPage.evaluate(() => ({
-        sentinel: globalThis.generatedDocumentSentinel,
-        timeOrigin: performance.timeOrigin,
-        location: location.href,
-      })),
-      sentinel,
+      await hmrPage.evaluate(() => {
+        /** @type {AdmissionWindow} */
+        const state = globalThis;
+        return {
+          sameDocument: state.generatedDocumentSentinel === document,
+          timeOrigin: performance.timeOrigin,
+          location: location.href,
+        };
+      }),
+      { ...sentinel, sameDocument: true },
     );
     assert.equal(await hmrPage.locator('[data-testid="counter"]').count(), 1);
     assert.deepEqual(hmrErrors, []);
@@ -741,10 +822,13 @@ if (!workerProbe) {
         (devServer?.server ?? partialDevServer)?.close(),
       ),
       Promise.resolve().then(() => {
-        if (!server) return;
-        server.closeAllConnections();
+        if (server === undefined) return;
+        const closingServer = server;
+        closingServer.closeAllConnections();
         return new Promise((resolve, reject) =>
-          server.close(error => (error ? reject(error) : resolve())),
+          closingServer.close(error =>
+            error != null ? reject(error) : resolve(undefined),
+          ),
         );
       }),
       ...buildResults.map(result =>
@@ -759,26 +843,29 @@ if (!workerProbe) {
         .filter(result => result.status === 'rejected')
         .map(result => result.reason),
     ].map(String);
-    if (interruption) {
+    if (interruption !== undefined) {
       failure ??= interruption;
       Object.assign(evidence, { passed: false, failure: String(failure) });
     }
-    if (cleanupFailures.length) {
+    if (cleanupFailures.length > 0) {
       Object.assign(evidence, { passed: false, cleanupFailures });
       failure ??= new Error(cleanupFailures.join('\n'));
     }
     if (process.connected) {
       try {
+        assert.ok(process.send);
+        const send = process.send.bind(process);
         await new Promise((resolve, reject) =>
-          process.send({ type: 'generated-entry-evidence', evidence }, error =>
-            error ? reject(error) : resolve(),
+          send({ type: 'generated-entry-evidence', evidence }, error =>
+            error != null ? reject(error) : resolve(undefined),
           ),
         );
       } catch (error) {
         failure ??= error;
       }
+      assert.ok(process.disconnect);
       process.disconnect();
     }
   }
-  if (failure) throw failure;
+  if (failure !== undefined) throw failure;
 }

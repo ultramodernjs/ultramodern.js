@@ -58,7 +58,7 @@ function routerAt(
   return createApplicationRouter({
     routeTree: createFileSystemRouteTree(routes, {}, options),
     history: createMemoryHistory({ initialEntries: [path] }),
-    ...(basepath ? { basepath } : {}),
+    ...(basepath !== undefined && basepath !== '' ? { basepath } : {}),
     isServer: true,
   });
 }

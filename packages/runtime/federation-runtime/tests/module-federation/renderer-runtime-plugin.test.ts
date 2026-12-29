@@ -67,6 +67,7 @@ function withField(path: readonly string[], value: unknown): unknown {
     parent = parent[key] as Record<string, unknown>;
   }
   const key = path[path.length - 1];
+  if (key === undefined) throw new Error('Missing manifest field');
   if (value === undefined) {
     delete parent[key];
   } else {
@@ -122,7 +123,7 @@ describe('renderer federation publication admission', () => {
       { remoteSnapshot },
     );
     expect(
-      readRendererFederationContract(remotePublication).identities.main,
+      readRendererFederationContract(remotePublication).identities['main'],
     ).toMatchObject({ appId: 'cart', buildId: 'cart-build' });
   });
 
@@ -621,7 +622,7 @@ describe('renderer federation native container cache', () => {
     });
     await plugin.afterLoadSnapshot({ remoteSnapshot });
     const preloadInfo = remoteInfo();
-    delete preloadInfo.buildVersion;
+    delete preloadInfo['buildVersion'];
     const remoteEntryExports = { get: () => Promise.resolve(() => ({})) };
     const preload = {
       remoteInfo: preloadInfo,
@@ -946,12 +947,12 @@ describe('renderer federation selected runtime ownership', () => {
     });
     expect(args.resolver()).toEqual({ shared });
 
-    shared.lib = () => ({ owner: 'host' });
-    shared.loaded = true;
+    shared['lib'] = () => ({ owner: 'host' });
+    shared['loaded'] = true;
     expect(() =>
       plugin.afterLoadShare({ pkgName: 'react', selectedShared: shared }),
     ).not.toThrow();
-    shared.lib = () => ({ owner: 'remote' });
+    shared['lib'] = () => ({ owner: 'remote' });
 
     expect(() => args.resolver()).toThrow('conflicting runtime ownership');
   });
@@ -1099,9 +1100,9 @@ describe('native renderer share tuple', () => {
       expect(() =>
         resolve({ version: '0.13.8', get, lib: () => ({}) }),
       ).toThrow('conflicting runtime ownership');
-      expect(resolve({ version: '0.13.8', get, lib: loaded })?.shared.lib).toBe(
-        loaded,
-      );
+      expect(
+        resolve({ version: '0.13.8', get, lib: loaded })?.shared['lib'],
+      ).toBe(loaded);
     },
   );
 });

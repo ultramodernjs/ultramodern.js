@@ -128,7 +128,9 @@ test('Worker projection restores real fallback, namespaces, natural keys, interp
       throw new Error('Invalid test case');
     expect(worker.instance.t(key, options)).toBe(host.instance.t(key, options));
   }
-  expect(snapshot.resources.de).toEqual({ extra: { unused: 'Auch geladen' } });
+  expect(snapshot.resources['de']).toEqual({
+    extra: { unused: 'Auch geladen' },
+  });
   expect(snapshot.options).not.toHaveProperty('keySeparator');
   expect(snapshot.options).not.toHaveProperty('nsSeparator');
   expect(worker.localisedUrls).toEqual(host.localisedUrls);
@@ -331,7 +333,7 @@ test('an aborted named factory settles promptly and disposes a late instance', a
     await Promise.resolve();
     controller.abort(new Error('cancel slow factory'));
     await expect(pending).rejects.toThrow('cancel slow factory');
-    if (!finish) throw new Error('Profile was not invoked');
+    if (finish === undefined) throw new Error('Profile was not invoked');
     const late = createNativeI18nInstance({
       lng: wire.language,
       resources: wire.resources,
@@ -451,7 +453,7 @@ test('a restored profile lease retains its original registration identity', asyn
       'disposed',
     );
   } finally {
-    if (worker) disposeOctaneI18nSnapshot(worker);
+    if (worker !== undefined) disposeOctaneI18nSnapshot(worker);
     releaseSecond?.();
     releaseFirst();
   }
@@ -503,7 +505,7 @@ test('an exact named local profile restores custom formatters and owns cleanup',
     validateOptions: options => {
       if (
         Object.keys(options).length !== 1 ||
-        options.formatter !== 'uppercase'
+        options['formatter'] !== 'uppercase'
       )
         throw new Error('Invalid formatter profile');
     },

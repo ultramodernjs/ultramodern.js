@@ -57,9 +57,9 @@ const compile = async (context: string, outputPath: string) =>
         ],
       },
       (error, stats) => {
-        if (error) {
+        if (error !== null) {
           reject(error);
-        } else if (!stats || stats.hasErrors()) {
+        } else if (stats === undefined || stats.hasErrors()) {
           reject(
             new Error(
               stats?.toString({ all: false, errors: true }) ??
@@ -228,7 +228,7 @@ findStylesheet(__webpack_require__.miniCssF(), fullhref);
       browser.self = browser;
 
       vm.runInNewContext(runtime, browser);
-      if (!browser.__loadLazyCss) {
+      if (browser.__loadLazyCss === undefined) {
         throw new Error('Compiled runtime did not expose the lazy CSS loader.');
       }
       browser.__loadLazyCss().catch(() => undefined);
