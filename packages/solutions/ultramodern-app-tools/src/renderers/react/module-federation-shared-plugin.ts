@@ -318,7 +318,7 @@ const withShared = <T>(shared: T, missing: SharedRecord): T => {
     ),
   );
   if (Object.keys(added).length === 0) return shared;
-  if (!Boolean(shared)) return added as T;
+  if (!shared) return added as T;
   return (
     Array.isArray(shared) ? [...shared, added] : { ...shared, ...added }
   ) as T;
@@ -364,7 +364,16 @@ export const withFrameworkShared = <T>(
       packages.flatMap(({ requests, version }) =>
         requests.map(request => [
           request,
-          { requiredVersion: version, singleton: true, treeShaking: false },
+          {
+            requiredVersion: version,
+            singleton: true,
+            treeShaking: false,
+            // A prefix matches subpath imports; it is not itself a package
+            // specifier that the federation manifest may resolve (DEP0155).
+            ...(request.endsWith('/')
+              ? { packageName: request.slice(0, -1) }
+              : {}),
+          },
         ]),
       ),
     ),
