@@ -33,6 +33,20 @@
     "bin.js",
     "templates"
   ],
+  "nx": {
+    "targets": {
+      "build": {
+        "dependsOn": [
+          {
+            "projects": [
+              "@modern-js/i18n-utils"
+            ],
+            "target": "build"
+          }
+        ]
+      }
+    }
+  },
   "scripts": {
     "build": "rslib build",
     "dev": "rslib build -w",
