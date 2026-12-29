@@ -202,7 +202,7 @@ const missingSkillNames = () =>
   );
 
 if (skipRequested) {
-  console.log('Codex skills bootstrap skipped by environment');
+  process.stdout.write('Codex skills bootstrap skipped by environment\n');
   process.exit(0);
 }
 

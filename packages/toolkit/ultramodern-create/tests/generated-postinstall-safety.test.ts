@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { initializeGeneratedGitRepository } from '../src/cli/project-setup';
+import {
+  initializeGeneratedGitRepository,
+  runSetupCommand,
+} from '../src/cli/project-setup';
 import { generateUltramodernWorkspace } from '../src/ultramodern-workspace';
 import { workspaceTemplateDir } from '../src/ultramodern-workspace/fs-io';
 import { ULTRAMODERN_WORKSPACE_POLICY } from '../src/ultramodern-workspace/policy';
@@ -18,7 +21,7 @@ import { ULTRAMODERN_WORKSPACE_POLICY } from '../src/ultramodern-workspace/polic
 
 const createBinPath = path.resolve(__dirname, '../bin/run.js');
 
-async function scaffoldWorkspace(nested = false): Promise<{
+function scaffoldWorkspace(nested = false): Promise<{
   tempRoot: string;
   workspaceDir: string;
 }> {
@@ -27,14 +30,14 @@ async function scaffoldWorkspace(nested = false): Promise<{
   );
   const workspaceDir = path.join(tempRoot, 'safety-workspace');
   if (nested) {
-    execFileSync('git', ['init', '-q'], { cwd: tempRoot });
+    runSetupCommand('git', ['init', '-q'], { cwd: tempRoot });
     fs.writeFileSync(
       path.join(tempRoot, '.git/hooks/pre-commit'),
       'parent hook',
     );
     fs.writeFileSync(path.join(tempRoot, 'notes.md'), '#   Parent notes\n');
   }
-  await generateUltramodernWorkspace({
+  return generateUltramodernWorkspace({
     targetDir: workspaceDir,
     packageName: 'safety-workspace',
     modernVersion: '3.2.1',
@@ -42,8 +45,7 @@ async function scaffoldWorkspace(nested = false): Promise<{
     packageSource: {
       strategy: 'workspace',
     },
-  });
-  return { tempRoot, workspaceDir };
+  }).then(() => ({ tempRoot, workspaceDir }));
 }
 
 function writeExecutable(filePath: string, content: string) {
@@ -147,6 +149,57 @@ function withCreateBinEnv() {
   };
 }
 
+function withInstalledCreate(workspaceDir: string, fakeBinDir: string) {
+  const packageJson = JSON.parse(
+    fs.readFileSync(path.join(workspaceDir, 'package.json'), 'utf8'),
+  );
+  const createPackageRoot = path.resolve(__dirname, '..');
+  const createPackageJson = JSON.parse(
+    fs.readFileSync(path.join(createPackageRoot, 'package.json'), 'utf8'),
+  );
+  assert.equal(
+    packageJson.devDependencies[createPackageJson.name],
+    'workspace:*',
+  );
+  const installedCreate = path.join(
+    workspaceDir,
+    'node_modules',
+    createPackageJson.name,
+  );
+  fs.mkdirSync(path.dirname(installedCreate), { recursive: true });
+  fs.symlinkSync(
+    createPackageRoot,
+    installedCreate,
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+  const nativeCreateBin = path.join(
+    installedCreate,
+    createPackageJson.bin['ultramodern-create'],
+  );
+  assert.equal(
+    fs.realpathSync(nativeCreateBin),
+    fs.realpathSync(createBinPath),
+  );
+  const installedBinDir = path.join(workspaceDir, 'node_modules/.bin');
+  fs.mkdirSync(installedBinDir, { recursive: true });
+  if (process.platform === 'win32') {
+    fs.writeFileSync(
+      path.join(installedBinDir, 'ultramodern-create.cmd'),
+      `@echo off\r\n"${process.execPath}" "${nativeCreateBin}" %*\r\n`,
+    );
+  } else {
+    fs.symlinkSync(
+      path.relative(installedBinDir, nativeCreateBin),
+      path.join(installedBinDir, 'ultramodern-create'),
+      'file',
+    );
+  }
+  const env = withFakeToolEnv(fakeBinDir);
+  env['PATH'] = `${installedBinDir}${path.delimiter}${env['PATH'] ?? ''}`;
+  if (process.platform === 'win32') env['Path'] = env['PATH'];
+  return env;
+}
+
 test('generated postinstall installs vendored Codex skills without formatting consumer source', async () => {
   const { tempRoot, workspaceDir } = await scaffoldWorkspace();
 
@@ -183,50 +236,7 @@ test('generated postinstall installs vendored Codex skills without formatting co
     const packageJson = JSON.parse(
       fs.readFileSync(path.join(workspaceDir, 'package.json'), 'utf8'),
     );
-    const createPackageRoot = path.resolve(__dirname, '..');
-    const createPackageJson = JSON.parse(
-      fs.readFileSync(path.join(createPackageRoot, 'package.json'), 'utf8'),
-    );
-    assert.equal(
-      packageJson.devDependencies[createPackageJson.name],
-      'workspace:*',
-    );
-    const installedCreate = path.join(
-      workspaceDir,
-      'node_modules',
-      createPackageJson.name,
-    );
-    fs.mkdirSync(path.dirname(installedCreate), { recursive: true });
-    fs.symlinkSync(
-      createPackageRoot,
-      installedCreate,
-      process.platform === 'win32' ? 'junction' : 'dir',
-    );
-    const nativeCreateBin = path.join(
-      installedCreate,
-      createPackageJson.bin['ultramodern-create'],
-    );
-    assert.equal(
-      fs.realpathSync(nativeCreateBin),
-      fs.realpathSync(createBinPath),
-    );
-    const installedBinDir = path.join(workspaceDir, 'node_modules/.bin');
-    fs.mkdirSync(installedBinDir, { recursive: true });
-    if (process.platform === 'win32') {
-      fs.writeFileSync(
-        path.join(installedBinDir, 'ultramodern-create.cmd'),
-        `@echo off\r\n"${process.execPath}" "${nativeCreateBin}" %*\r\n`,
-      );
-    } else {
-      fs.symlinkSync(
-        path.relative(installedBinDir, nativeCreateBin),
-        path.join(installedBinDir, 'ultramodern-create'),
-        'file',
-      );
-    }
-    const env = withFakeToolEnv(fakeBinDir);
-    env['PATH'] = `${installedBinDir}${path.delimiter}${env['PATH'] ?? ''}`;
-    if (process.platform === 'win32') env['Path'] = env['PATH'];
+    const env = withInstalledCreate(workspaceDir, fakeBinDir);
     delete env['ULTRAMODERN_CODEX_SKILLS'];
     delete env['ULTRAMODERN_SKIP_CODEX_SKILLS'];
 
@@ -295,108 +305,111 @@ test('generated postinstall installs vendored Codex skills without formatting co
 });
 
 for (const nested of [false, true]) {
-  test(`hooks are opt-in for a ${nested ? 'nested' : 'standalone'} generated workspace`, async () => {
-    const { tempRoot, workspaceDir } = await scaffoldWorkspace(nested);
-    try {
-      assert.equal(initializeGeneratedGitRepository(workspaceDir), !nested);
-      const gitRoot = nested ? tempRoot : workspaceDir;
-      const hooks = path.join(gitRoot, '.git/hooks');
-      const snapshot = () =>
-        fs
-          .readdirSync(hooks)
-          .sort()
-          .map(name => [name, fs.readFileSync(path.join(hooks, name))]);
-      const before = snapshot();
-      const { fakeBinDir, gitLog, lefthookLog } =
-        createFakeGitAndLefthookBin(tempRoot);
-      const env = withFakeToolEnv(fakeBinDir);
-      delete env['ULTRAMODERN_CODEX_SKILLS'];
-      delete env['ULTRAMODERN_SKIP_CODEX_SKILLS'];
-      const policy = parseYaml(
-        fs.readFileSync(path.join(workspaceDir, 'pnpm-workspace.yaml'), 'utf8'),
-      );
-      assert.deepEqual(
-        policy.allowBuilds,
-        ULTRAMODERN_WORKSPACE_POLICY.pnpm.allowBuilds,
-      );
-      assert.equal(policy.allowBuilds.lefthook, false);
-      assert.equal(policy.strictDepBuilds, true);
-
-      const result = spawnSync(
-        process.execPath,
-        [createBinPath, 'ultramodern', 'skills', 'install', '--postinstall'],
-        {
-          cwd: workspaceDir,
-          encoding: 'utf8',
-          env,
-        },
-      );
-      assert.equal(result.status, 0, result.stderr);
-      assert.doesNotMatch(
-        fs.readFileSync(gitLog, 'utf8'),
-        /^(?:rev-parse|init(?: -b main)?$)/mu,
-      );
-      assert.equal(fs.existsSync(lefthookLog), false);
-      assert.deepEqual(snapshot(), before);
-
-      const { scripts } = JSON.parse(
-        fs.readFileSync(path.join(workspaceDir, 'package.json'), 'utf8'),
-      );
-      const install = () =>
-        spawnSync(scripts['hooks:install'], {
-          cwd: workspaceDir,
-          encoding: 'utf8',
-          env,
-          shell: true,
-        });
-      if (nested) {
-        assert.equal(
-          fs.readFileSync(path.join(tempRoot, 'notes.md'), 'utf8'),
-          '#   Parent notes\n',
+  test(`hooks are opt-in for a ${nested ? 'nested' : 'standalone'} generated workspace`, () =>
+    scaffoldWorkspace(nested).then(({ tempRoot, workspaceDir }) => {
+      try {
+        assert.equal(initializeGeneratedGitRepository(workspaceDir), !nested);
+        const gitRoot = nested ? tempRoot : workspaceDir;
+        const hooks = path.join(gitRoot, '.git/hooks');
+        const snapshot = () =>
+          fs
+            .readdirSync(hooks)
+            .sort()
+            .map(name => [name, fs.readFileSync(path.join(hooks, name))]);
+        const before = snapshot();
+        const { fakeBinDir, gitLog, lefthookLog } =
+          createFakeGitAndLefthookBin(tempRoot);
+        const env = withInstalledCreate(workspaceDir, fakeBinDir);
+        delete env['ULTRAMODERN_CODEX_SKILLS'];
+        delete env['ULTRAMODERN_SKIP_CODEX_SKILLS'];
+        const policy = parseYaml(
+          fs.readFileSync(
+            path.join(workspaceDir, 'pnpm-workspace.yaml'),
+            'utf8',
+          ),
         );
-        assert.equal(
-          fs.readFileSync(path.join(hooks, 'pre-commit'), 'utf8'),
-          'parent hook',
+        assert.deepEqual(
+          policy.allowBuilds,
+          ULTRAMODERN_WORKSPACE_POLICY.pnpm.allowBuilds,
         );
-        const rejected = install();
-        assert.notEqual(rejected.status, 0);
-        assert.match(rejected.stderr, /standalone Git repository/u);
-        assert.equal(fs.existsSync(path.join(workspaceDir, '.git')), false);
+        assert.equal(policy.allowBuilds.lefthook, false);
+        assert.equal(policy.strictDepBuilds, true);
+
+        const result = spawnSync(
+          process.execPath,
+          [createBinPath, 'ultramodern', 'skills', 'install', '--postinstall'],
+          {
+            cwd: workspaceDir,
+            encoding: 'utf8',
+            env,
+          },
+        );
+        assert.equal(result.status, 0, result.stderr);
+        assert.doesNotMatch(
+          fs.readFileSync(gitLog, 'utf8'),
+          /^(?:rev-parse|init(?: -b main)?$)/mu,
+        );
         assert.equal(fs.existsSync(lefthookLog), false);
-        execFileSync('git', ['init', '-q'], { cwd: workspaceDir });
-        execFileSync('git', ['config', 'core.hooksPath', hooks], {
-          cwd: workspaceDir,
-        });
-        const redirected = install();
-        assert.notEqual(redirected.status, 0);
-        assert.match(redirected.stderr, /outside the workspace/u);
-        assert.equal(fs.existsSync(lefthookLog), false);
-        execFileSync('git', ['config', '--unset', 'core.hooksPath'], {
-          cwd: workspaceDir,
-        });
+        assert.deepEqual(snapshot(), before);
+
+        const { scripts } = JSON.parse(
+          fs.readFileSync(path.join(workspaceDir, 'package.json'), 'utf8'),
+        );
+        const install = () =>
+          spawnSync(scripts['hooks:install'], {
+            cwd: workspaceDir,
+            encoding: 'utf8',
+            env,
+            shell: true,
+          });
+        if (nested) {
+          assert.equal(
+            fs.readFileSync(path.join(tempRoot, 'notes.md'), 'utf8'),
+            '#   Parent notes\n',
+          );
+          assert.equal(
+            fs.readFileSync(path.join(hooks, 'pre-commit'), 'utf8'),
+            'parent hook',
+          );
+          const rejected = install();
+          assert.notEqual(rejected.status, 0);
+          assert.match(rejected.stderr, /standalone Git repository/u);
+          assert.equal(fs.existsSync(path.join(workspaceDir, '.git')), false);
+          assert.equal(fs.existsSync(lefthookLog), false);
+          runSetupCommand('git', ['init', '-q'], { cwd: workspaceDir });
+          runSetupCommand('git', ['config', 'core.hooksPath', hooks], {
+            cwd: workspaceDir,
+          });
+          const redirected = install();
+          assert.notEqual(redirected.status, 0);
+          assert.match(redirected.stderr, /outside the workspace/u);
+          assert.equal(fs.existsSync(lefthookLog), false);
+          runSetupCommand('git', ['config', '--unset', 'core.hooksPath'], {
+            cwd: workspaceDir,
+          });
+        }
+        const installed = install();
+        assert.equal(installed.status, 0, installed.stderr);
+        assert.equal(
+          fs.readFileSync(lefthookLog, 'utf8').trim(),
+          `${fs.realpathSync(workspaceDir)} install`,
+        );
+        assert.deepEqual(snapshot(), before);
+
+        const userHook = path.join(workspaceDir, '.git/hooks/pre-push');
+        fs.writeFileSync(userHook, 'custom hook');
+        const conflict = install();
+        assert.notEqual(conflict.status, 0);
+        assert.match(conflict.stderr, /existing pre-push hook/u);
+        assert.equal(fs.readFileSync(userHook, 'utf8'), 'custom hook');
+        assert.equal(
+          fs.readFileSync(lefthookLog, 'utf8').trim(),
+          `${fs.realpathSync(workspaceDir)} install`,
+        );
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true });
       }
-      const installed = install();
-      assert.equal(installed.status, 0, installed.stderr);
-      assert.equal(
-        fs.readFileSync(lefthookLog, 'utf8').trim(),
-        `${fs.realpathSync(workspaceDir)} install`,
-      );
-      assert.deepEqual(snapshot(), before);
-
-      const userHook = path.join(workspaceDir, '.git/hooks/pre-push');
-      fs.writeFileSync(userHook, 'custom hook');
-      const conflict = install();
-      assert.notEqual(conflict.status, 0);
-      assert.match(conflict.stderr, /existing pre-push hook/u);
-      assert.equal(fs.readFileSync(userHook, 'utf8'), 'custom hook');
-      assert.equal(
-        fs.readFileSync(lefthookLog, 'utf8').trim(),
-        `${fs.realpathSync(workspaceDir)} install`,
-      );
-    } finally {
-      fs.rmSync(tempRoot, { recursive: true, force: true });
-    }
-  });
+    }));
 }
 
 test('installed skills command --postinstall supports documented Codex skill opt-outs', async () => {

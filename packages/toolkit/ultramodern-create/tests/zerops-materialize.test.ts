@@ -51,12 +51,12 @@ function writeExecutable(filePath: string, source: string) {
   );
 }
 
-test('Zerops stages a strict Node build and vendors only its runtime and workspace deps', async () => {
+test('Zerops stages a strict Node build and vendors only its runtime and workspace deps', () => {
   const tempRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'um-zerops-materialize-'),
   );
 
-  try {
+  return Promise.try(() => {
     const workspaceRoot = path.join(tempRoot, 'workspace');
     const fakeBinDir = path.join(tempRoot, 'bin');
     const recordDir = path.join(tempRoot, 'records');
@@ -309,16 +309,17 @@ fs.writeFileSync(
       ),
       false,
     );
-    const sharedModule = await import(
+    return import(
       pathToFileURL(
         path.join(runtimeRoot, 'node_modules/@acme/shared/src/index.js'),
       ).href
-    );
-    assert.equal(sharedModule.sharedValue, 'from-shared');
-    assert.deepEqual(sharedModule.tuple, ['shared']);
-  } finally {
+    ).then(sharedModule => {
+      assert.equal(sharedModule.sharedValue, 'from-shared');
+      assert.deepEqual(sharedModule.tuple, ['shared']);
+    });
+  }).finally(() => {
     fs.rmSync(tempRoot, { force: true, recursive: true });
-  }
+  });
 });
 
 test('Zerops finalization preserves a prepared worker and uses the installed cohort and locked dependencies', async () => {

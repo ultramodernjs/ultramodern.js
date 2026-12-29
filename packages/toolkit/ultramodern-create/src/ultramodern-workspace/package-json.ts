@@ -269,7 +269,8 @@ export function createRootPackageJson(
   const toolingScripts = {
     format: 'oxfmt .',
     'format:check': 'oxfmt --check .',
-    'hooks:install': 'node ./scripts/check-git-hooks.mjs && lefthook install',
+    'hooks:install':
+      'ultramodern-create ultramodern check-git-hooks && lefthook install',
     'i18n:boundaries': 'modern-i18n-check',
     'api:check': 'modern-api-check',
     lint: 'oxlint apps verticals packages && pnpm lint:semantic',
