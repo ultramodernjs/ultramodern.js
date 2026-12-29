@@ -4,6 +4,7 @@ import type {
   PageRoute,
   ServerRoute,
   SSGRouteKey,
+  SSGRouteOptions,
 } from '@modern-js/types';
 import { filterRoutesForServer, logger } from '@modern-js/utils';
 import normalize from 'normalize-path';
@@ -21,7 +22,7 @@ import {
   writeJSONSpec,
 } from './libs/util';
 import { createServer } from './server';
-import type { AgreedRouteMap, SSGConfig, SsgRoute } from './types';
+import type { AgreedRoute, AgreedRouteMap, SSGConfig, SsgRoute } from './types';
 
 export type { SSGParams } from '@modern-js/types';
 
@@ -111,27 +112,47 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
           recordUnresolved(entryName, pageRoute.urlPath);
           continue;
         }
-        const { routes: explicitRoutes = [], headers } =
-          entryOptions === true ? {} : entryOptions;
+        const {
+          routes: explicitRoutes = [],
+          headers = {},
+          hydrate = true,
+        } = entryOptions === true ? {} : entryOptions;
+        const selected = agreedRoutes && selectRoutesForSSG(agreedRoutes);
         const explicit = new Set<string>();
+        const patterns = new Map<
+          AgreedRoute,
+          Exclude<SSGRouteOptions, string>
+        >();
         for (const route of explicitRoutes) {
-          const target = makeRoute(pageRoute, route, headers);
+          const target = makeRoute(pageRoute, route, headers, hydrate);
           if (isDynamicUrl(target.urlPath)) {
-            recordUnresolved(entryName, target.urlPath);
+            // A pattern is finite only when its own page supplies ssgParams.
+            const generator = selected?.find(
+              page =>
+                page.ssgParams &&
+                makeRoute(pageRoute, page.path || '/').urlPath ===
+                  target.urlPath,
+            );
+            if (!generator) recordUnresolved(entryName, target.urlPath);
+            else if (typeof route === 'object') patterns.set(generator, route);
             continue;
           }
           explicit.add(target.urlPath);
           ssgRoutes.push(target);
         }
 
-        if (agreedRoutes === undefined) {
-          if (entryOptions === true) {
-            ssgRoutes.push({ ...pageRoute, output: entryPath });
+        if (selected === undefined) {
+          if (explicitRoutes.length === 0) {
+            ssgRoutes.push({
+              ...pageRoute,
+              output: entryPath,
+              headers,
+              hydrate,
+            });
           }
           continue;
         }
 
-        const selected = selectRoutesForSSG(agreedRoutes);
         const seen = new Set(explicit);
         // A literal page takes precedence over a parameter or splat at the
         // same URL. It cannot prove the dynamic page was enumerated.
@@ -156,11 +177,17 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
           const paths = route.ssgParams
             ? await resolveParams(entryName, route)
             : [routePath];
+          const pattern = patterns.get(route);
           for (const url of paths) {
-            const target = makeRoute(pageRoute, url, headers);
+            const target = makeRoute(
+              pageRoute,
+              pattern ? { ...pattern, url } : url,
+              headers,
+              hydrate,
+            );
             if (seen.has(target.urlPath)) continue;
             seen.add(target.urlPath);
-            if (route.ssgParams) {
+            if (route.ssgParams && !pattern?.output) {
               // A slug such as "release.v1" is a directory, not a filename.
               target.output = `${target.output}/index.html`;
             }

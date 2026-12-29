@@ -4,6 +4,7 @@ import { cutNameByHyphen } from '@modern-js/utils/universal';
 import type { Router } from 'hono/router';
 import { TrieRouter } from 'hono/router/trie-router';
 import { getPath } from 'hono/utils/url';
+import type { NodeBindings } from '../../adapters/node/helper';
 import { X_MODERNJS_RENDER } from '../../constants';
 import type { CacheConfig, Render, UserConfig } from '../../types';
 import type { Params } from '../../types/requestHandler';
@@ -133,11 +134,27 @@ export async function createRender({
   ) => {
     // Match the normalized path used by Hono's outer middleware router.
     const forMatchpathname = matchPathname ?? getPath(req);
-    const [routeInfo, params] = matchRoute(
+    const bindings: NodeBindings | undefined =
+      staticGenerate === true ? serverContext?.env : undefined;
+    const prerender = bindings?.node?.prerender;
+    const [mount, params] = matchRoute(
       router,
       forMatchpathname,
-      matchEntryName,
+      matchEntryName ?? prerender?.entryName,
     );
+    if (
+      prerender &&
+      mount &&
+      (prerender.entryName !== mount.entryName ||
+        prerender.entryPath !== mount.entryPath)
+    ) {
+      throw new Error(
+        `SSG entry ${prerender.entryName} does not match the render route for ${req.url}`,
+      );
+    }
+    // Keep the matched mount as the router base, not the document's URL.
+    const routeInfo =
+      mount && prerender ? { ...mount, hydrate: prerender.hydrate } : mount;
     serverContext?.set('renderRoute', routeInfo);
     let fallbackReason = null;
 
@@ -157,7 +174,10 @@ export async function createRender({
       });
     }
 
-    const html = templates[uniqueKeyByRoute(routeInfo)];
+    const html =
+      prerender?.hydrate === false
+        ? prerender.htmlTemplate
+        : templates[uniqueKeyByRoute(routeInfo)];
     if (html == null || html === '') {
       if (staticGenerate) throw new Error(`No HTML template for ${req.url}`);
       return new Response(createErrorHtml(404), {

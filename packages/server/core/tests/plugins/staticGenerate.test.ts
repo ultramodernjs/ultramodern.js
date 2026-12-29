@@ -122,6 +122,36 @@ describe('render bundle interop', () => {
 });
 
 describe('trusted prerender policy', () => {
+  it.each([false, true])(
+    'does not select a private template or disable hydration from headers (staticGenerate: %s)',
+    async staticGenerate => {
+      const response = await render(
+        {
+          renderBundles: {
+            main: {
+              requestHandler: async (_, { resource }) => {
+                expect(resource.route).toBe(route);
+                expect(resource.route.hydrate).toBeUndefined();
+                return new Response(resource.htmlTemplate);
+              },
+            },
+          },
+        },
+        {
+          setup: { staticGenerate },
+          request: new Request('http://localhost/news', {
+            headers: {
+              'x-modern-ssg-render': 'true',
+              'x-modern-ssg-hydrate': 'false',
+            },
+          }),
+        },
+      );
+      expect(response.headers.get('x-modernjs-render')).toBe('server');
+      expect(await response.text()).toBe(shell);
+    },
+  );
+
   it('propagates thrown SSR errors, but keeps live fallback under a spoofed SSG header', async () => {
     const error = new Error('render failed');
     const main = {

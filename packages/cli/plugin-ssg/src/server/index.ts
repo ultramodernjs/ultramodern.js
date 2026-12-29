@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import type {
   AppNormalizedConfig,
@@ -12,7 +13,13 @@ import type {
   ServerRoute as ModernRoute,
   ServerPlugin,
 } from '@modern-js/types';
-import { createLogger, getMeta, logger, SERVER_DIR } from '@modern-js/utils';
+import {
+  createLogger,
+  getMeta,
+  logger,
+  SERVER_DIR,
+  SSG_TEMPLATE_DIRECTORY,
+} from '@modern-js/utils';
 import { cutNameByHyphen } from '@modern-js/utils/universal';
 import path from 'path';
 import { chunkArray, openRouteSSR } from '../libs/util';
@@ -104,6 +111,7 @@ export const createServer = async (
 
   const nodeServer = await createProdServer(serverOptions);
   const requestHandler = nodeServer.getRequestHandler();
+  const staticTemplates = new Map<string, Promise<string>>();
   const results: (string | undefined)[] = [];
   for (const routes of chunkArray(ssgRoutes, MAX_CONCURRENT_REQUESTS)) {
     const promises = routes.map(async route => {
@@ -113,10 +121,29 @@ export const createServer = async (
         if (!headers.has('host')) headers.set('host', 'localhost');
         headers.set('x-modern-ssg-render', 'true');
         const request = new Request(url, { method: 'GET', headers });
+        const { entryName, entryPath, hydrate = true } = route;
+        // The builder emits one private twin per entry asset, not per output URL.
+        if (!hydrate && !staticTemplates.has(entryPath)) {
+          staticTemplates.set(
+            entryPath,
+            readFile(
+              path.join(distDirectory, SSG_TEMPLATE_DIRECTORY, entryPath),
+              'utf8',
+            ),
+          );
+        }
         const response = await requestHandler(request, {
           node: {
             req: createMockIncomingMessage(url, headers),
             res: createMockServerResponse(),
+            prerender: {
+              entryName,
+              entryPath,
+              hydrate,
+              htmlTemplate: hydrate
+                ? undefined
+                : await staticTemplates.get(entryPath),
+            },
           },
         });
 

@@ -1140,6 +1140,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/plugin-ssg/src/libs/make.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Resolve the per-document hydration policy as each explicit or expanded route inherits its entry settings without changing its server mount.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/src/adapters/node/helper/utils.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Carry the build-selected template and hydration policy on a request-local Node binding so public requests and concurrent sibling pages cannot override them.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/utils/src/cli/constants.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Give the HTML builder and prerender server one private template directory keyed by the original asset path.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/types/cli/base.d.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Express React hydration defaults and document overrides on the existing SSG options.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/utils/src/cli/is/config.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Match a factory to its most specific base mount exactly once and keep explicit Worker compilation for per-entry static generation.","dispositions":["inline-patch"]},
@@ -4591,6 +4593,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/plugin-ssg/src/libs/make.ts` | bleedingdev | 2026-12-29 (#217): Resolve the per-document hydration policy as each explicit or expanded route inherits its entry settings without changing its server mount. | `inline-patch` |
+| `packages/server/core/src/adapters/node/helper/utils.ts` | bleedingdev | 2026-12-29 (#217): Carry the build-selected template and hydration policy on a request-local Node binding so public requests and concurrent sibling pages cannot override them. | `inline-patch` |
 | `packages/toolkit/utils/src/cli/constants.ts` | bleedingdev | 2026-12-29 (#217): Give the HTML builder and prerender server one private template directory keyed by the original asset path. | `inline-patch` |
 | `packages/toolkit/types/cli/base.d.ts` | bleedingdev | 2026-12-29 (#217): Express React hydration defaults and document overrides on the existing SSG options. | `inline-patch` |
 | `packages/toolkit/utils/src/cli/is/config.ts` | bleedingdev | 2026-12-29 (#217): Match a factory to its most specific base mount exactly once and keep explicit Worker compilation for per-entry static generation. | `inline-patch` |

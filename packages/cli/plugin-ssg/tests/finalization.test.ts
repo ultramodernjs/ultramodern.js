@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ServerRoute, SSGConfig } from '@modern-js/types';
+import type {
+  ServerRoute,
+  SSGConfig,
+  SSGMultiEntryOptions,
+} from '@modern-js/types';
 import { ssgPlugin } from '../src';
 import { readJSONSpec, writeJSONSpec } from '../src/libs/util';
 import { createServer } from '../src/server';
@@ -34,10 +38,12 @@ function setup(
   agreed?: AgreedRoute[],
   routes: ServerRoute[] = [main],
   entryNames = [main.entryName],
+  server: { baseUrl?: string[] } = {},
+  ssgByEntries?: SSGMultiEntryOptions,
 ) {
   const plugin = ssgPlugin();
   const entrypoint = { entryName: main.entryName };
-  const output = { ssg };
+  const output = { ssg, ssgByEntries };
   let build!: () => Promise<void>;
   writeJSONSpec(dist, { routes });
   plugin.setup!({
@@ -46,7 +52,7 @@ function setup(
       serverRoutes: routes,
       entrypoints: entryNames.map(entryName => ({ entryName })),
     }),
-    getNormalizedConfig: () => ({ output, server: {} }),
+    getNormalizedConfig: () => ({ output, server }),
     modifyFileSystemRoutes(handler: (input: object) => void) {
       if (agreed)
         handler({
@@ -82,9 +88,63 @@ it('plans slashless document keys for automatically discovered localized routes'
   );
   expect(ssg).toEqual({ version: 1, expected, skipped: [], unresolved: [] });
   expect(routes).toHaveLength(expected.length);
+  expect(routes.every(route => route.hydrate === true)).toBe(true);
   for (const { urlPath, entryPath } of expected) {
     expect(fs.readFileSync(path.join(dist, entryPath), 'utf8')).toBe(urlPath);
   }
+});
+
+it('renders a non-router entry at its original asset with object options and no listed routes', async () => {
+  const entry = { ...main, urlPath: '/docs', entryPath: 'html/docs.html' };
+  const headers = { 'x-language': 'cs' };
+  const { build } = setup({ hydrate: false, headers }, undefined, [entry]);
+  render.mockResolvedValue(['Documentation']);
+  await build();
+  expect(render.mock.calls[0]?.[1]).toEqual([
+    { ...entry, output: entry.entryPath, headers, hydrate: false },
+  ]);
+  expect(readJSONSpec(dist).routes).toMatchObject([
+    {
+      urlPath: '/docs',
+      entryPath: 'html/docs.html',
+      isSSG: true,
+      hydrate: false,
+    },
+  ]);
+});
+
+it('resolves a factory once per mount and inherits it on every discovered page', async () => {
+  const factory = rstest.fn(
+    (_name: string, { baseUrl }: { baseUrl?: string | string[] }) => ({
+      hydrate: baseUrl !== '/shop/',
+    }),
+  );
+  const { build } = setup(
+    { hydrate: false },
+    [{ path: '/' }, { path: '/about' }],
+    [main, { ...main, urlPath: '/shop', entryPath: 'html/shop/index.html' }],
+    ['main'],
+    { baseUrl: ['/', '/shop/'] },
+    { main: factory },
+  );
+  render.mockImplementation(async (_, targets) =>
+    targets.map(route => route.urlPath),
+  );
+  await build();
+  expect(factory.mock.calls).toEqual([
+    ['main', { baseUrl: '/' }],
+    ['main', { baseUrl: '/shop/' }],
+  ]);
+  const policies = readJSONSpec(dist).routes.map(({ urlPath, hydrate }) => [
+    urlPath,
+    hydrate,
+  ]);
+  expect(policies).toEqual([
+    ['/', true],
+    ['/shop', false],
+    ['/about', true],
+    ['/shop/about', false],
+  ]);
 });
 
 it('publishes exactly written documents, without changing API, file or other SSR dispatch', async () => {
@@ -109,6 +169,7 @@ it('publishes exactly written documents, without changing API, file or other SSR
   };
   const { build } = setup(
     {
+      hydrate: false,
       routes: [
         '/',
         '/en/',
@@ -116,6 +177,7 @@ it('publishes exactly written documents, without changing API, file or other SSR
           url: '/en/news/',
           output: './custom/news.html',
           headers: { lang: 'en' },
+          hydrate: true,
         },
         '/missing/',
       ],
@@ -148,6 +210,7 @@ it('publishes exactly written documents, without changing API, file or other SSR
       isSPA: true,
       isSSG: true,
       isSSR: false,
+      hydrate: document.urlPath === '/en/news',
       responseHeaders: main.responseHeaders,
     })),
   );
@@ -178,6 +241,7 @@ it('records only unexpanded dynamic patterns, not finite generators, explicit pa
           url: '/post/chosen/',
           output: 'preview.html',
           headers: { variant: 'preview' },
+          hydrate: false,
         },
         '/user/one/',
       ],
@@ -215,6 +279,63 @@ it('records only unexpanded dynamic patterns, not finite generators, explicit pa
   expect(fs.readFileSync(path.join(dist, 'preview.html'), 'utf8')).toBe(
     'preview',
   );
+  expect(render.mock.calls[0]?.[1].map(route => route.hydrate)).toEqual([
+    false,
+    true,
+    true,
+  ]);
+});
+
+it('applies pattern options only to its finite expansion and keeps concrete overrides', async () => {
+  fs.mkdirSync(path.join(dist, 'bundles'));
+  fs.writeFileSync(
+    path.join(dist, 'bundles/main-server-loaders.js'),
+    `exports.ssgParams = {
+      posts: () => [{ slug: 'chosen' }, { slug: 'release.v1' }],
+      tags: () => [{ tag: 'news' }],
+    };`,
+  );
+  const { build } = setup(
+    {
+      hydrate: false,
+      headers: { language: 'en' },
+      routes: [
+        { url: '/post/:slug/', hydrate: true, headers: { language: 'cs' } },
+        { url: '/post/chosen', hydrate: false, output: 'chosen.html' },
+        { url: '/other/:id', hydrate: true },
+      ],
+    },
+    [
+      { path: '/post/:slug', id: 'posts', ssgParams: './post.data.ts' },
+      { path: '/tag/:tag', id: 'tags', ssgParams: './tag.data.ts' },
+    ],
+  );
+  render.mockImplementation(async (_, targets) =>
+    targets.map(route => route.urlPath),
+  );
+  await build();
+  expect(render.mock.calls[0]?.[1]).toMatchObject([
+    {
+      urlPath: '/post/chosen',
+      hydrate: false,
+      headers: { language: 'en' },
+      output: 'chosen.html',
+    },
+    {
+      urlPath: '/post/release.v1',
+      hydrate: true,
+      headers: { language: 'cs' },
+      output: 'html/main/post/release.v1/index.html',
+    },
+    { urlPath: '/tag/news', hydrate: false, headers: { language: 'en' } },
+  ]);
+  const { routes, ssg } = readJSONSpec(dist);
+  expect(
+    routes.filter(route => route.isSSG).map(route => route.hydrate),
+  ).toEqual([false, true, false]);
+  expect(ssg?.unresolved).toEqual([
+    { entryName: 'main', urlPath: '/other/:id' },
+  ]);
 });
 
 it('rejects two entrypoints claiming the same public URL before rendering', async () => {
@@ -269,6 +390,7 @@ it('keeps a live SSR mount when a child is generated but refuses to replace the 
     isSPA: true,
     isSSR: false,
     isSSG: true,
+    hydrate: true,
     responseHeaders: main.responseHeaders,
   });
   output.ssg = { routes: ['/'] };

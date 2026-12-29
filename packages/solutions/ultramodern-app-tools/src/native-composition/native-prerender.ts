@@ -222,7 +222,19 @@ export function resolvePrerenderRoutes(options: {
       options.entryOptions[entryName] ??
       options.entryOptions[pageRoute.urlPath];
     if (configured === undefined || configured === false) continue;
-    const { routes = [], headers = {} } = configured === true ? {} : configured;
+    const {
+      routes = [],
+      headers = {},
+      hydrate,
+    } = configured === true ? {} : configured;
+    if (
+      hydrate === false ||
+      routes.some(route => typeof route === 'object' && route.hydrate === false)
+    ) {
+      throw new Error(
+        `SSG hydrate: false is supported only by the React renderer, not native entry ${entryName} at ${pageRoute.urlPath}.`,
+      );
+    }
     const tree = options.routeTrees.get(entryName);
     if (routes.length > 0) {
       for (const route of routes)

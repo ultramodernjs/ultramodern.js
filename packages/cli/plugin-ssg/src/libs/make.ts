@@ -20,27 +20,21 @@ export function makeRender(
 
 export function makeRoute(
   baseRoute: ModernRoute,
-  route: string | SSGRouteOptions,
+  route: SSGRouteOptions,
   headers: Record<string, string> = {},
+  hydrate = true,
 ): SsgRoute {
   const { urlPath, entryPath } = baseRoute;
-
-  if (typeof route === 'string') {
-    return {
-      ...baseRoute,
-      urlPath: normalize(`${urlPath}${route}`) || '/',
-      headers,
-      output: path.join(entryPath, `..${route === '/' ? '' : route}`),
-    };
-  } else {
-    return {
-      ...baseRoute,
-      urlPath: normalize(`${urlPath}${route.url}`) || '/',
-      headers: { ...headers, ...route.headers },
-      output:
-        route.output !== undefined && route.output.length > 0
-          ? path.normalize(route.output)
-          : path.join(entryPath, `..${route.url === '/' ? '' : route.url}`),
-    };
-  }
+  const options = typeof route === 'string' ? { url: route } : route;
+  const { url, output } = options;
+  return {
+    ...baseRoute,
+    urlPath: normalize(`${urlPath}${url}`) || '/',
+    headers: { ...headers, ...options.headers },
+    hydrate: options.hydrate ?? hydrate,
+    output:
+      output !== undefined && output.length > 0
+        ? path.normalize(output)
+        : path.join(entryPath, `..${url === '/' ? '' : url}`),
+  };
 }

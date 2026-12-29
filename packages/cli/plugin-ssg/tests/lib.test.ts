@@ -71,6 +71,7 @@ describe('test functional function', () => {
         entryPath: 'html/mobile/user',
         isSSG: true,
         isSSR: false,
+        hydrate: true,
       },
     ]);
   });
