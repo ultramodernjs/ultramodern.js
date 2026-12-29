@@ -250,6 +250,7 @@
   },
   "devDependencies": {
     "@effect/opentelemetry": "4.2.2",
+    "@effect/platform-node-shared": "4.2.2",
     "@modern-js/plugin": "workspace:*",
     "@modern-js/rslib": "workspace:*",
     "@rsbuild/core": "2.3.10",

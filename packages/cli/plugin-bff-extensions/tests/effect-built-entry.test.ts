@@ -1,43 +1,37 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
 import { describe, expect, test } from '@rstest/core';
+import { Effect, Layer } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
 import {
   bundleBuiltEffectEntryForNode,
   resolveEffectEntryPaths,
 } from '../src/effect-source-loader/built-entry';
 
-function makeTempDir(prefix: string) {
-  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-}
-
-async function withTempDirs<T>(
-  [appPrefix, ...otherPrefixes]: [string, ...string[]],
-  run: (directories: [string, ...string[]]) => Promise<T> | T,
-): Promise<T> {
-  const directories: [string, ...string[]] = [makeTempDir(appPrefix)];
-  try {
-    for (const prefix of otherPrefixes) directories.push(makeTempDir(prefix));
-    return await run(directories);
-  } finally {
-    for (const directory of directories) {
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  }
-}
+const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 
 describe('bundleBuiltEffectEntryForNode', () => {
   test('rejects an Effect entry that escapes the application directory', () =>
-    withTempDirs(
-      ['modern-built-entry-app-', 'modern-built-entry-outside-'],
-      async ([appDirectory, outsideDirectory]) => {
-        if (outsideDirectory === undefined)
-          throw new Error('Missing outside fixture directory');
-        const outsideEntry = path.join(outsideDirectory, 'entry.ts');
-        fs.writeFileSync(outsideEntry, 'export default {};');
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({
+          prefix: 'modern-built-entry-app-',
+        }),
+      );
+      const outsideDirectory = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({
+          prefix: 'modern-built-entry-outside-',
+        }),
+      );
+      const outsideEntry = path.join(outsideDirectory, 'entry.ts');
+      yield* fs.writeFileString(outsideEntry, 'export default {};');
 
-        await expect(
+      yield* Effect.promise(() =>
+        expect(
           bundleBuiltEffectEntryForNode({
             appDir: appDirectory,
             apiDir: path.join(appDirectory, 'api'),
@@ -47,39 +41,54 @@ describe('bundleBuiltEffectEntryForNode', () => {
           }),
         ).rejects.toThrow(
           `Effect BFF entry must be inside the application directory: ${outsideEntry.replaceAll(path.sep, '/')}`,
-        );
-      },
-    ));
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  test('rejects when the compiler never emitted the entry into the dist directory', async () => {
-    await withTempDirs(['modern-built-entry-app-'], async ([appDirectory]) => {
+  test('rejects when the compiler never emitted the entry into the dist directory', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({
+          prefix: 'modern-built-entry-app-',
+        }),
+      );
       const apiDirectory = path.join(appDirectory, 'api');
-      fs.mkdirSync(apiDirectory, { recursive: true });
+      yield* fs.makeDirectory(apiDirectory, { recursive: true });
       const sourceEntry = path.join(apiDirectory, 'index.ts');
-      fs.writeFileSync(sourceEntry, 'export default {};');
+      yield* fs.writeFileString(sourceEntry, 'export default {};');
       const distDirectory = path.join(appDirectory, 'dist');
 
-      await expect(
-        bundleBuiltEffectEntryForNode({
-          appDir: appDirectory,
-          apiDir: apiDirectory,
-          distDir: distDirectory,
-          format: 'esm',
-        }),
-      ).rejects.toThrow(
-        `Effect BFF entry was not emitted into ${distDirectory}: ${sourceEntry.replaceAll(path.sep, '/')}`,
+      yield* Effect.promise(() =>
+        expect(
+          bundleBuiltEffectEntryForNode({
+            appDir: appDirectory,
+            apiDir: apiDirectory,
+            distDir: distDirectory,
+            format: 'esm',
+          }),
+        ).rejects.toThrow(
+          `Effect BFF entry was not emitted into ${distDirectory}: ${sourceEntry.replaceAll(path.sep, '/')}`,
+        ),
       );
-    });
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 });
 
 describe('resolveEffectEntryPaths', () => {
   test('rewrites the resolved TypeScript entry to its emitted JavaScript path', () =>
-    withTempDirs(['modern-built-entry-app-'], ([appDirectory]) => {
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({
+          prefix: 'modern-built-entry-app-',
+        }),
+      );
       const apiDirectory = path.join(appDirectory, 'api');
-      fs.mkdirSync(apiDirectory, { recursive: true });
+      yield* fs.makeDirectory(apiDirectory, { recursive: true });
       const sourceEntry = path.join(apiDirectory, 'index.ts');
-      fs.writeFileSync(sourceEntry, 'export default {};');
+      yield* fs.writeFileString(sourceEntry, 'export default {};');
 
       const resolved = resolveEffectEntryPaths({
         appDir: appDirectory,
@@ -90,10 +99,17 @@ describe('resolveEffectEntryPaths', () => {
         sourceEntry.replaceAll(path.sep, '/'),
       );
       expect(resolved.relativeEffectEntry).toBe('api/index.js');
-    }));
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
   test('falls back to an empty relative entry when no Effect entry exists', () =>
-    withTempDirs(['modern-built-entry-app-'], ([appDirectory]) => {
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const appDirectory = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({
+          prefix: 'modern-built-entry-app-',
+        }),
+      );
       const resolved = resolveEffectEntryPaths({
         appDir: appDirectory,
         apiDir: path.join(appDirectory, 'api'),
@@ -101,5 +117,5 @@ describe('resolveEffectEntryPaths', () => {
 
       expect(resolved.sourceEffectEntry).toBeUndefined();
       expect(resolved.relativeEffectEntry).toBe('');
-    }));
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 });
