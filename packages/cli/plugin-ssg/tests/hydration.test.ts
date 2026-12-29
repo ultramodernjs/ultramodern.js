@@ -1,7 +1,5 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { SSG_TEMPLATE_DIRECTORY } from '@modern-js/utils';
+import { fs, upath as path, SSG_TEMPLATE_DIRECTORY } from '@modern-js/utils';
 import { createServer } from '../src/server';
 import type { SsgRoute } from '../src/types';
 
@@ -32,20 +30,17 @@ const render = (routes: SsgRoute[]) =>
     { server: { logger: false } } as Parameters<typeof createServer>[4],
   );
 
-async function writePrivateTemplate(html: string) {
-  const filename = path.join(dist, SSG_TEMPLATE_DIRECTORY, mount.entryPath);
-  await mkdir(path.dirname(filename), { recursive: true });
-  await writeFile(filename, html);
+function writePrivateTemplate(html: string) {
+  fs.outputFileSync(
+    path.join(dist, SSG_TEMPLATE_DIRECTORY, mount.entryPath),
+    html,
+  );
 }
 
-beforeEach(async () => {
-  dist = await mkdtemp(path.join(tmpdir(), 'modern-ssg-hydration-'));
-  await mkdir(path.join(dist, 'bundles'));
-  await mkdir(path.join(dist, path.dirname(mount.entryPath)), {
-    recursive: true,
-  });
-  await writeFile(path.join(dist, mount.entryPath), 'normal');
-  await writeFile(
+beforeEach(() => {
+  dist = fs.mkdtempSync(path.join(tmpdir(), 'modern-ssg-hydration-'));
+  fs.outputFileSync(path.join(dist, mount.entryPath), 'normal');
+  fs.outputFileSync(
     path.join(dist, 'bundles/main.js'),
     `const pending = [];
     let release;
@@ -62,44 +57,43 @@ beforeEach(async () => {
     };`,
   );
 });
-afterEach(() => rm(dist, { recursive: true, force: true }));
+afterEach(() => fs.rmSync(dist, { recursive: true, force: true }));
 
-it('isolates concurrent sibling templates and policies without changing the app mount', async () => {
-  await writePrivateTemplate('private');
-  const documents = await render([
+it('isolates concurrent sibling templates and policies without changing the app mount', () => {
+  writePrivateTemplate('private');
+  return render([
     { ...article, headers: { 'x-modern-ssg-hydrate': 'true' } },
     {
       ...mount,
       output: mount.entryPath,
       headers: { 'x-modern-ssg-hydrate': 'false' },
     },
-  ]);
-  expect(documents).toEqual([
-    'true|main|/docs|false|private|true',
-    'true|main|/docs|true|normal|true',
-  ]);
-  expect(mount).not.toHaveProperty('hydrate');
-});
-
-it('fails the document instead of substituting the normal entry when its private template is missing', async () => {
-  await expect(render([article])).rejects.toMatchObject({
-    message: expect.stringContaining('/docs/news/today'),
-    cause: expect.objectContaining({ code: 'ENOENT' }),
+  ]).then(documents => {
+    expect(documents).toEqual([
+      'true|main|/docs|false|private|true',
+      'true|main|/docs|true|normal|true',
+    ]);
+    expect(mount).not.toHaveProperty('hydrate');
   });
 });
 
-it('does not silently use the hydrated shell for an empty private template', async () => {
-  await writePrivateTemplate('');
-  await expect(render([article])).rejects.toThrow(
+it('fails the document instead of substituting the normal entry when its private template is missing', () =>
+  expect(render([article])).rejects.toMatchObject({
+    message: expect.stringContaining('/docs/news/today'),
+    cause: expect.objectContaining({ code: 'ENOENT' }),
+  }));
+
+it('does not silently use the hydrated shell for an empty private template', () => {
+  writePrivateTemplate('');
+  return expect(render([article])).rejects.toThrow(
     /No HTML template.*\/docs\/news\/today/,
   );
 });
 
 it.each([{ entryPath: 'html/other.html' }, { entryName: 'other' }])(
   'rejects a document that points at another entry or asset: %o',
-  async mismatch => {
-    await expect(
+  mismatch =>
+    expect(
       render([{ ...article, hydrate: true, ...mismatch }]),
-    ).rejects.toThrow(/does not match the render route.*\/docs\/news\/today/);
-  },
+    ).rejects.toThrow(/does not match the render route.*\/docs\/news\/today/),
 );

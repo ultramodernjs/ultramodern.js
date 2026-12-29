@@ -8,11 +8,11 @@ import {
   getSSGBaseUrl,
   getSSGEntryOptions,
   isEmpty,
+  upath as path,
   ROUTE_SPEC_FILE,
   SERVER_BUNDLE_DIRECTORY,
 } from '@modern-js/utils';
 import normalize from 'normalize-path';
-import path from 'path';
 import type {
   AgreedRoute,
   EntryPoint,

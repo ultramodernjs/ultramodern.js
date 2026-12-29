@@ -1140,6 +1140,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/plugin-ssg/src/libs/params.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Load each entry's generator bundle once and report rejected finite expansions against the owning page before writing any document.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-ssg/src/server/prerender.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Replace the unused Node listener and response proxy with per-document request and response bindings for the in-process Web renderer.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterHtml.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Apply the asset prefix synchronously with bottom-template registration so the private SSG template and hydrated HTML share the completed builder configuration.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/tests/commands/deploy.test.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Use actual server plugin collection and verify that a plugin rejection stops the target's deploy transaction before any publication hook.","dispositions":["inline-patch"]},
     {"path":"packages/document/docs/en/configure/app/output/ssg.mdx","owner":"bleedingdev","reason":"2026-12-29 (#217): In the English reference, document the hydration default, route overrides and behavior of finite static paths.","dispositions":["inline-patch"]},
@@ -4659,6 +4661,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/plugin-ssg/src/libs/params.ts` | bleedingdev | 2026-12-29 (#217): Load each entry's generator bundle once and report rejected finite expansions against the owning page before writing any document. | `inline-patch` |
+| `packages/cli/plugin-ssg/src/server/prerender.ts` | bleedingdev | 2026-12-29 (#217): Replace the unused Node listener and response proxy with per-document request and response bindings for the in-process Web renderer. | `inline-patch` |
 | `packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterHtml.ts` | bleedingdev | 2026-12-29 (#217): Apply the asset prefix synchronously with bottom-template registration so the private SSG template and hydrated HTML share the completed builder configuration. | `inline-patch` |
 | `packages/solutions/app-tools/tests/commands/deploy.test.ts` | bleedingdev | 2026-12-29 (#217): Use actual server plugin collection and verify that a plugin rejection stops the target's deploy transaction before any publication hook. | `inline-patch` |
 | `packages/document/docs/en/configure/app/output/ssg.mdx` | bleedingdev | 2026-12-29 (#217): In the English reference, document the hydration default, route overrides and behavior of finite static paths. | `inline-patch` |

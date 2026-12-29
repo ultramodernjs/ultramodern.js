@@ -1,8 +1,6 @@
-import { lstatSync } from 'node:fs';
 import type { ServerRoute, SSGFinalization } from '@modern-js/types';
-import { fs } from '@modern-js/utils';
+import { fs, upath as path } from '@modern-js/utils';
 import normalize from 'normalize-path';
-import path from 'path';
 import type { SsgRoute } from '../types';
 import { formatOutput } from './util';
 
@@ -89,7 +87,7 @@ export function writeHtmlFile(
     let relative = '';
     for (const segment of entryPath.split('/')) {
       relative = path.posix.join(relative, segment);
-      const stat = lstatSync(path.join(baseDir, relative), {
+      const stat = fs.lstatSync(path.join(baseDir, relative), {
         throwIfNoEntry: false,
       });
       const invalid =

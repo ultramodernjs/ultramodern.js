@@ -1,22 +1,7 @@
 import type { ServerRoute as ModernRoute } from '@modern-js/types';
+import { upath as path } from '@modern-js/utils';
 import normalize from 'normalize-path';
-import path from 'path';
-import type { compile } from '../server/prerender';
 import type { SSGRouteOptions, SsgRoute } from '../types';
-
-export function makeRender(
-  ssgRoutes: SsgRoute[],
-  render: ReturnType<typeof compile>,
-  port: number,
-): Promise<string>[] {
-  return ssgRoutes.map((ssgRoute: SsgRoute) =>
-    render({
-      url: ssgRoute.urlPath,
-      headers: { host: `localhost:${port}`, ...ssgRoute.headers },
-      connection: {},
-    }),
-  );
-}
 
 export function makeRoute(
   baseRoute: ModernRoute,

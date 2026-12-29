@@ -1,58 +1,33 @@
-import type { NodeRequest, NodeResponse } from '@modern-js/types';
-import EventEmitter from 'events';
+import { EventEmitter } from 'node:events';
 import httpMocks from 'node-mocks-http';
-import { Readable } from 'stream';
 
-export type Options = {
-  url: string;
-  headers: {
-    host: string;
-    [key: string]: string;
-  };
-  [propName: string]: any;
-};
-
-type MockHttpResponse = ReturnType<typeof httpMocks.createResponse> & {
-  on: (event: 'finish' | 'error', listener: (...args: any[]) => void) => void;
-  statusCode: number;
-  statusMessage?: string;
-  _getData: () => string;
-};
-
-export const compile =
-  (requestHandler: (req: NodeRequest, res: NodeResponse) => void) =>
-  (options: Options, extend = {}): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const req = httpMocks.createRequest({
-        ...options,
-        eventEmitter: Readable,
-      });
-      const res = httpMocks.createResponse({
-        eventEmitter: EventEmitter,
-      }) as MockHttpResponse;
-
-      Object.assign(req, extend);
-      const proxyRes = new Proxy(res, {
-        get(obj: any, prop: any) {
-          if (typeof prop === 'symbol' && !Boolean(obj[prop])) {
-            return null;
-          }
-          return obj[prop];
-        },
-      });
-
-      res.on('finish', () => {
-        if (res.statusCode !== 200) {
-          reject(new Error(res.statusMessage || 'Prerender failed'));
-        } else {
-          resolve(res._getData());
-        }
-      });
-
-      res.on('error', (e: Error) => reject(e));
-      try {
-        requestHandler(req, proxyRes);
-      } catch (e) {
-        reject(e);
-      }
-    });
+// Node middleware and the Web renderer must see the same URL and authored
+// headers. A binding belongs to one request, never to the shared entry mount.
+export function createPrerenderBindings(request: Request) {
+  const url = new URL(request.url);
+  const socket = {};
+  return httpMocks.createMocks(
+    {
+      method: 'GET',
+      url: url.pathname + url.search,
+      path: url.pathname,
+      headers: {
+        'user-agent': 'SSG-Renderer/1.0',
+        accept:
+          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'accept-language': 'en-US,en;q=0.5',
+        'accept-encoding': 'gzip, deflate',
+        connection: 'keep-alive',
+        ...Object.fromEntries(request.headers),
+      },
+      httpVersion: '1.1',
+      httpVersionMajor: 1,
+      httpVersionMinor: 1,
+      complete: true,
+      rawHeaders: [],
+      socket,
+      connection: socket,
+    },
+    { eventEmitter: EventEmitter },
+  );
+}

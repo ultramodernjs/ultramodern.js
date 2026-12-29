@@ -48,7 +48,7 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
       return { entrypoint, routes };
     });
 
-    api.onAfterBuild(async () => {
+    const build = () => {
       const resolvedConfig = api.getNormalizedConfig();
       const appContext = api.getAppContext();
 
@@ -97,20 +97,21 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
         });
       };
       const resolveParams = createParamsResolver(buildDir);
-      // each route will try to match the configuration
-      for (const pageRoute of pageRoutes) {
+      // Resolve generators in route order so literal and generated paths have
+      // stable precedence even when different pages take different times.
+      const expandEntry = (pageRoute: (typeof pageRoutes)[number]) => {
         const { entryName, entryPath } = pageRoute;
         const agreedRoutes = agreedRouteMap[entryName];
         const entryOptions =
           intermediateOptions[entryName] ??
           intermediateOptions[pageRoute.urlPath];
         if (entryOptions === undefined || entryOptions === false) {
-          continue;
+          return;
         }
 
         if (isDynamicUrl(pageRoute.urlPath)) {
           recordUnresolved(entryName, pageRoute.urlPath);
-          continue;
+          return;
         }
         const {
           routes: explicitRoutes = [],
@@ -151,7 +152,7 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
               hydrate,
             });
           }
-          continue;
+          return;
         }
 
         const seen = new Set(explicit);
@@ -164,7 +165,7 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
             }
           }
         }
-        for (const route of selected) {
+        return Array.fromAsync(selected, route => {
           const hasParams = Boolean(route.ssgParams);
           const routePath = route.path || '/';
           if (!hasParams && isDynamicUrl(routePath)) {
@@ -172,76 +173,84 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
             if (!hasExplicitExpansion(urlPath, explicit)) {
               recordUnresolved(entryName, urlPath);
             }
-            continue;
+            return;
           }
-          if (!hasParams && explicitRoutes.length > 0) continue;
+          if (!hasParams && explicitRoutes.length > 0) return;
 
-          const paths = hasParams
-            ? await resolveParams(entryName, route)
-            : [routePath];
           const pattern = patterns.get(route);
-          for (const url of paths) {
+          const addDocument = (url: string) => {
             const target = makeRoute(
               pageRoute,
               pattern !== undefined ? { ...pattern, url } : url,
               headers,
               hydrate,
             );
-            if (seen.has(target.urlPath)) continue;
+            if (seen.has(target.urlPath)) return;
             seen.add(target.urlPath);
             if (hasParams && (pattern?.output ?? '') === '') {
               // A slug such as "release.v1" is a directory, not a filename.
               target.output = `${target.output}/index.html`;
             }
             ssgRoutes.push(target);
-          }
-        }
-      }
-
-      const expected = planDocuments(ssgRoutes, spec.routes);
-
-      for (const ssgRoute of ssgRoutes) {
-        if (pageRoutes[exist(ssgRoute, pageRoutes)]?.isSSR === true) {
-          throw new Error(
-            `SSG and SSR cannot share ${ssgRoute.urlPath} in entry ${ssgRoute.entryName}`,
+          };
+          if (!hasParams) return addDocument(routePath);
+          return resolveParams(entryName, route).then(paths =>
+            paths.forEach(addDocument),
           );
-        }
-        if (ssgRoute.isSSR === true) {
-          logger.warn(
-            `SSG document ${ssgRoute.urlPath} overrides SSR inherited from ${ssgRoute.entryName}`,
-          );
-        }
-        ssgRoute.isSSR = false;
-      }
+        });
+      };
 
-      const htmlAry =
-        ssgRoutes.length === 0
-          ? []
-          : await createServer(
-              appContext,
-              ssgRoutes,
-              pageRoutes,
-              apiRoutes,
-              resolvedConfig,
+      const render = () => {
+        const expected = planDocuments(ssgRoutes, spec.routes);
+
+        for (const ssgRoute of ssgRoutes) {
+          if (pageRoutes[exist(ssgRoute, pageRoutes)]?.isSSR === true) {
+            throw new Error(
+              `SSG and SSR cannot share ${ssgRoute.urlPath} in entry ${ssgRoute.entryName}`,
             );
-      const skipped = writeHtmlFile(htmlAry, expected, buildDir);
-      replaceRoute(
-        ssgRoutes.filter((_, index) => htmlAry[index] !== undefined),
-        spec.routes,
-      );
+          }
+          if (ssgRoute.isSSR === true) {
+            logger.warn(
+              `SSG document ${ssgRoute.urlPath} overrides SSR inherited from ${ssgRoute.entryName}`,
+            );
+          }
+          ssgRoute.isSSR = false;
+        }
 
-      writeJSONSpec(buildDir, {
-        ...spec,
-        ssg: {
-          version: 1,
-          expected,
-          skipped,
-          unresolved: [...unresolved.values()],
-        },
-      });
+        const documents =
+          ssgRoutes.length === 0
+            ? Promise.resolve([])
+            : createServer(
+                appContext,
+                ssgRoutes,
+                pageRoutes,
+                apiRoutes,
+                resolvedConfig,
+              );
+        return documents.then(htmlAry => {
+          const skipped = writeHtmlFile(htmlAry, expected, buildDir);
+          replaceRoute(
+            ssgRoutes.filter((_, index) => htmlAry[index] !== undefined),
+            spec.routes,
+          );
 
-      logger.info('ssg Compiled successfully');
-    });
+          writeJSONSpec(buildDir, {
+            ...spec,
+            ssg: {
+              version: 1,
+              expected,
+              skipped,
+              unresolved: [...unresolved.values()],
+            },
+          });
+
+          logger.info('ssg Compiled successfully');
+        });
+      };
+      return Array.fromAsync(pageRoutes, expandEntry).then(render);
+    };
+
+    api.onAfterBuild(() => Promise.try(build));
   },
 });
 
