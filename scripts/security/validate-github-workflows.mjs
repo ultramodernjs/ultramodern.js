@@ -37,6 +37,24 @@ import {
   listTrackedFiles,
 } from './static-import-closure.mjs';
 
+/**
+ * @typedef {Record<string, unknown> & {
+ *   jobs?: unknown, on?: unknown, workflow_run?: unknown, branches?: unknown,
+ *   steps?: unknown, needs?: unknown, uses?: unknown, if?: unknown, id?: unknown,
+ *   run?: unknown, with?: unknown, env?: unknown, permissions?: unknown,
+ *   ref?: unknown, include?: unknown, exclude?: unknown, shard?: unknown,
+ *   name?: unknown, background?: unknown, concurrency?: unknown, defaults?: unknown,
+ *   suite?: unknown, framework_suite?: unknown, runner?: unknown, platform?: unknown,
+ *   outputs?: unknown, environment?: unknown, strategy?: unknown, workflow_dispatch?: unknown,
+ *   inputs?: unknown, path?: unknown, repository?: unknown, group?: unknown,
+ *   mode?: unknown, required?: unknown, type?: unknown, default?: unknown, options?: unknown,
+ *   matrix?: unknown, actions?: unknown, contents?: unknown, version?: unknown
+ * }} Mapping
+ * @typedef {Mapping & {steps?: Mapping[]}} Job
+ * @typedef {Mapping & {jobs?: Record<string, Job>}} Workflow
+ * @typedef {Array<string | number>} ValuePath
+ * @typedef {ReturnType<typeof sourceFinding>} Finding
+ */
 export const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 const workflowDirs = [
@@ -83,6 +101,12 @@ const shaPattern = /^[a-f0-9]{40}$/;
 const tractorBaselinePinPath =
   'scripts/ultramodern-publish/tractor-baseline-revision';
 
+/**
+ * @param {typeof ALLOWLIST} allowlist
+ * @param {string} relativePath
+ * @param {string} rule
+ * @param {string} message
+ */
 function isAllowed(allowlist, relativePath, rule, message) {
   return allowlist.some(
     entry =>
@@ -111,6 +135,7 @@ export function collectWorkflowFiles(rootDir = repoRoot) {
   return files.sort();
 }
 
+/** @param {string} content */
 export function collectUses(content) {
   const { value } = parseYaml(content);
   return value === undefined ? [] : collectActionUses(value);
@@ -123,19 +148,72 @@ const privilegedTriggerNames = ['pull_request_target', 'workflow_run'];
 const exactWorkflowRunHeadShaRefPattern =
   /^\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\}\}\s*(?:#.*)?$/u;
 
+/**
+ * @template T
+ * @param {T} value
+ * @returns {value is T & Mapping}
+ */
 const isObject = value =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/** @param {unknown} value */
+const mapping = value => (isObject(value) ? value : undefined);
+
+/**
+ * @template T
+ * @param {T[]} values
+ * @returns {values is [T]}
+ */
+const exactlyOne = values => values.length === 1 && Object.hasOwn(values, 0);
+
+/** @param {Workflow} workflow */
+const workflowDispatch = workflow =>
+  mapping(mapping(workflow.on)?.workflow_dispatch);
+
+/**
+ * @param {[string, unknown]} entry
+ * @returns {entry is [string, unknown[]]}
+ */
+const isMatrixAxis = entry =>
+  !['include', 'exclude'].includes(entry[0]) && Array.isArray(entry[1]);
+
+/** @param {string} value */
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
+/** @param {string} content */
 function parseYaml(content) {
   try {
     return { value: yaml.load(content) };
   } catch (error) {
-    return { error };
+    return {
+      error:
+        error instanceof Error
+          ? error
+          : new Error(String(error), { cause: error }),
+    };
   }
 }
 
+/**
+ * Validate the containers before traversing a job graph. Individual policy
+ * checks still inspect the original YAML values, including unknown fields.
+ * @param {Mapping} value
+ * @returns {value is Workflow}
+ */
+function hasJobGraph(value) {
+  if (value.jobs === undefined) return true;
+  return (
+    isObject(value.jobs) &&
+    Object.values(value.jobs).every(
+      job =>
+        isObject(job) &&
+        (job.steps === undefined ||
+          (Array.isArray(job.steps) && job.steps.every(isObject))),
+    )
+  );
+}
+
+/** @param {string} content */
 function parseWorkflow(content) {
   const parsed = parseYaml(content);
   if (!isObject(parsed.value)) {
@@ -143,11 +221,23 @@ function parseWorkflow(content) {
       error: parsed.error ?? new Error('workflow root must be a mapping'),
     };
   }
+  if (!hasJobGraph(parsed.value)) {
+    return {
+      error: new Error(
+        'expected a jobs mapping with a list of mappings for each declared steps field',
+      ),
+    };
+  }
   return { workflow: parsed.value };
 }
 
+/** @param {string} content */
 const sourceLines = content => content.split('\n');
 
+/**
+ * @param {string} content
+ * @param {RegExp} matcher
+ */
 const sourceFinding = (content, matcher, fallback = '') => {
   const lines = sourceLines(content);
   const index = lines.findIndex(line => matcher.test(line));
@@ -157,6 +247,11 @@ const sourceFinding = (content, matcher, fallback = '') => {
   };
 };
 
+/**
+ * @param {string} content
+ * @param {unknown} value
+ * @param {string} fallback
+ */
 const sourceFindingForValue = (content, value, fallback) => {
   const fragments = String(value)
     .split('\n')
@@ -165,13 +260,18 @@ const sourceFindingForValue = (content, value, fallback) => {
   const fragment = fragments.find(part => part.includes('${{')) ?? fragments[0];
   return sourceFinding(
     content,
-    fragment
+    fragment !== undefined && fragment !== ''
       ? new RegExp(escapeRegExp(fragment), 'u')
       : new RegExp(escapeRegExp(fallback), 'u'),
     fallback,
   );
 };
 
+/**
+ * @param {unknown} value
+ * @param {(item: unknown, path: ValuePath) => void} visit
+ * @param {ValuePath} [valuePath]
+ */
 function walkValues(value, visit, valuePath = []) {
   visit(value, valuePath);
   if (Array.isArray(value)) {
@@ -185,7 +285,9 @@ function walkValues(value, visit, valuePath = []) {
   }
 }
 
+/** @param {unknown} workflow */
 const collectActionUses = workflow => {
+  /** @type {Array<{ action: string, ref: string }>} */
   const uses = [];
   walkValues(workflow, (value, valuePath) => {
     if (valuePath.at(-1) !== 'uses' || typeof value !== 'string') {
@@ -203,6 +305,7 @@ const collectActionUses = workflow => {
   return uses;
 };
 
+/** @param {Mapping | null | undefined} job */
 const normalizeNeeds = job =>
   typeof job?.needs === 'string'
     ? [job.needs]
@@ -210,6 +313,7 @@ const normalizeNeeds = job =>
       ? job.needs
       : [];
 
+/** @param {Mapping} workflow */
 const workflowSteps = workflow =>
   isObject(workflow.jobs)
     ? Object.entries(workflow.jobs).flatMap(([jobId, job]) =>
@@ -221,17 +325,22 @@ const workflowSteps = workflow =>
       )
     : [];
 
+/**
+ * @param {Mapping} step
+ * @param {string} action
+ */
 const actionMatches = (step, action) =>
   typeof step.uses === 'string' &&
   step.uses.toLowerCase().startsWith(`${action.toLowerCase()}@`);
 
+/** @param {string} command */
 const stripShellComments = command => {
   let quote;
   let escaped = false;
   let result = '';
 
   for (let index = 0; index < command.length; index += 1) {
-    const character = command[index];
+    const character = command.charAt(index);
 
     if (escaped) {
       result += character;
@@ -261,7 +370,7 @@ const stripShellComments = command => {
 
     if (
       character === '#' &&
-      (index === 0 || /[\s;|&()]/u.test(command[index - 1]))
+      (index === 0 || /[\s;|&()]/u.test(command.charAt(index - 1)))
     ) {
       while (index < command.length && command[index] !== '\n') {
         index += 1;
@@ -276,11 +385,18 @@ const stripShellComments = command => {
   return result;
 };
 
+/**
+ * @param {Mapping} step
+ * @param {string} value
+ */
 const runIncludes = (step, value) =>
   typeof step.run === 'string' && stripShellComments(step.run).includes(value);
 
+/** @param {string} command */
 const shellCommandWords = command => {
-  const commands = [[]];
+  /** @type {string[]} */
+  let words = [];
+  const commands = [words];
   let current = '';
   let escaped = false;
   let quote;
@@ -290,20 +406,21 @@ const shellCommandWords = command => {
     if (!wordStarted) {
       return;
     }
-    commands.at(-1).push(current);
+    words.push(current);
     current = '';
     wordStarted = false;
   };
 
   const pushCommand = () => {
     pushWord();
-    if (commands.at(-1).length > 0) {
-      commands.push([]);
+    if (words.length > 0) {
+      words = [];
+      commands.push(words);
     }
   };
 
   for (let index = 0; index < command.length; index += 1) {
-    const character = command[index];
+    const character = command.charAt(index);
 
     if (escaped) {
       if (character !== '\n') {
@@ -365,12 +482,17 @@ const nodeExecutablePattern = /(?:^|\/)node(?:\.exe)?$/u;
 const receiptVerifierScript =
   'scripts/ultramodern-publish/run-release-acceptance.mjs';
 
+/**
+ * @param {string[]} words
+ * @param {string} option
+ */
 const hasShellOption = (words, option) =>
   words.some(word => word === option || word.startsWith(`${option}=`));
 
+/** @param {string} command */
 const receiptVerificationCommands = command =>
   shellCommandWords(stripShellComments(command)).flatMap(words => {
-    if (!nodeExecutablePattern.test(words[0])) {
+    if (words[0] === undefined || !nodeExecutablePattern.test(words[0])) {
       return [];
     }
     const scriptIndex = words.indexOf(receiptVerifierScript, 1);
@@ -383,10 +505,11 @@ const receiptVerificationCommands = command =>
       : [];
   });
 
+/** @param {Workflow} workflow */
 const hasDryRunPublishBranches = workflow => {
-  const input = workflow.on?.workflow_dispatch?.inputs?.dry_run;
+  const input = mapping(workflowDispatch(workflow)?.inputs)?.['dry_run'];
   const validation = workflow.jobs?.['validate-release'];
-  const publication = workflow.jobs?.publish;
+  const publication = workflow.jobs?.['publish'];
   return (
     isObject(input) &&
     isObject(validation) &&
@@ -398,6 +521,10 @@ const hasDryRunPublishBranches = workflow => {
   );
 };
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectReceiptRunIdentityErrors(workflow, relativePath) {
   return workflowSteps(workflow).flatMap(({ jobId, step }) => {
     const receiptCommands =
@@ -424,10 +551,15 @@ const nodePreloadOptions = new Set([
 
 // `node [options] <script>` invocations in a run block, parsed as shell
 // words (quotes, continuations, `$(node ...)` also inside a quoted word).
+/** @param {string} run */
 const normalizeShellContinuations = run => run.replace(/\\\r?\n/gu, ' ');
 
 // Ordinary Node commands load the first script; node --test loads every fixed
 // script argument. Globs and separate option values are excluded.
+/**
+ * @param {string} run
+ * @returns {Array<{ preloads: string[], script: string | undefined }>}
+ */
 const nodeInvocations = run =>
   shellCommandWords(normalizeShellContinuations(run)).flatMap(command => {
     const words = command.filter(word => word !== '');
@@ -435,7 +567,7 @@ const nodeInvocations = run =>
       word.startsWith('$(')
         ? []
         : [...word.matchAll(/\$\(([^()]*)\)/gu)].flatMap(match =>
-            nodeInvocations(match[1]),
+            nodeInvocations(match[0].slice(2, -1)),
           ),
     );
     const nodeAt = words.findIndex(word => /^(?:\$\(|`)?node$/u.test(word));
@@ -446,7 +578,7 @@ const nodeInvocations = run =>
       .slice(nodeAt + 1)
       .map(word => word.replace(/[)`]+$/u, ''));
     const preloads = args
-      .map(arg => arg.split('=')[0])
+      .map(arg => (arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg))
       .filter(option => nodePreloadOptions.has(option));
     const scriptArguments = args.filter(
       arg =>
@@ -484,12 +616,16 @@ const npmValueOptions = new Set([
 ]);
 
 // `@scope/name@range` or `name@range` -> package name.
+/** @param {string} spec */
 const packageNameOf = spec =>
   spec.startsWith('@')
     ? spec.split('@').slice(0, 2).join('@')
-    : spec.split('@')[0];
+    : spec.includes('@')
+      ? spec.slice(0, spec.indexOf('@'))
+      : spec;
 
 // `@scope/name/sub` or `name/sub` -> package name.
+/** @param {string} specifier */
 const specifierPackage = specifier =>
   specifier
     .split('/')
@@ -498,18 +634,26 @@ const specifierPackage = specifier =>
 
 // Package names of `npm install <pkg>...` in a run block. Naming packages
 // installs only those (e.g. into a --prefix), not the workspace.
+/** @param {string} run */
 const scopedInstallPackages = run =>
   shellCommandWords(run).flatMap(words => {
     const npmAt = words.indexOf('npm');
-    if (npmAt === -1 || !['install', 'i', 'add'].includes(words[npmAt + 1])) {
+    const verb = words[npmAt + 1];
+    if (
+      npmAt === -1 ||
+      verb === undefined ||
+      !['install', 'i', 'add'].includes(verb)
+    ) {
       return [];
     }
     const names = [];
     for (let index = npmAt + 2; index < words.length; index += 1) {
-      if (npmValueOptions.has(words[index])) {
+      const word = words[index];
+      if (word === undefined) continue;
+      if (npmValueOptions.has(word)) {
         index += 1;
-      } else if (words[index] !== '' && !words[index].startsWith('-')) {
-        names.push(packageNameOf(words[index]));
+      } else if (word !== '' && !word.startsWith('-')) {
+        names.push(packageNameOf(word));
       }
     }
     return names;
@@ -518,8 +662,14 @@ const scopedInstallPackages = run =>
 // Run text that executes before an unconditional dependency install has
 // finished, with the packages a scoped `npm install <pkg>` made available.
 // A backgrounded install finishes at the first later step that joins it.
+/**
+ * @param {Mapping[]} steps
+ * @param {string} defaultCwd
+ */
 const bareSteps = (steps, defaultCwd) => {
+  /** @type {Array<{ available: Set<string>, cwd: string, run: string }>} */
   const result = [];
+  /** @type {Set<string>} */
   const available = new Set();
   let installInFlight = false;
   for (const step of steps) {
@@ -529,6 +679,7 @@ const bareSteps = (steps, defaultCwd) => {
       typeof step['working-directory'] === 'string'
         ? step['working-directory']
         : defaultCwd;
+    /** @param {string} text */
     const push = text =>
       result.push({ available: new Set(available), cwd, run: text });
     const join = installInFlight ? joinCommandPattern.exec(run) : null;
@@ -572,36 +723,46 @@ const bareSteps = (steps, defaultCwd) => {
 
 // Workspace path of this repository's checkout: the first actions/checkout
 // of this repository, at its `with.path` (default: the workspace root).
+/** @param {Mapping[]} steps */
 const repositoryCheckoutPath = steps => {
-  const checkout = steps.find(
-    step =>
+  const checkout = steps.find(step => {
+    const repository = mapping(step.with)?.repository;
+    return (
       typeof step.uses === 'string' &&
       step.uses.startsWith('actions/checkout@') &&
-      (step.with?.repository === undefined ||
-        String(step.with.repository).includes('github.repository')),
-  );
-  return typeof checkout?.with?.path === 'string' ? checkout.with.path : '.';
+      (repository === undefined ||
+        String(repository).includes('github.repository'))
+    );
+  });
+  const path = mapping(checkout?.with)?.path;
+  return typeof path === 'string' ? path : '.';
 };
 
+/** @param {Workflow} workflow */
 const bareJobRuns = workflow =>
-  Object.entries(isObject(workflow.jobs) ? workflow.jobs : {}).map(
-    ([jobId, job]) => {
-      const steps = Array.isArray(job?.steps) ? job.steps.filter(isObject) : [];
-      return {
-        checkoutPath: repositoryCheckoutPath(steps),
-        jobId,
-        runs: bareSteps(
-          steps,
-          [job?.defaults, workflow.defaults]
-            .map(defaults => defaults?.run?.['working-directory'])
-            .find(cwd => typeof cwd === 'string') ?? '.',
-        ),
-      };
-    },
-  );
+  Object.entries(workflow.jobs ?? {}).map(([jobId, job]) => {
+    const steps = job.steps ?? [];
+    return {
+      checkoutPath: repositoryCheckoutPath(steps),
+      jobId,
+      runs: bareSteps(
+        steps,
+        [job?.defaults, workflow.defaults]
+          .map(
+            defaults => mapping(mapping(defaults)?.run)?.['working-directory'],
+          )
+          .find(cwd => typeof cwd === 'string') ?? '.',
+      ),
+    };
+  });
 
 // Repository-relative path of a script run from a workspace-relative
 // working directory, or undefined when it lies outside this checkout.
+/**
+ * @param {string} checkoutPath
+ * @param {string} cwd
+ * @param {string} script
+ */
 const repositoryScriptPath = (checkoutPath, cwd, script) => {
   const workspaceCwd =
     cwd.replace(/^\$\{\{\s*github\.workspace\s*\}\}\/?/u, '') || '.';
@@ -621,6 +782,11 @@ const repositoryScriptPath = (checkoutPath, cwd, script) => {
  * so every eager import reachable from its `node <script>` entrypoints must be a
  * Node builtin or a tracked repository file. Otherwise the job fails with
  * ERR_MODULE_NOT_FOUND at run time, possibly after it already published.
+ */
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ * @param {{ rootDir?: string, trackedFiles?: ReturnType<typeof listTrackedFiles> }} options
  */
 function collectBareJobImportErrors(workflow, relativePath, options) {
   const jobs = bareJobRuns(workflow);
@@ -671,11 +837,16 @@ function collectBareJobImportErrors(workflow, relativePath, options) {
   );
 }
 
+/** @param {string} name */
 const actionExpression = name => ['${{', name, '}}'].join(' ');
 
 // Consumer: publish-bleedingdev.yml. A dry run records its own outcome; a
 // live cohort ends once npm accepted every tarball and hands the published
 // checks to accept-bleedingdev-release.yml through start-release-acceptance.
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectPublishOutcomeErrors(workflow, relativePath) {
   if (
     relativePath !== bleedingdevPublishWorkflowPath &&
@@ -698,6 +869,7 @@ function collectPublishOutcomeErrors(workflow, relativePath) {
       );
     }
   }
+  /** @type {string} */
   const condition = typeof outcomeJob.if === 'string' ? outcomeJob.if : '';
   for (const requiredCondition of [
     'always()',
@@ -712,16 +884,14 @@ function collectPublishOutcomeErrors(workflow, relativePath) {
       break;
     }
   }
-  const steps = Array.isArray(outcomeJob.steps)
-    ? outcomeJob.steps.filter(isObject)
-    : [];
+  const steps = outcomeJob.steps ?? [];
   const createSteps = steps.filter(step =>
     runIncludes(step, 'publish-outcome.mjs create'),
   );
   const uploads = steps.filter(step =>
     actionMatches(step, 'actions/upload-artifact'),
   );
-  if (createSteps.length !== 1) {
+  if (!exactlyOne(createSteps)) {
     errors.push(
       `${relativePath} record-publish-outcome must create exactly one structured outcome`,
     );
@@ -737,12 +907,13 @@ function collectPublishOutcomeErrors(workflow, relativePath) {
       `${relativePath} publish outcome must bind dry-run, source, version, producer, and workflow run identity`,
     );
   }
+  const uploadPath = mapping(uploads[0]?.with)?.path;
   if (
-    uploads.length !== 1 ||
-    uploads[0].with?.name !==
+    !exactlyOne(uploads) ||
+    mapping(uploads[0].with)?.name !==
       actionExpression('steps.publish-outcome.outputs.artifact_name') ||
-    typeof uploads[0].with?.path !== 'string' ||
-    !uploads[0].with.path
+    typeof uploadPath !== 'string' ||
+    !uploadPath
       .split('\n')
       .map(value => value.trim())
       .includes('.modern/bleedingdev-publish/publish-outcome.json')
@@ -752,7 +923,7 @@ function collectPublishOutcomeErrors(workflow, relativePath) {
     );
   }
   if (
-    outcomeJob.outputs?.artifact_name !==
+    mapping(outcomeJob.outputs)?.['artifact_name'] !==
     actionExpression('steps.publish-outcome.outputs.artifact_name')
   ) {
     errors.push(
@@ -771,6 +942,10 @@ function collectPublishOutcomeErrors(workflow, relativePath) {
 const releaseAcceptanceDispatch =
   'gh workflow run accept-bleedingdev-release.yml --repo "$GITHUB_REPOSITORY" --ref main-ultramodern -f original_run_id="$GITHUB_RUN_ID" -f producer_run_attempt="$PRODUCER_RUN_ATTEMPT" -f publication_run_attempt="$PUBLICATION_RUN_ATTEMPT"';
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectReleaseAcceptanceHandoffErrors(workflow, relativePath) {
   const job = workflow.jobs?.['start-release-acceptance'];
   if (!isObject(job)) {
@@ -788,8 +963,9 @@ function collectReleaseAcceptanceHandoffErrors(workflow, relativePath) {
       `${relativePath} start-release-acceptance must hold exactly actions: write and nothing else`,
     );
   }
-  const steps = Array.isArray(job.steps) ? job.steps.filter(isObject) : [];
+  const steps = job.steps ?? [];
   const dispatches = steps.filter(step => runIncludes(step, 'gh workflow run'));
+  const dispatchEnv = mapping(dispatches[0]?.env);
   const commands = dispatches.flatMap(step =>
     normalizeShellContinuations(stripShellComments(String(step.run)))
       .split('\n')
@@ -798,13 +974,13 @@ function collectReleaseAcceptanceHandoffErrors(workflow, relativePath) {
   );
   if (
     steps.some(step => step.uses !== undefined) ||
-    dispatches.length !== 1 ||
+    !exactlyOne(dispatches) ||
     commands.length !== 1 ||
     commands[0] !== releaseAcceptanceDispatch ||
-    dispatches[0].env?.GH_TOKEN !== actionExpression('github.token') ||
-    dispatches[0].env?.PRODUCER_RUN_ATTEMPT !==
+    dispatchEnv?.['GH_TOKEN'] !== actionExpression('github.token') ||
+    dispatchEnv?.['PRODUCER_RUN_ATTEMPT'] !==
       actionExpression('needs.accept-release.outputs.producer_run_attempt') ||
-    dispatches[0].env?.PUBLICATION_RUN_ATTEMPT !==
+    dispatchEnv?.['PUBLICATION_RUN_ATTEMPT'] !==
       actionExpression('needs.publish.outputs.publication_run_attempt')
   ) {
     errors.push(
@@ -815,6 +991,7 @@ function collectReleaseAcceptanceHandoffErrors(workflow, relativePath) {
     'accept-release': 'success',
     publish: 'success',
   };
+  /** @param {boolean} dryRun */
   const context = dryRun => ({
     github: {
       actor: 'BleedingDev',
@@ -825,6 +1002,7 @@ function collectReleaseAcceptanceHandoffErrors(workflow, relativePath) {
     inputs: { mode: 'cohort', dry_run: dryRun },
     vars: {},
   });
+  /** @param {Record<string, unknown>} results */
   const schedules = (results, dryRun = false) =>
     evaluateJobSchedule({
       workflow,
@@ -864,20 +1042,24 @@ const releaseAcceptanceJobs = Object.freeze({
   'release-record': ['verify-publication', 'record-outcome'],
 });
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectReleaseAcceptanceErrors(workflow, relativePath) {
   if (relativePath !== releaseAcceptanceWorkflowPath) {
     return [];
   }
   const errors = [];
-  const jobs = isObject(workflow.jobs) ? workflow.jobs : {};
+  const jobs = workflow.jobs ?? {};
   const triggers = isObject(workflow.on) ? Object.keys(workflow.on) : [];
   if (JSON.stringify(triggers) !== JSON.stringify(['workflow_dispatch'])) {
     errors.push(`${relativePath} must be started only by workflow_dispatch`);
   }
   if (
-    workflow.concurrency?.group !==
+    mapping(workflow.concurrency)?.group !==
       `accept-bleedingdev-release-${actionExpression('inputs.original_run_id')}` ||
-    workflow.concurrency?.['cancel-in-progress'] !== false
+    mapping(workflow.concurrency)?.['cancel-in-progress'] !== false
   ) {
     errors.push(
       `${relativePath} must run once per publish run in its own concurrency group, never the live-publication lock, and never cancel`,
@@ -919,40 +1101,41 @@ function collectReleaseAcceptanceErrors(workflow, relativePath) {
     repository_id: '1151231350',
     triggering_actor: 'BleedingDev',
   };
+  /** @param {typeof owner} github */
   const runsFor = github => {
     try {
-      return evaluateJobSchedule({
-        workflow,
-        jobId: 'verify-publication',
-        results: {},
-        context: { github, inputs: {}, vars: {} },
-      });
+      return Boolean(
+        evaluateJobSchedule({
+          workflow,
+          jobId: 'verify-publication',
+          results: {},
+          context: { github, inputs: {}, vars: {} },
+        }),
+      );
     } catch {
       return undefined;
     }
   };
   if (
     typeof authorize !== 'string' ||
-    !runsFor(owner) ||
-    !runsFor({
+    runsFor(owner) !== true ||
+    runsFor({
       ...owner,
       actor: 'github-actions[bot]',
       triggering_actor: 'github-actions[bot]',
-    }) ||
-    !runsFor({ ...owner, actor: 'github-actions[bot]' }) ||
-    runsFor({ ...owner, actor: 'someone-else' }) ||
-    runsFor({ ...owner, triggering_actor: 'someone-else' }) ||
-    runsFor({ ...owner, ref: 'refs/heads/other' }) ||
-    runsFor({ ...owner, repository: 'fork/ultramodern.js' }) ||
-    runsFor({ ...owner, repository_id: '1' })
+    }) !== true ||
+    runsFor({ ...owner, actor: 'github-actions[bot]' }) !== true ||
+    runsFor({ ...owner, actor: 'someone-else' }) === true ||
+    runsFor({ ...owner, triggering_actor: 'someone-else' }) === true ||
+    runsFor({ ...owner, ref: 'refs/heads/other' }) === true ||
+    runsFor({ ...owner, repository: 'fork/ultramodern.js' }) === true ||
+    runsFor({ ...owner, repository_id: '1' }) === true
   ) {
     errors.push(
       `${relativePath} verify-publication must run only in this repository on main-ultramodern for the owner or start-release-acceptance`,
     );
   }
-  const verifySteps = Array.isArray(jobs['verify-publication']?.steps)
-    ? jobs['verify-publication'].steps.filter(isObject)
-    : [];
+  const verifySteps = jobs['verify-publication']?.steps ?? [];
   for (const command of ['authorize', 'verify-registry']) {
     if (
       verifySteps.filter(step =>
@@ -967,7 +1150,7 @@ function collectReleaseAcceptanceErrors(workflow, relativePath) {
   if (
     jobs['tractor-downstream']?.uses !==
       './.github/workflows/ultramodern-tractor-downstream.yml' ||
-    jobs['tractor-downstream']?.with?.mode !== 'published' ||
+    mapping(jobs['tractor-downstream']?.with)?.mode !== 'published' ||
     (isObject(jobs['tractor-downstream']?.with) &&
       'tractor_ref' in jobs['tractor-downstream'].with)
   ) {
@@ -1000,27 +1183,26 @@ function collectReleaseAcceptanceErrors(workflow, relativePath) {
   }
 
   const recordJob = jobs['record-outcome'];
-  const recordSteps = Array.isArray(recordJob?.steps)
-    ? recordJob.steps.filter(isObject)
-    : [];
+  const recordSteps = recordJob?.steps ?? [];
   const outcomeSteps = recordSteps.filter(step =>
     runIncludes(step, 'accept-published-release.mjs outcome'),
   );
   const outcomeUploads = recordSteps.filter(step =>
     actionMatches(step, 'actions/upload-artifact'),
   );
+  const outcomePath = mapping(outcomeUploads[0]?.with)?.path;
   if (
-    outcomeSteps.length !== 1 ||
+    !exactlyOne(outcomeSteps) ||
     outcomeSteps[0].id !== 'outcome' ||
-    outcomeUploads.length !== 1 ||
-    outcomeUploads[0].with?.name !==
+    !exactlyOne(outcomeUploads) ||
+    mapping(outcomeUploads[0].with)?.name !==
       actionExpression('steps.outcome.outputs.artifact_name') ||
-    typeof outcomeUploads[0].with?.path !== 'string' ||
-    !outcomeUploads[0].with.path
+    typeof outcomePath !== 'string' ||
+    !outcomePath
       .split('\n')
       .map(value => value.trim())
       .includes('.modern/bleedingdev-publish/publish-outcome.json') ||
-    recordJob?.outputs?.artifact_name !==
+    mapping(recordJob?.outputs)?.['artifact_name'] !==
       actionExpression('steps.outcome.outputs.artifact_name')
   ) {
     errors.push(
@@ -1040,23 +1222,19 @@ function collectReleaseAcceptanceErrors(workflow, relativePath) {
       `${relativePath} release-record must grant only actions: read and contents: write`,
     );
   }
-  const changeRecordSteps = Array.isArray(changeRecordJob?.steps)
-    ? changeRecordJob.steps.filter(isObject)
-    : [];
+  const changeRecordSteps = changeRecordJob?.steps ?? [];
   const outcomeDownloads = changeRecordSteps.filter(step =>
     actionMatches(step, 'actions/download-artifact'),
   );
-  const [outcomeDownload] = outcomeDownloads;
+  const downloadOptions = mapping(outcomeDownloads[0]?.with);
   if (
     outcomeDownloads.length !== 1 ||
-    outcomeDownload.with?.['github-token'] !==
-      actionExpression('github.token') ||
-    outcomeDownload.with?.name !==
+    downloadOptions?.['github-token'] !== actionExpression('github.token') ||
+    downloadOptions?.name !==
       actionExpression('needs.record-outcome.outputs.artifact_name') ||
-    outcomeDownload.with?.path !== '.modern/bleedingdev-publish' ||
-    outcomeDownload.with?.repository !==
-      actionExpression('github.repository') ||
-    outcomeDownload.with?.['run-id'] !== actionExpression('github.run_id')
+    downloadOptions?.path !== '.modern/bleedingdev-publish' ||
+    downloadOptions?.repository !== actionExpression('github.repository') ||
+    downloadOptions?.['run-id'] !== actionExpression('github.run_id')
   ) {
     errors.push(
       `${relativePath} release-record must download the authenticated publish outcome artifact`,
@@ -1066,7 +1244,7 @@ function collectReleaseAcceptanceErrors(workflow, relativePath) {
     runIncludes(step, 'gen-cohort-change-record.mjs'),
   );
   if (
-    generateChangeRecordSteps.length !== 1 ||
+    !exactlyOne(generateChangeRecordSteps) ||
     generateChangeRecordSteps[0].id !== 'change-record' ||
     !runIncludes(
       generateChangeRecordSteps[0],
@@ -1089,6 +1267,10 @@ function collectReleaseAcceptanceErrors(workflow, relativePath) {
 // run's actor is github-actions[bot], which accept-bleedingdev-release.yml
 // admits. So exactly one job in the repository may hold it, and it only
 // dispatches that workflow (collectReleaseAcceptanceHandoffErrors).
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectActionsWriteErrors(workflow, relativePath) {
   const errors = [];
   if (elevatedPermissionScopes(workflow.permissions, ['actions']).length > 0) {
@@ -1125,6 +1307,7 @@ const bleedingdevPublishWorkflowPath =
 // npm OIDC tokens (id-token: write), and `start-release-acceptance` starts the
 // published checks (actions: write). No release job writes contents; the
 // release record is written by accept-bleedingdev-release.yml.
+/** @type {Readonly<Record<string, string[]>>} */
 const bleedingdevElevatedPermissionJobs = Object.freeze({
   publish: ['id-token'],
   'publish-sidecars': ['id-token'],
@@ -1202,6 +1385,10 @@ const bleedingdevRequiredNeeds = Object.freeze({
 // Consumer: publish-bleedingdev.yml — @bleedingdev/* publishes latest-only.
 const bleedingdevPublishTag = 'latest';
 
+/**
+ * @param {unknown} permissions
+ * @param {readonly string[]} scopes
+ */
 const elevatedPermissionScopes = (permissions, scopes) =>
   permissionIsWrite(permissions)
     ? [...scopes]
@@ -1271,46 +1458,56 @@ const bleedingdevSidecarRereadCommands = Object.freeze([
   'test "$(cat "$RUNNER_TEMP/sidecar-decision")" = \'decision=reuse\'',
 ]);
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectBleedingdevModeInputErrors(workflow, relativePath) {
   const errors = [];
+  /** @param {Mapping | undefined} step */
   const normalizedRun = step =>
     normalizeShellContinuations(stripShellComments(String(step?.run ?? '')))
       .replace(/\s+/gu, ' ')
       .trim();
   const jobs = workflow.jobs ?? {};
-  const inputs = workflow.on?.workflow_dispatch?.inputs ?? {};
+  const inputs = mapping(workflowDispatch(workflow)?.inputs);
+  const mode = mapping(inputs?.mode);
+  const version = mapping(inputs?.version);
+  const profile = mapping(inputs?.['sidecar_profile']);
   if (
-    inputs.mode?.type !== 'choice' ||
-    inputs.mode?.required !== true ||
-    inputs.mode?.default !== 'cohort' ||
-    JSON.stringify(inputs.mode?.options) !==
-      JSON.stringify(['cohort', 'sidecars']) ||
-    inputs.version?.required !== false ||
-    inputs.version?.default !== ''
+    mode?.type !== 'choice' ||
+    mode?.required !== true ||
+    mode?.default !== 'cohort' ||
+    JSON.stringify(mode?.options) !== JSON.stringify(['cohort', 'sidecars']) ||
+    version?.required !== false ||
+    version?.default !== ''
   ) {
     errors.push(
       `${relativePath} dispatch mode must be the required cohort/sidecars choice with cohort default and a conditional cohort version`,
     );
   }
   if (
-    inputs.sidecar_profile?.type !== 'choice' ||
-    inputs.sidecar_profile?.required !== true ||
-    inputs.sidecar_profile?.default !== 'parser' ||
-    JSON.stringify(inputs.sidecar_profile?.options) !==
+    profile?.type !== 'choice' ||
+    profile?.required !== true ||
+    profile?.default !== 'parser' ||
+    JSON.stringify(profile?.options) !==
       JSON.stringify(['parser', 'mf-sdk', 'tanstack-redact', 'mf-cohort'])
   ) {
     errors.push(
       `${relativePath} sidecar profile must be the required parser/mf-sdk/tanstack-redact/mf-cohort choice with parser default`,
     );
   }
+  /** @param {string} value */
   const expression = value => ['${{', value, '}}'].join(' ');
   const profileExpression = expression('inputs.sidecar_profile');
+  /** @param {unknown} env */
   const overridesProfile = env =>
     isObject(env) &&
     Object.hasOwn(env, 'BLEEDINGDEV_SIDECAR_PROFILE') &&
-    env.BLEEDINGDEV_SIDECAR_PROFILE !== profileExpression;
+    env['BLEEDINGDEV_SIDECAR_PROFILE'] !== profileExpression;
   if (
-    workflow.env?.BLEEDINGDEV_SIDECAR_PROFILE !== profileExpression ||
+    mapping(workflow.env)?.['BLEEDINGDEV_SIDECAR_PROFILE'] !==
+      profileExpression ||
     Object.values(jobs).some(job => overridesProfile(job?.env)) ||
     workflowSteps(workflow).some(({ step }) => overridesProfile(step.env))
   ) {
@@ -1322,14 +1519,14 @@ function collectBleedingdevModeInputErrors(workflow, relativePath) {
     "inputs.dry_run == true && format('publish-bleedingdev-dry-run-{0}', github.run_id) || 'publish-bleedingdev'",
   );
   if (
-    workflow.concurrency?.group !== expectedConcurrency ||
-    workflow.concurrency?.['cancel-in-progress'] !== false
+    mapping(workflow.concurrency)?.group !== expectedConcurrency ||
+    mapping(workflow.concurrency)?.['cancel-in-progress'] !== false
   ) {
     errors.push(
       `${relativePath} must keep one live-publication concurrency group across both modes and never cancel an active release`,
     );
   }
-  if (workflow.env?.BLEEDINGDEV_PUBLISH_TAG !== 'latest') {
+  if (mapping(workflow.env)?.['BLEEDINGDEV_PUBLISH_TAG'] !== 'latest') {
     errors.push(
       `${relativePath} both publication modes must pin the registry tag to latest`,
     );
@@ -1351,15 +1548,17 @@ function collectBleedingdevModeInputErrors(workflow, relativePath) {
     '*) exit 1 ;;',
     'esac',
   ].join(' ');
+  const validationEnv = mapping(validation?.env);
   if (
     validation?.if !== undefined ||
-    validation?.env?.PUBLISH_MODE !== expression('inputs.mode') ||
-    validation?.env?.SIDECAR_PROFILE !== profileExpression ||
-    validation?.env?.PUBLISH_VERSION !== expression('inputs.version') ||
-    validation?.env?.RECOVERY_RUN_ID !== expression('inputs.recovery_run_id') ||
-    validation?.env?.RECOVERY_RUN_ATTEMPT !==
+    validationEnv?.['PUBLISH_MODE'] !== expression('inputs.mode') ||
+    validationEnv?.['SIDECAR_PROFILE'] !== profileExpression ||
+    validationEnv?.['PUBLISH_VERSION'] !== expression('inputs.version') ||
+    validationEnv?.['RECOVERY_RUN_ID'] !==
+      expression('inputs.recovery_run_id') ||
+    validationEnv?.['RECOVERY_RUN_ATTEMPT'] !==
       expression('inputs.recovery_run_attempt') ||
-    validation?.env?.RECOVERY_QUALIFICATION_ATTEMPT !==
+    validationEnv?.['RECOVERY_QUALIFICATION_ATTEMPT'] !==
       expression('inputs.recovery_qualification_attempt') ||
     !normalizeShellContinuations(validationRun)
       .replace(/\s+/gu, ' ')
@@ -1443,9 +1642,14 @@ function collectBleedingdevModeInputErrors(workflow, relativePath) {
   return errors;
 }
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectBleedingdevModeScheduleErrors(workflow, relativePath) {
   const errors = [];
   const jobs = workflow.jobs ?? {};
+  /** @type {Record<string, string | { result: string, outputs: Record<string, string> }>} */
   const successfulResults = {
     ...Object.fromEntries(Object.keys(jobs).map(jobId => [jobId, 'success'])),
     'select-integration-evidence': integrationRunResult,
@@ -1461,6 +1665,10 @@ function collectBleedingdevModeScheduleErrors(workflow, relativePath) {
     inputs: { mode: 'cohort', dry_run: false, recovery_run_id: '' },
     vars: {},
   };
+  /**
+   * @param {string} jobId
+   * @param {string} mode
+   */
   const schedule = (
     jobId,
     mode,
@@ -1495,10 +1703,12 @@ function collectBleedingdevModeScheduleErrors(workflow, relativePath) {
       },
       cancelled,
     });
-  for (const [ids, ownMode, otherMode] of [
+  /** @type {Array<[readonly string[], string, string]>} */
+  const modeGroups = [
     [bleedingdevCohortJobs, 'cohort', 'sidecars'],
     [bleedingdevSidecarJobs, 'sidecars', 'cohort'],
-  ]) {
+  ];
+  for (const [ids, ownMode, otherMode] of modeGroups) {
     for (const jobId of ids) {
       if (
         schedule(jobId, otherMode) ||
@@ -1555,6 +1765,10 @@ function collectBleedingdevModeScheduleErrors(workflow, relativePath) {
   const badResults = ['failure', 'cancelled', 'skipped', undefined];
   // A job that failed after writing its outputs still exposes them, so an
   // unsuccessful result is tried with the outputs a success would carry.
+  /**
+   * @param {string} jobId
+   * @param {string | undefined} result
+   */
   const withOutputs = (jobId, result) =>
     typeof successfulResults[jobId] === 'object' && result !== undefined
       ? { ...successfulResults[jobId], result }
@@ -1700,11 +1914,13 @@ function collectBleedingdevModeScheduleErrors(workflow, relativePath) {
   // sidecar publisher runs only on `publish`, and publish runs after it passed
   // on `publish` or with it skipped on `reuse`, never on any other pair, so a
   // missing or unknown decision publishes nothing.
+  /** @param {string} decision */
   const decided = (decision, result = 'success') => ({
     result,
     outputs: { decision },
   });
   const missingDecision = { result: 'success' };
+  /** @param {{ result: string, outputs?: { decision: string } }} reconcile */
   const publisherWith = reconcile =>
     schedule('publish-sidecars', 'cohort', {
       ...inactiveSidecars,
@@ -1718,6 +1934,10 @@ function collectBleedingdevModeScheduleErrors(workflow, relativePath) {
       `${relativePath} publish-sidecars must run in cohort mode only when reconcile-sidecars decided publish`,
     );
   }
+  /**
+   * @param {unknown} sidecars
+   * @param {unknown} reconcile
+   */
   const publishWith = (sidecars, reconcile) =>
     schedule('publish', 'cohort', {
       ...inactiveSidecars,
@@ -1789,10 +2009,16 @@ function collectBleedingdevModeScheduleErrors(workflow, relativePath) {
   return errors;
 }
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectSidecarArtifactFlowErrors(workflow, relativePath) {
   const errors = [];
   const jobs = workflow.jobs ?? {};
+  /** @param {string} value */
   const expression = value => ['${{', value, '}}'].join(' ');
+  /** @param {Mapping | undefined} step */
   const normalizedRun = step =>
     normalizeShellContinuations(stripShellComments(String(step?.run ?? '')))
       .replace(/\s+/gu, ' ')
@@ -1809,20 +2035,30 @@ function collectSidecarArtifactFlowErrors(workflow, relativePath) {
     expression('github.run_attempt');
   const bundlePath = '.modern/bleedingdev-sidecars/bundle';
   const receiptPath = '.modern/bleedingdev-sidecars/qualification.json';
-  const validDownload = (step, name, destination) =>
-    actionMatches(step, 'actions/download-artifact') &&
-    step.with?.name === name &&
-    step.with?.path === destination &&
-    step.with?.repository === expression('github.repository') &&
-    step.with?.['run-id'] === expression('github.run_id') &&
-    step.with?.['github-token'] === expression('github.token');
-  const validUpload = (step, name, location) =>
-    actionMatches(step, 'actions/upload-artifact') &&
-    step.if === undefined &&
-    step.with?.name === name &&
-    step.with?.path === location &&
-    step.with?.['include-hidden-files'] === true &&
-    step.with?.['if-no-files-found'] === 'error';
+  /** @param {Mapping} step @param {string} name @param {string} destination */
+  const validDownload = (step, name, destination) => {
+    const inputs = mapping(step.with);
+    return (
+      actionMatches(step, 'actions/download-artifact') &&
+      inputs?.name === name &&
+      inputs?.path === destination &&
+      inputs?.repository === expression('github.repository') &&
+      inputs?.['run-id'] === expression('github.run_id') &&
+      inputs?.['github-token'] === expression('github.token')
+    );
+  };
+  /** @param {Mapping} step @param {string} name @param {string} location */
+  const validUpload = (step, name, location) => {
+    const inputs = mapping(step.with);
+    return (
+      actionMatches(step, 'actions/upload-artifact') &&
+      step.if === undefined &&
+      inputs?.name === name &&
+      inputs?.path === location &&
+      inputs?.['include-hidden-files'] === true &&
+      inputs?.['if-no-files-found'] === 'error'
+    );
+  };
   const prepareSteps = jobs['prepare-sidecars']?.steps ?? [];
   const prepareCommand =
     'node scripts/ultramodern-publish/prepare-sidecar-bundle.mjs --profile "$BLEEDINGDEV_SIDECAR_PROFILE" --out "$BLEEDINGDEV_SIDECAR_DIR"';
@@ -1877,7 +2113,9 @@ function collectSidecarArtifactFlowErrors(workflow, relativePath) {
     ({ step }) =>
       runIncludes(step, 'qualify-sidecar-bundle.mjs') ||
       (actionMatches(step, 'actions/upload-artifact') &&
-        String(step.with?.name).includes('bleedingdev-sidecar-qualification-')),
+        String(mapping(step.with)?.name).includes(
+          'bleedingdev-sidecar-qualification-',
+        )),
   );
   if (
     receiptSteps.length !== 2 ||
@@ -1941,7 +2179,7 @@ function collectSidecarArtifactFlowErrors(workflow, relativePath) {
     );
   }
   for (const step of publisherSteps) {
-    const name = String(step.with?.name ?? '');
+    const name = String(mapping(step.with)?.name ?? '');
     if (
       (name.includes('BLEEDINGDEV_RELEASE_BUNDLE_ARTIFACT') ||
         name.includes('BLEEDINGDEV_RELEASE_ACCEPTANCE_ARTIFACT') ||
@@ -1956,8 +2194,8 @@ function collectSidecarArtifactFlowErrors(workflow, relativePath) {
     }
   }
   if (
-    workflow.env?.BLEEDINGDEV_SIDECAR_DIR !== bundlePath ||
-    workflow.env?.BLEEDINGDEV_SIDECAR_QUALIFICATION !== receiptPath
+    mapping(workflow.env)?.['BLEEDINGDEV_SIDECAR_DIR'] !== bundlePath ||
+    mapping(workflow.env)?.['BLEEDINGDEV_SIDECAR_QUALIFICATION'] !== receiptPath
   ) {
     errors.push(
       `${relativePath} must pin sidecar artifact and qualification paths independently of the cohort`,
@@ -1966,6 +2204,10 @@ function collectSidecarArtifactFlowErrors(workflow, relativePath) {
   return errors;
 }
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectBleedingdevModeErrors(workflow, relativePath) {
   return [
     ...collectBleedingdevModeInputErrors(workflow, relativePath),
@@ -1974,12 +2216,16 @@ function collectBleedingdevModeErrors(workflow, relativePath) {
   ];
 }
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
   if (relativePath !== bleedingdevPublishWorkflowPath) {
     return [];
   }
   const errors = collectBleedingdevModeErrors(workflow, relativePath);
-  const jobs = isObject(workflow.jobs) ? workflow.jobs : {};
+  const jobs = workflow.jobs ?? {};
 
   for (const scope of elevatedPermissionScopes(
     workflow.permissions,
@@ -1993,8 +2239,9 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
     if (!isObject(job)) {
       continue;
     }
+    /** @type {string[]} */
     const allowed = Object.hasOwn(bleedingdevElevatedPermissionJobs, jobId)
-      ? bleedingdevElevatedPermissionJobs[jobId]
+      ? (bleedingdevElevatedPermissionJobs[jobId] ?? [])
       : [];
     for (const scope of elevatedPermissionScopes(
       job.permissions,
@@ -2044,7 +2291,7 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
   // which takes no dispatch input, proves a same-repository pull request run
   // of it on the identical tree. No other run's check is polled.
   if (
-    jobs.integration?.uses !== `./${integrationWorkflowPath}` ||
+    jobs['integration']?.uses !== `./${integrationWorkflowPath}` ||
     !normalizeNeeds(jobs['qualify-source']).includes('integration')
   ) {
     errors.push(
@@ -2072,7 +2319,7 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
   if (
     selector?.uses !== undefined ||
     selector?.permissions !== undefined ||
-    selectorCommands.length !== 1 ||
+    !exactlyOne(selectorCommands) ||
     stripShellComments(String(selectorCommands[0].run)).trim() !==
       'node scripts/ultramodern-publish/integration-evidence.mjs select' ||
     selectorCommands[0].id !== 'select' ||
@@ -2086,6 +2333,7 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
   // The decision both OIDC jobs read comes from one fixed step, and the job
   // fails unless it is publish or reuse, so a broken wiring turns the run red
   // in every dry run instead of silently skipping both npm jobs live.
+  /** @param {Mapping | undefined} step */
   const normalizedStepRun = step =>
     normalizeShellContinuations(stripShellComments(String(step?.run ?? '')))
       .replace(/\s+/gu, ' ')
@@ -2098,7 +2346,7 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
   const decisionAt = reconcileSteps.findIndex(step => step.id === 'reconcile');
   const decisionCheckAt = reconcileSteps.findIndex(
     step =>
-      step.env?.SIDECAR_DECISION === decisionStep &&
+      mapping(step.env)?.['SIDECAR_DECISION'] === decisionStep &&
       [
         'case "$SIDECAR_DECISION" in',
         'publish)',
@@ -2127,9 +2375,10 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
   // that ran it, so a decision from an earlier attempt is read again from npm
   // in the publish job, right before the first cohort upload, and must still
   // be reuse.
-  const publishSteps = Array.isArray(jobs.publish?.steps)
-    ? jobs.publish.steps
+  const publishSteps = Array.isArray(jobs['publish']?.steps)
+    ? jobs['publish'].steps
     : [];
+  /** @param {Mapping} step */
   const rereads = step =>
     JSON.stringify(
       normalizeShellContinuations(stripShellComments(String(step?.run ?? '')))
@@ -2144,7 +2393,7 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
     ),
   );
   if (
-    publishSteps[cohortUploadAt]?.env?.GH_TOKEN !==
+    mapping(publishSteps[cohortUploadAt]?.env)?.['GH_TOKEN'] !==
     actionExpression('github.token')
   ) {
     errors.push(
@@ -2154,8 +2403,10 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
   const bundleAt = publishSteps.findIndex(
     step =>
       actionMatches(step, 'actions/download-artifact') &&
-      step.with?.path === '.modern/bleedingdev-publish' &&
-      String(step.with?.name).includes('BLEEDINGDEV_RELEASE_BUNDLE_ARTIFACT'),
+      mapping(step.with)?.path === '.modern/bleedingdev-publish' &&
+      String(mapping(step.with)?.name).includes(
+        'BLEEDINGDEV_RELEASE_BUNDLE_ARTIFACT',
+      ),
   );
   if (
     publishSteps.filter(rereads).length !== 1 ||
@@ -2200,6 +2451,7 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
     'select-integration-evidence': integrationReuseResult,
     integration: 'skipped',
   };
+  /** @param {Record<string, unknown>} results */
   const schedulesQualification = (results, context = qualificationContext) =>
     evaluateJobSchedule({
       workflow,
@@ -2207,6 +2459,10 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
       results,
       context,
     });
+  /**
+   * @param {string} result
+   * @param {string} [decision]
+   */
   const selection = (result, decision) =>
     decision === undefined ? { result } : { result, outputs: { decision } };
   if (
@@ -2264,6 +2520,7 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
       `${relativePath} qualify-source must require successful qualification and either successful in-run integration or a skipped integration with a successful reuse decision; failure, cancellation or any other skip must never authorize a source receipt`,
     );
   }
+  /** @param {ReturnType<typeof selection>} selected */
   const schedulesIntegration = selected =>
     evaluateJobSchedule({
       workflow,
@@ -2288,7 +2545,7 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
     ({ step }) =>
       runIncludes(step, 'source-qualification.mjs create') ||
       (actionMatches(step, 'actions/upload-artifact') &&
-        String(step.with?.name).includes(
+        String(mapping(step.with)?.name).includes(
           'BLEEDINGDEV_SOURCE_QUALIFICATION_ARTIFACT',
         )),
   );
@@ -2311,12 +2568,13 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
     runIncludes(step, 'workflow.mjs reject-published-source'),
   );
   if (
-    sourcePreflight.length !== 1 ||
+    !exactlyOne(sourcePreflight) ||
     sourcePreflight[0].if !==
       "inputs.mode == 'cohort' && inputs.recovery_run_id == ''" ||
     sourcePreflight[0]['continue-on-error'] !== undefined ||
-    sourcePreflight[0].env?.PUBLISH_VERSION !== '${{ inputs.version }}' ||
-    stripShellComments(sourcePreflight[0].run).trim() !==
+    mapping(sourcePreflight[0].env)?.['PUBLISH_VERSION'] !==
+      '${{ inputs.version }}' ||
+    stripShellComments(String(sourcePreflight[0].run)).trim() !==
       'node scripts/ultramodern-publish/workflow.mjs reject-published-source'
   ) {
     errors.push(
@@ -2363,8 +2621,9 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
       );
       if (index === -1) return false;
       const args = words.slice(index + 1);
+      /** @param {string | undefined} value */
       const fixedScript = value =>
-        /^scripts\/[A-Za-z0-9_./-]+\.m?js$/u.test(value);
+        value !== undefined && /^scripts\/[A-Za-z0-9_./-]+\.m?js$/u.test(value);
       if (args[0] === '--test') {
         return args.length < 2 || args.slice(1).some(arg => !fixedScript(arg));
       }
@@ -2397,7 +2656,7 @@ function collectBleedingdevPublishStructureErrors(workflow, relativePath) {
   }
 
   const tag = isObject(workflow.env)
-    ? workflow.env.BLEEDINGDEV_PUBLISH_TAG
+    ? workflow.env['BLEEDINGDEV_PUBLISH_TAG']
     : undefined;
   if (tag !== bleedingdevPublishTag) {
     errors.push(
@@ -2423,16 +2682,31 @@ const integrationTriggers = Object.freeze([
 const testScriptPattern = /\btest:[\w:-]+/u;
 const suiteConditionPattern = /^matrix\.suite\s*==\s*'([\w-]+)'$/u;
 
+/** @param {Array<[string, unknown[]]>} axes */
+function matrixProduct(axes) {
+  /** @type {Mapping[]} */
+  let combinations = [{}];
+  for (const [key, values] of axes) {
+    combinations = combinations.flatMap(combination =>
+      values.map(value => ({ ...combination, [key]: value })),
+    );
+  }
+  return combinations;
+}
+
 // Include entries can decorate an axis combination or add a standalone job.
 // Only original combinations can be decorated by later include entries.
+/** @param {unknown} matrix @returns {Mapping[]} */
 function expandIntegrationMatrix(matrix) {
   if (!isObject(matrix)) return [];
-  const axes = Object.entries(matrix).filter(
-    ([key, values]) =>
-      !['include', 'exclude'].includes(key) && Array.isArray(values),
-  );
+  const axes = Object.entries(matrix).filter(isMatrixAxis);
+  /**
+   * @param {Mapping} combination
+   * @returns {boolean}
+   */
   const excluded = combination =>
     (Array.isArray(matrix.exclude) ? matrix.exclude : []).some(
+      /** @param {unknown} rule */
       rule =>
         isObject(rule) &&
         Object.entries(rule).every(
@@ -2442,15 +2716,7 @@ function expandIntegrationMatrix(matrix) {
   const originals =
     axes.length === 0
       ? []
-      : axes
-          .reduce(
-            (partial, [key, values]) =>
-              partial.flatMap(combination =>
-                values.map(value => ({ ...combination, [key]: value })),
-              ),
-            [{}],
-          )
-          .filter(combination => !excluded(combination));
+      : matrixProduct(axes).filter(combination => !excluded(combination));
   const combinations = originals.map(combination => ({ ...combination }));
   for (const include of Array.isArray(matrix.include) ? matrix.include : []) {
     if (!isObject(include)) continue;
@@ -2471,6 +2737,10 @@ function expandIntegrationMatrix(matrix) {
   return combinations;
 }
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectFrameworkPartitionErrors(workflow, relativePath) {
   // Every integration job runs on Depot, fallback included.
   const linuxRunner = [
@@ -2479,8 +2749,8 @@ function collectFrameworkPartitionErrors(workflow, relativePath) {
     '}}',
   ].join(' ');
   const windowsRunner = 'depot-windows-2025-16';
-  const job = workflow.jobs?.integration;
-  const combinations = expandIntegrationMatrix(job?.strategy?.matrix);
+  const job = workflow.jobs?.['integration'];
+  const combinations = expandIntegrationMatrix(mapping(job?.strategy)?.matrix);
   const platforms = ['Linux', 'Windows'];
   const expected = platforms.flatMap(platform => [
     ...Array.from({ length: 6 }, (_, index) => ({
@@ -2500,6 +2770,7 @@ function collectFrameworkPartitionErrors(workflow, relativePath) {
   const frameworkCombinations = combinations.filter(combination =>
     String(combination.suite).startsWith('framework'),
   );
+  /** @param {Mapping} combination */
   const key = ({ platform, runner, suite, framework_suite, shard }) =>
     JSON.stringify([platform, runner, suite, framework_suite, shard]);
   const complete =
@@ -2545,14 +2816,14 @@ function collectFrameworkPartitionErrors(workflow, relativePath) {
       `${relativePath} integration must schedule exactly 19 jobs on their required runners: all core shards, generators, Linux and Windows adapters, and Linux package utilities`,
     );
   }
-  const selector = job?.env?.MODERN_TEST_FRAMEWORK_SUITE;
+  const selector = mapping(job?.env)?.['MODERN_TEST_FRAMEWORK_SUITE'];
   const selectorPattern =
     /^\s*\$\{\{\s*matrix\.framework_suite\s*\|\|\s*'full'\s*\}\}\s*$/u;
   const steps = Array.isArray(job?.steps) ? job.steps : [];
   const selectorOverride = steps.some(
     step =>
       isObject(step) &&
-      (step.env?.MODERN_TEST_FRAMEWORK_SUITE !== undefined ||
+      (mapping(step.env)?.['MODERN_TEST_FRAMEWORK_SUITE'] !== undefined ||
         /\bMODERN_TEST_FRAMEWORK_SUITE\s*=/u.test(String(step.run ?? '')) ||
         (testScriptPattern.test(stripShellComments(String(step.run ?? ''))) &&
           Boolean(step['continue-on-error']))),
@@ -2567,10 +2838,12 @@ function collectFrameworkPartitionErrors(workflow, relativePath) {
           runIncludes(step, 'test:framework:prepared'),
       );
       return (
-        suiteSteps.length === 1 &&
-        !/--shard(?:\s|=|$)/u.test(stripShellComments(suiteSteps[0].run)) &&
+        exactlyOne(suiteSteps) &&
+        !/--shard(?:\s|=|$)/u.test(
+          stripShellComments(String(suiteSteps[0].run)),
+        ) &&
         !runIncludes(suiteSteps[0], 'matrix.shard') &&
-        !suiteSteps[0]['continue-on-error']
+        !Boolean(suiteSteps[0]['continue-on-error'])
       );
     },
   );
@@ -2578,7 +2851,7 @@ function collectFrameworkPartitionErrors(workflow, relativePath) {
     typeof selector !== 'string' ||
     !selectorPattern.test(selector) ||
     selectorOverride ||
-    job?.['continue-on-error'] ||
+    Boolean(job?.['continue-on-error']) ||
     !generatorCommands
   ) {
     errors.push(
@@ -2590,8 +2863,12 @@ function collectFrameworkPartitionErrors(workflow, relativePath) {
   return errors;
 }
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectIntegrationConcurrencyErrors(workflow, relativePath) {
-  const concurrency = workflow.concurrency;
+  const concurrency = mapping(workflow.concurrency);
   const group =
     typeof concurrency?.group === 'string'
       ? /^\s*\$\{\{([\s\S]+)\}\}\s*$/u.exec(concurrency.group)?.[1]
@@ -2662,6 +2939,10 @@ function collectIntegrationConcurrencyErrors(workflow, relativePath) {
         })),
     ),
   ];
+  /**
+   * @param {unknown} condition
+   * @param {Mapping} github
+   */
   const evaluates = (condition, github) =>
     evaluateJobSchedule({
       workflow: { jobs: { probe: { if: condition } } },
@@ -2683,6 +2964,10 @@ function collectIntegrationConcurrencyErrors(workflow, relativePath) {
   return [];
 }
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectIntegrationGateErrors(workflow, relativePath) {
   if (relativePath !== integrationWorkflowPath) {
     return [];
@@ -2706,6 +2991,7 @@ function collectIntegrationGateErrors(workflow, relativePath) {
       }
     }
   }
+  /** @type {Map<string, Array<string | undefined>>} */
   const suitesByJob = new Map();
   for (const { jobId, job, step } of workflowSteps(workflow)) {
     if (
@@ -2714,9 +3000,10 @@ function collectIntegrationGateErrors(workflow, relativePath) {
     ) {
       continue;
     }
-    const matrixSuites = expandIntegrationMatrix(job.strategy?.matrix).map(
-      combination => combination.suite,
-    );
+    const strategy = job['strategy'];
+    const matrixSuites = expandIntegrationMatrix(
+      isObject(strategy) ? strategy['matrix'] : undefined,
+    ).map(combination => combination.suite);
     const suite = suiteConditionPattern.exec(
       typeof step.if === 'string' ? step.if.trim() : '',
     )?.[1];
@@ -2737,13 +3024,11 @@ function collectIntegrationGateErrors(workflow, relativePath) {
   // through N/N, once each, in the matrix GitHub actually expands (axes minus
   // exclude). A dropped or duplicated shard would silently lose tests.
   for (const [jobId, job] of Object.entries(workflow.jobs ?? {})) {
-    const matrix = isObject(job) ? job.strategy?.matrix : undefined;
+    const matrix = isObject(job) ? mapping(job.strategy)?.matrix : undefined;
     if (!isObject(matrix) || matrix.shard === undefined) continue;
-    const axes = Object.entries(matrix).filter(
-      ([key, values]) =>
-        !['include', 'exclude'].includes(key) && Array.isArray(values),
-    );
+    const axes = Object.entries(matrix).filter(isMatrixAxis);
     const combinations = expandIntegrationMatrix(matrix);
+    /** @type {string[]} */
     const shards = Array.isArray(matrix.shard) ? matrix.shard.map(String) : [];
     const expected = shards.map((_, index) => `${index + 1}/${shards.length}`);
     const shardedSuites = new Set(
@@ -2751,9 +3036,14 @@ function collectIntegrationGateErrors(workflow, relativePath) {
         .filter(step => isObject(step) && runIncludes(step, 'matrix.shard'))
         .map(step => suiteConditionPattern.exec(String(step.if).trim())?.[1]),
     );
+    /** @param {Mapping} combination */
+    const isShardedSuite = ({ suite }) =>
+      (suite === undefined || typeof suite === 'string') &&
+      shardedSuites.has(suite);
+    /** @type {Map<string, string[]>} */
     const groups = new Map();
     for (const { shard, ...rest } of combinations) {
-      if (!shardedSuites.has(rest.suite)) continue;
+      if (!isShardedSuite(rest)) continue;
       const key = JSON.stringify(
         Object.fromEntries(
           axes
@@ -2763,17 +3053,11 @@ function collectIntegrationGateErrors(workflow, relativePath) {
       );
       groups.set(key, [...(groups.get(key) ?? []), String(shard)]);
     }
-    const expectedGroups = axes
-      .filter(([key]) => key !== 'shard')
-      .reduce(
-        (partial, [key, values]) =>
-          partial.flatMap(combination =>
-            values.map(value => ({ ...combination, [key]: value })),
-          ),
-        [{}],
-      )
-      .filter(combination => shardedSuites.has(combination.suite))
-      .map(JSON.stringify);
+    const expectedGroups = matrixProduct(
+      axes.filter(([key]) => key !== 'shard'),
+    )
+      .filter(isShardedSuite)
+      .map(combination => JSON.stringify(combination));
     const complete =
       shards.length > 1 &&
       shards.every((shard, index) => shard === expected[index]) &&
@@ -2795,7 +3079,7 @@ function collectIntegrationGateErrors(workflow, relativePath) {
     const matrixSuites = isObject(job)
       ? [
           ...new Set(
-            expandIntegrationMatrix(job.strategy?.matrix).map(
+            expandIntegrationMatrix(mapping(job.strategy)?.matrix).map(
               combination => combination.suite,
             ),
           ),
@@ -2822,10 +3106,14 @@ function collectIntegrationGateErrors(workflow, relativePath) {
 const cacheActionPattern = /^actions\/cache(?:\/(?:restore|save))?@/iu;
 const relativePathSegmentPattern = /(?:^|[\\/])\.{1,2}(?=[\\/]|$)/u;
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectCachePathErrors(workflow, relativePath) {
   const errors = [];
   for (const { jobId, step } of workflowSteps(workflow)) {
-    const cachePath = step.with?.path;
+    const cachePath = mapping(step.with)?.path;
     if (
       typeof step.uses !== 'string' ||
       !cacheActionPattern.test(step.uses) ||
@@ -2849,6 +3137,10 @@ function collectCachePathErrors(workflow, relativePath) {
 // runner paths from a step through GITHUB_ENV instead.
 const runnerContextPattern = /\$\{\{[^}]*\brunner\./u;
 
+/**
+ * @param {Mapping} workflow
+ * @param {string} relativePath
+ */
 function collectEnvRunnerContextErrors(workflow, relativePath) {
   const scopes = [['workflow', workflow.env]];
   if (isObject(workflow.jobs)) {
@@ -2878,7 +3170,12 @@ function collectEnvRunnerContextErrors(workflow, relativePath) {
 const testFilterFlagPattern =
   /--test-(?:skip-pattern|name-pattern|only|shard)\b/u;
 
+/**
+ * @param {unknown} workflow
+ * @param {string} content
+ */
 const collectTestFilterFindings = (workflow, content) => {
+  /** @type {Finding[]} */
   const findings = [];
   walkValues(workflow, (value, valuePath) => {
     if (
@@ -2888,7 +3185,7 @@ const collectTestFilterFindings = (workflow, content) => {
       return;
     }
     const match = stripShellComments(value).match(testFilterFlagPattern);
-    if (match) {
+    if (match !== null) {
       findings.push(
         sourceFinding(
           content,
@@ -2914,7 +3211,12 @@ const skipGatePatterns = [
   /\bgit\s+diff\b[^\n]*\borigin\/main(?![\w-])/u,
 ];
 
+/**
+ * @param {unknown} workflow
+ * @param {string} content
+ */
 const collectSkipGateFindings = (workflow, content) => {
+  /** @type {Finding[]} */
   const findings = [];
   walkValues(workflow, value => {
     if (typeof value !== 'string') {
@@ -2922,7 +3224,7 @@ const collectSkipGateFindings = (workflow, content) => {
     }
     for (const pattern of skipGatePatterns) {
       const match = value.match(pattern);
-      if (match) {
+      if (match !== null) {
         findings.push(
           sourceFinding(
             content,
@@ -2949,14 +3251,20 @@ const changeDetectionActions = [
 // bracket form (`steps['<id>']['outputs']`). Only outputs carry a skip
 // decision; `outcome` and `conclusion` references are failure reporting and
 // cleanup.
+/** @param {string} id */
 const stepReferencePattern = id =>
   new RegExp(
     `\\bsteps(?:\\.${escapeRegExp(id)}(?![\\w-])|\\[\\s*(['"])${escapeRegExp(id)}\\1\\s*\\])\\s*(?:\\.\\s*outputs\\b|\\[\\s*(['"])outputs\\2\\s*\\])`,
     'u',
   );
 
+/**
+ * @param {Mapping} workflow
+ * @param {string} content
+ */
 const collectChangeGatedSteps = (workflow, content) => {
   const findings = [];
+  /** @type {Map<string, string[]>} */
   const detectorIds = new Map();
   for (const { jobId, step } of workflowSteps(workflow)) {
     const detects =
@@ -2972,7 +3280,7 @@ const collectChangeGatedSteps = (workflow, content) => {
     const reference = (detectorIds.get(jobId) ?? [])
       .map(stepReferencePattern)
       .find(pattern => pattern.test(condition));
-    if (reference) {
+    if (reference !== undefined) {
       findings.push(sourceFinding(content, reference, condition));
     }
   }
@@ -2985,12 +3293,13 @@ const collectChangeGatedSteps = (workflow, content) => {
 // character class, `\` escapes the next character. Dots are ordinary
 // characters, so `**` matches `.github`. Node glob differs on all of these,
 // hence a direct translation.
+/** @param {string} pattern */
 const pathFilterRegExp = pattern => {
   let source = '';
   for (let index = 0; index < pattern.length; index += 1) {
-    const char = pattern[index];
+    const char = pattern.charAt(index);
     if (char === '\\' && index + 1 < pattern.length) {
-      source += escapeRegExp(pattern[index + 1]);
+      source += escapeRegExp(pattern.charAt(index + 1));
       index += 1;
     } else if (pattern.startsWith('**/', index)) {
       source += '(?:.*/)?';
@@ -3011,12 +3320,21 @@ const pathFilterRegExp = pattern => {
   }
   return new RegExp(`^${source}$`, 'u');
 };
+/**
+ * @param {string} file
+ * @param {string} pattern
+ */
 const pathFilterMatches = (file, pattern) =>
   pathFilterRegExp(pattern).test(file);
 
 // A trigger path filter must let an edit of the workflow itself run it, with
 // GitHub's semantics: any `paths-ignore` match skips the file, and in `paths`
 // the last matching pattern wins (`!` negates).
+/**
+ * @param {string} filter
+ * @param {string[]} patterns
+ * @param {string} file
+ */
 const filterRunsFile = (filter, patterns, file) => {
   if (filter === 'paths-ignore') {
     return !patterns.some(pattern => pathFilterMatches(file, pattern));
@@ -3031,7 +3349,12 @@ const filterRunsFile = (filter, patterns, file) => {
   return included;
 };
 
+/**
+ * @param {Mapping} workflow
+ * @param {string} relativePath
+ */
 const collectSelfHidingPathFilters = (workflow, relativePath) => {
+  /** @type {Array<{ event: string, filter: string }>} */
   const findings = [];
   if (!isObject(workflow.on)) {
     return findings;
@@ -3057,6 +3380,7 @@ const collectSelfHidingPathFilters = (workflow, relativePath) => {
   return findings;
 };
 
+/** @param {Mapping} workflow */
 const getTriggers = workflow => {
   const triggers = workflow.on;
   if (typeof triggers === 'string') {
@@ -3068,6 +3392,7 @@ const getTriggers = workflow => {
   return isObject(triggers) ? Object.keys(triggers) : [];
 };
 
+/** @param {Mapping} workflow */
 const workflowRunConfig = workflow =>
   isObject(workflow.on) && isObject(workflow.on.workflow_run)
     ? workflow.on.workflow_run
@@ -3078,11 +3403,13 @@ const workflowRunConfig = workflow =>
  * inside `run:` scalars (inline or block). `env:`-routed inputs and `if:`
  * expressions are fine — only shell text is an injection vector.
  */
+/** @param {string} content */
 export function collectRunBlockInputInterpolations(content) {
   const { value } = parseYaml(content);
   if (value === undefined) {
     return [];
   }
+  /** @type {Finding[]} */
   const findings = [];
   walkValues(value, (item, valuePath) => {
     if (
@@ -3096,17 +3423,25 @@ export function collectRunBlockInputInterpolations(content) {
   return findings;
 }
 
+/** @param {Mapping} workflow */
 const collectPrivilegedTriggers = workflow =>
   getTriggers(workflow).filter(trigger =>
     privilegedTriggerNames.includes(trigger),
   );
 
+/** @param {unknown} permission */
 const permissionIsWrite = permission =>
   typeof permission === 'string' &&
   /^(?:write|write-all)$/iu.test(permission.trim());
 
+/**
+ * @param {Mapping} workflow
+ * @param {string} content
+ */
 const collectElevatedPermissionLines = (workflow, content) => {
+  /** @type {Finding[]} */
   const findings = [];
+  /** @param {unknown} permissions */
   const collect = permissions => {
     if (permissionIsWrite(permissions)) {
       findings.push(
@@ -3140,11 +3475,13 @@ const collectElevatedPermissionLines = (workflow, content) => {
   return findings;
 };
 
+/** @param {unknown} value */
 const isLiteralWorkflowRunBranch = value =>
   typeof value === 'string' &&
   value.length > 0 &&
   !/[\s#!$*?[\]{}\\]/u.test(value);
 
+/** @param {Mapping} workflow */
 const hasLiteralWorkflowRunBranchRestriction = workflow => {
   const config = workflowRunConfig(workflow);
   return (
@@ -3157,7 +3494,12 @@ const hasLiteralWorkflowRunBranchRestriction = workflow => {
 
 const secretExpressionPattern = /\$\{\{[^}]*\bsecrets\b[^}]*\}\}/u;
 
+/**
+ * @param {unknown} workflow
+ * @param {string} content
+ */
 const collectSecretExposures = (workflow, content) => {
+  /** @type {Array<Finding & { jobName: string | undefined }>} */
   const findings = [];
   walkValues(workflow, (value, valuePath) => {
     if (
@@ -3176,13 +3518,14 @@ const collectSecretExposures = (workflow, content) => {
   return findings;
 };
 
+/** @param {unknown} value */
 const unwrapIfExpression = value => {
   if (typeof value !== 'string') {
     return undefined;
   }
   const expression = value.trim();
   const wrapped = expression.match(/^\$\{\{\s*(.*?)\s*\}\}$/u);
-  return wrapped ? wrapped[1] : expression;
+  return wrapped !== null ? wrapped[1] : expression;
 };
 
 const workflowRunSameRepositoryGuardPatterns = [
@@ -3190,9 +3533,10 @@ const workflowRunSameRepositoryGuardPatterns = [
   /^github\s*\.\s*repository\s*==\s*github\s*\.\s*event\s*\.\s*workflow_run\s*\.\s*head_repository\s*\.\s*full_name$/u,
 ];
 
+/** @param {Mapping} job */
 const hasWorkflowRunSameRepositoryGuard = job => {
   const condition = unwrapIfExpression(job.if);
-  if (!condition || condition.includes('||')) {
+  if (condition === undefined || condition === '' || condition.includes('||')) {
     return false;
   }
   return condition
@@ -3205,9 +3549,10 @@ const hasWorkflowRunSameRepositoryGuard = job => {
     );
 };
 
+/** @param {Mapping} job */
 const isJobLimitedToNonPrivilegedEvent = job => {
   const condition = unwrapIfExpression(job.if);
-  if (!condition || condition.includes('||')) {
+  if (condition === undefined || condition === '' || condition.includes('||')) {
     return false;
   }
   const conjuncts = condition.split('&&').map(conjunct => conjunct.trim());
@@ -3228,18 +3573,25 @@ const isJobLimitedToNonPrivilegedEvent = job => {
   });
   return (
     eventNames.every(Boolean) &&
+    eventNames[0] !== undefined &&
     new Set(eventNames).size === 1 &&
     !privilegedTriggerNames.includes(eventNames[0])
   );
 };
 
+/**
+ * @param {{ jobName: string | undefined }} exposure
+ * @param {Workflow} workflow
+ */
 const isSecretReachableOnPrivilegedPath = (exposure, workflow) => {
-  if (!exposure.jobName || !isObject(workflow.jobs?.[exposure.jobName])) {
-    return true;
-  }
-  return !isJobLimitedToNonPrivilegedEvent(workflow.jobs[exposure.jobName]);
+  const job =
+    exposure.jobName === undefined || exposure.jobName === ''
+      ? undefined
+      : workflow.jobs?.[exposure.jobName];
+  return job === undefined || !isJobLimitedToNonPrivilegedEvent(job);
 };
 
+/** @param {unknown} value */
 const getExpression = value => {
   if (typeof value !== 'string') {
     return undefined;
@@ -3248,11 +3600,18 @@ const getExpression = value => {
   return match?.[1];
 };
 
+/** @param {unknown} value */
 const getEnvironmentReference = value => {
   const expression = getExpression(value);
   return expression?.match(/^env\s*\.\s*([A-Za-z_][\w-]*)$/u)?.[1];
 };
 
+/**
+ * @param {string} name
+ * @param {Mapping} step
+ * @param {Mapping} job
+ * @param {Mapping} workflow
+ */
 const envValue = (name, step, job, workflow) => {
   for (const env of [step.env, job.env, workflow.env]) {
     if (
@@ -3266,29 +3625,43 @@ const envValue = (name, step, job, workflow) => {
   return undefined;
 };
 
+/**
+ * @param {string} ref
+ * @param {Mapping} step
+ * @param {Mapping} job
+ * @param {Mapping} workflow
+ */
 const resolveCheckoutRef = (ref, step, job, workflow) => {
   const name = getEnvironmentReference(ref);
-  if (!name) {
+  if (name === undefined || name === '') {
     return { value: ref, viaEnvironment: false };
   }
   const value = envValue(name, step, job, workflow);
   return { value, viaEnvironment: true };
 };
 
+/** @param {unknown} value */
 const isFullSha = value =>
   typeof value === 'string' && shaPattern.test(value.trim());
 
+/** @param {unknown} value */
 const isExactWorkflowRunHeadSha = value =>
   typeof value === 'string' && exactWorkflowRunHeadShaRefPattern.test(value);
 
+/** @param {unknown} uses */
 const isCheckoutAction = uses =>
   typeof uses === 'string' &&
   uses.toLowerCase().startsWith('actions/checkout@');
 
+/** @param {unknown} uses */
 const isLocalReusableWorkflow = uses =>
   typeof uses === 'string' &&
   /^\.\/\.github\/workflows\/[^\s]+\.ya?ml$/iu.test(uses.trim());
 
+/**
+ * @param {Mapping} workflow
+ * @param {string} content
+ */
 const collectLocalReusableWorkflowDelegations = (workflow, content) => {
   if (!isObject(workflow.jobs)) {
     return [];
@@ -3300,11 +3673,17 @@ const collectLocalReusableWorkflowDelegations = (workflow, content) => {
   );
 };
 
+/**
+ * @param {Mapping} workflow
+ * @param {string} content
+ * @param {boolean} hasTrustedWorkflowRunHeadShaPolicy
+ */
 const collectUntrustedCheckoutRefs = (
   workflow,
   content,
   hasTrustedWorkflowRunHeadShaPolicy,
 ) => {
+  /** @type {Finding[]} */
   const findings = [];
   if (!isObject(workflow.jobs)) {
     return findings;
@@ -3342,10 +3721,11 @@ const collectUntrustedCheckoutRefs = (
   return findings;
 };
 
+/** @type {Array<{label: string, test: (workflow: Workflow) => boolean}>} */
 const requiredSensitiveChecks = [
   {
     label: 'permissions: contents: read',
-    test: workflow => workflow.permissions?.contents === 'read',
+    test: workflow => mapping(workflow.permissions)?.contents === 'read',
   },
   {
     label: 'persist-credentials: false',
@@ -3353,7 +3733,7 @@ const requiredSensitiveChecks = [
       workflowSteps(workflow).some(
         ({ step }) =>
           isCheckoutAction(step.uses) &&
-          step.with?.['persist-credentials'] === false,
+          mapping(step.with)?.['persist-credentials'] === false,
       ),
   },
   {
@@ -3362,6 +3742,7 @@ const requiredSensitiveChecks = [
       Object.values(workflow.jobs ?? {}).some(
         job =>
           isObject(job) &&
+          typeof job['timeout-minutes'] === 'number' &&
           Number.isInteger(job['timeout-minutes']) &&
           job['timeout-minutes'] > 0,
       ),
@@ -3374,11 +3755,17 @@ const requiredSensitiveChecks = [
       workflowSteps(workflow).some(
         ({ step }) =>
           actionMatches(step, 'step-security/harden-runner') &&
-          ['audit', 'block'].includes(step.with?.['egress-policy']),
+          ['audit', 'block'].some(
+            mode => mode === mapping(step.with)?.['egress-policy'],
+          ),
       ),
   },
 ];
 
+/**
+ * @param {Workflow} workflow
+ * @param {string} relativePath
+ */
 function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
   const support = relativePath === '.github/workflows/support-artifacts.yml';
   if (
@@ -3387,19 +3774,29 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
   )
     return [];
   const writer = support ? 'publish' : 'release';
+  /** @type {string[]} */
   const errors = [];
+  /** @param {string} reason */
   const fail = reason =>
     errors.push(
       `${relativePath} ${support ? 'support' : 'native'} artifact workflow ${reason}`,
     );
+  /**
+   * @param {unknown} value
+   * @param {string[]} keys
+   * @returns {value is Mapping}
+   */
   const sameKeys = (value, keys) =>
     isObject(value) &&
     JSON.stringify(Object.keys(value).sort()) ===
       JSON.stringify([...keys].sort());
+  /** @param {unknown} value @param {string} contents */
   const permissions = (value, contents) =>
+    isObject(value) &&
     sameKeys(value, ['actions', 'contents']) &&
-    value.actions === 'read' &&
-    value.contents === contents;
+    value['actions'] === 'read' &&
+    value['contents'] === contents;
+  /** @param {Mapping} job */
   const needs = job =>
     job.needs === undefined
       ? []
@@ -3407,28 +3804,26 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
   if (
     !sameKeys(workflow.on, ['workflow_dispatch']) ||
     !permissions(workflow.permissions, 'read') ||
-    workflow.concurrency?.['cancel-in-progress'] !== false
+    mapping(workflow.concurrency)?.['cancel-in-progress'] !== false
   )
     fail('must be a read-only, non-cancelling manual dispatch');
+  const dispatch = workflowDispatch(workflow);
+  const dispatchInputs = mapping(dispatch?.inputs);
+  const manifest = mapping(dispatchInputs?.['native_manifest']);
   if (
     support &&
-    (!sameKeys(workflow.on?.workflow_dispatch, ['inputs']) ||
-      !sameKeys(workflow.on.workflow_dispatch.inputs, ['native_manifest']) ||
-      !sameKeys(workflow.on.workflow_dispatch.inputs.native_manifest, [
-        'description',
-        'required',
-        'type',
-      ]) ||
-      workflow.on.workflow_dispatch.inputs.native_manifest.required !== true ||
-      workflow.on.workflow_dispatch.inputs.native_manifest.type !== 'string')
+    (!sameKeys(dispatch, ['inputs']) ||
+      !sameKeys(dispatchInputs, ['native_manifest']) ||
+      !sameKeys(manifest, ['description', 'required', 'type']) ||
+      manifest?.required !== true ||
+      manifest?.type !== 'string')
   )
     fail('must require the exact native_manifest dispatch input');
   if (!support) {
-    const dispatch = workflow.on?.workflow_dispatch;
-    const octane = dispatch?.inputs?.octane_candidate;
+    const octane = mapping(dispatchInputs?.['octane_candidate']);
     if (
       !sameKeys(dispatch, ['inputs']) ||
-      !sameKeys(dispatch.inputs, ['octane_candidate']) ||
+      !sameKeys(dispatchInputs, ['octane_candidate']) ||
       octane?.type !== 'choice' ||
       octane.required !== true ||
       octane.default !== 'octane-0.20.0' ||
@@ -3446,13 +3841,15 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
     );
   const guard =
     "github.repository == 'ultramodernjs/ultramodern.js' && github.repository_id == '1151231350' && github.ref == 'refs/heads/main-ultramodern' && github.actor == 'BleedingDev' && github.triggering_actor == 'BleedingDev'";
-  if (String(jobs.produce?.if).replace(/\s+/gu, ' ').trim() !== guard)
+  if (String(jobs['produce']?.if).replace(/\s+/gu, ' ').trim() !== guard)
     fail('must restrict production to the canonical branch and release actor');
-  for (const [id, expectedNeeds, phase] of [
+  /** @type {Array<[string, string[], string]>} */
+  const phases = [
     ['produce', [], 'produce'],
     ['qualify', ['produce'], 'qualify'],
     [writer, ['produce', 'qualify'], 'publish'],
-  ]) {
+  ];
+  for (const [id, expectedNeeds, phase] of phases) {
     const job = jobs[id];
     if (
       !isObject(job) ||
@@ -3460,6 +3857,7 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
       !permissions(job.permissions, id === writer ? 'write' : 'read') ||
       Object.hasOwn(job, 'continue-on-error') ||
       (id !== 'produce' && job.if !== undefined) ||
+      typeof job['timeout-minutes'] !== 'number' ||
       !Number.isInteger(job['timeout-minutes']) ||
       job['timeout-minutes'] < 1 ||
       job['timeout-minutes'] > 90
@@ -3469,11 +3867,12 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
       );
       continue;
     }
-    const nodeSetup = (job.steps ?? []).filter(step =>
+    const jobSteps = job.steps ?? [];
+    const nodeSetup = jobSteps.filter(step =>
       actionMatches(step, 'actions/setup-node'),
     );
     if (
-      nodeSetup.length !== 1 ||
+      !exactlyOne(nodeSetup) ||
       !sameKeys(nodeSetup[0].with, ['node-version']) ||
       nodeSetup[0].with['node-version'] !== '26.15.1' ||
       nodeSetup[0].if !== undefined ||
@@ -3507,11 +3906,11 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
       ? 'scripts/ultramodern-support-artifacts/main.mjs'
       : 'scripts/ultramodern-renderers/native-artifacts/main.mjs';
     const command = `${prefix}node ${entry} ${phase} "$RUNNER_TEMP/${support ? 'support' : 'native'}-artifacts"`;
-    const steps = (job.steps ?? []).filter(step =>
+    const steps = jobSteps.filter(step =>
       String(step.run ?? '').includes(entry),
     );
     if (
-      steps.length !== 1 ||
+      !exactlyOne(steps) ||
       String(steps[0].run).trim() !== command ||
       steps[0].if !== undefined ||
       steps[0]['continue-on-error'] !== undefined ||
@@ -3526,10 +3925,10 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
         (id === writer &&
           (!sameKeys(publication, ['name', 'run', 'env']) ||
             !sameKeys(publication.env, ['GH_TOKEN']) ||
-            publication.env.GH_TOKEN !== '${{ github.token }}')) ||
+            publication.env['GH_TOKEN'] !== '${{ github.token }}')) ||
         Object.hasOwn(workflow.env ?? {}, 'GH_TOKEN') ||
         Object.hasOwn(job.env ?? {}, 'GH_TOKEN') ||
-        job.steps.some(
+        jobSteps.some(
           step =>
             step !== publication && Object.hasOwn(step.env ?? {}, 'GH_TOKEN'),
         )
@@ -3542,7 +3941,8 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
       support &&
       id === 'qualify' &&
       (!sameKeys(steps[0]?.env, ['NATIVE_MANIFEST_URL']) ||
-        steps[0]?.env.NATIVE_MANIFEST_URL !== '${{ inputs.native_manifest }}')
+        steps[0]?.env['NATIVE_MANIFEST_URL'] !==
+          '${{ inputs.native_manifest }}')
     )
       fail('qualify must authenticate only the explicit native_manifest input');
     if (
@@ -3553,38 +3953,39 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
       fail(`${id} must not receive the packed React core archive`);
     if (
       !support &&
-      steps[0]?.env?.NATIVE_OCTANE_CANDIDATE !==
+      mapping(steps[0]?.env)?.['NATIVE_OCTANE_CANDIDATE'] !==
         `\${{ inputs.octane_candidate }}`
     )
       fail(`${id} must use the exact Octane candidate selected at dispatch`);
     if (id !== writer) {
-      const installer = (job.steps ?? []).filter(step =>
+      const installer = jobSteps.filter(step =>
         actionMatches(step, 'jdx/mise-action'),
       );
+      const installOptions = mapping(installer[0]?.with);
       if (
-        installer.length !== 1 ||
-        installer[0].with?.install_args !==
+        !exactlyOne(installer) ||
+        installOptions?.['install_args'] !==
           (support
             ? 'node@26.15.1 pnpm@12.31.0'
             : 'node@26.15.1 pnpm@11.21.0 pnpm@12.31.0') ||
-        installer[0].with?.version !== '2026.11.8' ||
-        installer[0].with?.cache !== false ||
-        installer[0].with?.cache_save !== false ||
+        installOptions?.version !== '2026.11.8' ||
+        installOptions?.['cache'] !== false ||
+        installOptions?.['cache_save'] !== false ||
         installer[0].if !== undefined ||
         installer[0]['continue-on-error'] !== undefined ||
-        job.steps.indexOf(installer[0]) >= job.steps.indexOf(steps[0])
+        steps[0] === undefined ||
+        jobSteps.indexOf(installer[0]) >= jobSteps.indexOf(steps[0])
       )
         fail(
           `${id} must install its exact owning-build toolchain before qualification`,
         );
     }
-    const checkout = (job.steps ?? []).filter(step =>
-      isCheckoutAction(step.uses),
-    );
+    const checkout = jobSteps.filter(step => isCheckoutAction(step.uses));
+    const checkoutOptions = mapping(checkout[0]?.with);
     if (
-      checkout.length !== 1 ||
-      checkout[0].with?.ref !== '${{ github.sha }}' ||
-      checkout[0].with?.['persist-credentials'] !== false
+      !exactlyOne(checkout) ||
+      checkoutOptions?.ref !== '${{ github.sha }}' ||
+      checkoutOptions?.['persist-credentials'] !== false
     )
       fail(
         `${id} must check out only the exact dispatch source without credentials`,
@@ -3593,21 +3994,35 @@ function collectNativeArtifactWorkflowErrors(workflow, relativePath) {
   return errors;
 }
 
+/**
+ * @param {string} relativePath
+ * @param {string} content
+ * @param {{ allowlist?: typeof ALLOWLIST, sensitive?: boolean, rootDir?: string, trackedFiles?: ReturnType<typeof listTrackedFiles> }} [options]
+ */
 export function validateWorkflowContent(relativePath, content, options = {}) {
   const allowlist = options.allowlist ?? ALLOWLIST;
   const sensitive =
     options.sensitive ?? sensitiveWorkflowPaths.has(relativePath);
   const parsed = parseWorkflow(content);
-  if (!parsed.workflow) {
-    const line = parsed.error?.mark?.line;
-    const location = Number.isInteger(line) ? `:${line + 1}` : '';
+  if (parsed.workflow === undefined) {
+    const line =
+      parsed.error instanceof yaml.YAMLException
+        ? parsed.error.mark?.line
+        : undefined;
+    const location =
+      line !== undefined && Number.isInteger(line) ? `:${line + 1}` : '';
     return [
       `${relativePath}${location} must contain valid workflow YAML: ${parsed.error.message}`,
     ];
   }
   const workflow = parsed.workflow;
   const privilegedTriggers = collectPrivilegedTriggers(workflow);
+  /** @type {string[]} */
   const errors = [];
+  /**
+   * @param {string} rule
+   * @param {string} message
+   */
   const push = (rule, message) => {
     if (!isAllowed(allowlist, relativePath, rule, message)) {
       errors.push(message);
@@ -3788,7 +4203,8 @@ export function validateWorkflowContent(relativePath, content, options = {}) {
 
     if (relativePath.includes('publish')) {
       const oidcJobs = Object.values(workflow.jobs ?? {}).filter(
-        job => isObject(job) && job.permissions?.['id-token'] === 'write',
+        job =>
+          isObject(job) && mapping(job.permissions)?.['id-token'] === 'write',
       );
       if (oidcJobs.length === 0) {
         push(
@@ -3820,6 +4236,11 @@ const requiredPinLatticeCarveOuts = [
   'react-router',
 ];
 
+/**
+ * @param {string} relativePath
+ * @param {{ dependencyDashboard?: unknown, extends?: string[], packageRules?: Array<{ dependencyDashboardApproval?: unknown, matchUpdateTypes?: string[], matchPackageNames?: string[] }> }} config
+ * @param {{ requirePinLatticeCarveOuts?: boolean }} [options]
+ */
 export function validateRenovateConfigObject(
   relativePath,
   config,
@@ -3829,30 +4250,30 @@ export function validateRenovateConfigObject(
   if (config.dependencyDashboard !== true) {
     errors.push(`${relativePath} must enable dependencyDashboard`);
   }
-  if (!config.extends?.includes('helpers:pinGitHubActionDigests')) {
+  if (config.extends?.includes('helpers:pinGitHubActionDigests') !== true) {
     errors.push(
       `${relativePath} must pin GitHub Action digests through Renovate`,
     );
   }
   if (
-    !config.packageRules?.some(
+    config.packageRules?.some(
       rule =>
         rule.dependencyDashboardApproval === true &&
-        rule.matchUpdateTypes?.includes('major'),
-    )
+        rule.matchUpdateTypes?.includes('major') === true,
+    ) !== true
   ) {
     errors.push(
       `${relativePath} must require dashboard approval for major updates`,
     );
   }
-  if (options.requirePinLatticeCarveOuts) {
+  if (options.requirePinLatticeCarveOuts === true) {
     for (const packageName of requiredPinLatticeCarveOuts) {
       if (
-        !config.packageRules?.some(
+        config.packageRules?.some(
           rule =>
             rule.dependencyDashboardApproval === true &&
-            rule.matchPackageNames?.includes(packageName),
-        )
+            rule.matchPackageNames?.includes(packageName) === true,
+        ) !== true
       ) {
         errors.push(
           `${relativePath} must carve ${packageName} out of grouped updates (exact-pin lattice; see pnpm-workspace.yaml patches/overrides)`,
@@ -3863,6 +4284,11 @@ export function validateRenovateConfigObject(
   return errors;
 }
 
+/**
+ * @param {string} rootDir
+ * @param {string} relativePath
+ * @param {{ requirePinLatticeCarveOuts: boolean }} options
+ */
 function validateRenovateConfigFile(rootDir, relativePath, options) {
   const absolutePath = path.join(rootDir, relativePath);
   if (!fs.existsSync(absolutePath)) {
@@ -3923,7 +4349,8 @@ function main() {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
+  process.argv[1] !== '' &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   main();

@@ -8,8 +8,59 @@ const workflowDirectory = new URL(
   '../../../.depot/workflows/',
   import.meta.url,
 );
-const readWorkflow = (directory, name) =>
-  yaml.load(fs.readFileSync(new URL(name, directory), 'utf8'));
+
+/** @typedef {Record<string, unknown>} Mapping */
+
+/**
+ * @param {unknown} value
+ * @returns {asserts value is Mapping}
+ */
+function assertMapping(value) {
+  assert.ok(
+    typeof value === 'object' && value !== null && !Array.isArray(value),
+  );
+}
+
+/**
+ * @param {unknown} values
+ * @returns {asserts values is Mapping[]}
+ */
+function assertMappings(values) {
+  assert.ok(Array.isArray(values));
+  for (const value of values) assertMapping(value);
+}
+
+/** @param {string} content */
+function readJobs(content) {
+  const workflow = yaml.load(content);
+  assertMapping(workflow);
+  assertMapping(workflow['jobs']);
+  return workflow['jobs'];
+}
+
+/** @param {Mapping} job */
+function matrixEntries(job) {
+  const strategy = job['strategy'] ?? {};
+  assertMapping(strategy);
+  const matrix = strategy['matrix'] ?? {};
+  assertMapping(matrix);
+  const entries = matrix['include'];
+  if (entries == null) return undefined;
+  assertMappings(entries);
+  return entries;
+}
+
+/** @param {URL} directory */
+function integrationEntries(directory) {
+  const jobs = readJobs(
+    fs.readFileSync(new URL('integration-test.yml', directory), 'utf8'),
+  );
+  const job = jobs['integration'];
+  assertMapping(job);
+  const entries = matrixEntries(job);
+  assert.ok(entries !== undefined);
+  return entries;
+}
 
 test('Depot workflows keep pinned actions, read permissions, and Linux runners', () => {
   const files = fs
@@ -33,23 +84,27 @@ test('Depot workflows keep pinned actions, read permissions, and Linux runners',
       [],
       name,
     );
-    const workflow = yaml.load(content);
-    for (const job of Object.values(workflow.jobs)) {
+    for (const job of Object.values(readJobs(content))) {
+      assertMapping(job);
       assert.ok(
         job['runs-on'] === 'depot-ubuntu-24.04-8' ||
           job['runs-on'] === ['${{', 'matrix.runner', '}}'].join(' '),
         name,
       );
-      for (const entry of job.strategy?.matrix?.include ?? []) {
-        assert.equal(entry.runner, 'depot-ubuntu-24.04-8', name);
-        assert.equal(entry.platform, 'Linux', name);
+      for (const entry of matrixEntries(job) ?? []) {
+        assert.equal(entry['runner'], 'depot-ubuntu-24.04-8', name);
+        assert.equal(entry['platform'], 'Linux', name);
       }
-      for (const step of job.steps ?? []) {
-        if (step.uses?.startsWith('./')) {
-          assert.ok(step.uses.startsWith('./.depot/actions/'), name);
+      const steps = job['steps'] ?? [];
+      assertMappings(steps);
+      for (const step of steps) {
+        if (step['uses'] == null) continue;
+        assert.ok(typeof step['uses'] === 'string', name);
+        if (step['uses'].startsWith('./')) {
+          assert.ok(step['uses'].startsWith('./.depot/actions/'), name);
           assert.ok(
             fs.existsSync(
-              new URL(`../../../${step.uses}/action.yml`, import.meta.url),
+              new URL(`../../../${step['uses']}/action.yml`, import.meta.url),
             ),
             name,
           );
@@ -60,17 +115,12 @@ test('Depot workflows keep pinned actions, read permissions, and Linux runners',
 });
 
 test('Depot integration retains every Linux suite', () => {
-  const depot = readWorkflow(workflowDirectory, 'integration-test.yml');
-  const github = readWorkflow(
+  const depot = integrationEntries(workflowDirectory);
+  const github = integrationEntries(
     new URL('../../../.github/workflows/', import.meta.url),
-    'integration-test.yml',
   );
+  /** @param {Mapping[]} entries */
   const coverage = entries => entries.map(({ runner, ...entry }) => entry);
-  const expected = github.jobs.integration.strategy.matrix.include.filter(
-    entry => entry.platform === 'Linux',
-  );
-  assert.deepEqual(
-    coverage(depot.jobs.integration.strategy.matrix.include),
-    coverage(expected),
-  );
+  const expected = github.filter(entry => entry['platform'] === 'Linux');
+  assert.deepEqual(coverage(depot), coverage(expected));
 });

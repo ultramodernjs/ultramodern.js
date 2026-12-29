@@ -1,13 +1,31 @@
+/**
+ * @typedef {'&&' | '||' | '=='} Operator
+ * @typedef {{ type: 'literal', value: string | boolean }} Literal
+ * @typedef {{ offset: number } & (Literal | { type: 'identifier', value: string } | { type: Operator | '(' | ')' | ',' | 'eof' })} Token
+ * @typedef {Literal | { type: 'reference', path: string[] } |
+ *   { type: 'call', name: 'always' | 'cancelled' | 'format', args: Expression[] } |
+ *   { type: 'binary', operator: Operator, left: Expression, right: Expression }} Expression
+ * @typedef {Record<string, unknown>} Fields
+ * @typedef {Map<string, unknown> | Fields} Results
+ * @typedef {{ results: Results, context: Fields, directNeeds: Set<string>, cancelled: boolean }} Environment
+ */
+
 const STATUS_FUNCTIONS = new Set(['always', 'cancelled', 'failure', 'success']);
 
 const MISSING = Symbol('missing GitHub expression value');
 
+/**
+ * @param {string} source
+ * @param {number} offset
+ * @param {string} message
+ */
 function syntaxError(source, offset, message) {
   return new SyntaxError(
     `${message} at offset ${offset} in ${JSON.stringify(source)}`,
   );
 }
 
+/** @param {string} condition */
 function unwrapExpression(condition) {
   const source = condition.trim();
   if (!source.startsWith('${{')) {
@@ -19,13 +37,15 @@ function unwrapExpression(condition) {
   return source.slice(3, -2).trim();
 }
 
+/** @param {string} condition */
 function tokenize(condition) {
   const source = unwrapExpression(condition);
+  /** @type {Token[]} */
   const tokens = [];
   let offset = 0;
 
   while (offset < source.length) {
-    const character = source[offset];
+    const character = source.charAt(offset);
     if (/\s/u.test(character)) {
       offset += 1;
       continue;
@@ -77,7 +97,7 @@ function tokenize(condition) {
         offset += 1;
         while (
           offset < source.length &&
-          /[A-Za-z0-9_-]/u.test(source[offset])
+          /[A-Za-z0-9_-]/u.test(source.charAt(offset))
         ) {
           offset += 1;
         }
@@ -115,6 +135,10 @@ function tokenize(condition) {
 }
 
 class Parser {
+  /**
+   * @param {string} source
+   * @param {Token[]} tokens
+   */
   constructor(source, tokens) {
     this.source = source;
     this.tokens = tokens;
@@ -122,24 +146,30 @@ class Parser {
   }
 
   current() {
-    return this.tokens[this.index];
+    const token = this.tokens[this.index];
+    if (token === undefined) {
+      throw syntaxError(this.source, this.source.length, 'Expected a token');
+    }
+    return token;
   }
 
+  /** @param {Token['type']} type */
   take(type) {
     if (this.current().type !== type) {
-      return undefined;
+      return false;
     }
-    const token = this.current();
     this.index += 1;
-    return token;
+    return true;
   }
 
+  /**
+   * @param {Token['type']} type
+   * @param {string} message
+   */
   expect(type, message) {
-    const token = this.take(type);
-    if (!token) {
+    if (!this.take(type)) {
       throw syntaxError(this.source, this.current().offset, message);
     }
-    return token;
   }
 
   parse() {
@@ -148,6 +178,7 @@ class Parser {
     return expression;
   }
 
+  /** @returns {Expression} */
   parseOr() {
     let expression = this.parseAnd();
     while (this.take('||')) {
@@ -161,6 +192,7 @@ class Parser {
     return expression;
   }
 
+  /** @returns {Expression} */
   parseAnd() {
     let expression = this.parseEquality();
     while (this.take('&&')) {
@@ -174,6 +206,7 @@ class Parser {
     return expression;
   }
 
+  /** @returns {Expression} */
   parseEquality() {
     const left = this.parsePrimary();
     if (!this.take('==')) {
@@ -187,9 +220,11 @@ class Parser {
     };
   }
 
+  /** @returns {Expression} */
   parsePrimary() {
-    const literal = this.take('literal');
-    if (literal) {
+    const literal = this.current();
+    if (literal.type === 'literal') {
+      this.index += 1;
       return { type: 'literal', value: literal.value };
     }
 
@@ -199,14 +234,15 @@ class Parser {
       return expression;
     }
 
-    const identifier = this.take('identifier');
-    if (!identifier) {
+    const identifier = this.current();
+    if (identifier.type !== 'identifier') {
       throw syntaxError(
         this.source,
         this.current().offset,
         'Expected an expression',
       );
     }
+    this.index += 1;
     if (!this.take('(')) {
       return { type: 'reference', path: identifier.value.split('.') };
     }
@@ -229,6 +265,7 @@ class Parser {
       );
     }
 
+    /** @type {Expression[]} */
     const args = [];
     if (!this.take(')')) {
       do {
@@ -257,6 +294,10 @@ class Parser {
   }
 }
 
+/**
+ * @param {unknown} condition
+ * @returns {Expression}
+ */
 export function parseJobCondition(condition) {
   if (typeof condition === 'boolean') {
     return { type: 'literal', value: condition };
@@ -270,8 +311,13 @@ export function parseJobCondition(condition) {
   return new Parser(source, tokens).parse();
 }
 
+/**
+ * @param {Expression} ast
+ * @param {string} name
+ * @returns {boolean}
+ */
 export function conditionCalls(ast, name) {
-  if (!ast || typeof ast !== 'object') {
+  if (ast === null || typeof ast !== 'object') {
     return false;
   }
   if (ast.type === 'call') {
@@ -286,60 +332,87 @@ export function conditionCalls(ast, name) {
   return false;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Fields}
+ */
+function isFields(value) {
+  return value !== null && typeof value === 'object';
+}
+
+/**
+ * @param {Fields} job
+ * @returns {string[] | undefined}
+ */
 function normalizeNeeds(job) {
-  if (job.needs === undefined) {
+  if (job['needs'] === undefined) {
     return [];
   }
-  const needs = Array.isArray(job.needs) ? job.needs : [job.needs];
-  if (!needs.every(need => typeof need === 'string' && need.length > 0)) {
+  /** @type {unknown[]} */
+  const needs = Array.isArray(job['needs']) ? job['needs'] : [job['needs']];
+  if (
+    !needs.every(
+      /** @returns {need is string} */
+      need => typeof need === 'string' && need.length > 0,
+    )
+  ) {
     return undefined;
   }
   return needs;
 }
 
+/**
+ * @param {Results} results
+ * @param {string} jobId
+ * @returns {unknown}
+ */
 function resultFor(results, jobId) {
+  /** @type {unknown} */
   let value = MISSING;
   if (results instanceof Map) {
     if (results.has(jobId)) {
       value = results.get(jobId);
     }
   } else if (
-    results &&
+    results !== null &&
     typeof results === 'object' &&
     Object.prototype.hasOwnProperty.call(results, jobId)
   ) {
     value = results[jobId];
   }
   if (
-    value &&
-    typeof value === 'object' &&
+    isFields(value) &&
     Object.prototype.hasOwnProperty.call(value, 'result')
   ) {
-    return value.result;
+    return value['result'];
   }
   return value;
 }
 
 // A result given as { result, outputs } exposes its outputs; a bare result
 // string, or an output that was not given, stays MISSING.
+/**
+ * @param {Results} results
+ * @param {string} jobId
+ * @param {string} name
+ */
 function outputFor(results, jobId, name) {
+  /** @type {unknown} */
   let value = MISSING;
   if (results instanceof Map) {
     if (results.has(jobId)) {
       value = results.get(jobId);
     }
   } else if (
-    results &&
+    results !== null &&
     typeof results === 'object' &&
     Object.prototype.hasOwnProperty.call(results, jobId)
   ) {
     value = results[jobId];
   }
-  const outputs =
-    value && typeof value === 'object' ? value.outputs : undefined;
+  const outputs = isFields(value) ? value['outputs'] : undefined;
   if (
-    !outputs ||
-    typeof outputs !== 'object' ||
+    !isFields(outputs) ||
     !Object.prototype.hasOwnProperty.call(outputs, name) ||
     typeof outputs[name] !== 'string'
   ) {
@@ -348,24 +421,34 @@ function outputFor(results, jobId, name) {
   return outputs[name];
 }
 
+/**
+ * @param {Fields} workflow
+ * @param {string} jobId
+ */
 function collectAncestors(workflow, jobId) {
-  const jobs = workflow?.jobs;
-  if (!jobs || typeof jobs !== 'object') {
+  const jobs = workflow['jobs'];
+  if (!isFields(jobs)) {
     return undefined;
   }
+  /** @type {Set<string>} */
   const ancestors = new Set();
+  /** @type {Set<string>} */
   const visiting = new Set();
 
-  function visit(currentId) {
+  /**
+   * @param {string} currentId
+   * @returns {boolean}
+   */
+  const visit = currentId => {
     if (visiting.has(currentId)) {
       return false;
     }
     const job = jobs[currentId];
-    if (!job || typeof job !== 'object') {
+    if (!isFields(job)) {
       return false;
     }
     const needs = normalizeNeeds(job);
-    if (!needs) {
+    if (needs === undefined) {
       return false;
     }
     visiting.add(currentId);
@@ -382,21 +465,33 @@ function collectAncestors(workflow, jobId) {
     }
     visiting.delete(currentId);
     return true;
-  }
+  };
 
   return visit(jobId) ? ancestors : undefined;
 }
 
+/**
+ * @param {string[]} path
+ * @param {Environment} environment
+ * @returns {unknown}
+ */
 function readReference(path, environment) {
   const [root, ...segments] = path;
   if (root === 'needs') {
-    if (!environment.directNeeds.has(segments[0])) {
+    if (
+      segments[0] === undefined ||
+      !environment.directNeeds.has(segments[0])
+    ) {
       return MISSING;
     }
     if (segments.length === 2 && segments[1] === 'result') {
       return resultFor(environment.results, segments[0]);
     }
-    if (segments.length === 3 && segments[1] === 'outputs') {
+    if (
+      segments.length === 3 &&
+      segments[1] === 'outputs' &&
+      segments[2] !== undefined
+    ) {
       return outputFor(environment.results, segments[0], segments[2]);
     }
     return MISSING;
@@ -408,8 +503,7 @@ function readReference(path, environment) {
   let value = environment.context?.[root];
   for (const segment of segments) {
     if (
-      value === null ||
-      typeof value !== 'object' ||
+      !isFields(value) ||
       !Object.prototype.hasOwnProperty.call(value, segment)
     ) {
       return MISSING;
@@ -419,6 +513,10 @@ function readReference(path, environment) {
   return value === undefined ? MISSING : value;
 }
 
+/**
+ * @param {unknown} template
+ * @param {unknown[]} values
+ */
 function githubFormat(template, values) {
   if (typeof template !== 'string' || values.includes(MISSING)) {
     return MISSING;
@@ -444,6 +542,11 @@ function githubFormat(template, values) {
   return missingArgument ? MISSING : formatted;
 }
 
+/**
+ * @param {Expression} ast
+ * @param {Environment} environment
+ * @returns {unknown}
+ */
 function evaluateAst(ast, environment) {
   if (ast.type === 'literal') {
     return ast.value;
@@ -472,12 +575,12 @@ function evaluateAst(ast, environment) {
 
   const left = evaluateAst(ast.left, environment);
   if (ast.operator === '&&') {
-    return left !== MISSING && left
+    return left !== MISSING && Boolean(left)
       ? evaluateAst(ast.right, environment)
       : false;
   }
   if (ast.operator === '||') {
-    return left !== MISSING && left
+    return left !== MISSING && Boolean(left)
       ? left
       : evaluateAst(ast.right, environment);
   }
@@ -492,6 +595,9 @@ function evaluateAst(ast, environment) {
   return MISSING;
 }
 
+/**
+ * @param {{ workflow: unknown, jobId: string, results?: Results, context?: Fields, cancelled?: unknown }} options
+ */
 export function evaluateJobSchedule({
   workflow,
   jobId,
@@ -503,24 +609,32 @@ export function evaluateJobSchedule({
     if (typeof cancelled !== 'boolean') {
       return false;
     }
-    const job = workflow?.jobs?.[jobId];
-    if (!job || typeof job !== 'object') {
+    if (!isFields(workflow)) {
+      return false;
+    }
+    const jobs = workflow['jobs'];
+    if (!isFields(jobs)) {
+      return false;
+    }
+    const job = jobs[jobId];
+    if (!isFields(job)) {
       return false;
     }
     const directNeeds = normalizeNeeds(job);
-    if (!directNeeds) {
+    if (directNeeds === undefined) {
       return false;
     }
 
+    /** @type {Expression} */
     const ast =
-      job.if === undefined
+      job['if'] === undefined
         ? { type: 'literal', value: true }
-        : parseJobCondition(job.if);
+        : parseJobCondition(job['if']);
     const hasStatusFunction = [...STATUS_FUNCTIONS].some(name =>
       conditionCalls(ast, name),
     );
     const ancestors = collectAncestors(workflow, jobId);
-    if (!ancestors) {
+    if (ancestors === undefined) {
       return false;
     }
     if (

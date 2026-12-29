@@ -11,9 +11,15 @@ import {
 } from '../static-import-closure.mjs';
 import { validateWorkflowContent } from '../validate-github-workflows.mjs';
 
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {Record<string, string>} files
+ * @param {Record<string, string>} [untracked]
+ */
 const withRepository = (t, files, untracked = {}) => {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'import-closure-'));
   t.after(() => fs.rmSync(rootDir, { force: true, recursive: true }));
+  /** @param {Record<string, string>} entries */
   const write = entries => {
     for (const [file, content] of Object.entries(entries)) {
       fs.mkdirSync(path.dirname(path.join(rootDir, file)), { recursive: true });
@@ -31,6 +37,7 @@ const withRepository = (t, files, untracked = {}) => {
   return rootDir;
 };
 
+/** @param {string} steps */
 const workflowWithJob = steps => `name: Example
 on:
   push:
@@ -229,10 +236,15 @@ test('each invocation keeps its own dependency state and working directory', t =
           mise exec -- pnpm install --frozen-lockfile > install.log 2>&1 &
           node scripts/record.mjs
 `);
+  /** @param {string} content */
   const loads = content =>
     validateWorkflowContent('.github/workflows/example.yml', content, {
       rootDir,
-    }).map(message => message.match(/runs (\S+) .* loads (\S+)/u).slice(1));
+    }).map(message => {
+      const match = message.match(/runs (\S+) .* loads (\S+)/u);
+      assert.ok(match, message);
+      return match.slice(1);
+    });
   assert.deepEqual(loads(workflow), [
     ['scripts/record.mjs', 'yaml'],
     ['tools/check.mjs', 'zod'],
