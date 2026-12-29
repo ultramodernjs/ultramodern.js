@@ -11,7 +11,7 @@ class DisposalProbe extends RpcMiddleware.Service<DisposalProbe>()(
 const group = RpcGroup.make(Rpc.make('ping').middleware(DisposalProbe));
 
 describe('Effect RPC client disposal', () => {
-  test('runs acquired finalizers once across concurrent and repeated disposal', async () => {
+  test('runs acquired finalizers once across concurrent and repeated disposal', () => {
     const disposed = rs.fn();
     const middlewareLayer = Layer.mergeAll(
       RpcMiddleware.layerClient(DisposalProbe, ({ next, request }) =>
@@ -21,19 +21,19 @@ describe('Effect RPC client disposal', () => {
         Effect.acquireRelease(Effect.void, () => Effect.sync(disposed)),
       ),
     );
-    const client = await Effect.runPromise(
-      makeEffectRpcClient(group, {
+    return Effect.gen(function* () {
+      const client = yield* makeEffectRpcClient(group, {
         url: 'https://example.com/rpc',
         middlewareLayer,
-      }),
-    );
-
-    const firstDispose = client.dispose();
-    const concurrentDispose = client.dispose();
-    await Promise.all([firstDispose, concurrentDispose]);
-    await client.dispose();
-
-    expect(disposed).toHaveBeenCalledTimes(1);
+      });
+      expect(disposed).not.toHaveBeenCalled();
+      yield* Effect.promise(() =>
+        Promise.all([client.dispose(), client.dispose()]),
+      );
+      expect(disposed).toHaveBeenCalledTimes(1);
+      yield* Effect.promise(() => client.dispose());
+      expect(disposed).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.runPromise);
   });
 
   test('preserves the construction error when client scope creation fails', () => {

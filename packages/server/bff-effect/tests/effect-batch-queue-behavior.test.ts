@@ -92,14 +92,14 @@ describe('Effect batch queue behavior', () => {
       dataPlatform: { batch: { allowedMethods: ['POST'] } },
       handleItem: async () => Response.json({ id: ++executed }),
     });
-    const sizes: number[] = [];
+    const release = Promise.withResolvers<void>();
+    const batches: string[][] = [];
     const request = createDataBatchTransport({
       allowedMethods: ['POST'],
       flushIntervalMs: 5,
       fetch: async (input, init) => {
-        sizes.push(parseBatchPayload(init).items.length);
-        // Every call is queued before the first batch returns.
-        await new Promise(resolve => setTimeout(resolve, 300));
+        batches.push(parseBatchPayload(init).items.map(item => item.path));
+        await release.promise;
         return handler.handle(new Request(input, init));
       },
     });
@@ -113,14 +113,23 @@ describe('Effect batch queue behavior', () => {
         }),
       ),
     );
-    await advance(1_000);
+    try {
+      await advance(5);
+      expect(executed).toBe(0);
+      expect(batches.map(batch => batch.length)).toEqual([16, 16, 8]);
+      expect(batches.flat()).toEqual(
+        Array.from({ length: 40 }, (_, index) => `/items/${index}`),
+      );
+    } finally {
+      release.resolve();
+    }
 
     const rejected = (await pending).filter(
       ({ status }) => status === 'rejected',
     );
     expect(rejected).toEqual([]);
     expect(executed).toBe(40);
-    expect(sizes).toEqual([16, 16, 8]);
+    expect(batches.map(batch => batch.length)).toEqual([16, 16, 8]);
   });
 
   test('demultiplexes responses when time and randomness collide', async () => {
@@ -369,19 +378,13 @@ describe('Effect batch queue behavior', () => {
   });
 
   test('holds requests enqueued during a flush for the next interval', async () => {
-    let releaseFirstBatch!: () => void;
-    let firstBatchReleased = false;
+    const firstFlush = Promise.withResolvers<void>();
     const batches: string[][] = [];
     const fetchMock = rs.fn<BatchFetch>(async (_input, init) => {
       const payload = parseBatchPayload(init);
       batches.push(payload.items.map(item => item.path));
-      if (!firstBatchReleased) {
-        await new Promise<void>(resolve => {
-          releaseFirstBatch = () => {
-            firstBatchReleased = true;
-            resolve();
-          };
-        });
+      if (batches.length === 1) {
+        await firstFlush.promise;
       }
       return createBatchResponse(payload, item => ({ path: item.path }));
     });
@@ -395,17 +398,20 @@ describe('Effect batch queue behavior', () => {
       request('http://localhost/api/in-flight-a'),
       request('http://localhost/api/in-flight-b'),
     ]);
-    await advance(30);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    let nextBatch: Promise<unknown[]>;
+    try {
+      await advance(30);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    const nextBatch = Promise.all([
-      request('http://localhost/api/queued-a'),
-      request('http://localhost/api/queued-b'),
-    ]);
-    await Promise.resolve();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    releaseFirstBatch();
+      nextBatch = Promise.all([
+        request('http://localhost/api/queued-a'),
+        request('http://localhost/api/queued-b'),
+      ]);
+      await Promise.resolve();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      firstFlush.resolve();
+    }
     await expect(firstBatch).resolves.toEqual([
       { path: '/api/in-flight-a' },
       { path: '/api/in-flight-b' },
@@ -451,7 +457,10 @@ describe('Effect batch queue behavior', () => {
     });
     expect(secondRead).toBe(firstRead);
     const reads = Promise.all([firstRead, secondRead]);
-    await advance(10);
+    await advance(9);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await advance(1);
+    expect(calls).toEqual([{ url: 'http://localhost/api/dedupe' }]);
     await expect(reads).resolves.toEqual([
       { value: 'deduped' },
       { value: 'deduped' },
