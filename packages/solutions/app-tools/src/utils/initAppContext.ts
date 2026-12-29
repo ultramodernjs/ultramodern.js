@@ -27,7 +27,6 @@ type InitialAppContext = Required<
   Pick<
     AppToolsContext,
     | 'runtimeConfigFile'
-    | 'ip'
     | 'port'
     | 'moduleType'
     | 'apiDirectory'
@@ -44,7 +43,7 @@ type InitialAppContext = Required<
     | 'internalSrcAlias'
     | 'bffRuntimeFramework'
   >
->;
+> & { ip: AppToolsContext['ip'] };
 
 export const initAppContext = ({
   metaName,
