@@ -1,5 +1,3 @@
-const loader = () => {
-  return 'layout from client loader';
-};
+const loader = () => 'layout from client loader';
 
 export { loader };

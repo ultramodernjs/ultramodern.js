@@ -21,6 +21,9 @@ const Page = () => {
         onSubmit={event => {
           event.preventDefault();
           const name = new FormData(event.currentTarget).get('name');
+          if (name instanceof File) {
+            throw new TypeError('Display name must be text');
+          }
           fetcher.submit(
             { name },
             { method: 'post', encType: 'application/json' },

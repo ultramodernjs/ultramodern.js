@@ -7,6 +7,4 @@ export const loader = async ({
 }: {
   request: Request;
   params: { id: string };
-}): Promise<LoaderResult> => {
-  return { matchedId: params.id };
-};
+}): Promise<LoaderResult> => ({ matchedId: params.id });

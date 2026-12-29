@@ -22,14 +22,14 @@ export default async () => {
       timer = setInterval(send, 1000);
 
       c.req.raw.signal.addEventListener('abort', () => {
-        if (timer) {
+        if (timer !== undefined) {
           clearInterval(timer);
         }
         controller.close();
       });
     },
     cancel() {
-      if (timer) {
+      if (timer !== undefined) {
         clearInterval(timer);
       }
     },

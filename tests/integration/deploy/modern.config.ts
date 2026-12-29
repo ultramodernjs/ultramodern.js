@@ -1,7 +1,7 @@
 import { appTools, defineConfig } from '@modern-js/app-tools';
 import bff from '@modern-js/plugin-bff';
 
-const mode = process.env.DEPLOY_MODE;
+const mode = process.env['DEPLOY_MODE'];
 const server = mode !== 'csr';
 const cacheControl = {
   hashed: 'public, max-age=86400',
@@ -18,7 +18,7 @@ export default defineConfig({
   },
   output: {
     distPath: {
-      root: process.env.TEST_DIST || 'dist',
+      root: process.env['TEST_DIST'] || 'dist',
     },
   },
   server: {

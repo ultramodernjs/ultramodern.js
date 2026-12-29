@@ -6,7 +6,7 @@ export default () => {
   const { context } = use(RuntimeContext);
   let exist = false;
 
-  if (!context.isBrowser) {
+  if (!('isBrowser' in context && Boolean(context.isBrowser))) {
     const monitors = getMonitors();
     exist = Boolean(monitors);
     monitors.warn('monitors in component');

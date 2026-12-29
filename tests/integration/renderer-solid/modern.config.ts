@@ -7,7 +7,7 @@ const moduleInventory: RsbuildPlugin = {
   name: 'solid-consumer-module-inventory',
   setup(api) {
     api.onAfterBuild(async ({ stats }) => {
-      if (!stats)
+      if (stats === undefined)
         throw new Error('Solid consumer compilation stats are missing');
       const compilations = 'stats' in stats ? stats.stats : [stats];
       const inventory = compilations.map(compilation => ({
@@ -31,9 +31,9 @@ const moduleInventory: RsbuildPlugin = {
 // The csr specs build the same app without SSR.
 export default defineConfig({
   renderer: 'solid',
-  server: { ssr: process.env.RENDERER_CSR !== 'true' },
+  server: { ssr: process.env['RENDERER_CSR'] !== 'true' },
   // Standard build diagnostics used by installed-consumer acceptance. The
   // diagnostic does not change compilation, resolution or runtime behavior.
   builderPlugins:
-    process.env.SOLID_CONSUMER_STATS === 'true' ? [moduleInventory] : [],
+    process.env['SOLID_CONSUMER_STATS'] === 'true' ? [moduleInventory] : [],
 });

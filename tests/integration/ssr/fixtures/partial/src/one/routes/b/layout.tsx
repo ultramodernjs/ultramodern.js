@@ -1,10 +1,8 @@
 import { Outlet } from '@modern-js/runtime/router';
 
-export default () => {
-  return (
-    <div>
-      B Layout
-      <Outlet />
-    </div>
-  );
-};
+export default () => (
+  <div>
+    B Layout
+    <Outlet />
+  </div>
+);

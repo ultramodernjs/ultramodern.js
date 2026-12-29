@@ -2,7 +2,8 @@ import { useParams } from '@modern-js/runtime/router';
 
 const Page = () => {
   const { bid } = useParams<'bid'>();
-  return <h1 className="act">{bid ? `Activity ${bid}` : 'All activities'}</h1>;
+  const title = Boolean(bid) ? `Activity ${bid}` : 'All activities';
+  return <h1 className="act">{title}</h1>;
 };
 
 export default Page;

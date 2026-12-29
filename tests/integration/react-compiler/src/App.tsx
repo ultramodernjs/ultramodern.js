@@ -5,7 +5,7 @@ function CartSummary({ quantity }: { quantity: number }) {
   // Count committed renders without changing React state or counting render attempts.
   useLayoutEffect(() => {
     const output = commits.current;
-    if (output) {
+    if (output !== null) {
       output.value = String(Number(output.value) + 1);
     }
   });

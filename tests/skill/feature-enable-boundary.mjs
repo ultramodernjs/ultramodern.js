@@ -13,6 +13,7 @@ const manifest = '{"devDependencies":{"@modern-js/app-tools":"3.8.2"}}\n';
 const config = 'export default { plugins: [appTools()] };\n';
 const catalogs = 'catalogs:\n  ultramodern:\n    react: 19.0.0\n';
 
+/** @param {import('node:test').TestContext} t */
 function workspace(t, yaml = catalogs) {
   const root = fs.mkdtempSync(
     path.join(fs.realpathSync(os.tmpdir()), 'feature-enable-boundary-'),
@@ -26,12 +27,18 @@ function workspace(t, yaml = catalogs) {
   return root;
 }
 
+/** @param {string} dir */
 function app(dir) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'package.json'), manifest);
   fs.writeFileSync(path.join(dir, 'modern.config.js'), config);
 }
 
+/**
+ * @param {string} script
+ * @param {string[]} args
+ * @param {string} cwd
+ */
 function run(script, args, cwd) {
   const result = spawnSync(
     process.execPath,

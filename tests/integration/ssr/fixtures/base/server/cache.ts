@@ -24,7 +24,7 @@ class MyContainer implements Container {
 export const customContainer: Container = new MyContainer();
 
 export const cacheOption: CacheOption = req => {
-  if (req.url?.includes('no-cache=1')) {
+  if (req.url?.includes('no-cache=1') === true) {
     return false;
   } else {
     return {

@@ -1,10 +1,9 @@
 import { type ActionFunction, redirect } from '@modern-js/runtime/router';
 
-export const loader = () => {
-  return Response.json('request profile page', {
+export const loader = () =>
+  Response.json('request profile page', {
     headers: { 'x-fixture-loader': 'profile-page' },
   });
-};
 
 export const action: ActionFunction = async ({ request }) => {
   const form = await request.formData();

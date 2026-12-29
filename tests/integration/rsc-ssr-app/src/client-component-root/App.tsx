@@ -44,7 +44,7 @@ const App = () => {
   const request = getRequest();
   const url = new URL(request.url);
   const responseType = url.searchParams.get('type');
-  if (responseType) {
+  if (responseType !== null && responseType !== '') {
     handleResponse(responseType);
   }
   return (

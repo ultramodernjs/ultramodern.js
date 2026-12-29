@@ -1,9 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
 const getWorkers = () => {
-  const configuredWorkers = process.env.PLAYWRIGHT_WORKERS;
+  const configuredWorkers = process.env['PLAYWRIGHT_WORKERS'];
 
-  if (!configuredWorkers) {
+  if (configuredWorkers === undefined || configuredWorkers === '') {
     return '50%';
   }
 
@@ -16,7 +16,7 @@ const getWorkers = () => {
   return configuredWorkers;
 };
 
-const isCI = Boolean(process.env.CI);
+const isCI = Boolean(process.env['CI']);
 
 export default defineConfig({
   workers: getWorkers(),

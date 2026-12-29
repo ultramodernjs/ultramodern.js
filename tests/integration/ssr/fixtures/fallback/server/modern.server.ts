@@ -5,7 +5,7 @@ import {
 
 const timing: MiddlewareHandler = async (c, next) => {
   const fallback = c.req.query('fallback');
-  if (fallback) {
+  if (fallback !== undefined && fallback !== '') {
     c.set('forceCSR', '1');
   }
   await next();

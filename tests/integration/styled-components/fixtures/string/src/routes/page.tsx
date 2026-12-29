@@ -4,13 +4,11 @@ const RedDiv = styled.div`
   color: red;
 `;
 
-const Page = () => {
-  return (
-    <div>
-      <h1>Hello, world!</h1>
-      <RedDiv id="styled-message">styled-components is working</RedDiv>
-    </div>
-  );
-};
+const Page = () => (
+  <div>
+    <h1>Hello, world!</h1>
+    <RedDiv id="styled-message">styled-components is working</RedDiv>
+  </div>
+);
 
 export default Page;

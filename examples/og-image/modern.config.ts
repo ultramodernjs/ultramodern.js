@@ -4,21 +4,21 @@ import { getBffImagePath, posts } from './shared/posts';
 
 export default defineConfig(async () => {
   // This environment variable is an example-specific switch.
-  const imageMode = process.env.OG_IMAGE_MODE || 'build';
+  const imageMode = process.env['OG_IMAGE_MODE'] || 'build';
   if (!['build', 'bff'].includes(imageMode)) {
     throw new Error('OG_IMAGE_MODE must be "build" or "bff"');
   }
   const useBff = imageMode === 'bff';
 
   // Use an explicit public origin, rather than trusting request Host headers.
-  const siteUrl = new URL(process.env.SITE_URL || 'http://localhost:8080');
+  const siteUrl = new URL(process.env['SITE_URL'] || 'http://localhost:8080');
   if (
     !['http:', 'https:'].includes(siteUrl.protocol) ||
     siteUrl.pathname !== '/' ||
-    siteUrl.search ||
-    siteUrl.hash ||
-    siteUrl.username ||
-    siteUrl.password
+    siteUrl.search !== '' ||
+    siteUrl.hash !== '' ||
+    siteUrl.username !== '' ||
+    siteUrl.password !== ''
   ) {
     throw new Error(
       'SITE_URL must be an HTTP(S) origin, e.g. https://example.com',

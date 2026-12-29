@@ -1,5 +1,3 @@
-const Page = () => {
-  return <div>User</div>;
-};
+const Page = () => <div>User</div>;
 
 export default Page;

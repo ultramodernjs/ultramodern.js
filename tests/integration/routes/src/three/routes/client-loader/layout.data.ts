@@ -1,4 +1,1 @@
-export const loader = () => {
-  // throw new Error('nnnnnnnnn');
-  return 'layout from server loader';
-};
+export const loader = () => 'layout from server loader';

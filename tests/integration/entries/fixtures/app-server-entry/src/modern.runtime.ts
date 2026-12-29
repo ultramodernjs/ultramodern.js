@@ -14,25 +14,24 @@ function createFetchRequest(request: Request) {
   });
 }
 
-const initPlugin = (): RuntimePlugin => {
-  return {
-    name: 'init-plugin',
-    setup: api => {
-      api.onBeforeRender(async context => {
-        if (context.isBrowser) {
-          return;
-        }
-        const { ssrContext } = context;
-        const { query } = createStaticHandler(routes);
-        if (!ssrContext || !ssrContext.request) {
-          return null;
-        }
-        const fetchRequest = createFetchRequest(ssrContext.request as any);
-        context.customRouterContext = await query(fetchRequest);
-      });
-    },
-  };
-};
+const initPlugin = (): RuntimePlugin => ({
+  name: 'init-plugin',
+  setup: api => {
+    api.onBeforeRender(async context => {
+      if (context.isBrowser) {
+        return;
+      }
+      const { ssrContext } = context;
+      const { query } = createStaticHandler(routes);
+      if (ssrContext == null || !Boolean(ssrContext.request)) {
+        return null;
+      }
+      const fetchRequest = createFetchRequest(ssrContext.request as any);
+      context['customRouterContext'] = await query(fetchRequest);
+      return undefined;
+    });
+  },
+});
 export default defineRuntimeConfig({
   plugins: [initPlugin()],
 });

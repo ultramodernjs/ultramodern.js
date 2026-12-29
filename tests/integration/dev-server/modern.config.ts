@@ -1,50 +1,50 @@
-import type { AppTools, CliPlugin } from '@modern-js/app-tools';
+import type { AppTools, AppUserConfig, CliPlugin } from '@modern-js/app-tools';
 import { applyBaseConfig } from '../../utils/applyBaseConfig';
 
-const plugin = (): CliPlugin<AppTools> => {
-  return {
-    name: 'test',
+type SetupMiddlewares = NonNullable<AppUserConfig['dev']>['setupMiddlewares'];
 
-    setup(api) {
-      api.config(() => {
-        return {
-          dev: {
-            setupMiddlewares: [
-              (middlewares, _) => {
-                middlewares.push((_req, res, next) => {
-                  res.setHeader('x-plugin', 'test-plugin');
-                  next();
-                });
-              },
-            ],
+const plugin = (): CliPlugin<AppTools> => ({
+  name: 'test',
+
+  setup(api) {
+    api.config(() => ({
+      dev: {
+        setupMiddlewares: [
+          middlewares => {
+            middlewares.push((_req, res, next) => {
+              res.setHeader('x-plugin', 'test-plugin');
+              next();
+            });
           },
-        };
-      });
-    },
-  };
-};
+        ] satisfies SetupMiddlewares,
+      },
+    }));
+  },
+});
 
+const allowedOrigin = process.env['MODERN_TEST_ALLOWED_ORIGIN'];
+const mockDir = process.env['MODERN_TEST_MOCK_DIR'];
 const corsOptions = {
   origin: [
     'http://example.com',
-    process.env.MODERN_TEST_ALLOWED_ORIGIN || 'http://localhost:3000',
+    allowedOrigin === undefined || allowedOrigin === ''
+      ? 'http://localhost:3000'
+      : allowedOrigin,
   ],
 };
-const testDeepLinks = process.env.MODERN_TEST_DEEP_LINKS === '1';
+const testDeepLinks = process.env['MODERN_TEST_DEEP_LINKS'] === '1';
 
 export default applyBaseConfig({
   plugins: [plugin()],
   html: { title: 'Dev server test application' },
   // A root entry would also serve /a and /b without historyApiFallback.
-  server: { routes: testDeepLinks ? { index: '/entry' } : undefined },
+  server: testDeepLinks ? { routes: { index: '/entry' } } : {},
   dev: {
-    ...(process.env.MODERN_TEST_MOCK_DIR && {
-      mockDir: process.env.MODERN_TEST_MOCK_DIR,
-    }),
+    ...(mockDir !== undefined && mockDir !== '' && { mockDir }),
     server: {
       cors: corsOptions,
       headers:
-        process.env.MODERN_TEST_NO_HEADERS === '1'
+        process.env['MODERN_TEST_NO_HEADERS'] === '1'
           ? undefined
           : { 'X-Server-Header': 'test-server-header' },
       historyApiFallback: testDeepLinks
@@ -52,7 +52,7 @@ export default applyBaseConfig({
         : true,
     },
     setupMiddlewares: [
-      (middlewares, _) => {
+      middlewares => {
         middlewares.push((req, res, next) => {
           res.setHeader('x-config', 'test-config');
           if (req.method === 'POST' && req.url === '/api/cors') {

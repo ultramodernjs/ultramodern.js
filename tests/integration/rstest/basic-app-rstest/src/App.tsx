@@ -31,13 +31,13 @@ const App = () => (
     </main>
     <div className="env-variables" data-testid="env-vars">
       <div className="modern-env" data-testid="modern-test-var">
-        MODERN_TEST_VAR: {process.env.MODERN_TEST_VAR || 'undefined'}
+        MODERN_TEST_VAR: {process.env['MODERN_TEST_VAR'] || 'undefined'}
       </div>
       <div className="node-env" data-testid="node-env">
         NODE_ENV: {process.env.NODE_ENV || 'undefined'}
       </div>
       <div className="modern-local-var" data-testid="modern-local-var">
-        MODERN_LOCAL_VAR: {process.env.MODERN_LOCAL_VAR || 'undefined'}
+        MODERN_LOCAL_VAR: {process.env['MODERN_LOCAL_VAR'] || 'undefined'}
       </div>
     </div>
     <footer className="footer">

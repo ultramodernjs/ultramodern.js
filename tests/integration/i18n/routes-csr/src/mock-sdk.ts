@@ -28,11 +28,14 @@ export const createMockSdkLoader = (): I18nSdkLoader => {
     console.log('mock sdk loader');
     await new Promise(resolve => setTimeout(resolve, 10));
 
-    if (options.all || (!options.lng && !options.lngs)) {
+    if (
+      Boolean(options.all) ||
+      (!Boolean(options.lng) && options.lngs == null)
+    ) {
       return mockResources;
     }
 
-    if (options.lngs) {
+    if (options.lngs != null) {
       const namespaces = options.nss || [options.ns || 'translation'];
       const result: Resources = {};
       for (const lng of options.lngs) {
@@ -46,11 +49,10 @@ export const createMockSdkLoader = (): I18nSdkLoader => {
 
     const lng = options.lng || 'en';
     const namespaces = options.nss || [options.ns || 'translation'];
-    const result: Resources = {
-      [lng]: {},
-    };
+    const translations: Resources[string] = {};
+    const result: Resources = { [lng]: translations };
     for (const ns of namespaces) {
-      result[lng][ns] = mockResources[lng]?.[ns] || {};
+      translations[ns] = mockResources[lng]?.[ns] || {};
     }
     return result;
   };

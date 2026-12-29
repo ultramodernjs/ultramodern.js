@@ -6,7 +6,7 @@ export default function Layout() {
   const { changeLanguage, language } = useModernI18n();
   // Tests wait for html[data-hydrated] before interacting with the page.
   useEffect(() => {
-    document.documentElement.dataset.hydrated = '';
+    document.documentElement.dataset['hydrated'] = '';
   }, []);
 
   return (

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validateSolidModuleManifest } from '../../../packages/runtime/renderer-solid/src/manifest.ts';
 
+/** @typedef {import('../../../packages/runtime/renderer-solid/src/manifest.ts').SolidAssetChunk} Chunk */
+/** @type {Parameters<typeof validateSolidModuleManifest>[1]} */
 const identity = {
   renderer: 'solid',
   appId: 'admission',
@@ -11,18 +13,19 @@ const identity = {
 };
 
 function currentManifest() {
+  /** @type {Chunk} */
+  const lazy = {
+    file: 'static/js/solid-lazy.a.js',
+    css: ['static/css/lazy.a.css'],
+  };
+  /** @type {{ _base: string, 'src/Lazy.tsx': Chunk, 'shared-runtime'?: Chunk }} */
+  const modules = { _base: '/', 'src/Lazy.tsx': lazy };
   return {
     schemaVersion: 1,
     renderer: 'solid',
     compilerVersion: '2.0.5',
     rendererIdentity: { ...identity },
-    modules: {
-      _base: '/',
-      'src/Lazy.tsx': {
-        file: 'static/js/solid-lazy.a.js',
-        css: ['static/css/lazy.a.css'],
-      },
-    },
+    modules,
   };
 }
 
@@ -66,8 +69,8 @@ test('rejects a manifest produced by another compiler ABI', () => {
 });
 
 test('rejects a manifest without the application build identity', () => {
-  const manifest = currentManifest();
-  delete manifest.rendererIdentity;
+  const { rendererIdentity, ...manifest } = currentManifest();
+  assert.deepEqual(rendererIdentity, identity);
   assert.throws(
     () => validateSolidModuleManifest(manifest, identity),
     /current Solid application build identity/,
@@ -75,17 +78,20 @@ test('rejects a manifest without the application build identity', () => {
 });
 
 test('rejects identity drift in every request namespace field', () => {
-  for (const [field, value] of [
-    ['renderer', 'octane'],
-    ['appId', 'another-app'],
-    ['entryName', 'another-entry'],
-    ['protocolVersion', 2],
-    ['buildId', 'build-b'],
+  for (const drift of [
+    { renderer: 'octane' },
+    { appId: 'another-app' },
+    { entryName: 'another-entry' },
+    { protocolVersion: 2 },
+    { buildId: 'build-b' },
   ]) {
     const manifest = currentManifest();
-    manifest.rendererIdentity[field] = value;
+    const candidate = {
+      ...manifest,
+      rendererIdentity: { ...identity, ...drift },
+    };
     assert.throws(
-      () => validateSolidModuleManifest(manifest, identity),
+      () => validateSolidModuleManifest(candidate, identity),
       /Stale Solid module manifest identity/,
     );
   }
@@ -102,7 +108,12 @@ test('rejects a missing lazy module before native hydration import', () => {
 });
 
 test('rejects malformed asset records before native entry scanning', () => {
-  for (const [description, mutate] of [
+  /**
+   * @typedef {{ [K in keyof Chunk]?: unknown }} InvalidChunk
+   * @typedef {{ Unrelated?: unknown, _base: unknown, 'src/Lazy.tsx': InvalidChunk }} Inventory
+   * @type {[string, (modules: Inventory) => void][]}
+   */
+  const cases = [
     [
       'unrelated null chunk',
       modules => {
@@ -183,7 +194,8 @@ test('rejects malformed asset records before native entry scanning', () => {
         modules['src/Lazy.tsx'].isEntry = 'yes';
       },
     ],
-  ]) {
+  ];
+  for (const [description, mutate] of cases) {
     const manifest = currentManifest();
     mutate(manifest.modules);
     assert.throws(

@@ -8,7 +8,7 @@ export default function App() {
 
   useEffect(() => {
     const updateText = () => {
-      if (i18nInstance) {
+      if (Boolean(i18nInstance)) {
         setText(i18nInstance.t('key'));
       }
     };

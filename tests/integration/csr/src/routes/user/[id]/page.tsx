@@ -10,7 +10,7 @@ export const shouldRevalidate: ShouldRevalidateFunction = ({
 }) => {
   const revalidate = nextUrl.searchParams.get('revalidate');
   const flag = revalidate !== 'false';
-  if (revalidate) {
+  if (revalidate !== null && revalidate !== '') {
     return flag;
   }
   return defaultShouldRevalidate;

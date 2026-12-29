@@ -8,18 +8,16 @@ import {
 const MyPlugin = (): CliPlugin<AppTools> => ({
   name: 'test',
   setup(api) {
-    api.config(() => {
-      return {
-        tools: {
-          rspack: () => {
-            console.log('tools.rspack');
-          },
-          bundlerChain: () => {
-            console.log('tools.bundlerChain');
-          },
+    api.config(() => ({
+      tools: {
+        rspack: () => {
+          console.log('tools.rspack');
         },
-      };
-    });
+        bundlerChain: () => {
+          console.log('tools.bundlerChain');
+        },
+      },
+    }));
     api.modifyBundlerChain(async (_chain, _utils) => {
       console.log('modifyBundlerChain');
     });

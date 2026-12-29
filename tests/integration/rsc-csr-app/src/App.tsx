@@ -8,7 +8,7 @@ import Suspended from './components/Suspended';
 const App = () => {
   const countStateFromServer = getCountState();
   return (
-    <div className={styles.root}>
+    <div className={styles['root']}>
       <Suspense fallback={<div>Loading...</div>}>
         <Suspended />
       </Suspense>

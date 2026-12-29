@@ -2,12 +2,10 @@ import { useLoaderData, useLocation } from '@modern-js/runtime/router';
 
 export default function MemoryUserDetail() {
   const data = useLoaderData() as { id: string; tab: string };
-  const location = useLocation();
+  const state: unknown = useLocation().state;
   const from =
-    location.state &&
-    typeof location.state === 'object' &&
-    'from' in location.state
-      ? String((location.state as { from: unknown }).from)
+    state !== null && typeof state === 'object' && 'from' in state
+      ? String(state.from)
       : '';
 
   return (

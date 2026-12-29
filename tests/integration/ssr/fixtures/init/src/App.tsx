@@ -6,7 +6,7 @@ const App = () => {
 
   return (
     <div className="text-center" id="data">
-      Hello, Modern.js. env name: {(initialData?.name || '') as string}
+      Hello, Modern.js. env name: {(initialData?.['name'] || '') as string}
     </div>
   );
 };

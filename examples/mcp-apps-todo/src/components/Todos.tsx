@@ -14,18 +14,18 @@ export default function Todos({
   const [title, setTitle] = useState('');
   const [error, setError] = useState('');
   async function add() {
-    if (!title.trim()) return;
+    if (title.trim() === '') return;
     const result = await mcpApp.callServerTool({
       name: 'add_todo',
       arguments: { title },
     });
-    if (result.isError) {
+    if (result.isError === true) {
       setError('Could not add todo');
       return;
     }
     const todo = (result.structuredContent as { todo?: Todo } | undefined)
       ?.todo;
-    if (todo) setItems(previous => [...previous, todo]);
+    if (todo !== undefined) setItems(previous => [...previous, todo]);
     setTitle('');
   }
   const submit = () => {

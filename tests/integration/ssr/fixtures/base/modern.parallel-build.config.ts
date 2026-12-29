@@ -11,7 +11,7 @@ const base = baseConfig as {
 
 // The regular config with the server environment compiled in a worker.
 // TEST_PARALLEL_BUILD_CASE selects a scenario.
-const scenario = process.env.TEST_PARALLEL_BUILD_CASE;
+const scenario = process.env['TEST_PARALLEL_BUILD_CASE'];
 
 // Written by the `generated-module` scenario and compiled by both
 // environments as an extra entry.
@@ -31,7 +31,7 @@ const generateModulePlugin = () => ({
       fs.writeFileSync(
         generatedModule,
         `globalThis.__TEST_GENERATED__ = ${JSON.stringify(
-          process.env.TEST_GENERATED_VALUE,
+          process.env['TEST_GENERATED_VALUE'],
         )};\n`,
       );
     });
@@ -68,7 +68,7 @@ export default ({ command }: { command: string }) => ({
     : {}),
   performance: {
     ...base.performance,
-    parallelBuild: process.env.TEST_PARALLEL_BUILD === 'true',
+    parallelBuild: process.env['TEST_PARALLEL_BUILD'] === 'true',
   },
   source: {
     ...base.source,

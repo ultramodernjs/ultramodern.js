@@ -7,14 +7,12 @@ const D = loadable(() => import('./D'), {
   fallback: <div>Loading D...</div>,
 });
 
-export default () => {
-  return (
-    <div className="b-deep">
-      <div>B content</div>
-      <Suspense fallback={<div>Loading C...</div>}>
-        <C />
-      </Suspense>
-      <D />
-    </div>
-  );
-};
+export default () => (
+  <div className="b-deep">
+    <div>B content</div>
+    <Suspense fallback={<div>Loading C...</div>}>
+      <C />
+    </Suspense>
+    <D />
+  </div>
+);

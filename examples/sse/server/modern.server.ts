@@ -25,14 +25,14 @@ const sseHandler: MiddlewareHandler = async c => {
       timer = setInterval(send, 1000);
 
       c.req.raw.signal.addEventListener('abort', () => {
-        if (timer) {
+        if (timer !== undefined) {
           clearInterval(timer);
         }
         controller.close();
       });
     },
     cancel() {
-      if (timer) {
+      if (timer !== undefined) {
         clearInterval(timer);
       }
     },

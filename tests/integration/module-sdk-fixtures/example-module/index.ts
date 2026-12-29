@@ -1,11 +1,5 @@
-export const registerRoutes = () => {
-  return 'example-routes-registered';
-};
+export const registerRoutes = () => 'example-routes-registered';
 
-export const registerCapabilities = () => {
-  return ['module:read', 'module:write'];
-};
+export const registerCapabilities = () => ['module:read', 'module:write'];
 
-export const registerMigrations = () => {
-  return ['example-module-v1'];
-};
+export const registerMigrations = () => ['example-module-v1'];

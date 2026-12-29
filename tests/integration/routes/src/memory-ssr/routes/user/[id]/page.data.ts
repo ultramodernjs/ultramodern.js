@@ -7,7 +7,7 @@ export const loader = ({
 }) => {
   const url = new URL(request.url);
   return {
-    id: params.id,
+    id: params['id'],
     tab: url.searchParams.get('tab') || 'default',
   };
 };

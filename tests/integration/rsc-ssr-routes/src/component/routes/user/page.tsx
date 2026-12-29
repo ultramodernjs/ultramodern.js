@@ -2,11 +2,11 @@ import { Outlet } from '@modern-js/runtime/router';
 import { Suspense } from 'react';
 import UserData from '../../../loader/routes/user/UserData';
 
-const fetchUserData = async (): Promise<string> => {
+function fetchUserData(): Promise<string> {
   return new Promise(resolve =>
     setTimeout(() => resolve('user data from server'), 100),
   );
-};
+}
 
 export default function UserPage() {
   const userDataPromise = fetchUserData();

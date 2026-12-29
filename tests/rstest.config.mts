@@ -7,7 +7,7 @@ const generatorFiles = {
 } as const;
 
 function resolveFrameworkFiles() {
-  const suite = process.env.MODERN_TEST_FRAMEWORK_SUITE ?? 'full';
+  const suite = process.env['MODERN_TEST_FRAMEWORK_SUITE'] ?? 'full';
   const include = ['integration/**/*.(spec|test).[jt]s?(x)'];
   // Linux owns fresh generated-workspace installs and app runtime semantics.
   // Windows retains packed-CLI generation, all core framework builds and
@@ -39,8 +39,8 @@ function resolveFrameworkFiles() {
  * change; otherwise CI gets a fixed 2 and local runs keep full parallelism.
  */
 function resolveMaxWorkers(): number | string {
-  const override = process.env.INTEGRATION_MAX_WORKERS;
-  if (override) {
+  const override = process.env['INTEGRATION_MAX_WORKERS'];
+  if (override !== undefined && override !== '') {
     const parsed = Number(override);
     if (Number.isInteger(parsed) && parsed > 0) {
       return parsed;
@@ -48,7 +48,7 @@ function resolveMaxWorkers(): number | string {
     return override;
   }
 
-  return process.env.CI === 'true' ? 2 : '100%';
+  return process.env['CI'] === 'true' ? 2 : '100%';
 }
 
 export default defineConfig({
@@ -65,5 +65,5 @@ export default defineConfig({
   hookTimeout: 60_000,
   // Peak heap per test file, so a future OOM is diagnosable from the log rather
   // than only visible as an abrupt termination.
-  logHeapUsage: process.env.CI === 'true',
+  logHeapUsage: process.env['CI'] === 'true',
 });

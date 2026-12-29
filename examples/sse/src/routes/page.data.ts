@@ -1,7 +1,6 @@
-export const loader = async () => {
-  return {
+export const loader = () =>
+  Promise.resolve({
     data: {
       name: 'John',
     },
-  };
-};
+  });

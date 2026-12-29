@@ -1,7 +1,7 @@
 import { appTools, defineConfig } from '@modern-js/app-tools';
 import { ssgPlugin } from '@modern-js/plugin-ssg';
 
-const scenario = process.env.SSG_PARAMS_SCENARIO;
+const scenario = process.env['SSG_PARAMS_SCENARIO'];
 
 export default defineConfig({
   source: {
