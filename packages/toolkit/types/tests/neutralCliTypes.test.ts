@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { threadId } from 'node:worker_threads';
 
 const packageRoot = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
@@ -14,10 +15,15 @@ const compiler = path.resolve(
 function check(source: string, types: string) {
   const fixture = path.join(
     packageRoot,
-    `neutral-types-${process.pid}-${Math.random().toString(16).slice(2)}.ts`,
+    `neutral-types-${process.pid}-${threadId}.ts`,
   );
+  const file = fs.openSync(fixture, 'wx');
   try {
-    fs.writeFileSync(fixture, source);
+    try {
+      fs.writeFileSync(file, source);
+    } finally {
+      fs.closeSync(file);
+    }
     const result = spawnSync(
       process.execPath,
       [

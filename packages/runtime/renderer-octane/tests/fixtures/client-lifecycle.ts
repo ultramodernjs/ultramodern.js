@@ -33,6 +33,15 @@ const nativeHydrationBuildId = 'octane-client-compiler-hash';
 
 const flush = () => flushSync(() => {});
 
+function clientModule(label: string) {
+  return {
+    load: async () => ({
+      default: ClientApplication,
+      props: { label },
+    }),
+  };
+}
+
 function container() {
   const element = document.createElement('div');
   document.body.append(element);
@@ -77,10 +86,7 @@ async function assertReleasedHydrationRestartsDocument(
     container: element,
     identity,
     nativeHydrationBuildId,
-    load: async () => ({
-      default: ClientApplication,
-      props: { label: 'Released root' },
-    }),
+    ...clientModule('Released root'),
   });
   try {
     flush();
@@ -536,10 +542,7 @@ export async function assertNativeMountLifecycle() {
       container: element,
       identity,
       nativeHydrationBuildId,
-      load: async () => ({
-        default: ClientApplication,
-        props: { label: 'Remounted module' },
-      }),
+      ...clientModule('Remounted module'),
     });
     flush();
     assert.equal(element.querySelector('p')?.textContent, 'Remounted module');
@@ -615,10 +618,7 @@ export async function assertRootClaimsAndImportFailures() {
     container: element,
     identity,
     nativeHydrationBuildId,
-    load: async () => ({
-      default: ClientApplication,
-      props: { label: 'Recovered import' },
-    }),
+    ...clientModule('Recovered import'),
   });
   flush();
   assert.equal(element.querySelector('p')?.textContent, 'Recovered import');
@@ -656,10 +656,7 @@ export async function assertCleanupFailuresReleaseRoot() {
     container: element,
     identity,
     nativeHydrationBuildId,
-    load: async () => ({
-      default: ClientApplication,
-      props: { label: 'Recovered cleanup' },
-    }),
+    ...clientModule('Recovered cleanup'),
   });
   recovered.dispose();
   element.remove();
@@ -685,10 +682,7 @@ export async function assertInitialRenderFailureReleasesRoot() {
     container: element,
     identity,
     nativeHydrationBuildId,
-    load: async () => ({
-      default: ClientApplication,
-      props: { label: 'Recovered render' },
-    }),
+    ...clientModule('Recovered render'),
   });
   flush();
   assert.equal(element.querySelector('p')?.textContent, 'Recovered render');
@@ -719,10 +713,7 @@ export async function assertConsumerCallbacksPreserveInitialFailure() {
     container: element,
     identity,
     nativeHydrationBuildId,
-    load: async () => ({
-      default: ClientApplication,
-      props: { label: 'Recovered callback' },
-    }),
+    ...clientModule('Recovered callback'),
   });
   recovered.dispose();
   element.remove();
@@ -767,10 +758,7 @@ export async function assertScheduledRenderFailureReleasesRoot() {
     container: element,
     identity,
     nativeHydrationBuildId,
-    load: async () => ({
-      default: ClientApplication,
-      props: { label: 'Recovered scheduled render' },
-    }),
+    ...clientModule('Recovered scheduled render'),
   });
   flush();
   assert.equal(
@@ -1170,10 +1158,7 @@ export async function assertWorkerTransportDocumentLifetime() {
     nativeHydrationBuildId,
     documentId: 'worker-document-lifetime',
     workerFederation,
-    load: async () => ({
-      default: ClientApplication,
-      props: { label: 'Worker owner' },
-    }),
+    ...clientModule('Worker owner'),
   };
   let first: OctaneApplicationHandle | undefined;
   let second: OctaneApplicationHandle | undefined;
@@ -1206,10 +1191,7 @@ export async function assertWorkerFactoryFailureReleasesOwnership() {
     identity,
     nativeHydrationBuildId,
     documentId: 'worker-factory-failure',
-    load: async () => ({
-      default: ClientApplication,
-      props: { label: 'Recovered' },
-    }),
+    ...clientModule('Recovered'),
   };
   let replacement: OctaneApplicationHandle | undefined;
   try {

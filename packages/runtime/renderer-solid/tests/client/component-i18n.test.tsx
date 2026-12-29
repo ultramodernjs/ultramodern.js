@@ -53,7 +53,9 @@ describe('Solid component-only localization', () => {
       document.body.appendChild(container);
       const instance = createComponentI18n();
       const resources = { translation: { greeting: 'Hello' } };
-      const create = rstest.fn(async () => instance);
+      const create = rstest
+        .fn<() => Promise<typeof instance>>()
+        .mockResolvedValue(instance);
       const rewrite = rstest.fn(() => ({}));
       const syncWithRouter = rstest.fn();
       const ready = Promise.withResolvers<UseI18nReturn>();

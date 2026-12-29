@@ -165,14 +165,14 @@ test('unknown fields and invented npm-source commit rejected', () => {
     assert.throws(() => p.validateManifest(m));
   }
 });
-test('immutable source provenance and exact canonical patch handoff', () => {
+test('immutable source provenance and exact canonical patch handoff', t => {
   assert.throws(() => {
     inputs['@tanstack/react-router'].upstream.commit = 'b'.repeat(40);
   });
   const recipe = {
     packages: readRecipes(),
-    qualifySource: async () => {},
-    qualifyPacked: async () => {},
+    qualifySource: t.mock.fn(),
+    qualifyPacked: t.mock.fn(),
   };
   validateRecipe(recipe);
   assert.throws(() => validateRecipe({ ...recipe, bypass: true }));
@@ -193,6 +193,8 @@ test('immutable source provenance and exact canonical patch handoff', () => {
       ),
     ),
   );
+  assert.equal(recipe.qualifySource.mock.callCount(), 0);
+  assert.equal(recipe.qualifyPacked.mock.callCount(), 0);
 });
 test('source/actor/workflow guards fail closed', () => {
   const env = producerEnv;

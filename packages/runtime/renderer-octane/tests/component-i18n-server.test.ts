@@ -22,7 +22,9 @@ test('a component-only entry renders with its request localization instance and 
   };
   const instance = { language: 'cs', t: () => 'Ahoj' };
   let renderedInstance: unknown;
-  const create = rstest.fn(async () => instance);
+  const create = rstest
+    .fn<() => Promise<typeof instance>>()
+    .mockResolvedValue(instance);
   const handoff = rstest.fn((language: string, resolved?: typeof instance) => ({
     id: 'component-i18n',
     payload: JSON.stringify({
