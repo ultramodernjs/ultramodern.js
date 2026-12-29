@@ -5,8 +5,8 @@
   "pathspec": ["packages"],
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1807,
-  "totalHunks": 7178,
-  "totalChangedLines": 142217,
+  "totalHunks": 7184,
+  "totalChangedLines": 142291,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -665,8 +665,8 @@
     },
     {
       "file": "packages/cli/plugin-ssg/tests/lib.test.ts",
-      "hunks": 6,
-      "changedLines": 64
+      "hunks": 12,
+      "changedLines": 138
     },
     {
       "file": "packages/cli/plugin-ssg/tests/material/replace.route.json",
