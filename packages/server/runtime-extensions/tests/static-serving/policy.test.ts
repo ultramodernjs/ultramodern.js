@@ -83,47 +83,52 @@ afterEach(async () => {
 describe('default static asset policy', () => {
   it.each([true, false])(
     'serves browser federation data only for producers (exposes: %s)',
-    async producer => {
-      const { pwd, request } = await createFixture();
-      const css = JSON.stringify({ css: ['static/global.css'] });
-      await writeFile(path.join(pwd, 'mf-route-css.json'), css);
-      await writeFile(
-        path.join(pwd, 'mf-manifest.json'),
-        JSON.stringify({
+    producer =>
+      createFixture().then(({ pwd, request }) => {
+        const css = JSON.stringify({ css: ['static/global.css'] });
+        fs.writeFileSync(path.join(pwd, 'mf-route-css.json'), css);
+        fs.writeJSONSync(path.join(pwd, 'mf-manifest.json'), {
           metaData: {
             remoteEntry: { name: 'remoteEntry.js' },
             types: { zip: '@mf-types.zip', api: '@mf-types.d.ts' },
           },
           exposes: producer ? [{ path: './Widget' }] : [],
           remotes: [{ entry: 'https://other.example/mf-manifest.json' }],
-        }),
-      );
-      await writeFile(path.join(pwd, 'remoteEntry.js'), 'export {}');
-      for (const name of [
-        'routes-manifest.json',
-        'mf-stats.json',
-        '@mf-types.zip',
-        '@mf-types.d.ts',
-      ]) {
-        await writeFile(path.join(pwd, name), 'private');
-        expect((await request(`/${name}`, 'identity')).status).toBe(404);
-      }
-      for (const name of [
-        'mf-manifest.json',
-        'remoteEntry.js',
-        'mf-route-css.json',
-      ]) {
-        const response = await request(`/${name}`, 'identity');
-        expect(response.status).toBe(producer ? 200 : 404);
-        if (producer) {
-          expect(response.headers.get('access-control-allow-origin')).toBe('*');
-          if (name === 'mf-route-css.json') {
-            expect(await response.text()).toBe(css);
-            expect(response.headers.get('cache-control')).toContain('no-store');
-          }
-        }
-      }
-    },
+        });
+        fs.writeFileSync(path.join(pwd, 'remoteEntry.js'), 'export {}');
+        const privateFiles = [
+          'routes-manifest.json',
+          'mf-stats.json',
+          '@mf-types.zip',
+          '@mf-types.d.ts',
+        ];
+        for (const name of privateFiles)
+          fs.writeFileSync(path.join(pwd, name), 'private');
+        const browserFiles = [
+          'mf-manifest.json',
+          'remoteEntry.js',
+          'mf-route-css.json',
+        ];
+        return Array.fromAsync([...privateFiles, ...browserFiles], name =>
+          Promise.resolve(request(`/${name}`, 'identity')).then(response => {
+            if (!producer || privateFiles.includes(name)) {
+              expect(response.status).toBe(404);
+              return;
+            }
+            expect(response.status).toBe(200);
+            expect(response.headers.get('access-control-allow-origin')).toBe(
+              '*',
+            );
+            if (name === 'mf-route-css.json') {
+              expect(response.headers.get('cache-control')).toContain(
+                'no-store',
+              );
+              return expect(response.text()).resolves.toBe(css);
+            }
+            return response.body?.cancel();
+          }),
+        ).then(() => undefined);
+      }),
   );
   it('looks files up and negotiates variants on every request', async () => {
     const { filename, request } = await createFixture();

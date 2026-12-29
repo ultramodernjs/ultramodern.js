@@ -94,13 +94,15 @@ describe('native error response extension', () => {
     expect(html).not.toContain('private database detail');
   });
 
-  test('does not convert a thrown prerender failure into a skippable HTTP response', async () => {
+  test('does not convert a thrown prerender failure into a skippable HTTP response', () => {
     const onError = rstest.fn(() => new Response('fallback'));
-    const instance = await initialize([], onError, true);
-    await expect(instance.request('/page', {}, {})).rejects.toThrow(
-      'private database detail',
+    return initialize([], onError, true).then(instance =>
+      expect(instance.request('/page', {}, {}))
+        .rejects.toThrow('private database detail')
+        .then(() => {
+          expect(onError).not.toHaveBeenCalled();
+        }),
     );
-    expect(onError).not.toHaveBeenCalled();
   });
 
   test('runs the user handler before plugin response handlers', async () => {

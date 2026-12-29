@@ -1,10 +1,10 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { fs, upath } from '@modern-js/utils';
 import { createRender } from '../../src/plugins/render/render';
 import type { RenderOptions, ServerManifest } from '../../src/types';
 
+const { join } = process.platform === 'win32' ? upath.win32 : upath.posix;
 const route = {
   entryName: 'main',
   urlPath: '/',
@@ -23,7 +23,7 @@ const monitors = {
   counter: rstest.fn(),
 };
 
-async function render(
+function render(
   serverManifest: ServerManifest,
   {
     request = new Request('http://localhost/en/blog/hello'),
@@ -35,19 +35,20 @@ async function render(
     context?: Partial<RenderOptions>;
   } = {},
 ) {
-  const handler = await createRender({
+  return createRender({
     pwd: '',
     routes: [route],
     staticGenerate: true,
     config: {},
     ...setup,
-  });
-  return handler(request, {
-    serverManifest,
-    templates: { 'main-/': shell },
-    monitors,
-    ...context,
-  });
+  }).then(handler =>
+    handler(request, {
+      serverManifest,
+      templates: { 'main-/': shell },
+      monitors,
+      ...context,
+    }),
+  );
 }
 
 describe('render bundle interop', () => {
@@ -67,53 +68,61 @@ describe('render bundle interop', () => {
       'named.mjs',
       `export const requestHandler = Promise.resolve(${handler}); export default { requestHandler: () => { throw Error('wrong handler'); } };`,
     ],
-  ])('renders the actual Node namespace for %s', async (file, source) => {
-    const directory = await mkdtemp(join(tmpdir(), 'modern-ssg-interop-'));
-    try {
-      await writeFile(join(directory, file), source);
+  ])('renders the actual Node namespace for %s', (file, source) => {
+    const directory = fs.mkdtempSync(join(tmpdir(), 'modern-ssg-interop-'));
+    return Promise.try(() => {
+      fs.writeFileSync(join(directory, file), source);
       // Import inside Node, before the test runner can unwrap the namespace.
       const importer = join(directory, 'importer.mjs');
-      await writeFile(
+      fs.writeFileSync(
         importer,
         `import * as bundle from './${file}'; export { bundle };`,
       );
-      const { bundle } = await import(pathToFileURL(importer).href);
-      if (file === 'wrapped.cjs') {
-        expect(bundle.requestHandler).toBeUndefined();
-        expect(await bundle.default.requestHandler).toBeTypeOf('function');
-      } else {
-        expect(await bundle.requestHandler).toBeTypeOf('function');
-      }
-      const response = await render({ renderBundles: { main: bundle } });
-      expect(response.status).toBe(200);
-      expect(response.headers.get('x-modernjs-render')).toBe('server');
-      expect(response.headers.get('content-type')).toBe('text/html');
-      expect(await response.text()).toBe('<h1>/en/blog/hello</h1>true');
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
+      return import(pathToFileURL(importer).href);
+    })
+      .then(({ bundle }) => {
+        if (file === 'wrapped.cjs')
+          expect(bundle.requestHandler).toBeUndefined();
+        const exported =
+          file === 'wrapped.cjs'
+            ? bundle.default.requestHandler
+            : bundle.requestHandler;
+        return expect(Promise.resolve(exported))
+          .resolves.toBeTypeOf('function')
+          .then(() => render({ renderBundles: { main: bundle } }));
+      })
+      .then(response => {
+        expect(response.status).toBe(200);
+        expect(response.headers.get('x-modernjs-render')).toBe('server');
+        expect(response.headers.get('content-type')).toBe('text/html');
+        return expect(response.text()).resolves.toBe(
+          '<h1>/en/blog/hello</h1>true',
+        );
+      })
+      .finally(() => fs.rmSync(directory, { recursive: true, force: true }));
   });
 
-  it('rejects missing and malformed handlers instead of returning the shell', async () => {
-    await expect(render({})).rejects.toThrow('renderBundle main');
-    for (const main of [
-      {},
-      { default: { requestHandler: Promise.resolve(7) } },
-    ]) {
-      await expect(
+  it('rejects a missing render bundle instead of returning the shell', () =>
+    expect(render({})).rejects.toThrow('renderBundle main'));
+
+  it.each([{}, { default: { requestHandler: Promise.resolve(7) } }])(
+    'rejects a malformed handler instead of returning the shell: %o',
+    main =>
+      expect(
         render({ renderBundles: { main } } as ServerManifest),
-      ).rejects.toThrow('no callable requestHandler');
-    }
-  });
+      ).rejects.toThrow('no callable requestHandler'),
+  );
 
-  it('retains a rejected handler export even when a default is present', async () => {
+  it('retains a rejected handler export even when a default is present', () => {
     const error = new Error('bootstrap failed');
-    await expect(
+    return expect(
       render({
         renderBundles: {
           main: {
             requestHandler: Promise.reject(error),
-            default: { requestHandler: async () => new Response('wrong') },
+            default: {
+              requestHandler: () => Promise.resolve(new Response('wrong')),
+            },
           },
         },
       }),
@@ -124,15 +133,15 @@ describe('render bundle interop', () => {
 describe('trusted prerender policy', () => {
   it.each([false, true])(
     'does not select a private template or disable hydration from headers (staticGenerate: %s)',
-    async staticGenerate => {
-      const response = await render(
+    staticGenerate =>
+      render(
         {
           renderBundles: {
             main: {
-              requestHandler: async (_, { resource }) => {
+              requestHandler: (_, { resource }) => {
                 expect(resource.route).toBe(route);
                 expect(resource.route.hydrate).toBeUndefined();
-                return new Response(resource.htmlTemplate);
+                return Promise.resolve(new Response(resource.htmlTemplate));
               },
             },
           },
@@ -146,13 +155,13 @@ describe('trusted prerender policy', () => {
             },
           }),
         },
-      );
-      expect(response.headers.get('x-modernjs-render')).toBe('server');
-      expect(await response.text()).toBe(shell);
-    },
+      ).then(response => {
+        expect(response.headers.get('x-modernjs-render')).toBe('server');
+        return expect(response.text()).resolves.toBe(shell);
+      }),
   );
 
-  it('propagates thrown SSR errors, but keeps live fallback under a spoofed SSG header', async () => {
+  it('propagates thrown SSR errors, but keeps live fallback under a spoofed SSG header', () => {
     const error = new Error('render failed');
     const main = {
       requestHandler: () => {
@@ -160,69 +169,90 @@ describe('trusted prerender policy', () => {
       },
     };
     const manifest = { renderBundles: { main } };
-    await expect(render(manifest)).rejects.toBe(error);
-    const response = await render(manifest, {
-      setup: { staticGenerate: false },
-      request: new Request('http://localhost/', {
-        headers: { 'x-modern-ssg-render': 'true' },
-      }),
-    });
-    expect(response.headers.get('x-modernjs-render')).toBe('client');
-    expect(response.headers.get('x-modern-ssr-fallback')).toBe(
-      '1;reason=error',
-    );
-    expect(await response.text()).toContain('<body>client</body>');
+    return expect(render(manifest))
+      .rejects.toBe(error)
+      .then(() =>
+        render(manifest, {
+          setup: { staticGenerate: false },
+          request: new Request('http://localhost/', {
+            headers: { 'x-modern-ssg-render': 'true' },
+          }),
+        }),
+      )
+      .then(response => {
+        expect(response.headers.get('x-modernjs-render')).toBe('client');
+        expect(response.headers.get('x-modern-ssr-fallback')).toBe(
+          '1;reason=error',
+        );
+        return expect(response.text()).resolves.toContain(
+          '<body>client</body>',
+        );
+      });
   });
 
-  it('rejects an absent route or template rather than synthesizing an application 404', async () => {
-    await expect(render({}, { setup: { routes: [] } })).rejects.toThrow(
-      'No render route',
-    );
-    await expect(render({}, { context: { templates: {} } })).rejects.toThrow(
-      'No HTML template',
-    );
-  });
+  it('rejects an absent route or template rather than synthesizing an application 404', () =>
+    expect(render({}, { setup: { routes: [] } }))
+      .rejects.toThrow('No render route')
+      .then(() =>
+        expect(render({}, { context: { templates: {} } })).rejects.toThrow(
+          'No HTML template',
+        ),
+      ));
 
-  it('rejects explicit client rendering from config, query or middleware', async () => {
-    const requestHandler = rstest.fn(async () => new Response('unused'));
+  it('rejects explicit client rendering from config, query or middleware', () => {
+    const requestHandler = rstest.fn(() =>
+      Promise.resolve(new Response('unused')),
+    );
     const manifest = { renderBundles: { main: { requestHandler } } };
-    await expect(
+    return expect(
       render(manifest, { setup: { routes: [{ ...route, isSSR: false }] } }),
-    ).rejects.toThrow('client rendering');
-    await expect(
-      render(manifest, {
-        setup: { forceCSR: true },
-        request: new Request('http://localhost/?csr=1'),
-      }),
-    ).rejects.toThrow('client rendering');
-    await expect(
-      render(manifest, { context: { contextForceCSR: 'yes' } }),
-    ).rejects.toThrow('client rendering');
-    expect(requestHandler).not.toHaveBeenCalled();
+    )
+      .rejects.toThrow('client rendering')
+      .then(() =>
+        expect(
+          render(manifest, {
+            setup: { forceCSR: true },
+            request: new Request('http://localhost/?csr=1'),
+          }),
+        ).rejects.toThrow('client rendering'),
+      )
+      .then(() =>
+        expect(
+          render(manifest, { context: { contextForceCSR: 'yes' } }),
+        ).rejects.toThrow('client rendering'),
+      )
+      .then(() => {
+        expect(requestHandler).not.toHaveBeenCalled();
+      });
   });
 
   it.each(['/not-matched', '/en/blog/hello'])(
     'rejects ssrByRouteIds exclusion for %s only during generation',
-    async path => {
+    path => {
       const manifest = {
         nestedRoutesJson: { main: [{ path: '/en/blog/hello', id: 'article' }] },
       };
       const request = new Request(`http://localhost${path}`);
       const setup = { config: { server: { ssrByRouteIds: ['home'] } } };
-      await expect(render(manifest, { setup, request })).rejects.toThrow(
-        'ssrByRouteIds',
-      );
-      const live = await render(manifest, {
-        request,
-        setup: { ...setup, staticGenerate: false },
-      });
-      expect(live.headers.get('x-modernjs-render')).toBe('client');
-      expect(await live.text()).toBe(shell);
+      return expect(render(manifest, { setup, request }))
+        .rejects.toThrow('ssrByRouteIds')
+        .then(() =>
+          render(manifest, {
+            request,
+            setup: { ...setup, staticGenerate: false },
+          }),
+        )
+        .then(live => {
+          expect(live.headers.get('x-modernjs-render')).toBe('client');
+          return expect(live.text()).resolves.toBe(shell);
+        });
     },
   );
 
-  it('executes a live RSC client fallback once, never during prerender', async () => {
-    const renderRscStreamHandler = rstest.fn(async () => new Response(shell));
+  it('executes a live RSC client fallback once, never during prerender', () => {
+    const renderRscStreamHandler = rstest.fn(() =>
+      Promise.resolve(new Response(shell)),
+    );
     const manifest = {
       nestedRoutesJson: { main: [{ path: '/en/blog/hello', id: 'article' }] },
       renderBundles: { main: { renderRscStreamHandler } },
@@ -231,63 +261,75 @@ describe('trusted prerender policy', () => {
       routes: [{ ...route, isRSC: true }],
       config: { server: { ssrByRouteIds: ['home'] } },
     };
-    await expect(render(manifest, { setup })).rejects.toThrow('ssrByRouteIds');
-    expect(renderRscStreamHandler).not.toHaveBeenCalled();
-    const live = await render(manifest, {
-      setup: { ...setup, staticGenerate: false },
-    });
-    expect(await live.text()).toBe(shell);
-    expect(renderRscStreamHandler).toHaveBeenCalledTimes(1);
+    return expect(render(manifest, { setup }))
+      .rejects.toThrow('ssrByRouteIds')
+      .then(() => {
+        expect(renderRscStreamHandler).not.toHaveBeenCalled();
+        return render(manifest, { setup: { ...setup, staticGenerate: false } });
+      })
+      .then(live => live.text())
+      .then(html => {
+        expect(html).toBe(shell);
+        expect(renderRscStreamHandler).toHaveBeenCalledTimes(1);
+      });
   });
 
-  it('does not relabel client results or application redirects as server HTML', async () => {
-    for (const result of [
-      new Response(shell, { headers: { 'x-modernjs-render': 'client' } }),
-      Response.redirect('http://localhost/target', 307),
-    ]) {
-      const main = { requestHandler: async () => result };
-      const response = await render({ renderBundles: { main } });
-      expect(response.status).toBe(result.status);
-      expect(response.headers.get('x-modernjs-render')).toBe(
-        result.ok ? 'client' : null,
-      );
-    }
-  });
+  it.each([
+    new Response(shell, { headers: { 'x-modernjs-render': 'client' } }),
+    Response.redirect('http://localhost/target', 307),
+  ])(
+    'does not relabel a $status client result or application redirect as server HTML',
+    result => {
+      const main = { requestHandler: () => Promise.resolve(result) };
+      return render({ renderBundles: { main } }).then(response => {
+        expect(response.status).toBe(result.status);
+        expect(response.headers.get('x-modernjs-render')).toBe(
+          result.ok ? 'client' : null,
+        );
+      });
+    },
+  );
 
-  it('uses the handler for the current build, not a request-time cache', async () => {
+  it('uses the handler for the current build, not a request-time cache', () => {
     const strategy = rstest.fn(() => false as const);
-    const main = { requestHandler: async () => new Response('<p>current</p>') };
-    const response = await render(
+    const main = {
+      requestHandler: () => Promise.resolve(new Response('<p>current</p>')),
+    };
+    return render(
       { renderBundles: { main } },
       {
         setup: { cacheConfig: { strategy } },
       },
-    );
-    expect(strategy).not.toHaveBeenCalled();
-    expect(await response.text()).toBe('<p>current</p>');
+    ).then(response => {
+      expect(strategy).not.toHaveBeenCalled();
+      return expect(response.text()).resolves.toBe('<p>current</p>');
+    });
   });
 
-  it('keeps loader data distinct from a document', async () => {
-    const response = await render(
+  it('keeps loader data distinct from a document', () =>
+    render(
       {
         loaderBundles: {
           main: {
             routes: [],
-            handleRequest: async () => Response.json({ article: 'hello' }),
+            handleRequest: () =>
+              Promise.resolve(Response.json({ article: 'hello' })),
           },
         },
       },
       { request: new Request('http://localhost/?__loader=page') },
-    );
-    expect(response.headers.has('x-modernjs-render')).toBe(false);
-    expect(await response.json()).toEqual({ article: 'hello' });
-  });
+    ).then(response => {
+      expect(response.headers.has('x-modernjs-render')).toBe(false);
+      return expect(response.json()).resolves.toEqual({ article: 'hello' });
+    }));
 
-  it('does not overwrite an explicit data content type from a custom handler during generation', async () => {
+  it('does not overwrite an explicit data content type from a custom handler during generation', () => {
     const main = {
-      requestHandler: async () => Response.json({ article: 'hello' }),
+      requestHandler: () =>
+        Promise.resolve(Response.json({ article: 'hello' })),
     };
-    const response = await render({ renderBundles: { main } });
-    expect(response.headers.get('content-type')).toBe('application/json');
+    return render({ renderBundles: { main } }).then(response => {
+      expect(response.headers.get('content-type')).toBe('application/json');
+    });
   });
 });

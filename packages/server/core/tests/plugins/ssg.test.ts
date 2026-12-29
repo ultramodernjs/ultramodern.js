@@ -7,7 +7,7 @@ import { getDefaultAppContext, getDefaultConfig } from '../helpers';
 
 const pwd = path.join(__dirname, '../fixtures/render/ssr');
 
-async function createSsgServer(routes: ServerRoute[]) {
+function createSsgServer(routes: ServerRoute[]) {
   const server = createServerBase({
     pwd,
     routes,
@@ -19,11 +19,10 @@ async function createSsgServer(routes: ServerRoute[]) {
     injectResourcePlugin(),
     renderPlugin(),
   ]);
-  await server.init();
-  return server;
+  return server.init().then(() => server);
 }
 
-it('serves the root directly and strips only a non-root SSG trailing slash', async () => {
+describe('exact localized SSG documents', () => {
   const routes = ['/', '/en', '/blog/hello', '/en/blog/hello'].map(urlPath => ({
     urlPath,
     entryName: 'main',
@@ -32,41 +31,51 @@ it('serves the root directly and strips only a non-root SSG trailing slash', asy
     isSSG: true,
     isSSR: false,
   }));
-  const server = await createSsgServer(routes);
   const query = '?x=1&tag=a%2Fb&tag=c+d';
-  for (const { urlPath, entryPath } of routes) {
-    const target = `${urlPath}${query}`;
-    for (const method of ['GET', 'HEAD']) {
-      if (urlPath !== '/') {
-        const redirect = await server.request(
-          `${urlPath}/${query}`,
-          { method },
-          {},
-        );
-        expect(redirect.status).toBe(308);
-        expect(redirect.headers.get('location')).toBe(target);
-      }
-      const page = await server.request(target, { method }, {});
-      expect(page.status).toBe(200);
-      expect(page.headers.get('location')).toBeNull();
-      if (method === 'HEAD') expect(page.body).toBeNull();
-      else
-        expect(await page.text()).toContain(
-          entryPath === 'user.html' ? '<h3>User</h3>' : 'Hello Modern',
-        );
-    }
-  }
+  let server: Awaited<ReturnType<typeof createSsgServer>>;
+  beforeAll(() =>
+    createSsgServer(routes).then(instance => {
+      server = instance;
+    }),
+  );
 
-  for (const pathname of [
-    '/nope',
-    '/en/nope/',
-    '/en/xyz/abc',
-    '/en/blog/nope/',
-  ]) {
-    const miss = await server.request(pathname, {}, {});
-    expect(miss.status).toBe(404);
-    expect(miss.headers.get('location')).toBeNull();
+  for (const method of ['GET', 'HEAD']) {
+    it.each(routes)(
+      `${method} serves $urlPath directly`,
+      ({ urlPath, entryPath }) =>
+        Promise.resolve(
+          server.request(`${urlPath}${query}`, { method }, {}),
+        ).then(page => {
+          expect(page.status).toBe(200);
+          expect(page.headers.get('location')).toBeNull();
+          if (method === 'HEAD') {
+            expect(page.body).toBeNull();
+            return;
+          }
+          return expect(page.text()).resolves.toContain(
+            entryPath === 'user.html' ? '<h3>User</h3>' : 'Hello Modern',
+          );
+        }),
+    );
+    it.each(routes.filter(route => route.urlPath !== '/'))(
+      `${method} strips a trailing slash from $urlPath/ without changing the query`,
+      ({ urlPath }) =>
+        Promise.resolve(
+          server.request(`${urlPath}/${query}`, { method }, {}),
+        ).then(redirect => {
+          expect(redirect.status).toBe(308);
+          expect(redirect.headers.get('location')).toBe(`${urlPath}${query}`);
+        }),
+    );
   }
+  it.each(['/nope', '/en/nope/', '/en/xyz/abc', '/en/blog/nope/'])(
+    'does not serve a prefix match for %s',
+    pathname =>
+      Promise.resolve(server.request(pathname, {}, {})).then(miss => {
+        expect(miss.status).toBe(404);
+        expect(miss.headers.get('location')).toBeNull();
+      }),
+  );
 });
 
 it.each([false, true, undefined])(

@@ -143,24 +143,26 @@ afterEach(async () => {
 });
 
 describe('lazy render resources', () => {
-  it('requires the temporary SSR bundle before prerender even under lazy loading', async () => {
-    await createFixture({ renderBundle: false });
-    const observed = observeBundles();
-    const log = rstest.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      await expect(
+  it('requires the temporary SSR bundle before prerender even under lazy loading', () =>
+    createFixture({ renderBundle: false }).then(() => {
+      const observed = observeBundles();
+      const log = rstest.spyOn(console, 'error').mockImplementation(() => {});
+      return expect(
         createResourceServer(
           { loading: 'lazy', onBundleLoad: observed.onBundleLoad },
           true,
         ),
-      ).rejects.toThrow('main.js');
-      expect(observed.loads).toEqual([
-        { filepath: path.join(pwd, route.bundle!), outcome: 'failed' },
-      ]);
-    } finally {
-      log.mockRestore();
-    }
-  });
+      )
+        .rejects.toThrow('main.js')
+        .then(() => {
+          expect(observed.loads).toEqual([
+            { filepath: path.join(pwd, route.bundle!), outcome: 'failed' },
+          ]);
+        })
+        .finally(() => {
+          log.mockRestore();
+        });
+    }));
 
   it('leaves BFF and static requests without render imports', async () => {
     const loads = await createFixture();
