@@ -55,7 +55,7 @@ export const resolveCrossProjectPolicy = (
     isCrossProjectServer,
     operationVersion,
   } = input;
-  if (!crossProjectPolicy && !isCrossProjectServer) {
+  if (crossProjectPolicy == null && isCrossProjectServer !== true) {
     return undefined;
   }
 
@@ -67,7 +67,7 @@ export const resolveCrossProjectPolicy = (
   const generatedContracts = buildOperationContractMap({
     handlers,
     requestId: effectiveRequestId,
-    operationVersion,
+    ...(operationVersion !== undefined ? { operationVersion } : {}),
   });
 
   return {

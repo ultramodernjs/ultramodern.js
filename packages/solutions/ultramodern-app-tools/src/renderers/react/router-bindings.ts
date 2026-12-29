@@ -70,11 +70,11 @@ function installedProvider(
   owner: string,
   declared: RouterPackageBinding,
 ): RouterPackageBinding {
-  if (!appDirectory) return declared;
+  if (appDirectory === undefined || appDirectory === '') return declared;
   const framework = readInstalledPackage(appDirectory, owner);
-  if (!framework) return declared;
+  if (framework == null) return declared;
   const router = readInstalledPackage(framework.directory, declared.name);
-  if (!router)
+  if (router == null)
     throw new Error(
       `${owner} is installed without its ${declared.name} router dependency`,
     );
@@ -82,7 +82,7 @@ function installedProvider(
     declared.coreName === declared.name
       ? router
       : readInstalledPackage(router.directory, declared.coreName);
-  if (!core)
+  if (core == null)
     throw new Error(
       `${declared.name} is installed without its ${declared.coreName} core dependency`,
     );
@@ -184,13 +184,13 @@ export function resolveReactRouterBindings({
           );
         }
         binding = ownedBinding(TANSTACK_OWNER, 'file-routes', tanstackRouter);
-      } else if (owner && owner !== BUILT_IN_OWNER) {
+      } else if (Boolean(owner) && owner !== BUILT_IN_OWNER) {
         throw new Error(
           `Entry ${entrypoint.entryName} has unsupported React router owner ${owner}.`,
         );
       } else if (
         owner === BUILT_IN_OWNER ||
-        entrypoint.pageRoutesEntry ||
+        Boolean(entrypoint.pageRoutesEntry) ||
         routesDir === 'routes'
       ) {
         binding = ownedBinding(BUILT_IN_OWNER, 'owned-default', reactRouter);

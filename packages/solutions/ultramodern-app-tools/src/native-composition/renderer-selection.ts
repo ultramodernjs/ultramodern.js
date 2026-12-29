@@ -39,7 +39,7 @@ export function attachRendererCompilerClaim<T extends RsbuildPlugin>(
   ) {
     throw new Error('Invalid native renderer compiler ownership claim');
   }
-  if ((plugin as ClaimedPlugin)[compilerClaim]) {
+  if ((plugin as ClaimedPlugin)[compilerClaim] !== undefined) {
     throw new Error(`Compiler ${plugin.name} already owns a source transform`);
   }
   Object.defineProperty(plugin, compilerClaim, {
@@ -58,15 +58,15 @@ export function assertRendererCompilerOwnership(
 ): RendererCompilerClaim | undefined {
   const claims = plugins.flatMap(plugin => {
     const claim = (plugin as ClaimedPlugin)[compilerClaim];
-    return claim ? [claim] : [];
+    return claim !== undefined ? [claim] : [];
   });
   if (resolveRendererAdapter(renderer).kind !== 'native') {
-    if (claims.length) {
+    if (claims.length > 0) {
       throw new Error('React configuration contains a native compiler owner');
     }
     return undefined;
   }
-  if (claims.length !== 1 || claims[0].renderer !== renderer) {
+  if (claims.length !== 1 || claims[0]?.renderer !== renderer) {
     throw new Error(
       `Renderer ${renderer} requires exactly one matching native compiler owner`,
     );
@@ -81,7 +81,7 @@ export async function resolveRendererBuilderPlugins(
   const resolved: RsbuildPlugin[] = [];
   for (const candidate of plugins) {
     const plugin = await candidate;
-    if (!plugin) continue;
+    if (plugin === undefined || plugin === null || plugin === false) continue;
     if (Array.isArray(plugin)) {
       resolved.push(...(await resolveRendererBuilderPlugins(plugin)));
     } else {
@@ -136,7 +136,7 @@ export function assertRendererCliPlugins(
   const found = [
     ...new Set(flattenPluginNames(plugins).filter(name => reactOnly.has(name))),
   ];
-  if (!found.length) return;
+  if (found.length === 0) return;
   const steps = found.map(name => {
     const advice =
       reactOnlyPluginAdvice[name as ReactCliPluginName] ??
@@ -210,24 +210,25 @@ export function assertCapturedRenderer(
       `unsupported-renderer-capability: renderer ${renderer} does not support ${capability}`,
     );
   };
-  if (!capabilities.rsc && config.server?.rsc)
-    reject('React Server Components');
+  const hasRsc = Boolean(config.server?.['rsc']);
+  if (!capabilities.rsc && hasRsc) reject('React Server Components');
   const selected = config as UltramodernAppUserConfig & {
     runtime?: { i18n?: unknown };
     i18n?: unknown;
     moduleFederation?: unknown;
   };
-  if (!capabilities.i18n && (selected.runtime?.i18n || selected.i18n))
+  const hasRuntimeI18n = Boolean(selected.runtime?.i18n);
+  if (!capabilities.i18n && (hasRuntimeI18n || Boolean(selected.i18n)))
     reject('React i18n integration');
   // `runtime.i18n` is React's runtime-plugin configuration; native renderers
   // localize through i18nPlugin() instead of silently ignoring it.
-  if (native && selected.runtime?.i18n)
+  if (native && hasRuntimeI18n)
     throw new Error(
       `unsupported-renderer-capability: renderer ${renderer} does not read React runtime i18n configuration; register i18nPlugin() from @modern-js/ultramodern-app-tools in plugins instead`,
     );
   if (
     !capabilities.ssg &&
-    (config.output?.ssg ||
+    (Boolean(config.output?.ssg) ||
       Object.values(config.output?.ssgByEntries ?? {}).some(Boolean))
   )
     reject('static site generation');
@@ -237,17 +238,18 @@ export function assertCapturedRenderer(
   )
     reject('SVG components; import SVG URLs instead');
   // CSS declarations and the React compiler belong to the React stack.
-  if (native && config.output?.enableCssModuleTSDeclaration)
+  if (native && config.output?.enableCssModuleTSDeclaration === true)
     reject('CSS declaration generation beside authored source');
-  if (native && config.source?.reactCompiler) reject('the React compiler');
+  const hasReactCompiler = Boolean(config.source?.reactCompiler);
+  if (native && hasReactCompiler) reject('the React compiler');
   // The React MF plugin's application SSR stays React's; native renderers
   // federate through module-federation.config instead.
   if (
     (capabilities.moduleFederation !== true || native) &&
-    (selected.moduleFederation ||
+    (Boolean(selected.moduleFederation) ||
       (typeof config.server?.ssr === 'object' &&
-        config.server.ssr.moduleFederationAppSSR) ||
-      Object.values(config.server?.ssrByEntries ?? {}).some(
+        Boolean(config.server.ssr.moduleFederationAppSSR)) ||
+      Object.values(config.server?.['ssrByEntries'] ?? {}).some(
         value =>
           value &&
           typeof value === 'object' &&
@@ -257,7 +259,9 @@ export function assertCapturedRenderer(
   )
     reject('Module Federation application SSR');
   const deployTarget = resolveDeployTarget({
-    configTarget: config.deploy?.target,
+    ...(config.deploy?.target !== undefined
+      ? { configTarget: config.deploy.target }
+      : {}),
   }).target;
   if (
     !capabilities.worker &&
@@ -269,7 +273,7 @@ export function assertCapturedRenderer(
     // Cloudflare module worker built from the same native server handler.
     if (deployTarget !== 'node' && deployTarget !== 'cloudflare')
       reject(`the ${deployTarget} deployment provider`);
-    if (deployTarget === 'cloudflare' && !config.deploy?.worker?.ssr)
+    if (deployTarget === 'cloudflare' && config.deploy?.worker?.ssr !== true)
       throw new Error(
         `unsupported-renderer-capability: renderer ${renderer} serves Cloudflare documents only from its native worker; set deploy.worker.ssr: true`,
       );
@@ -323,14 +327,14 @@ export function rendererSelectionGuard(
               plugin.name as (typeof REACT_CLI_PLUGIN_NAMES)[number],
             ),
           );
-        if (forbidden.length) {
+        if (forbidden.length > 0) {
           throw new Error(
             `Renderer ${renderer} cannot register React CLI plugins: ${forbidden.map(plugin => plugin.name).join(', ')}. Use the UltraModern CLI entry.`,
           );
         }
       }
       const { appDirectory, srcDirectory } = api.getAppContext();
-      if (srcDirectory)
+      if (srcDirectory.length > 0)
         assertRouteSourcesMatchRenderer(renderer, appDirectory, srcDirectory);
       api.modifyResolvedConfig(config => {
         validate(config as UltramodernAppUserConfig);

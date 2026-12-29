@@ -66,23 +66,25 @@ const readString = (value: string | undefined): string | undefined => {
 export const parseServerRuntimeExtensionsEnv = (
   env: Record<string, string | undefined> = process.env,
 ): ServerRuntimeExtensionsEnv => {
-  const modernEnv = readString(env.MODERN_ENV);
-  const nodeEnv = readString(env.NODE_ENV);
+  const modernEnv = readString(env['MODERN_ENV']);
+  const nodeEnv = readString(env['NODE_ENV']);
+  const contractGatesFile = readString(env['MODERN_CONTRACT_GATES_FILE']);
   const production = nodeEnv === 'production';
 
   return {
-    modernEnv,
-    nodeEnv,
+    ...(modernEnv === undefined ? {} : { modernEnv }),
+    ...(nodeEnv === undefined ? {} : { nodeEnv }),
     environmentName: modernEnv || nodeEnv || DEFAULT_ENVIRONMENT_NAME,
-    contractGatesFile: readString(env.MODERN_CONTRACT_GATES_FILE),
+    ...(contractGatesFile === undefined ? {} : { contractGatesFile }),
     renderResources:
-      readString(env.MODERN_SERVER_RENDER_RESOURCES) === 'lazy'
+      readString(env['MODERN_SERVER_RENDER_RESOURCES']) === 'lazy'
         ? 'lazy'
         : 'eager',
     immutableAssets:
-      production && readString(env.MODERN_SERVER_IMMUTABLE_ASSETS) === 'true',
+      production &&
+      readString(env['MODERN_SERVER_IMMUTABLE_ASSETS']) === 'true',
     precompressedAssets:
       !production ||
-      readString(env.MODERN_SERVER_PRECOMPRESSED_ASSETS) !== 'false',
+      readString(env['MODERN_SERVER_PRECOMPRESSED_ASSETS']) !== 'false',
   };
 };

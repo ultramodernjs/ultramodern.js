@@ -74,8 +74,8 @@ const readOperationContextDetails = (
     copyStringField(safeDetails, details, 'traceparent');
     copyStringField(safeDetails, details, 'traceId');
     copyStringField(safeDetails, details, 'spanId');
-    if (typeof details.operationVersion === 'number') {
-      safeDetails.operationVersion = details.operationVersion;
+    if (typeof details['operationVersion'] === 'number') {
+      safeDetails.operationVersion = details['operationVersion'];
     }
     return safeDetails;
   } catch {

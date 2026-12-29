@@ -132,15 +132,17 @@ export function createRequestEnvelope<Input>(input: {
     appNamespace: sanitizeSegment(input.scope.appNamespace),
     origin: normalizeOrigin(input.scope.origin),
     requestMode: input.requestMode ?? 'cache-first',
-    mutationMode: input.mutationMode,
+    ...(input.mutationMode !== undefined && {
+      mutationMode: input.mutationMode,
+    }),
     scopeKey: buildScopeKey(input.scope),
     input: input.requestInput,
     inputHash: hashString(stableStringify(input.requestInput ?? null)),
-    selectionPlan: input.selectionPlan,
-    selectionHash: input.selectionPlan
-      ? hashString(stableStringify(input.selectionPlan))
-      : undefined,
-    traceparent,
+    ...(input.selectionPlan !== undefined && {
+      selectionPlan: input.selectionPlan,
+      selectionHash: hashString(stableStringify(input.selectionPlan)),
+    }),
+    ...(traceparent !== undefined && { traceparent }),
     timestamp: input.timestamp ?? Date.now(),
   };
 

@@ -33,7 +33,7 @@ export const deriveOperationVersion = (packageVersion?: unknown): number => {
     return DEFAULT_OPERATION_VERSION;
   }
   const match = packageVersion.trim().match(/^v?(\d+)\./);
-  if (!match) {
+  if (match === null) {
     return DEFAULT_OPERATION_VERSION;
   }
   const major = Number.parseInt(match[1]!, 10);
@@ -47,7 +47,7 @@ export const stableOperationStringify = (value: unknown): string => {
   if (Array.isArray(value)) {
     return `[${value.map(item => stableOperationStringify(item)).join(',')}]`;
   }
-  if (value && typeof value === 'object') {
+  if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value as Record<string, unknown>)
       .filter(([, entryValue]) => typeof entryValue !== 'undefined')
       .sort(([a], [b]) => a.localeCompare(b))
@@ -73,7 +73,7 @@ export const serializeOperationContract = (
     name: operation.name,
     requestId,
     routePath: operation.routePath,
-    ...(operation.schemas ? { schemas: operation.schemas } : {}),
+    ...(operation.schemas != null ? { schemas: operation.schemas } : {}),
   });
 
 export async function digestOperationContract(

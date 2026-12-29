@@ -29,5 +29,5 @@ export function usesRedact(config: ReactRuntimeConfig): boolean {
   validateRedactConfig(config.redact);
   // Flight depends on React internals absent from Redact. Never split an RSC
   // app between runtimes, even its browser or auxiliary Node environments.
-  return config.redact !== false && !config.server?.rsc;
+  return config.redact !== false && !Boolean(config.server?.rsc);
 }

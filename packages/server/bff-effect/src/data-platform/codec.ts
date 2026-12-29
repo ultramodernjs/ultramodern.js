@@ -48,13 +48,13 @@ function isRequestEnvelopeShape(value: unknown): value is RequestEnvelope {
   }
 
   return (
-    value.protocolVersion === 1 &&
-    typeof value.operationId === 'string' &&
-    typeof value.appNamespace === 'string' &&
-    typeof value.origin === 'string' &&
-    typeof value.scopeKey === 'string' &&
-    typeof value.inputHash === 'string' &&
-    typeof value.timestamp === 'number'
+    value['protocolVersion'] === 1 &&
+    typeof value['operationId'] === 'string' &&
+    typeof value['appNamespace'] === 'string' &&
+    typeof value['origin'] === 'string' &&
+    typeof value['scopeKey'] === 'string' &&
+    typeof value['inputHash'] === 'string' &&
+    typeof value['timestamp'] === 'number'
   );
 }
 

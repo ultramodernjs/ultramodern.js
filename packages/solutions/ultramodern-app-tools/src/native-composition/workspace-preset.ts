@@ -112,7 +112,7 @@ const serviceBinding = (
       path: distributedSsrFragmentRoute(expose),
       remote: id,
     }));
-  if (!remote.api && fragments.length === 0) return undefined;
+  if (remote.api == null && fragments.length === 0) return undefined;
 
   const segment = envSegment(
     typeof remote.domain === 'string' ? remote.domain : id,
@@ -139,7 +139,7 @@ const serviceBinding = (
         remote.cloudflare?.workerName,
         `${id}.cloudflare.workerName`,
       ),
-    ...(remote.api
+    ...(remote.api != null
       ? {
           prefix: requiredString(
             remote.api.bff?.prefix,
@@ -158,15 +158,15 @@ const zephyrBuildPlugin = (
   name: 'ultramodern-zephyr-rspack-plugin',
   pre: ['@modern-js/plugin-module-federation-config'],
   setup(api) {
-    if ((environment.ZE_CI_TOKEN ?? '').length === 0) return;
-    if (environment.ZE_FAIL_BUILD !== 'true') {
+    if ((environment['ZE_CI_TOKEN'] ?? '').length === 0) return;
+    if (environment['ZE_FAIL_BUILD'] !== 'true') {
       throw new Error(
         'ZE_CI_TOKEN is set but ZE_FAIL_BUILD is not "true", so a failed Zephyr upload would not fail the deploy. Set ZE_FAIL_BUILD=true in the deploy environment next to ZE_CI_TOKEN.',
       );
     }
     if (
-      environment.ZE_CI_TOKEN !== process.env.ZE_CI_TOKEN ||
-      environment.ZE_FAIL_BUILD !== process.env.ZE_FAIL_BUILD
+      environment['ZE_CI_TOKEN'] !== process.env['ZE_CI_TOKEN'] ||
+      environment['ZE_FAIL_BUILD'] !== process.env['ZE_FAIL_BUILD']
     ) {
       throw new Error(
         'Zephyr reads credentials and fail-build policy from process.env. ZE_CI_TOKEN and ZE_FAIL_BUILD must match the supplied build environment before its uploader can register.',
@@ -212,7 +212,7 @@ const dynamicCloudflareServicesPlugin = (
               `Invalid Module Federation config for ${String(remote.id)}.`,
             );
           }
-          const authoredExposes = loaded.config.exposes;
+          const authoredExposes = loaded.config['exposes'];
           exposes = record(authoredExposes)
             ? Object.keys(authoredExposes)
             : (authoredExposes ?? []);
@@ -224,7 +224,7 @@ const dynamicCloudflareServicesPlugin = (
             )?.exposes ?? exposes;
         }
         const binding = serviceBinding(remote, environment, exposes);
-        if (binding) services.push(binding);
+        if (binding !== undefined) services.push(binding);
       }
       // Native config-hook contributions can precede preset services. Replace
       // only the original native bindings, wherever merge placed them, so
@@ -264,7 +264,7 @@ const resolveWorkspaceConfig = (
       : path.resolve(options.from);
   const appDirectory = path.dirname(configFilename);
   const workspaceRoot = findWorkspaceRoot(appDirectory);
-  if (!workspaceRoot) {
+  if (workspaceRoot === undefined) {
     throw new Error(
       `[ultramodern-workspace] No reference topology for ${options.appId} at ${appDirectory}.`,
     );
@@ -287,11 +287,9 @@ const resolveWorkspaceConfig = (
       '[ultramodern-workspace] Invalid reference topology or development overlay.',
     );
   }
-  const apps = [
-    ...(topology.shell ? [topology.shell] : []),
-    ...(topology.shells ?? []),
-    ...topology.verticals,
-  ];
+  const apps: (TopologyApp & {
+    renderer?: AppUserConfig['renderer'] | 'none';
+  })[] = [topology.shell, ...(topology.shells ?? []), ...topology.verticals];
   const ids = new Set<string>();
   const paths = new Set<string>();
   for (const candidate of apps) {
@@ -308,7 +306,7 @@ const resolveWorkspaceConfig = (
       ids.has(id) ||
       paths.has(absolutePath) ||
       path.isAbsolute(declaredPath) ||
-      !relativePath ||
+      relativePath.length === 0 ||
       relativePath === '..' ||
       relativePath.startsWith(`..${path.sep}`)
     ) {
@@ -320,7 +318,7 @@ const resolveWorkspaceConfig = (
     paths.add(absolutePath);
   }
   const app = apps.find(candidate => candidate.id === options.appId);
-  if (!app || !['shell', 'vertical'].includes(String(app.kind))) {
+  if (app === undefined || !['shell', 'vertical'].includes(String(app.kind))) {
     throw new Error(`[ultramodern-workspace] Unknown app ${options.appId}.`);
   }
   const appPath = requiredString(app.path, `${options.appId}.path`);
@@ -333,14 +331,14 @@ const resolveWorkspaceConfig = (
   }
   const packageManifest = readJson(path.join(appDirectory, 'package.json'));
   if (
-    app.package !== packageManifest.name ||
-    app.deliveryUnit?.packageName !== packageManifest.name
+    app.package !== packageManifest['name'] ||
+    app.deliveryUnit?.packageName !== packageManifest['name']
   ) {
     throw new Error(
       `[ultramodern-workspace] Package identity for ${options.appId} does not match topology.`,
     );
   }
-  if (app.deliveryUnit?.version !== packageManifest.version) {
+  if (app.deliveryUnit?.version !== packageManifest['version']) {
     throw new Error(
       `[ultramodern-workspace] Delivery unit version for ${options.appId} does not match package.json.`,
     );
@@ -349,7 +347,7 @@ const resolveWorkspaceConfig = (
   // it for `defineConfig`, but cannot select a different renderer. A headless
   // unit declares renderer `none`: it has no UI renderer and no browser Module
   // Federation identity, so its config selects no renderer at all.
-  const declaredRenderer = (app as { renderer?: unknown }).renderer;
+  const declaredRenderer = app.renderer;
   const headless =
     app.surfaceProfile === 'api-only' || declaredRenderer === 'none';
   if (
@@ -370,22 +368,26 @@ const resolveWorkspaceConfig = (
   const allowedOrigins = Object.entries(overlay.ports).map(
     ([id, defaultPort]) => {
       const declaredApp = apps.find(candidate => candidate.id === id);
-      const override = declaredApp
-        ? environment[portEnvironment(declaredApp)]
-        : undefined;
+      const override =
+        declaredApp !== undefined
+          ? environment[portEnvironment(declaredApp)]
+          : undefined;
       return `http://localhost:${developmentPort(override ?? defaultPort, id)}`;
     },
   );
-  const target = options.deployTarget
-    ? resolveDeployTarget({ argv: [], configTarget: options.deployTarget })
-        .target
-    : resolveDeployTarget({
-        configTarget: config.deploy?.target,
-        env: environment.MODERNJS_DEPLOY ?? '',
-      }).target;
+  const target =
+    options.deployTarget !== undefined
+      ? resolveDeployTarget({ argv: [], configTarget: options.deployTarget })
+          .target
+      : resolveDeployTarget({
+          ...(config.deploy?.target !== undefined
+            ? { configTarget: config.deploy.target }
+            : {}),
+          env: environment['MODERNJS_DEPLOY'] ?? '',
+        }).target;
   if (
-    options.deployTarget &&
-    config.deploy?.target &&
+    options.deployTarget !== undefined &&
+    config.deploy?.target !== undefined &&
     config.deploy.target !== target
   ) {
     throw new Error(
@@ -407,7 +409,7 @@ const resolveWorkspaceConfig = (
     'ULTRAMODERN_CLOUDFLARE_WORKERS_DEV_SUBDOMAIN',
   );
   const inferredCloudflareUrl =
-    cloudflare && workersDevSubdomain
+    cloudflare && workersDevSubdomain !== undefined
       ? `https://${workerName}.${workersDevSubdomain}.workers.dev`
       : undefined;
   const siteUrl =
@@ -422,14 +424,14 @@ const resolveWorkspaceConfig = (
   let defaultAssetPrefix =
     app.kind === 'shell'
       ? '/'
-      : remoteAssetOrigin
+      : remoteAssetOrigin.length > 0
         ? `${remoteAssetOrigin.replace(/\/+$/u, '')}/`
         : 'auto';
   const assetPrefixOverride =
     envValue(environment, 'MODERN_ASSET_PREFIX') ||
     envValue(environment, 'ULTRAMODERN_ASSET_PREFIX');
   if (
-    !assetPrefixOverride &&
+    assetPrefixOverride === undefined &&
     config.output?.assetPrefix === undefined &&
     declaredRenderer === 'octane' &&
     app.kind === 'vertical' &&
@@ -449,7 +451,7 @@ const resolveWorkspaceConfig = (
         workerName,
         port,
       },
-      environment.NODE_ENV ?? 'production',
+      environment['NODE_ENV'] ?? 'production',
     );
     if (!address.ok)
       throw new Error(
@@ -464,7 +466,7 @@ const resolveWorkspaceConfig = (
     app.moduleFederation?.verticalRefs ??
     (Array.isArray(app.moduleFederation?.remotes)
       ? app.moduleFederation.remotes.map(remote =>
-          record(remote) ? remote.id : undefined,
+          record(remote) ? remote['id'] : undefined,
         )
       : []);
   if (!Array.isArray(refs) || refs.some(ref => typeof ref !== 'string')) {
@@ -477,7 +479,7 @@ const resolveWorkspaceConfig = (
         const remote = topology.verticals!.find(
           candidate => candidate.id === ref,
         );
-        if (!remote)
+        if (remote === undefined)
           throw new Error(
             `[ultramodern-workspace] Unknown remote ${ref} for ${options.appId}.`,
           );
@@ -492,7 +494,7 @@ const resolveWorkspaceConfig = (
       appPath,
     );
     if (
-      !inspection &&
+      inspection === undefined &&
       existsSync(
         path.join(workspaceRoot, appPath, 'module-federation.config.ts'),
       )
@@ -505,7 +507,7 @@ const resolveWorkspaceConfig = (
       environment,
       inspection?.exposes ?? remote.moduleFederation?.exposes ?? [],
     );
-    return binding ? [binding] : [];
+    return binding !== undefined ? [binding] : [];
   });
   // Only UI units own a browser Module Federation container whose chunk
   // globals must stay distinct in a shared page.
@@ -517,7 +519,7 @@ const resolveWorkspaceConfig = (
       );
   const workspaceConfig: AppUserConfig = {
     ...(!headless && declaredRenderer !== undefined
-      ? { renderer: declaredRenderer as AppUserConfig['renderer'] }
+      ? { renderer: declaredRenderer }
       : {}),
     ...(cloudflare
       ? {
@@ -529,13 +531,15 @@ const resolveWorkspaceConfig = (
                 `${options.appId}.cloudflare.compatibilityDate`,
               ),
               name: workerName,
-              security: app.cloudflare?.security,
+              ...(app.cloudflare?.security !== undefined
+                ? { security: app.cloudflare.security }
+                : {}),
               ...(services.length > 0 ? { services } : {}),
               ssr: true,
             },
           },
         }
-      : options.deployTarget
+      : options.deployTarget !== undefined
         ? { deploy: { target } }
         : {}),
     dev: {
@@ -590,7 +594,7 @@ const resolveWorkspaceConfig = (
       mainEntryName: 'index',
     },
     tools: {
-      ...(mfName
+      ...(mfName !== undefined
         ? {
             bundlerChain: chain => {
               chain.output

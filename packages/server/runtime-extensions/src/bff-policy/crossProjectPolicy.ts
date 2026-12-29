@@ -344,7 +344,7 @@ type CrossProjectPolicyEvaluationState = {
   requireOperationSchemaHash: boolean;
   requireOperationVersion: boolean;
   allowUnknownOperations: boolean;
-  verifyProducerIdentity?: ProducerIdentityVerifier;
+  verifyProducerIdentity: ProducerIdentityVerifier | undefined;
   allowedNamespaces: string[];
   envelopeHeader: string;
   operationContextHeader: string;
@@ -356,7 +356,7 @@ type CrossProjectPolicyEvaluationState = {
   operationContextDetails?: Record<string, unknown>;
   detailSchemaHash: string;
   detailOperationVersion: unknown;
-  observedRequest?: CrossProjectRequestObservation;
+  observedRequest: CrossProjectRequestObservation | undefined;
   complete: boolean;
 };
 
@@ -400,14 +400,15 @@ const createCrossProjectPolicyEvaluationState = (
   requestId: '',
   detailSchemaHash: '',
   detailOperationVersion: undefined,
-  observedRequest: observedRequest
-    ? {
-        method: String(observedRequest.method || '')
-          .trim()
-          .toUpperCase(),
-        routePath: String(observedRequest.routePath || '').trim(),
-      }
-    : undefined,
+  observedRequest:
+    observedRequest != null
+      ? {
+          method: String(observedRequest.method || '')
+            .trim()
+            .toUpperCase(),
+          routePath: String(observedRequest.routePath || '').trim(),
+        }
+      : undefined,
   complete: false,
 });
 
@@ -427,7 +428,7 @@ const checkNamespaceAllowlistVerifier: CrossProjectPolicyCheck = state => {
 
 const checkEnvelopeHeader: CrossProjectPolicyCheck = state => {
   const envelopeRaw = readHeader(state.headers, state.envelopeHeader);
-  if (!envelopeRaw) {
+  if (envelopeRaw === undefined || envelopeRaw === '') {
     if (!state.requireEnvelope) {
       state.complete = true;
       return undefined;
@@ -442,7 +443,7 @@ const checkEnvelopeHeader: CrossProjectPolicyCheck = state => {
   let envelope: Record<string, unknown>;
   try {
     const parsed = JSON.parse(envelopeRaw);
-    if (!parsed || typeof parsed !== 'object') {
+    if (parsed === null || typeof parsed !== 'object') {
       throw new Error('invalid envelope object');
     }
     envelope = parsed as Record<string, unknown>;
@@ -454,8 +455,8 @@ const checkEnvelopeHeader: CrossProjectPolicyCheck = state => {
     );
   }
 
-  const requestId = String(envelope.requestId || '').trim();
-  if (!requestId) {
+  const requestId = String(envelope['requestId'] || '').trim();
+  if (requestId === '') {
     return createViolation(
       'missing_request_id',
       'Cross-project envelope does not include a valid requestId',
@@ -464,13 +465,16 @@ const checkEnvelopeHeader: CrossProjectPolicyCheck = state => {
   }
 
   state.requestId = requestId;
-  state.claimedNamespace = extractNamespace(requestId);
-  state.effectiveNamespace = state.claimedNamespace;
+  const namespace = extractNamespace(requestId);
+  if (namespace !== undefined) {
+    state.claimedNamespace = namespace;
+    state.effectiveNamespace = namespace;
+  }
   return undefined;
 };
 
 const checkProducerIdentity: CrossProjectPolicyCheck = state => {
-  if (!state.verifyProducerIdentity) {
+  if (state.verifyProducerIdentity === undefined) {
     return undefined;
   }
 
@@ -479,7 +483,7 @@ const checkProducerIdentity: CrossProjectPolicyCheck = state => {
     typeof verifiedNamespaceRaw === 'string'
       ? verifiedNamespaceRaw.trim().toLowerCase()
       : undefined;
-  if (!verifiedNamespace) {
+  if (verifiedNamespace === undefined || verifiedNamespace === '') {
     return createViolation(
       'producer_identity_mismatch',
       'Producer identity could not be verified for request',
@@ -503,7 +507,8 @@ const checkProducerIdentity: CrossProjectPolicyCheck = state => {
 const checkNamespaceAllowlist: CrossProjectPolicyCheck = state => {
   if (state.allowedNamespaces.length > 0) {
     if (
-      !state.effectiveNamespace ||
+      state.effectiveNamespace === undefined ||
+      state.effectiveNamespace === '' ||
       !state.allowedNamespaces.includes(state.effectiveNamespace)
     ) {
       return createViolation(
@@ -526,7 +531,7 @@ const checkOperationContext: CrossProjectPolicyCheck = state => {
     state.headers,
     state.operationContextHeader,
   );
-  if (!operationContext) {
+  if (operationContext === undefined || operationContext === '') {
     return createViolation(
       'missing_operation_context',
       `Missing operation context header "${state.operationContextHeader}"`,
@@ -549,7 +554,10 @@ const checkOperationContextDetails: CrossProjectPolicyCheck = state => {
     state.headers,
     state.operationContextDetailHeader,
   );
-  if (!operationContextDetailsRaw) {
+  if (
+    operationContextDetailsRaw === undefined ||
+    operationContextDetailsRaw === ''
+  ) {
     if (state.requireOperationContextDetails) {
       return createViolation(
         'missing_operation_context_details',
@@ -564,7 +572,11 @@ const checkOperationContextDetails: CrossProjectPolicyCheck = state => {
   let operationContextDetails: Record<string, unknown>;
   try {
     const parsed = JSON.parse(operationContextDetailsRaw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    if (
+      parsed === null ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed)
+    ) {
       throw new Error('invalid operation context details object');
     }
     operationContextDetails = parsed as Record<string, unknown>;
@@ -577,9 +589,9 @@ const checkOperationContextDetails: CrossProjectPolicyCheck = state => {
   }
 
   const detailRequestId = String(
-    operationContextDetails.requestId || '',
+    operationContextDetails['requestId'] || '',
   ).trim();
-  if (detailRequestId && detailRequestId !== state.requestId) {
+  if (detailRequestId !== '' && detailRequestId !== state.requestId) {
     return createViolation(
       'operation_context_details_request_id_mismatch',
       `Operation context details requestId "${detailRequestId}" does not match envelope requestId "${state.requestId}"`,
@@ -587,11 +599,12 @@ const checkOperationContextDetails: CrossProjectPolicyCheck = state => {
     );
   }
   const detailOperationId = String(
-    operationContextDetails.operationId || '',
+    operationContextDetails['operationId'] || '',
   ).trim();
   if (
-    state.operationContext &&
-    detailOperationId &&
+    state.operationContext !== undefined &&
+    state.operationContext !== '' &&
+    detailOperationId !== '' &&
     detailOperationId !== state.operationContext
   ) {
     return createViolation(
@@ -603,9 +616,9 @@ const checkOperationContextDetails: CrossProjectPolicyCheck = state => {
 
   state.operationContextDetails = operationContextDetails;
   state.detailSchemaHash = String(
-    operationContextDetails.schemaHash || '',
+    operationContextDetails['schemaHash'] || '',
   ).trim();
-  if (state.requireOperationSchemaHash && !state.detailSchemaHash) {
+  if (state.requireOperationSchemaHash && state.detailSchemaHash === '') {
     return createViolation(
       'missing_operation_schema_hash',
       `Operation context details header "${state.operationContextDetailHeader}" must include schemaHash`,
@@ -613,7 +626,7 @@ const checkOperationContextDetails: CrossProjectPolicyCheck = state => {
     );
   }
 
-  state.detailOperationVersion = operationContextDetails.operationVersion;
+  state.detailOperationVersion = operationContextDetails['operationVersion'];
   if (
     state.requireOperationVersion &&
     typeof state.detailOperationVersion !== 'number'
@@ -629,26 +642,28 @@ const checkOperationContextDetails: CrossProjectPolicyCheck = state => {
 };
 
 const checkOperationContract: CrossProjectPolicyCheck = state => {
-  if (!state.operationContextDetails) {
+  if (state.operationContextDetails === undefined) {
     return undefined;
   }
 
   const expectedContracts = state.policy.expectedOperationContracts;
-  if (expectedContracts && typeof expectedContracts === 'object') {
+  if (expectedContracts != null && typeof expectedContracts === 'object') {
     const method = String(
-      state.operationContextDetails.method || '',
+      state.operationContextDetails['method'] || '',
     ).toUpperCase();
     const routePath = String(
-      state.operationContextDetails.routePath || '',
+      state.operationContextDetails['routePath'] || '',
     ).trim();
     const operationId = String(
-      state.operationContextDetails.operationId || '',
+      state.operationContextDetails['operationId'] || '',
     ).trim();
     const observedMethod = state.observedRequest?.method;
     const observedRoutePath = state.observedRequest?.routePath;
     if (
-      observedMethod &&
-      observedRoutePath &&
+      observedMethod !== undefined &&
+      observedMethod !== '' &&
+      observedRoutePath !== undefined &&
+      observedRoutePath !== '' &&
       (method !== observedMethod || routePath !== observedRoutePath)
     ) {
       return createViolation(
@@ -662,11 +677,11 @@ const checkOperationContract: CrossProjectPolicyCheck = state => {
     const contractRoutePath = observedRoutePath || routePath;
     const expectedContract =
       expectedContracts[`${contractMethod}:${contractRoutePath}`] ||
-      (!state.observedRequest
+      (state.observedRequest === undefined
         ? expectedContracts[`operation:${operationId}`]
         : undefined);
 
-    if (!expectedContract) {
+    if (expectedContract == null) {
       if (!state.allowUnknownOperations) {
         return createViolation(
           'unknown_operation_contract',
@@ -678,7 +693,7 @@ const checkOperationContract: CrossProjectPolicyCheck = state => {
       const assertedOperationId = operationId || state.operationContext || '';
       const canonicalRouteOperationId = `${state.requestId}:${contractMethod}:${contractRoutePath}`;
       if (
-        state.observedRequest &&
+        state.observedRequest !== undefined &&
         assertedOperationId !== expectedContract.operationId &&
         assertedOperationId !== canonicalRouteOperationId
       ) {
@@ -689,8 +704,9 @@ const checkOperationContract: CrossProjectPolicyCheck = state => {
         );
       }
       if (
-        expectedContract.schemaHash &&
-        state.detailSchemaHash &&
+        expectedContract.schemaHash !== undefined &&
+        expectedContract.schemaHash !== '' &&
+        state.detailSchemaHash !== '' &&
         expectedContract.schemaHash !== state.detailSchemaHash
       ) {
         return createViolation(
@@ -731,7 +747,7 @@ export const evaluateCrossProjectPolicy = (
   policy?: CrossProjectPolicyConfig,
   observedRequest?: CrossProjectRequestObservation,
 ): CrossProjectPolicyViolation | null => {
-  if (!policy?.enabled) {
+  if (policy?.enabled !== true) {
     return null;
   }
 
@@ -742,7 +758,7 @@ export const evaluateCrossProjectPolicy = (
   );
   for (const check of CROSS_PROJECT_POLICY_CHECKS) {
     const violation = check(state);
-    if (violation) {
+    if (violation !== undefined) {
       return violation;
     }
     if (state.complete) {

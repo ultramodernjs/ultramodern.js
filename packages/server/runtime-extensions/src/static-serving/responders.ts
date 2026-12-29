@@ -44,7 +44,9 @@ async function respondPrecompressedAsset(
   );
   const response = selected.acceptable
     ? await serve({
-        filename: selected.selected?.filepath,
+        ...(selected.selected === null
+          ? {}
+          : { filename: selected.selected.filepath }),
         contentLength: true,
       })
     : new Response(null, { status: 406 });
@@ -65,7 +67,9 @@ export function createStaticExtensionResponders({
   immutableAssets,
   precompressedAssets,
 }: StaticExtensionPolicy): ServerStaticPluginOptions {
-  const stat = immutableAssets ? createImmutableAssetStat() : undefined;
+  const statOptions = immutableAssets
+    ? { stat: createImmutableAssetStat() }
+    : {};
   const respondPrecompressed = (
     context: Context,
     asset: StaticAsset,
@@ -81,21 +85,23 @@ export function createStaticExtensionResponders({
   >();
   const getAssets = (root: string) => {
     let cache = caches.get(root);
-    if (!cache) {
+    if (cache === undefined) {
       cache = { assets: null, expires: 0, pending: null };
       caches.set(root, cache);
     }
-    if (cache.assets && Date.now() < cache.expires) {
+    if (cache.assets !== null && performance.now() < cache.expires) {
       return Promise.resolve(cache.assets);
     }
-    if (cache.pending) {
+    if (cache.pending !== null) {
       return cache.pending;
     }
     const current = cache;
     const pending = getModuleFederationAssetList(root)
       .then(assets => {
         current.assets = assets;
-        current.expires = immutableAssets ? Infinity : Date.now() + 1_000;
+        current.expires = immutableAssets
+          ? Infinity
+          : performance.now() + 1_000;
         return assets;
       })
       .finally(() => {
@@ -121,7 +127,7 @@ export function createStaticExtensionResponders({
       return respondPrecompressed(context, asset, serve);
     }
     const response = await serve({ contentLength: true, revalidate: false });
-    if (!response) {
+    if (response == null) {
       return null;
     }
     const { headers } = context.res;
@@ -165,7 +171,7 @@ export function createStaticExtensionResponders({
       },
       (asset, serve) => respondPrecompressed(context, asset, serve),
     );
-    if (response && context.req.raw.method.toUpperCase() === 'HEAD') {
+    if (response != null && context.req.raw.method.toUpperCase() === 'HEAD') {
       return new Response(null, {
         status: response.status,
         headers: response.headers,
@@ -175,7 +181,7 @@ export function createStaticExtensionResponders({
   }
 
   return {
-    stat,
+    ...statOptions,
     async respondAsset(context, asset, serve, { root, pathPrefix }) {
       const requestPath = getModuleFederationRequestPath(
         context.req.path,
@@ -213,7 +219,7 @@ export function createStaticExtensionResponders({
             filename: path.join(root, requestPath),
             kind: 'static',
             root,
-            stat,
+            ...statOptions,
           },
           (asset, serve) =>
             serveFederated(

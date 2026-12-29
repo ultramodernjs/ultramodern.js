@@ -17,7 +17,7 @@ export function createImmutableAssetStat(): StaticAssetStat {
   };
   return filename => {
     const cached = stats.get(filename);
-    if (cached) {
+    if (cached !== undefined) {
       return cached;
     }
     const pending: ReturnType<StaticAssetStat> = fs.stat(filename).then(

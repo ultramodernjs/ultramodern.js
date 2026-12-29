@@ -20,11 +20,11 @@ export function getMountedPrefixFromContext(
   request: Request,
   context: unknown,
 ): string {
-  if (!isPlainObject(context) || typeof context.path !== 'string') {
+  if (!isPlainObject(context) || typeof context['path'] !== 'string') {
     return '';
   }
 
-  const contextPath = normalizeMountPrefix(context.path);
+  const contextPath = normalizeMountPrefix(context['path']);
   const requestPath = normalizeMountPrefix(getRequestPathname(request));
 
   if (

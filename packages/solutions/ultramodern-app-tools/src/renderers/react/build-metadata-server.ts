@@ -30,7 +30,11 @@ export interface ReactBuildMetadataServerOptions {
 function serializeEntries(
   entries: Readonly<Record<string, RendererIdentity>> | undefined,
 ): Readonly<Record<string, string>> {
-  if (!entries || Array.isArray(entries) || !Object.keys(entries).length)
+  if (
+    entries == null ||
+    Array.isArray(entries) ||
+    Object.keys(entries).length === 0
+  )
     throw new Error(
       'React server metadata requires application entry identities',
     );
@@ -59,7 +63,7 @@ export default function reactBuildMetadataServerPlugin(
   const late = options?.manifestFile === RENDERER_BUILD_MANIFEST_FILE;
   if (
     (options?.manifestFile !== undefined && !late) ||
-    (late && options.entries)
+    (late && Boolean(options.entries))
   )
     throw new Error(
       'React server metadata has conflicting identity lifecycle options',
@@ -91,9 +95,10 @@ export default function reactBuildMetadataServerPlugin(
           throw new Error('Duplicate React server renderer identity plugin');
         for (const route of routes ?? []) {
           if (
-            !route.isApi &&
-            route.entryName &&
-            entries &&
+            route.isApi !== true &&
+            route.entryName !== undefined &&
+            route.entryName !== '' &&
+            entries !== undefined &&
             !Object.hasOwn(entries, route.entryName)
           )
             throw new Error(
@@ -105,7 +110,7 @@ export default function reactBuildMetadataServerPlugin(
           await next();
           const route = context.get('renderRoute');
           const entryName = route && (route.entryName || MAIN_ENTRY_NAME);
-          if (!entryName) return;
+          if (entryName === undefined || entryName === '') return;
           if (late && !Object.hasOwn(current, entryName))
             throw new Error(
               `React server route has no finalized renderer identity for ${entryName}`,

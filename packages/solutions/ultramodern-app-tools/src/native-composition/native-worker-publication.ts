@@ -23,16 +23,16 @@ export function nativeWorkerFederationManifestUrl(
   assetName: string,
   manifest: unknown,
 ): string {
-  if (!assetName || assetName.includes(':'))
+  if (assetName === '' || assetName.includes(':'))
     throw new Error(
       'Native Worker publication requires its manifest filename.',
     );
   const filename = readWorkerFederationPath(`/${assetName}`).slice(1);
   if (
-    !manifest ||
+    manifest === null ||
     typeof manifest !== 'object' ||
     !('metaData' in manifest) ||
-    !manifest.metaData ||
+    manifest.metaData === null ||
     typeof manifest.metaData !== 'object' ||
     !('publicPath' in manifest.metaData) ||
     typeof manifest.metaData.publicPath !== 'string'
@@ -41,7 +41,7 @@ export function nativeWorkerFederationManifestUrl(
       'Native Worker publication requires its completed MF public path.',
     );
   const prefix = readWorkerFederationManifestUrl(manifest.metaData.publicPath);
-  if (prefix.search || prefix.hash)
+  if (prefix.search !== '' || prefix.hash !== '')
     throw new Error(
       'Native Worker publication requires a public directory URL.',
     );
@@ -68,12 +68,12 @@ export class NativeWorkerFederationPublicationPlugin {
         },
         async () => {
           const plan = this.readPlan();
-          if (!plan) return;
+          if (plan === undefined) return;
           // Native compiler artifact producers skip invalid compilations. Keep
           // their original resolver/transform error instead of replacing it
           // with a secondary missing-artifact error from this later stage.
-          if (compilation.errors.length) return;
-          if (!compilation.hash)
+          if (compilation.errors.length > 0) return;
+          if (compilation.hash == null || compilation.hash === '')
             throw new Error(
               'Native Worker publication requires its actual client compilation hash.',
             );
@@ -84,7 +84,7 @@ export class NativeWorkerFederationPublicationPlugin {
             const asset = compilation.getAsset(
               this.artifacts.clientManifestFile(entryName),
             );
-            if (!asset)
+            if (asset === undefined)
               throw new Error(
                 `Native Worker publication requires the completed client artifact for ${entryName}.`,
               );
@@ -108,14 +108,14 @@ export class NativeWorkerFederationPublicationPlugin {
               continue;
             }
             if (
-              !manifest ||
+              manifest === null ||
               typeof manifest !== 'object' ||
               !('metaData' in manifest)
             )
               continue;
             const metadata = manifest.metaData;
             if (
-              !metadata ||
+              metadata === null ||
               typeof metadata !== 'object' ||
               !(RENDERER_FEDERATION_METADATA_KEY in metadata)
             )
@@ -140,7 +140,7 @@ export class NativeWorkerFederationPublicationPlugin {
             );
             publications++;
           }
-          if (!publications)
+          if (publications === 0)
             throw new Error(
               'Native Worker exposes require a finalized Module Federation manifest publication.',
             );

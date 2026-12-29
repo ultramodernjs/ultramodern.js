@@ -80,7 +80,7 @@ export function validateRendererBuildManifest<TRenderer extends Renderer>(
 ): RendererBuildManifest<TRenderer> {
   const value = input as RendererBuildManifest<TRenderer> | undefined;
   if (
-    !value ||
+    value === null ||
     typeof value !== 'object' ||
     value.schema !== 'ultramodern-renderer-build' ||
     value.version !== 2
@@ -103,15 +103,15 @@ export function validateRendererBuildManifest<TRenderer extends Renderer>(
     throw new Error(
       `${RENDERER_BUILD_MANIFEST_FILE} has no valid buildId; rebuild the application.`,
     );
-  if (typeof value.sourceRevision !== 'string' || !value.sourceRevision)
+  if (typeof value.sourceRevision !== 'string' || value.sourceRevision === '')
     throw new Error(
       `${RENDERER_BUILD_MANIFEST_FILE} has no source revision; rebuild the application.`,
     );
   if (
-    !value.entries ||
+    value.entries === null ||
     typeof value.entries !== 'object' ||
     Array.isArray(value.entries) ||
-    !Object.keys(value.entries).length
+    Object.keys(value.entries).length === 0
   )
     throw new Error(
       `${RENDERER_BUILD_MANIFEST_FILE} has no application entries`,
@@ -161,13 +161,13 @@ export function validateRendererDevelopmentBuildManifest<
   const compilation = (input as { devCompilation?: unknown } | undefined)
     ?.devCompilation as RendererDevelopmentCompilation | undefined;
   if (
-    !compilation ||
+    compilation === null ||
     typeof compilation !== 'object' ||
     !Number.isSafeInteger(compilation.generation) ||
     compilation.generation < 1 ||
-    !compilation.compilationHashes ||
+    compilation.compilationHashes === null ||
     typeof compilation.compilationHashes !== 'object' ||
-    !Object.keys(compilation.compilationHashes).length
+    Object.keys(compilation.compilationHashes).length === 0
   )
     throw new Error('Invalid development compilation record');
   return Object.freeze({

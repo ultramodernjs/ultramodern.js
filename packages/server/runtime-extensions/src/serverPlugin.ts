@@ -28,9 +28,9 @@ export const ultramodernServerPlugin = (): ServerPlugin => ({
       setup(api) {
         api.onDispose(() => {
           const { serverBase } = api.getServerContext();
-          if (serverBase) {
-            return disposeServerRuntime(serverBase);
-          }
+          return serverBase == null
+            ? undefined
+            : disposeServerRuntime(serverBase);
         });
       },
     },

@@ -39,9 +39,9 @@ export function isMfRemoteEntryAsset(pathname: string) {
 
 function hasRemoteVersionPin(query: Record<string, unknown> = {}) {
   return Boolean(
-    firstQueryValue(query.mfv) ||
-      firstQueryValue(query.v) ||
-      firstQueryValue(query.version),
+    firstQueryValue(query['mfv']) ||
+      firstQueryValue(query['v']) ||
+      firstQueryValue(query['version']),
   );
 }
 
@@ -98,12 +98,12 @@ export const injectMfAssetCacheHeadersPlugin = (): ServerPlugin => ({
 
         // Never attach cache policies to error responses: an `immutable`
         // 404 remoteEntry could otherwise be cached for a year.
-        if (!c.res || c.res.status >= 400) {
+        if (c.res == null || c.res.status >= 400) {
           return;
         }
 
         const headers = resolveMfAssetCacheHeaders(c.req.path, c.req.query());
-        if (!headers) {
+        if (headers == null) {
           return;
         }
 

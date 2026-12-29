@@ -95,7 +95,7 @@ export function flattenPrerenderRoutes(
     const view = route.file ?? route._component ?? route.component;
     // The Set dedupes `/`; a page-only entry's root index sits under a
     // fileless root and is still a document.
-    if (view) paths.add(routePath || '/');
+    if (view !== undefined && view !== '') paths.add(routePath || '/');
     for (const child of route.children ?? []) visit(child, routePath);
   };
   for (const route of routes) visit(route, undefined);
@@ -107,7 +107,12 @@ export function collectLoaderRouteIds(
   routes: readonly PrerenderRouteNode[],
 ): string[] {
   return routes.flatMap(route => [
-    ...(route.data && route.id ? [route.id] : []),
+    ...(route.data !== undefined &&
+    route.data !== '' &&
+    route.id !== undefined &&
+    route.id !== ''
+      ? [route.id]
+      : []),
     ...collectLoaderRouteIds(route.children ?? []),
   ]);
 }
@@ -130,7 +135,10 @@ export function resolveEntrySsgOptions(options: {
     result: ResolvedEntryOptions,
   ) => {
     if (!Array.isArray(baseUrl)) {
-      result[entryName] = factory(entryName, { baseUrl });
+      result[entryName] = factory(
+        entryName,
+        baseUrl === undefined ? {} : { baseUrl },
+      );
       return;
     }
     // A route belongs to the longest base it sits under on a path-segment
@@ -151,7 +159,7 @@ export function resolveEntrySsgOptions(options: {
         result[route.urlPath] = factory(entryName, { baseUrl: mount });
     }
   };
-  if (ssgByEntries && Object.keys(ssgByEntries).length > 0) {
+  if (ssgByEntries != null && Object.keys(ssgByEntries).length > 0) {
     const result: ResolvedEntryOptions = {};
     for (const [key, value] of Object.entries(ssgByEntries))
       if (typeof value !== 'function') result[key] = value;
@@ -163,7 +171,7 @@ export function resolveEntrySsgOptions(options: {
     return result;
   }
   const ssg = Array.isArray(options.ssg) ? options.ssg.at(-1) : options.ssg;
-  if (!ssg) return undefined;
+  if (ssg == null || ssg === false) return undefined;
   const result: ResolvedEntryOptions = {};
   for (const entryName of entryNames) {
     if (typeof ssg === 'function') byBaseUrl(entryName, ssg, result);
@@ -179,14 +187,17 @@ function makeRoute(
 ): PrerenderRoute {
   const url = typeof route === 'string' ? route : route.url;
   const output =
-    typeof route === 'object' && route.output
+    typeof route === 'object' &&
+    route.output !== undefined &&
+    route.output !== ''
       ? path.normalize(route.output)
       : path.join(base.entryPath, `..${url === '/' ? '' : url}`);
   return {
     entryName: base.entryName!,
     base,
     urlPath: joinUrl(base.urlPath, url),
-    output: path.extname(output) ? output : path.join(output, 'index.html'),
+    output:
+      path.extname(output) !== '' ? output : path.join(output, 'index.html'),
     headers: {
       ...headers,
       ...(typeof route === 'object' ? route.headers : undefined),
@@ -210,13 +221,13 @@ export function resolvePrerenderRoutes(options: {
     const configured =
       options.entryOptions[entryName] ??
       options.entryOptions[pageRoute.urlPath];
-    if (!configured) continue;
+    if (configured === undefined || configured === false) continue;
     const { routes = [], headers = {} } = configured === true ? {} : configured;
     const tree = options.routeTrees.get(entryName);
     if (routes.length > 0) {
       for (const route of routes)
         selected.push(makeRoute(pageRoute, route, headers));
-    } else if (tree) {
+    } else if (tree !== undefined) {
       for (const routePath of flattenPrerenderRoutes(tree))
         if (!isDynamicUrl(routePath))
           selected.push(makeRoute(pageRoute, routePath, headers));
@@ -225,7 +236,7 @@ export function resolvePrerenderRoutes(options: {
     }
   }
   for (const route of selected) {
-    if (!route.base.isSSR) continue;
+    if (route.base.isSSR !== true) continue;
     const origin = options.pageRoutes.some(
       pageRoute =>
         pageRoute.urlPath === route.urlPath &&
@@ -261,13 +272,14 @@ export function localizePrerenderRoutes(
       >
     | undefined,
 ): PrerenderRoute[] {
-  if (!i18n) return [...routes];
+  if (i18n === undefined) return [...routes];
   const { languages, ignoreRedirectRoutes, localisedUrls } = i18n;
   return routes.flatMap(route => {
     const canonical = relativeRoutePath(route);
     const first = canonical.split('/').filter(Boolean)[0]?.toLowerCase();
     if (
-      (first && languages.some(language => language.toLowerCase() === first)) ||
+      (first !== undefined &&
+        languages.some(language => language.toLowerCase() === first)) ||
       shouldSkipLocaleRedirect(canonical, languages, ignoreRedirectRoutes)
     )
       return [route];
@@ -319,7 +331,7 @@ export function markPrerenderedDocument(html: string): string {
     if (/^<template\b/iu.test(token)) templates += 1;
     else if (match[2]?.toLowerCase() === 'template')
       templates = Math.max(0, templates - 1);
-    else if (match[2] && templates === 0) {
+    else if (match[2] !== undefined && templates === 0) {
       close = match.index;
       break;
     }
@@ -358,7 +370,9 @@ async function dispatch(entry: PrerenderEntry, request: Request) {
       bindings: { loaderContext: new Map<string, unknown>() },
       serverConfig: { ssr: true, forceCSR: false },
     },
-    hydrationBuildId: entry.hydrationBuildId,
+    ...(entry.hydrationBuildId === undefined
+      ? {}
+      : { hydrationBuildId: entry.hydrationBuildId }),
   });
 }
 
@@ -418,7 +432,7 @@ export async function prerenderRoute(options: {
     }
     // Payloads live under the document URL's directory, which a file-style
     // URL such as /guide.html does not have.
-    if (path.posix.extname(relativeRoutePath(route))) {
+    if (path.posix.extname(relativeRoutePath(route)) !== '') {
       void data.body?.cancel().catch(() => undefined);
       throw new Error(
         `Prerendered route ${route.urlPath} has loader data, so it needs a directory-style URL (for example ${route.urlPath.replace(/\.[^./]+$/u, '')} instead of ${route.urlPath})`,
@@ -477,7 +491,8 @@ async function loadPrerenderEntry(options: {
   const module = await import(
     `${pathToFileURL(path.join(distDirectory, SERVER_BUNDLE_DIRECTORY, `${entryName}.js`)).href}?build=${identity.buildId}`
   );
-  const manifest = module.rendererIdentity ? module : module.default;
+  const hasNamedManifest = Boolean(module.rendererIdentity);
+  const manifest = hasNamedManifest ? module : module.default;
   if (typeof manifest?.nativeRequestHandler !== 'function')
     throw new Error(
       `Native server entry ${entryName} has no request handler to prerender`,
@@ -487,7 +502,9 @@ async function loadPrerenderEntry(options: {
     manifest,
     assets,
     nativeManifest: validated.nativeManifest,
-    hydrationBuildId: validated.hydrationBuildId,
+    ...(validated.hydrationBuildId === undefined
+      ? {}
+      : { hydrationBuildId: validated.hydrationBuildId }),
   };
 }
 
@@ -510,7 +527,7 @@ export function nativePrerenderPlugin(
       // Without the shared final trees, fall back to this hook's view, which
       // later route modifiers can still change.
       const captured = new Map<string, readonly PrerenderRouteNode[]>();
-      if (!finalRouteTrees)
+      if (finalRouteTrees === undefined)
         api.modifyFileSystemRoutes(({ entrypoint, routes }) => {
           captured.set(
             entrypoint.entryName,
@@ -525,30 +542,33 @@ export function nativePrerenderPlugin(
       api.onAfterBuild(async ({ stats }) => {
         const appContext = api.getAppContext();
         if (appContext.command === 'dev' || appContext.apiOnly) return;
-        if (stats && 'hasErrors' in stats && stats.hasErrors()) return;
+        if (stats != null && 'hasErrors' in stats && stats.hasErrors()) return;
         const config = api.getNormalizedConfig();
         const { distDirectory } = appContext;
         const specification: { routes: ServerRoute[] } = JSON.parse(
           await fs.readFile(path.join(distDirectory, ROUTE_SPEC_FILE), 'utf8'),
         );
         const pageRoutes = specification.routes.filter(
-          route => route.entryName && !route.isApi,
+          route => Boolean(route.entryName) && route.isApi !== true,
         );
         const entryOptions = resolveEntrySsgOptions({
           ssg: config.output.ssg as SSGConfig | undefined,
-          ssgByEntries: config.output.ssgByEntries as
-            | SSGMultiEntryOptions
-            | undefined,
+          ...(config.output.ssgByEntries === undefined
+            ? {}
+            : {
+                ssgByEntries: config.output
+                  .ssgByEntries as SSGMultiEntryOptions,
+              }),
           entryNames: appContext.entrypoints.map(entry => entry.entryName),
           pageRoutes,
           baseUrl: config.server?.baseUrl,
         });
-        if (!entryOptions) return;
+        if (entryOptions === undefined) return;
         const routes = localizePrerenderRoutes(
           resolvePrerenderRoutes({ pageRoutes, entryOptions, routeTrees }),
           i18n,
         );
-        if (!routes.length) return;
+        if (routes.length === 0) return;
         const build = await readRendererBuildManifest(
           distDirectory,
           resolveRendererProfile(renderer),
@@ -563,12 +583,12 @@ export function nativePrerenderPlugin(
         const entries = new Map<string, Promise<PrerenderEntry>>();
         const loadEntry = (entryName: string) => {
           const identity = build.entries[entryName];
-          if (!identity)
+          if (identity === undefined)
             throw new Error(
               `Prerendered entry ${entryName} has no native build identity`,
             );
           let entry = entries.get(entryName);
-          if (!entry) {
+          if (entry === undefined) {
             entry = loadPrerenderEntry({
               distDirectory,
               entryName,

@@ -169,7 +169,7 @@ export function redactObject(
 }
 
 function normalizeLabels(labels: Record<string, unknown> | undefined) {
-  if (!labels) {
+  if (labels === undefined) {
     return undefined;
   }
 
@@ -190,7 +190,7 @@ function extractError(args: unknown[]): TelemetryEnvelope['error'] | undefined {
       return {
         name: arg.name,
         message: arg.message,
-        stack: arg.stack,
+        ...(arg.stack !== undefined ? { stack: arg.stack } : {}),
       };
     }
   }
@@ -223,14 +223,19 @@ export function toTelemetryEnvelope(
     service: input.service,
     module: input.module,
     environment: input.environment,
-    ...(input.traceId ? { traceId: input.traceId } : {}),
-    ...(input.spanId ? { spanId: input.spanId } : {}),
-    ...(input.attributes ? { attributes: input.attributes } : {}),
+    ...(input.traceId !== undefined && input.traceId.length > 0
+      ? { traceId: input.traceId }
+      : {}),
+    ...(input.spanId !== undefined && input.spanId.length > 0
+      ? { spanId: input.spanId }
+      : {}),
+    ...(input.attributes !== undefined ? { attributes: input.attributes } : {}),
   };
 
   if (event.type === 'log') {
     const payload = event.payload as LogEvent['payload'];
     const args = payload.args || [];
+    const error = extractError(args);
     const signalType: TelemetrySignalType =
       payload.level === 'trace' ? 'trace' : 'log';
     return {
@@ -242,10 +247,11 @@ export function toTelemetryEnvelope(
         ...(base.attributes || {}),
         args,
       },
-      error: extractError(args),
+      ...(error !== undefined ? { error } : {}),
     };
   }
 
+  const tags = normalizeLabels(event.payload.tags);
   if (event.type === 'timing') {
     return {
       ...base,
@@ -253,7 +259,7 @@ export function toTelemetryEnvelope(
       name: event.payload.name,
       value: event.payload.dur,
       unit: 'ms',
-      tags: normalizeLabels(event.payload.tags),
+      ...(tags !== undefined ? { tags } : {}),
       attributes: {
         ...(base.attributes || {}),
         desc: event.payload.desc,
@@ -268,7 +274,7 @@ export function toTelemetryEnvelope(
     name: event.payload.name,
     value: 1,
     unit: 'count',
-    tags: normalizeLabels(event.payload.tags),
+    ...(tags !== undefined ? { tags } : {}),
     attributes: {
       ...(base.attributes || {}),
       args: event.payload.args,

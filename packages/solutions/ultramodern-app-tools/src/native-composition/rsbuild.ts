@@ -31,7 +31,9 @@ export async function resolveUltramodernRsbuildConfig(
   // Evaluate once with this caller's context, rather than the process's argv.
   const loaded = await loadUltramodernConfigFile({
     appDirectory: cwd,
-    configFile: options.configPath,
+    ...(options.configPath === undefined
+      ? {}
+      : { configFile: options.configPath }),
     env: getNodeEnv(),
     command: options.command,
   });
@@ -50,11 +52,20 @@ export async function resolveUltramodernRsbuildConfig(
       config: loaded.config,
       // Keep the source config path available to consumer setup and adapters.
       internalPlugins: [configContextPlugin],
-      modifyModernConfig: options.modifyModernConfig,
+      ...(options.modifyModernConfig === undefined
+        ? {}
+        : { modifyModernConfig: options.modifyModernConfig }),
     });
 
+  const { environments, tools: modernTools, ...config } = modernConfig;
+  const { swc, ...tools } = modernTools;
   const { rsbuildConfig, rsbuildPlugins } = await parseRspackConfig(
-    { ...modernConfig, plugins: modernConfig.builderPlugins },
+    {
+      ...config,
+      ...(environments === undefined ? {} : { environments }),
+      tools: swc === undefined ? tools : { ...tools, swc },
+      plugins: modernConfig.builderPlugins,
+    },
     { cwd },
   );
   const adapterParams = {

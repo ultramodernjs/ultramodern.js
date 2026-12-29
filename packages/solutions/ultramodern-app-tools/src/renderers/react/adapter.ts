@@ -21,7 +21,7 @@ function compose(
       const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
       if (
         typeof manifest.name !== 'string' ||
-        !manifest.exports?.['./react-composition']
+        !Boolean(manifest.exports?.['./react-composition'])
       )
         throw new Error(
           'The owning UltraModern package must export its selected React composition',
@@ -29,7 +29,10 @@ function compose(
       const { composeReactRenderer } = createRequire(import.meta.url)(
         `${manifest.name}/react-composition`,
       ) as typeof import('./composition');
-      return composeReactRenderer({ consumerPlugins, policy });
+      return composeReactRenderer({
+        consumerPlugins,
+        ...(policy === undefined ? {} : { policy }),
+      });
     }
     const parent = path.dirname(directory);
     if (parent === directory)

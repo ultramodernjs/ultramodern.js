@@ -229,7 +229,7 @@ export function nativeRendererInfrastructurePlugin(
       });
 
       if (
-        options.resolveBuildIdentities &&
+        options.resolveBuildIdentities !== undefined &&
         (command === 'build' || command === 'deploy')
       ) {
         const resolveBffRuntimeBuildIdentity: BffRuntimeBuildIdentityProvider =
@@ -241,7 +241,7 @@ export function nativeRendererInfrastructurePlugin(
               throw new Error(
                 'Native BFF runtime identity requires its owning application compilation',
               );
-            if (!completedBuildIdentities)
+            if (completedBuildIdentities === undefined)
               throw new Error(
                 'Native BFF runtime identity requires a completed renderer build',
               );
@@ -255,7 +255,7 @@ export function nativeRendererInfrastructurePlugin(
           completedBuildIdentities = undefined;
         });
       }
-      if (options.resolveBuildIdentities && !metadataRead)
+      if (options.resolveBuildIdentities !== undefined && !metadataRead)
         api.modifyResolvedConfig(config => {
           const { command, apiOnly } = api.getAppContext();
           if (apiOnly) return config;
@@ -276,7 +276,7 @@ export function nativeRendererInfrastructurePlugin(
               return api.getAppContext().distDirectory;
             },
             getSessionIdentities() {
-              if (!buildIdentities)
+              if (buildIdentities === undefined)
                 throw new Error(
                   'Native development session identity is not prepared',
                 );
@@ -293,7 +293,7 @@ export function nativeRendererInfrastructurePlugin(
           };
         });
       api.checkEntryPoint(async ({ path: directory, entry }) => {
-        if (entry) {
+        if (entry !== false && entry !== '') {
           await assertSupportedSource?.(entry);
           return { path: directory, entry };
         }
@@ -302,7 +302,8 @@ export function nativeRendererInfrastructurePlugin(
           'App',
           profile.sourceExtensions,
         );
-        if (app) return { path: directory, entry: app };
+        if (app !== undefined && app !== '')
+          return { path: directory, entry: app };
         const routes = path.join(directory, 'routes');
         try {
           if ((await fs.stat(routes)).isDirectory()) {
@@ -316,7 +317,10 @@ export function nativeRendererInfrastructurePlugin(
           'index',
           profile.sourceExtensions,
         );
-        if (!custom && assertSupportedSource) {
+        if (
+          (custom === undefined || custom === '') &&
+          assertSupportedSource !== undefined
+        ) {
           for (const name of ['App', 'index'])
             await assertSupportedSource(
               await findSource(directory, name, ['.jsx']),
@@ -345,7 +349,7 @@ export function nativeRendererInfrastructurePlugin(
               ...entrypoint,
               customEntry,
               isAutoMount: !customEntry,
-              customServerEntry,
+              ...(customServerEntry !== undefined ? { customServerEntry } : {}),
               internalEntry: path.join(
                 internalDirectory,
                 renderer,
@@ -375,16 +379,18 @@ export function nativeRendererInfrastructurePlugin(
         const workerBuild = isNativeWorkerBuild(api.getNormalizedConfig());
         const federationFile =
           workerBuild && findNativeFederationConfig(appDirectory);
+        const hasFederationFile =
+          typeof federationFile === 'string' && federationFile !== '';
         const profileModules =
           api.getNormalizedConfig().deploy?.worker?.federation?.contextProfiles;
         if (
           profileModules !== undefined &&
-          (!federationFile || renderer !== 'octane')
+          (!hasFederationFile || renderer !== 'octane')
         )
           throw new Error(
             'Native Worker contextProfiles require Octane federation and a Cloudflare Worker build.',
           );
-        const contextProfiles = federationFile
+        const contextProfiles = hasFederationFile
           ? await resolveNativeWorkerContextProfiles(
               profileModules,
               appDirectory,
@@ -399,16 +405,25 @@ export function nativeRendererInfrastructurePlugin(
             path.basename(entrypoint.entry),
           );
           entrypoint.isAutoMount = !entrypoint.customEntry;
-          entrypoint.customServerEntry ||= await findSource(
-            directory,
-            'index.server',
-            profile.sourceExtensions,
-          );
+          if (
+            typeof entrypoint.customServerEntry !== 'string' ||
+            entrypoint.customServerEntry === ''
+          ) {
+            const discovered = await findSource(
+              directory,
+              'index.server',
+              profile.sourceExtensions,
+            );
+            if (discovered !== undefined)
+              entrypoint.customServerEntry = discovered;
+          }
           await assertSupportedSource?.(entrypoint.entry);
           await assertSupportedSource?.(entrypoint.customServerEntry);
           if (
-            federationFile &&
-            (entrypoint.customEntry || entrypoint.customServerEntry)
+            hasFederationFile &&
+            (entrypoint.customEntry ||
+              (typeof entrypoint.customServerEntry === 'string' &&
+                entrypoint.customServerEntry !== ''))
           )
             throw new Error(
               'Native Worker federation requires generated client and server entries to own snapshot hydration and dispatch.',
@@ -419,19 +434,24 @@ export function nativeRendererInfrastructurePlugin(
               (serverRoutes ?? [])
                 .filter(
                   route =>
-                    route.entryName === entrypoint.entryName && !route.isApi,
+                    route.entryName === entrypoint.entryName &&
+                    route.isApi !== true,
                 )
                 .map(route => route.urlPath),
             ),
           ];
-          if (options.resolveBuildIdentities && basePaths.length !== 1)
+          if (
+            options.resolveBuildIdentities !== undefined &&
+            basePaths.length !== 1
+          )
             throw new Error(
               `Native entry ${entrypoint.entryName} requires exactly one analyzed public route prefix`,
             );
           if (
-            options.resolveBuildIdentities &&
+            options.resolveBuildIdentities !== undefined &&
             entrypoint.customEntry &&
-            !entrypoint.customServerEntry
+            (typeof entrypoint.customServerEntry !== 'string' ||
+              entrypoint.customServerEntry === '')
           )
             throw new Error(
               `Native custom client entry ${entrypoint.entryName} requires an explicit index.server Fetch handler for its Node transport`,
@@ -459,7 +479,10 @@ export function nativeRendererInfrastructurePlugin(
               ),
             );
         }
-        if (options.resolveBuildIdentities && !isEntryMetadataRead()) {
+        if (
+          options.resolveBuildIdentities !== undefined &&
+          !isEntryMetadataRead()
+        ) {
           // One identity per build or dev session; config changes restart dev.
           buildIdentities = await options.resolveBuildIdentities({
             entrypoints: entrypoints.map(entrypoint => ({ ...entrypoint })),
@@ -475,11 +498,11 @@ export function nativeRendererInfrastructurePlugin(
         }
         workerFederation = undefined;
         workerFederationManifestAsset = undefined;
-        if (federationFile && !buildIdentities && !metadataRead)
+        if (hasFederationFile && buildIdentities === undefined && !metadataRead)
           throw new Error(
             'Native Worker federation requires finalized renderer build identities.',
           );
-        if (federationFile && buildIdentities) {
+        if (hasFederationFile && buildIdentities !== undefined) {
           if (renderer !== 'octane')
             throw new Error(
               `unsupported-renderer-capability: renderer ${renderer} has no native Worker snapshot federation transport`,
@@ -493,7 +516,7 @@ export function nativeRendererInfrastructurePlugin(
             env: command === 'dev' ? 'development' : 'production',
           });
           const prefixes = [...new Set(entryBasePaths.values())];
-          if (prefixes.length !== 1)
+          if (prefixes.length !== 1 || prefixes[0] === undefined)
             throw new Error(
               'Native Worker federation requires one analyzed publication prefix.',
             );
@@ -502,7 +525,7 @@ export function nativeRendererInfrastructurePlugin(
             appDirectory,
             identities: buildIdentities,
             services,
-            i18n: options.i18n,
+            ...(options.i18n !== undefined ? { i18n: options.i18n } : {}),
             basePath: prefixes[0],
             remoteI18n,
             contextProfiles,
@@ -513,7 +536,7 @@ export function nativeRendererInfrastructurePlugin(
             compatibility,
             services: resolved.services,
             contextProfiles: resolved.contextProfiles,
-            ...(resolved.publication
+            ...(resolved.publication !== undefined
               ? {
                   plan: createNativeWorkerFederationPlan({
                     authored,
@@ -525,18 +548,26 @@ export function nativeRendererInfrastructurePlugin(
                 }
               : {}),
           };
-          if (workerFederation.plan) {
-            const manifest =
-              typeof authored.manifest === 'object' &&
-              authored.manifest !== null
-                ? (authored.manifest as Record<string, unknown>)
-                : {};
-            const filename =
-              typeof manifest.fileName === 'string' && manifest.fileName
+          if (workerFederation.plan !== undefined) {
+            const { manifest } = authored;
+            const fileName =
+              typeof manifest === 'object' &&
+              manifest !== null &&
+              'fileName' in manifest
                 ? manifest.fileName
+                : undefined;
+            const filePath =
+              typeof manifest === 'object' &&
+              manifest !== null &&
+              'filePath' in manifest
+                ? manifest.filePath
+                : undefined;
+            const filename =
+              typeof fileName === 'string' && fileName !== ''
+                ? fileName
                 : 'mf-manifest.json';
-            const directory =
-              typeof manifest.filePath === 'string' ? manifest.filePath : '';
+            const directory = typeof filePath === 'string' ? filePath : '';
+
             workerFederationManifestAsset = path.posix.join(
               directory,
               filename.endsWith('.json') ? filename : `${filename}.json`,
@@ -544,6 +575,8 @@ export function nativeRendererInfrastructurePlugin(
           }
         }
         for (const entrypoint of entrypoints) {
+          const rendererIdentity =
+            buildIdentities?.identities[entrypoint.entryName];
           const context: NativeEntryGeneration = {
             renderer,
             entrypoint,
@@ -551,7 +584,7 @@ export function nativeRendererInfrastructurePlugin(
             internalDirectory,
             profile,
             basePath: entryBasePaths.get(entrypoint.entryName)!,
-            ...(options.i18n
+            ...(options.i18n !== undefined
               ? {
                   i18n: resolveNativeI18nEntry(
                     options.i18n,
@@ -560,8 +593,8 @@ export function nativeRendererInfrastructurePlugin(
                   ),
                 }
               : {}),
-            rendererIdentity: buildIdentities?.identities[entrypoint.entryName],
-            workerFederation,
+            ...(rendererIdentity !== undefined ? { rendererIdentity } : {}),
+            ...(workerFederation !== undefined ? { workerFederation } : {}),
             documentSSR: Boolean(
               api.getNormalizedConfig().server?.ssrByEntries?.[
                 entrypoint.entryName
@@ -588,30 +621,33 @@ export function nativeRendererInfrastructurePlugin(
               return projected;
             },
           };
-          const client = entrypoint.customEntry
-            ? `import ${JSON.stringify(entrypoint.entry)};\n`
-            : generator
-              ? await generator.client(context)
-              : undefined;
-          const server = entrypoint.customServerEntry
-            ? context.rendererIdentity
-              ? nativeCustomServerEntrySource(
-                  context.rendererIdentity,
-                  entrypoint.customServerEntry,
-                )
-              : `export { default } from ${JSON.stringify(entrypoint.customServerEntry)};\nexport * from ${JSON.stringify(entrypoint.customServerEntry)};\n`
-            : generator
-              ? await generator.server(context)
-              : undefined;
-          if (!client) {
+          const client =
+            entrypoint.customEntry === true
+              ? `import ${JSON.stringify(entrypoint.entry)};\n`
+              : generator !== undefined
+                ? await generator.client(context)
+                : undefined;
+          const server =
+            typeof entrypoint.customServerEntry === 'string' &&
+            entrypoint.customServerEntry !== ''
+              ? context.rendererIdentity !== undefined
+                ? nativeCustomServerEntrySource(
+                    context.rendererIdentity,
+                    entrypoint.customServerEntry,
+                  )
+                : `export { default } from ${JSON.stringify(entrypoint.customServerEntry)};\nexport * from ${JSON.stringify(entrypoint.customServerEntry)};\n`
+              : generator !== undefined
+                ? await generator.server(context)
+                : undefined;
+          if (client === undefined || client === '') {
             throw new Error(
               `Renderer ${renderer} has no admitted bootstrap generator for ${entrypoint.entryName}`,
             );
           }
           if (
-            !server &&
-            (options.resolveBuildIdentities ||
-              api.getNormalizedConfig().server?.ssr)
+            (server === undefined || server === '') &&
+            (options.resolveBuildIdentities !== undefined ||
+              Boolean(api.getNormalizedConfig().server?.ssr))
           ) {
             throw new Error(
               `Renderer ${renderer} requires a native server handler for ${entrypoint.entryName}`,
@@ -620,18 +656,19 @@ export function nativeRendererInfrastructurePlugin(
           const clientPath = entrypoint.internalEntry!;
           await fs.mkdir(path.dirname(clientPath), { recursive: true });
           await fs.writeFile(clientPath, client);
-          if (server) {
+          if (server !== undefined && server !== '') {
             await fs.writeFile(
               serverEntries.get(entrypoint.entryName)!,
               server,
             );
             const workerEntry = workerEntries.get(entrypoint.entryName);
-            if (workerEntry)
+            if (workerEntry !== undefined && workerEntry !== '')
               await fs.writeFile(
                 workerEntry,
-                entrypoint.customServerEntry
+                typeof entrypoint.customServerEntry === 'string' &&
+                  entrypoint.customServerEntry !== ''
                   ? nativeWorkerEntrySource('./index.server')
-                  : generator?.worker
+                  : generator?.worker !== undefined
                     ? await generator.worker(context)
                     : nativeWorkerEntrySource('./index.server'),
               );
@@ -639,43 +676,48 @@ export function nativeRendererInfrastructurePlugin(
         }
       });
 
-      if (options.resolveBuildIdentities) {
+      if (options.resolveBuildIdentities !== undefined) {
         api.modifyServerRoutes(({ routes }) => ({
-          routes: routes.map(route =>
-            route.entryName && !route.isApi
-              ? {
-                  ...route,
-                  // The owning dev provider executes the immutable compiler
-                  // checkpoint. Do not let the host import old production disk.
-                  bundle:
-                    api.getAppContext().command === 'dev'
-                      ? undefined
-                      : `${SERVER_BUNDLE_DIRECTORY}/${route.entryName}.js`,
-                }
-              : route,
-          ),
+          routes: routes.map(route => {
+            if (
+              route.entryName === undefined ||
+              route.entryName === '' ||
+              route.isApi === true
+            )
+              return route;
+            const next = { ...route };
+            // The owning dev provider executes the immutable compiler checkpoint.
+            // Do not let the host import old production disk.
+            if (api.getAppContext().command === 'dev') delete next.bundle;
+            else
+              next.bundle = `${SERVER_BUNDLE_DIRECTORY}/${route.entryName}.js`;
+            return next;
+          }),
         }));
       }
 
       api.modifyBuilderEnvironments(({ environments }) => {
         const { checkedEntries, distDirectory, command } = api.getAppContext();
+        const { server } = environments;
         const entries = Object.fromEntries(
           [...serverEntries].filter(
             ([entryName]) =>
-              !checkedEntries || checkedEntries.includes(entryName),
+              checkedEntries === undefined ||
+              checkedEntries.includes(entryName),
           ),
         );
-        if (options.resolveBuildIdentities) {
-          const server = environments.server;
-          const authored = api.getConfig().environments?.server;
+        if (options.resolveBuildIdentities !== undefined) {
+          const { server: authored } = api.getConfig().environments ?? {};
           const authoredRoot =
             typeof authored?.output?.distPath === 'string'
               ? authored.output.distPath
               : authored?.output?.distPath?.root;
           if (
-            (authored?.output?.filename?.js &&
+            (authored?.output?.filename?.js !== undefined &&
+              authored?.output?.filename?.js !== '' &&
               authored.output.filename.js !== '[name].js') ||
-            (authoredRoot &&
+            (authoredRoot !== undefined &&
+              authoredRoot !== '' &&
               path.resolve(api.getAppContext().appDirectory, authoredRoot) !==
                 path.join(distDirectory, SERVER_BUNDLE_DIRECTORY))
           )
@@ -684,18 +726,20 @@ export function nativeRendererInfrastructurePlugin(
             );
           const rspack = server?.tools?.rspack;
           if (
-            rspack &&
+            rspack !== undefined &&
             typeof rspack === 'object' &&
             !Array.isArray(rspack) &&
-            rspack.output?.filename &&
+            rspack.output?.filename !== undefined &&
+            rspack.output?.filename !== '' &&
             rspack.output.filename !== '[name].js'
           )
             throw new Error(
               'Native server entry filenames are owned by the Node transport contract',
             );
         }
+
         const withServer =
-          options.resolveBuildIdentities && !environments.server
+          options.resolveBuildIdentities !== undefined && server === undefined
             ? {
                 ...environments,
                 server: {
@@ -710,14 +754,15 @@ export function nativeRendererInfrastructurePlugin(
             let selectedEnvironment = { ...environment };
             if (
               name === SERVICE_WORKER_ENVIRONMENT_NAME &&
-              workerEntries.size
+              workerEntries.size > 0
             ) {
               selectedEnvironment = nativeWorkerEnvironment(
                 environment,
                 Object.fromEntries(
                   [...workerEntries].filter(
                     ([entryName]) =>
-                      !checkedEntries || checkedEntries.includes(entryName),
+                      checkedEntries === undefined ||
+                      checkedEntries.includes(entryName),
                   ),
                 ),
               );
@@ -729,7 +774,10 @@ export function nativeRendererInfrastructurePlugin(
                 ...environment,
                 source: { ...environment.source, entry: entries },
               };
-              if (options.resolveBuildIdentities && name === 'server') {
+              if (
+                options.resolveBuildIdentities !== undefined &&
+                name === 'server'
+              ) {
                 selectedEnvironment.output = {
                   ...environment.output,
                   target: 'node',
@@ -750,7 +798,7 @@ export function nativeRendererInfrastructurePlugin(
                 };
               }
             }
-            if (options.resolveBuildIdentities) {
+            if (options.resolveBuildIdentities !== undefined) {
               selectedEnvironment = {
                 ...selectedEnvironment,
                 performance: rendererBuildCachePerformance(
@@ -778,14 +826,14 @@ export function nativeRendererInfrastructurePlugin(
         return { environments: selected };
       });
 
-      if (options.resolveBuildIdentities) {
+      if (options.resolveBuildIdentities !== undefined) {
         api.onBeforeCreateCompiler(({ bundlerConfigs }) => {
           if (api.getAppContext().apiOnly) return;
           const server = bundlerConfigs?.find(
             config => config.name === 'server',
           );
           if (
-            !server ||
+            server === undefined ||
             server.output?.filename !== '[name].js' ||
             server.output.path !==
               path.join(
@@ -822,7 +870,7 @@ export function nativeRendererInfrastructurePlugin(
               routerBindings: built.routerBindings,
             };
           }
-          if (!buildIdentities && !apiOnly)
+          if (buildIdentities === undefined && !apiOnly)
             throw new Error(
               'Native server plugins require resolved build identities',
             );
@@ -854,7 +902,7 @@ export function nativeRendererInfrastructurePlugin(
                           identity: RendererIdentity,
                           signal: AbortSignal,
                         ) => {
-                          if (!development)
+                          if (development === undefined)
                             throw new Error(
                               'Native development compiler authority is not registered',
                             );
@@ -883,11 +931,11 @@ export function nativeRendererInfrastructurePlugin(
         api.onAfterBuild(async ({ stats }) => {
           if (api.getAppContext().command === 'dev') return;
           if (api.getAppContext().apiOnly) return;
-          if (!buildIdentities)
+          if (buildIdentities === undefined)
             throw new Error(
               'A successful native build requires its resolved identities',
             );
-          if (!stats)
+          if (stats === undefined)
             throw new Error(
               'Native build identity requires actual compiler stats',
             );
@@ -903,18 +951,33 @@ export function nativeRendererInfrastructurePlugin(
           const client = results.find(
             result => result.compilation.name === 'client',
           );
-          if (!client)
+          if (client === undefined)
             throw new Error(
               'Native build requires its actual client compilation',
             );
           const clientCompilationHash = client.compilation.hash;
-          if (!clientCompilationHash)
+          if (
+            clientCompilationHash === null ||
+            clientCompilationHash === undefined ||
+            clientCompilationHash === ''
+          )
             throw new Error(
               'Native build requires its completed client compilation hash',
             );
-          if (!server)
+          if (server === undefined)
             throw new Error(
               'Native build requires its emitted Node transport compilation',
+            );
+          const clientOutput = client.compilation.outputOptions.path;
+          const serverOutput = server.compilation.outputOptions.path;
+          if (
+            typeof clientOutput !== 'string' ||
+            clientOutput === '' ||
+            typeof serverOutput !== 'string' ||
+            serverOutput === ''
+          )
+            throw new Error(
+              'Native build requires client and server output directories',
             );
           const assets = JSON.parse(
             await fs.readFile(
@@ -932,7 +995,7 @@ export function nativeRendererInfrastructurePlugin(
             const nativeManifest = JSON.parse(
               await fs.readFile(
                 path.join(
-                  client.compilation.outputOptions.path!,
+                  clientOutput,
                   compilerArtifacts.clientManifestFile(entryName),
                 ),
                 'utf8',
@@ -946,19 +1009,18 @@ export function nativeRendererInfrastructurePlugin(
             const chunk = server.compilation.entrypoints
               .get(entryName)
               ?.getEntrypointChunk();
-            const files = chunk
-              ? [...chunk.files].filter(file => /\.[cm]?js$/u.test(file))
-              : [];
-            if (files.length !== 1)
+            const files =
+              chunk !== undefined
+                ? [...chunk.files].filter(file => /\.[cm]?js$/u.test(file))
+                : [];
+            if (files.length !== 1 || files[0] === undefined)
               throw new Error(
                 `Native server entry ${entryName} requires exactly one emitted entry module`,
               );
+            const serverFile = path.join(serverOutput, files[0]);
             if (
               path
-                .relative(
-                  api.getAppContext().distDirectory,
-                  path.join(server.compilation.outputOptions.path!, files[0]),
-                )
+                .relative(api.getAppContext().distDirectory, serverFile)
                 .split(path.sep)
                 .join('/') !== `${SERVER_BUNDLE_DIRECTORY}/${entryName}.js`
             )
@@ -966,9 +1028,10 @@ export function nativeRendererInfrastructurePlugin(
                 `Native Node entry ${entryName} was emitted outside its registered server route bundle`,
               );
             const module = await import(
-              `${pathToFileURL(path.join(server.compilation.outputOptions.path!, files[0])).href}?build=${identity.buildId}`
+              `${pathToFileURL(serverFile).href}?build=${identity.buildId}`
             );
-            const exported = module.rendererIdentity ? module : module.default;
+            const hasIdentity = Boolean(module.rendererIdentity);
+            const exported = hasIdentity ? module : module.default;
             assertRendererIdentity(exported?.rendererIdentity, identity);
             if (
               typeof exported?.nativeRequestHandler !== 'function' ||
@@ -978,46 +1041,51 @@ export function nativeRendererInfrastructurePlugin(
                 `Native server entry ${entryName} does not export its required native transport handlers`,
               );
           }
-          if (workerEntries.size) {
+          if (workerEntries.size > 0) {
             const worker = results.find(
               result =>
                 result.compilation.name === SERVICE_WORKER_ENVIRONMENT_NAME,
             );
-            if (!worker)
+            if (worker === undefined)
               throw new Error(
                 'Native Cloudflare SSR requires its emitted worker compilation',
               );
-            const workerOutput = worker.compilation.outputOptions.path!;
-            const manifestUrl = workerFederationManifestAsset
-              ? nativeWorkerFederationManifestUrl(
-                  workerFederationManifestAsset,
-                  JSON.parse(
-                    await fs.readFile(
-                      path.join(
-                        client.compilation.outputOptions.path!,
-                        workerFederationManifestAsset,
+            const workerOutput = worker.compilation.outputOptions.path;
+            if (typeof workerOutput !== 'string' || workerOutput === '')
+              throw new Error(
+                'Native Cloudflare SSR requires a worker output directory',
+              );
+            const manifestUrl =
+              workerFederationManifestAsset !== undefined &&
+              workerFederationManifestAsset !== ''
+                ? nativeWorkerFederationManifestUrl(
+                    workerFederationManifestAsset,
+                    JSON.parse(
+                      await fs.readFile(
+                        path.join(clientOutput, workerFederationManifestAsset),
+                        'utf8',
                       ),
-                      'utf8',
                     ),
-                  ),
-                )
-              : undefined;
+                  )
+                : undefined;
 
             await writeNativeWorkerResources({
               renderer,
               distDirectory: api.getAppContext().distDirectory,
-              clientOutputDirectory: client.compilation.outputOptions.path!,
+              clientOutputDirectory: clientOutput,
               metaName: api.getAppContext().metaName,
               config: api.getNormalizedConfig(),
               identities: buildIdentities.identities,
               compilerArtifacts,
               clientCompilationHash,
-              ...(workerFederation
+              ...(workerFederation !== undefined
                 ? {
                     workerFederation: {
-                      plan: workerFederation.plan,
+                      ...(workerFederation.plan !== undefined
+                        ? { plan: workerFederation.plan }
+                        : {}),
                       services: workerFederation.services,
-                      manifestUrl,
+                      ...(manifestUrl !== undefined ? { manifestUrl } : {}),
                     },
                   }
                 : {}),
@@ -1028,7 +1096,7 @@ export function nativeRendererInfrastructurePlugin(
                     ?.getEntrypointChunk();
                   return [
                     entryName,
-                    chunk
+                    chunk !== undefined
                       ? [...chunk.files]
                           .filter(file => /\.[cm]?js$/u.test(file))
                           .map(file =>

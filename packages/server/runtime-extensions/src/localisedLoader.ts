@@ -15,12 +15,12 @@ function expandRoutes(routes: LoaderRoutes): LoaderRoutes {
       const identity = Reflect.get(route, 'modernLocalisedRoute') as
         | { canonicalPath: string; paths?: Record<string, string> }
         | undefined;
-      if (identity?.paths) {
+      if (identity?.paths != null) {
         localisedUrls[identity.canonicalPath] = identity.paths;
         for (const language of Object.keys(identity.paths))
           languages.add(language);
       }
-      if ('children' in route && route.children) visit(route.children);
+      if ('children' in route && route.children != null) visit(route.children);
     }
   };
   visit(routes);
@@ -49,11 +49,11 @@ export function expandLocalisedLoaderRoutes(
   routes: LoaderRoutes,
 ): LoaderRoutes {
   // The dev server keeps replaced bundles reachable: do not grow them.
-  if (process.env.NODE_ENV === 'development') {
+  if (process.env['NODE_ENV'] === 'development') {
     return expandRoutes(routes);
   }
   let expanded = expandedRoutes.get(routes);
-  if (!expanded) {
+  if (expanded === undefined) {
     expanded = expandRoutes(routes);
     expandedRoutes.set(routes, expanded);
   }

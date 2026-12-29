@@ -15,14 +15,14 @@ function conventionalPath(directory: string): string | undefined {
     .map(segment => {
       const suffix = segment.endsWith('$');
       const value = suffix ? segment.slice(0, -1) : segment;
-      const parameter = /^\[([^\]]+)\]$/u.exec(value);
-      if (suffix && !parameter)
+      const parameter = /^\[([^\]]+)\]$/u.exec(value)?.[1];
+      if (suffix && parameter === undefined)
         throw new Error(
           `Optional native route segments require a bracketed parameter: ${segment}`,
         );
-      const inline = parameter?.[1].endsWith('$') ?? false;
-      const name = inline ? parameter?.[1].slice(0, -1) : parameter?.[1];
-      return `${parameter ? `:${name}` : value}${suffix || inline ? '?' : ''}`;
+      const inline = parameter?.endsWith('$') ?? false;
+      const name = inline ? parameter?.slice(0, -1) : parameter;
+      return `${parameter !== undefined ? `:${name}` : value}${suffix || inline ? '?' : ''}`;
     })
     .join('/');
 }
@@ -84,14 +84,14 @@ export async function discoverNativeFileSystemRoutes(
       : conventionalPath(path.basename(directory));
     const node: FileSystemRouteIR = {
       id: idFor(path.join(directory, 'layout.ts')),
-      ...(layout ? { file: layout } : {}),
+      ...(layout !== undefined ? { file: layout } : {}),
       ...(folderPath === undefined ? {} : { path: folderPath }),
       ...(isRoot ? { isRoot: true } : {}),
       modules: modules('layout', true),
       children: [],
     };
     const page = find('page');
-    if (page) {
+    if (page !== undefined) {
       node.children.push({
         id: idFor(page),
         file: page,
@@ -101,7 +101,7 @@ export async function discoverNativeFileSystemRoutes(
       });
     }
     const splat = find('$');
-    if (splat) {
+    if (splat !== undefined) {
       node.children.push({
         id: idFor(splat),
         file: splat,
@@ -113,19 +113,19 @@ export async function discoverNativeFileSystemRoutes(
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
       const child = await walk(path.join(directory, entry.name), false);
-      if (child) node.children.push(child);
+      if (child !== undefined) node.children.push(child);
     }
     if (
       !isRoot &&
       node.children.length === 0 &&
-      !node.file &&
+      node.file === undefined &&
       Object.keys(node.modules ?? {}).length === 0
     )
       return undefined;
     return node;
   };
   const discovered = await walk(root, true);
-  return discovered ? [discovered] : [];
+  return discovered !== undefined ? [discovered] : [];
 }
 
 export interface NativeApplicationModuleOptions {
@@ -244,7 +244,7 @@ export async function resolveNativeApplicationSourceRequest(
     return undefined;
   };
   const resolved = await resolve(request);
-  if (!resolved || resolved === selected) return request;
+  if (resolved === undefined || resolved === selected) return request;
   if (selected !== file) {
     // E.g. Worker explicit layout.tsx aliases to layout.server.tsx, while an
     // extensionless layout request cannot see .server overlays in a web target.
@@ -278,11 +278,11 @@ export async function resolveNativeApplicationSourceRequests(
     for (const [, reference] of viewModules) {
       const file =
         reference === 'file' ? route.file : route.modules?.[reference];
-      if (file) files.add(file);
+      if (file != null && file !== '') files.add(file);
     }
     const data =
       target === 'client' ? route.modules?.clientData : route.modules?.data;
-    if (data) files.add(data);
+    if (data != null && data !== '') files.add(data);
     for (const child of route.children) visit(child);
   };
   for (const route of routes) visit(route);
@@ -323,7 +323,7 @@ export function emitNativeApplicationModule(
   const bindings = new Map<string, string>();
   const moduleImport = (file: string): string => {
     let binding = bindings.get(file);
-    if (!binding) {
+    if (binding === undefined) {
       binding = `routeModule${bindings.size}`;
       bindings.set(file, binding);
       imports.push(
@@ -339,7 +339,9 @@ export function emitNativeApplicationModule(
     const fields = viewModules.flatMap(([field, reference]) => {
       const file =
         reference === 'file' ? route.file : route.modules?.[reference];
-      return file ? [`${field}: ${moduleImport(file)}`] : [];
+      return file != null && file !== ''
+        ? [`${field}: ${moduleImport(file)}`]
+        : [];
     });
     // Computed keys: a literal "__proto__" key would set the prototype.
     routeModules.push(
@@ -349,11 +351,11 @@ export function emitNativeApplicationModule(
       options.mode === 'server'
         ? route.modules?.data
         : route.modules?.clientData;
-    if (dataFile)
+    if (dataFile != null && dataFile !== '')
       dataModules.push(
         `  [${JSON.stringify(route.id)}]: ${moduleImport(dataFile)},`,
       );
-    if (route.modules?.data) serverDataRoutes.push(route.id);
+    if ((route.modules?.data ?? '') !== '') serverDataRoutes.push(route.id);
     for (const child of route.children) visit(child);
   };
   for (const route of options.routes) visit(route);
@@ -363,12 +365,16 @@ export function emitNativeApplicationModule(
   ): FileSystemRouteIR[] =>
     routes.map(route => ({
       ...route,
-      modules: route.modules
+      ...(route.modules != null
         ? {
-            ...route.modules,
-            ...(route.modules.data ? { data: `server-data:${route.id}` } : {}),
+            modules: {
+              ...route.modules,
+              ...((route.modules.data ?? '') !== ''
+                ? { data: `server-data:${route.id}` }
+                : {}),
+            },
           }
-        : undefined,
+        : {}),
       children: clientIR(route.children),
     }));
   const routeIR =

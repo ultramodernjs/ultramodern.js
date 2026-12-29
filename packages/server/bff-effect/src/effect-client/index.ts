@@ -232,14 +232,14 @@ function operationContextHeaders(
     }
   }
   if (typeof context.operationVersion === 'number') {
-    detail.operationVersion = context.operationVersion;
+    detail['operationVersion'] = context.operationVersion;
   }
   if (Object.keys(detail).length === 0) {
     return {};
   }
   return {
-    ...(typeof detail.operationId === 'string'
-      ? { [BFF_OPERATION_CONTEXT_HEADER]: detail.operationId }
+    ...(typeof detail['operationId'] === 'string'
+      ? { [BFF_OPERATION_CONTEXT_HEADER]: detail['operationId'] }
       : {}),
     [BFF_OPERATION_CONTEXT_DETAIL_HEADER]: JSON.stringify(detail),
   };

@@ -9,6 +9,7 @@ import type {
 import type { CoreMonitor } from '@modern-js/types';
 import { logger } from '@modern-js/utils';
 import { parseServerRuntimeExtensionsEnv } from '../env';
+import type { UltramodernServerUserConfig } from '../serverConfig';
 import {
   TelemetryRegistry,
   type TelemetryRegistryOptions,
@@ -86,9 +87,7 @@ export const resolveTelemetrySloOptions = (
   sloConfig: ServerTelemetryUserConfig['slo'],
   warnSink: (message: string) => void = message => logger.warn(message),
 ): NonNullable<TelemetryRegistryOptions['slo']> => ({
-  queueUtilizationWarnThreshold: sloConfig?.queueUtilizationWarnThreshold,
-  queueDroppedWarnThreshold: sloConfig?.queueDroppedWarnThreshold,
-  alertCooldownMs: sloConfig?.alertCooldownMs,
+  ...sloConfig,
   onAlert: alert => {
     warnSink(
       `[telemetry.slo] ${alert.type} threshold=${alert.threshold} value=${alert.value} depth=${alert.queueDepth}/${alert.queueCapacity} dropped=${alert.totalDropped}`,
@@ -102,8 +101,10 @@ export const injectTelemetryPlugin = (): ServerPlugin => ({
   post: ['@modern-js/plugin-inject-config-middleware'],
   setup(api) {
     const serverConfig = api.getServerConfig();
-    const telemetryConfig = serverConfig?.server?.telemetry;
-    if (!telemetryConfig) {
+    const server: UltramodernServerUserConfig | undefined =
+      serverConfig?.server;
+    const telemetryConfig = server?.telemetry;
+    if (telemetryConfig === undefined) {
       return;
     }
 
@@ -125,26 +126,32 @@ export const injectTelemetryPlugin = (): ServerPlugin => ({
       service: serviceName,
       module: moduleName,
       environment: environmentName,
-      samplingRate: telemetryConfig.samplingRate,
-      flushIntervalMs: telemetryConfig.flushIntervalMs,
-      maxBatchSize: telemetryConfig.maxBatchSize,
-      maxQueueSize: telemetryConfig.maxQueueSize,
-      redactionKeys: telemetryConfig.redactionKeys,
+      ...(telemetryConfig.samplingRate !== undefined
+        ? { samplingRate: telemetryConfig.samplingRate }
+        : {}),
+      ...(telemetryConfig.flushIntervalMs !== undefined
+        ? { flushIntervalMs: telemetryConfig.flushIntervalMs }
+        : {}),
+      ...(telemetryConfig.maxBatchSize !== undefined
+        ? { maxBatchSize: telemetryConfig.maxBatchSize }
+        : {}),
+      ...(telemetryConfig.maxQueueSize !== undefined
+        ? { maxQueueSize: telemetryConfig.maxQueueSize }
+        : {}),
+      ...(telemetryConfig.redactionKeys !== undefined
+        ? { redactionKeys: telemetryConfig.redactionKeys }
+        : {}),
       slo: resolveTelemetrySloOptions(telemetryConfig.slo),
     });
 
-    const {
-      healthMonitor,
-      gateSnapshotStorePromise,
-      runtimeFallbackSignalConfig,
-      runtimeStatusAuthConfig,
-    } = setupTelemetryHealthMonitoring({
+    const health = setupTelemetryHealthMonitoring({
       registry,
       appDirectory,
       healthConfig: telemetryConfig.health,
     });
 
-    if (runtimeFallbackSignalConfig) {
+    const { runtimeFallbackSignalConfig } = health;
+    if (runtimeFallbackSignalConfig !== undefined) {
       middlewares.push(
         createRuntimeFallbackSignalMiddleware(runtimeFallbackSignalConfig),
       );
@@ -152,9 +159,7 @@ export const injectTelemetryPlugin = (): ServerPlugin => ({
     middlewares.push(
       createRuntimeStatusMiddleware({
         registry,
-        healthMonitor,
-        runtimeFallbackSignalConfig,
-        runtimeStatusAuthConfig,
+        ...health,
       }),
     );
 
@@ -162,7 +167,7 @@ export const injectTelemetryPlugin = (): ServerPlugin => ({
       name: 'inject-telemetry',
       handler: async (c: Context<ServerEnv>, next: Next) => {
         const monitors = c.get('monitors');
-        if (monitors) {
+        if (monitors !== undefined) {
           const traceContext = parseTraceparent(c.req.header('traceparent'));
           const monitor: CoreMonitor = event => {
             registry.enqueue(
@@ -170,8 +175,12 @@ export const injectTelemetryPlugin = (): ServerPlugin => ({
                 service: serviceName,
                 module: moduleName,
                 environment: environmentName,
-                traceId: traceContext?.traceId,
-                spanId: traceContext?.spanId,
+                ...(traceContext !== undefined
+                  ? {
+                      traceId: traceContext.traceId,
+                      spanId: traceContext.spanId,
+                    }
+                  : {}),
                 attributes: {
                   requestMethod: c.req.method,
                   requestPath: c.req.path,
@@ -191,8 +200,7 @@ export const injectTelemetryPlugin = (): ServerPlugin => ({
       registry,
       telemetryConfig,
       healthConfig: telemetryConfig.health,
-      healthMonitor,
-      gateSnapshotStorePromise,
+      ...health,
       appDirectory,
     });
   },

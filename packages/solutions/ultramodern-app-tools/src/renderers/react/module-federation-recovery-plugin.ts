@@ -28,12 +28,12 @@ const resolveNativeNodeRuntimePlugins = (appDirectory: string): string[] => {
   );
   const manifest: unknown = nativeRequire(manifestPath);
   const entry =
-    isRecord(manifest) && isRecord(manifest.exports)
-      ? manifest.exports['./runtimePlugin']
+    isRecord(manifest) && isRecord(manifest['exports'])
+      ? manifest['exports']['./runtimePlugin']
       : undefined;
   const importTarget =
-    isRecord(entry) && isRecord(entry.import)
-      ? entry.import.default
+    isRecord(entry) && isRecord(entry['import'])
+      ? entry['import']['default']
       : undefined;
   if (typeof importTarget !== 'string') {
     throw new Error('The native MF node runtime has no declared import entry.');
@@ -67,15 +67,15 @@ export const ultramodernModuleFederationRecoveryPlugin =
         chain.plugin(NATIVE_SERVER_PLUGIN).tap(args => {
           const options: unknown = args[0];
           const config =
-            isRecord(options) && isRecord(options.mfConfig)
-              ? options.mfConfig
+            isRecord(options) && isRecord(options['mfConfig'])
+              ? options['mfConfig']
               : options;
-          if (!isRecord(config) || !Array.isArray(config.runtimePlugins)) {
+          if (!isRecord(config) || !Array.isArray(config['runtimePlugins'])) {
             throw new Error(
               'The native MF server runtime configuration is absent.',
             );
           }
-          const runtimePlugins: unknown[] = config.runtimePlugins;
+          const runtimePlugins: unknown[] = config['runtimePlugins'];
           if (
             runtimePlugins.some(
               plugin => runtimePluginPath(plugin) === recovery,
@@ -95,7 +95,7 @@ export const ultramodernModuleFederationRecoveryPlugin =
               'The native MF server node runtime registration is absent.',
             );
           }
-          config.runtimePlugins = [
+          config['runtimePlugins'] = [
             ...runtimePlugins.slice(0, nodeIndex),
             recovery,
             ...runtimePlugins.slice(nodeIndex),

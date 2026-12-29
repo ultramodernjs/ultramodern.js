@@ -36,18 +36,22 @@ export function defineEffectBff<
       };
     }
 
+    const { routerConfig, interceptRequest } = definition;
+    const openapi = options?.openapi;
+    const dataPlatform = mergeDataPlatformOptions(
+      definition.dataPlatform,
+      options?.dataPlatform,
+    );
+    const validateRequest = options?.validateRequest;
     return createHttpApiHandler<TApi, TRpcs>({
       api: definition.api,
       layer: definition.layer,
-      routerConfig: definition.routerConfig,
-      openapi: options?.openapi,
-      rpc: mergedRpcOptions,
-      dataPlatform: mergeDataPlatformOptions(
-        definition.dataPlatform,
-        options?.dataPlatform,
-      ),
-      interceptRequest: definition.interceptRequest,
-      validateRequest: options?.validateRequest,
+      ...(routerConfig === undefined ? {} : { routerConfig }),
+      ...(openapi === undefined ? {} : { openapi }),
+      ...(mergedRpcOptions === undefined ? {} : { rpc: mergedRpcOptions }),
+      ...(dataPlatform === undefined ? {} : { dataPlatform }),
+      ...(interceptRequest === undefined ? {} : { interceptRequest }),
+      ...(validateRequest === undefined ? {} : { validateRequest }),
     });
   });
   return {

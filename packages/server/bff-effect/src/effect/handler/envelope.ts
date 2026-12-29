@@ -64,14 +64,15 @@ export function validateDataPlatformRequestEnvelope(
     );
   }
 
+  const expectedNamespace = options?.expectedNamespace;
+  const requireTraceContext = options?.requireTraceContext;
   const validation = validateRequestEnvelope(envelope, {
     expectedProtocolVersion: 1,
-    expectedNamespace: options?.expectedNamespace,
-    expectedOrigin:
-      options?.validateOrigin === false
-        ? undefined
-        : getExpectedEnvelopeOrigin(request),
-    requireTraceContext: options?.requireTraceContext,
+    ...(expectedNamespace === undefined ? {} : { expectedNamespace }),
+    ...(options?.validateOrigin === false
+      ? {}
+      : { expectedOrigin: getExpectedEnvelopeOrigin(request) }),
+    ...(requireTraceContext === undefined ? {} : { requireTraceContext }),
   });
 
   if (!validation.ok) {
@@ -82,11 +83,10 @@ export function validateDataPlatformRequestEnvelope(
   }
 
   if (envelope.selectionPlan) {
-    const selectionValidation = validateSelectionPlan(envelope.selectionPlan, {
-      maxDepth: options?.selection?.maxDepth,
-      maxFields: options?.selection?.maxFields,
-      allowedLeafPaths: options?.selection?.allowedLeafPaths,
-    });
+    const selectionValidation = validateSelectionPlan(
+      envelope.selectionPlan,
+      options?.selection,
+    );
 
     if (!selectionValidation.ok) {
       return createInvalidEnvelopeResponse(
@@ -115,19 +115,11 @@ export function mergeDataPlatformOptions(
   return {
     ...base,
     ...override,
-    selection:
-      baseSelection || overrideSelection
-        ? {
-            ...baseSelection,
-            ...overrideSelection,
-          }
-        : undefined,
-    batch:
-      baseBatch || overrideBatch
-        ? {
-            ...baseBatch,
-            ...overrideBatch,
-          }
-        : undefined,
+    ...(baseSelection || overrideSelection
+      ? { selection: { ...baseSelection, ...overrideSelection } }
+      : {}),
+    ...(baseBatch || overrideBatch
+      ? { batch: { ...baseBatch, ...overrideBatch } }
+      : {}),
   };
 }

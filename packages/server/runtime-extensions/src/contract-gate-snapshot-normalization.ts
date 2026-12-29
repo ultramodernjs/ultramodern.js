@@ -22,14 +22,14 @@ const getSnapshotGateEntries = (
   snapshot: GateSnapshot,
 ): SnapshotGateEntry[] | undefined => {
   const gates = snapshot.gates;
-  if (!gates || typeof gates !== 'object') {
+  if (gates === null || typeof gates !== 'object') {
     return undefined;
   }
 
   const entries: SnapshotGateEntry[] = [];
   for (const [name, value] of Object.entries(gates)) {
     const normalizedName = name.trim();
-    if (!normalizedName) {
+    if (!Boolean(normalizedName)) {
       continue;
     }
     entries.push([normalizedName, value]);
@@ -40,7 +40,7 @@ const getSnapshotGateEntries = (
 
 export const getSnapshotGateNames = (snapshot: GateSnapshot) => {
   const entries = getSnapshotGateEntries(snapshot);
-  if (!entries) {
+  if (entries === undefined) {
     return undefined;
   }
 
@@ -58,13 +58,13 @@ export const normalizeSnapshot = (
 ) => {
   const output: NormalizedGate[] = [];
   const entries = getSnapshotGateEntries(snapshot);
-  if (!entries) {
+  if (entries === undefined) {
     return output;
   }
 
   for (const [normalizedName, value] of entries) {
     const gate = normalizeGateValue(value, snapshot.updatedAt, now);
-    if (!gate) {
+    if (gate === undefined) {
       continue;
     }
 
@@ -77,7 +77,6 @@ export const normalizeSnapshot = (
       output.push({
         name: normalizedName,
         passed: true,
-        reason: undefined,
         updatedAt: gate.updatedAt,
         expiresAt: gate.expiresAt,
       });
@@ -99,7 +98,7 @@ export const normalizeSnapshot = (
     output.push({
       name: normalizedName,
       passed: gate.passed,
-      reason: gate.reason,
+      ...(gate.reason !== undefined ? { reason: gate.reason } : {}),
       updatedAt: gate.updatedAt,
     });
   }
@@ -119,7 +118,7 @@ const normalizeGateValue = (
     };
   }
 
-  if (!value || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object') {
     return undefined;
   }
 

@@ -29,7 +29,7 @@ export class BackendFederationRemoteEntryError extends Error {
     super(message, options.cause === undefined ? undefined : options);
     this.name = 'BackendFederationRemoteEntryError';
     this.code = code;
-    this.details = options.details;
+    if (options.details !== undefined) this.details = options.details;
   }
 }
 
@@ -132,8 +132,8 @@ export function resolveBackendFederationRemoteEntryVerification(
     return undefined;
   }
   const entry = recordField(manifest, 'entry');
-  const sha256 = entry?.sha256;
-  const byteLength = entry?.byteLength;
+  const sha256 = entry?.['sha256'];
+  const byteLength = entry?.['byteLength'];
   if (sha256 === undefined && byteLength === undefined) {
     return undefined;
   }
@@ -142,11 +142,11 @@ export function resolveBackendFederationRemoteEntryVerification(
   const boundaryDeliveryUnit = recordField(boundary, 'deliveryUnit');
   const deliveryUnit = recordField(backendFederation, 'deliveryUnit');
   const remoteName =
-    stringField(backendFederation?.name) ??
-    stringField(manifest.name) ??
-    stringField(manifest.id);
-  const entryUrl = stringField(entry?.url);
-  const containerEntry = stringField(backendFederation?.containerEntry);
+    stringField(backendFederation?.['name']) ??
+    stringField(manifest['name']) ??
+    stringField(manifest['id']);
+  const entryUrl = stringField(entry?.['url']);
+  const containerEntry = stringField(backendFederation?.['containerEntry']);
 
   if (
     typeof sha256 !== 'string' ||
@@ -175,19 +175,19 @@ export function resolveBackendFederationRemoteEntryVerification(
     );
   }
   const buildMarker =
-    stringField(boundaryDeliveryUnit?.buildMarker) ??
-    stringField(deliveryUnit?.buildMarker);
+    stringField(boundaryDeliveryUnit?.['buildMarker']) ??
+    stringField(deliveryUnit?.['buildMarker']);
   const unitId =
-    stringField(boundaryDeliveryUnit?.unitId) ??
-    stringField(deliveryUnit?.unitId);
+    stringField(boundaryDeliveryUnit?.['unitId']) ??
+    stringField(deliveryUnit?.['unitId']);
 
   return {
     byteLength,
     entryUrl,
     remoteName,
     sha256,
-    ...(buildMarker ? { buildMarker } : {}),
-    ...(unitId ? { unitId } : {}),
+    ...(buildMarker !== undefined && buildMarker !== '' ? { buildMarker } : {}),
+    ...(unitId !== undefined && unitId !== '' ? { unitId } : {}),
   };
 }
 
@@ -202,7 +202,7 @@ const canonicalEntryUrl = (value: string) => {
       { cause },
     );
   }
-  if (url.username || url.password) {
+  if (url.username !== '' || url.password !== '') {
     throw new BackendFederationRemoteEntryError(
       'invalid_verification',
       '[Module Federation] Backend remote entry URLs must not contain credentials.',
@@ -330,7 +330,7 @@ const resolveTrustedVerification = (
   verification: BackendFederationRemoteEntryVerification | undefined,
   expected: BackendFederationRemoteEntryExpectation,
 ) => {
-  if (verification) {
+  if (verification != null) {
     return verification;
   }
   if (
@@ -423,7 +423,7 @@ async function acquireBackendFederationResource(
   const controller = new AbortController();
   let timedOut = false;
   const onCallerAbort = () => controller.abort(options.signal?.reason);
-  if (options.signal?.aborted) onCallerAbort();
+  if (options.signal?.aborted === true) onCallerAbort();
   else options.signal?.addEventListener('abort', onCallerAbort, { once: true });
   const timeout =
     timeoutMs > 0
@@ -456,7 +456,8 @@ async function acquireBackendFederationResource(
       );
     }
     if (
-      response.url &&
+      response.url !== undefined &&
+      response.url !== '' &&
       canonicalEntryUrl(response.url).href !== requestedUrl.href
     ) {
       throw new BackendFederationRemoteEntryError(
@@ -495,18 +496,18 @@ async function acquireBackendFederationResource(
           `[Module Federation] ${label} exceeded its ${byteLimit}-byte limit while streaming.`,
         );
       }
-      if (exactBytes) exactBytes.set(chunk, byteLength);
+      if (exactBytes != null) exactBytes.set(chunk, byteLength);
       else chunks.push(chunk);
       byteLength += chunk.byteLength;
     };
-    if (response.body) {
+    if (response.body != null) {
       reader = response.body.getReader();
       while (true) {
         const result = await readWithAbort(reader.read(), controller.signal);
         if (result.done) break;
         append(result.value);
       }
-    } else if (exactByteLength === undefined && response.text) {
+    } else if (exactByteLength === undefined && response.text != null) {
       append(
         new TextEncoder().encode(
           await readWithAbort(response.text(), controller.signal),
@@ -529,7 +530,7 @@ async function acquireBackendFederationResource(
       offset += chunk.byteLength;
     }
     if (controller.signal.aborted) throw controller.signal.reason;
-    if (policy.verify)
+    if (policy.verify != null)
       await readWithAbort(
         policy.verify(bytes, controller.signal),
         controller.signal,
@@ -539,8 +540,8 @@ async function acquireBackendFederationResource(
     const cancelled = controller.signal.aborted;
     controller.abort(cause);
     // A noncooperative stream's cancellation must not extend the deadline.
-    if (reader) void reader.cancel(cause).catch(() => undefined);
-    else if (response?.body)
+    if (reader != null) void reader.cancel(cause).catch(() => undefined);
+    else if (response?.body != null)
       void response.body.cancel(cause).catch(() => undefined);
     if (cancelled) {
       throw new BackendFederationRemoteEntryError(
@@ -558,7 +559,7 @@ async function acquireBackendFederationResource(
       { cause },
     );
   } finally {
-    if (timeout) clearTimeout(timeout);
+    if (timeout != null) clearTimeout(timeout);
     options.signal?.removeEventListener('abort', onCallerAbort);
   }
 }
@@ -649,7 +650,7 @@ export async function loadVerifiedBackendFederationEntry(
       }
     },
   });
-  if (options.signal?.aborted) {
+  if (options.signal?.aborted === true) {
     throw new BackendFederationRemoteEntryError(
       'aborted',
       `[Module Federation] Backend remote ${options.remote.name} loading was aborted.`,

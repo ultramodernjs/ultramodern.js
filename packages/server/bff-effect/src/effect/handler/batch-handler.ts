@@ -212,8 +212,8 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
       async (rawItem, index) => {
         const fallbackId = `item_${String(index)}`;
         const itemId =
-          isPlainObject(rawItem) && typeof rawItem.id === 'string'
-            ? rawItem.id
+          isPlainObject(rawItem) && typeof rawItem['id'] === 'string'
+            ? rawItem['id']
             : fallbackId;
 
         if (!isPlainObject(rawItem)) {
@@ -224,11 +224,14 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
           );
         }
 
-        if (typeof rawItem.path !== 'string' || rawItem.path.length === 0) {
+        if (
+          typeof rawItem['path'] !== 'string' ||
+          rawItem['path'].length === 0
+        ) {
           return toBatchItemError(itemId, 400, 'Invalid batch item path');
         }
 
-        if (!rawItem.path.startsWith('/')) {
+        if (!rawItem['path'].startsWith('/')) {
           return toBatchItemError(
             itemId,
             400,
@@ -237,7 +240,7 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
         }
 
         const normalizedItemPath = removeMountedPrefixFromBatchPath(
-          rawItem.path,
+          rawItem['path'],
           mountedPrefix,
         );
         const itemPathname =
@@ -254,7 +257,7 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
         }
 
         const itemMethod = normalizeItemMethod(
-          typeof rawItem.method === 'string' ? rawItem.method : undefined,
+          typeof rawItem['method'] === 'string' ? rawItem['method'] : undefined,
         );
         if (!batchAllowedMethods.has(itemMethod)) {
           return toBatchItemError(
@@ -264,7 +267,10 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
           );
         }
 
-        if (typeof rawItem.body !== 'undefined' && !isBatchBody(rawItem.body)) {
+        if (
+          typeof rawItem['body'] !== 'undefined' &&
+          !isBatchBody(rawItem['body'])
+        ) {
           return toBatchItemError(
             itemId,
             400,
@@ -274,7 +280,7 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
 
         if (
           (itemMethod === 'GET' || itemMethod === 'HEAD') &&
-          typeof rawItem.body !== 'undefined'
+          typeof rawItem['body'] !== 'undefined'
         ) {
           return toBatchItemError(
             itemId,
@@ -284,8 +290,8 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
         }
 
         const normalizedHeaders: Record<string, string> = {};
-        if (typeof rawItem.headers !== 'undefined') {
-          if (!isPlainObject(rawItem.headers)) {
+        if (typeof rawItem['headers'] !== 'undefined') {
+          if (!isPlainObject(rawItem['headers'])) {
             return toBatchItemError(
               itemId,
               400,
@@ -293,7 +299,7 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
             );
           }
 
-          for (const [key, value] of Object.entries(rawItem.headers)) {
+          for (const [key, value] of Object.entries(rawItem['headers'])) {
             if (typeof value !== 'string') {
               return toBatchItemError(
                 itemId,
@@ -306,7 +312,7 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
         }
 
         const connectionScopedHeaders = new Set(
-          (normalizedHeaders.connection || '')
+          (normalizedHeaders['connection'] || '')
             .split(',')
             .map(header => header.trim().toLowerCase())
             .filter(Boolean),
@@ -321,12 +327,12 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
           }
         }
 
-        if (!normalizedHeaders.traceparent) {
+        if (!normalizedHeaders['traceparent']) {
           const encodedEnvelope = normalizedHeaders[normalizedEnvelopeHeader];
           if (typeof encodedEnvelope === 'string') {
             const envelope = decodeRequestEnvelopeHeader(encodedEnvelope);
             if (envelope?.traceparent) {
-              normalizedHeaders.traceparent = envelope.traceparent;
+              normalizedHeaders['traceparent'] = envelope.traceparent;
             }
           }
         }
@@ -341,10 +347,10 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
           }
         }
 
-        if (!normalizedHeaders.traceparent) {
+        if (!normalizedHeaders['traceparent']) {
           const requestTraceparent = request.headers.get('traceparent');
           if (requestTraceparent) {
-            normalizedHeaders.traceparent = requestTraceparent;
+            normalizedHeaders['traceparent'] = requestTraceparent;
           }
         }
 
@@ -365,9 +371,9 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
         const body =
           itemMethod === 'GET' || itemMethod === 'HEAD'
             ? undefined
-            : typeof rawItem.body === 'undefined'
+            : typeof rawItem['body'] === 'undefined'
               ? undefined
-              : decodeBatchBody(rawItem.body);
+              : decodeBatchBody(rawItem['body']);
 
         if (typeof body === 'undefined') {
           requestHeaders.delete('content-type');
@@ -386,7 +392,7 @@ export function createDataPlatformBatchRequestHandler<TContext>(options: {
         const itemRequest = new Request(targetUrl.toString(), {
           method: itemMethod,
           headers: requestHeaders,
-          body,
+          ...(body === undefined ? {} : { body }),
           signal: itemAbortController.signal,
         });
 

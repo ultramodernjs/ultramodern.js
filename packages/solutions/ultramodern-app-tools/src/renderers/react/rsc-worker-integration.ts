@@ -84,12 +84,12 @@ export function createReactRscWorkerIntegrationPlugin(): CliPlugin<AppTools> {
           resolveDeployTarget(
             configTarget === undefined ? {} : { configTarget },
           ).target !== 'cloudflare' ||
-          !config.server?.rsc
+          !Boolean(config.server?.rsc)
         ) {
           return config;
         }
-        const rsc = resolveReactWorkerRscOptions(config.server.rsc);
-        if (!rsc) return config;
+        const rsc = resolveReactWorkerRscOptions(config.server?.rsc);
+        if (rsc === undefined) return config;
         return {
           ...config,
           server: { ...config.server, rsc },

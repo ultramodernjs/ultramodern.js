@@ -56,7 +56,7 @@ export async function resolveReactMetadataServerPlugin(
       const manifest = JSON.parse(
         await fs.readFile(path.join(owner, 'package.json'), 'utf8'),
       );
-      if (!names.includes(manifest.name) || !manifest.exports)
+      if (!names.includes(manifest.name) || !Boolean(manifest.exports))
         throw new Error('React metadata registrar is not its owning package');
       // Find the package's real hosting root where present. Self-reference
       // resolution must be anchored to the owner, never to the application.
@@ -66,7 +66,7 @@ export async function resolveReactMetadataServerPlugin(
           directory: findHostingModuleDirectory(name, registrar),
         }))
         .find(candidate => candidate.directory);
-      if (hosting?.directory) {
+      if (hosting?.directory !== undefined && hosting.directory !== '') {
         const candidate = path.join(hosting.directory, hosting.name);
         if ((await fs.realpath(candidate)) === (await fs.realpath(owner)))
           owner = candidate;
@@ -77,7 +77,7 @@ export async function resolveReactMetadataServerPlugin(
     } catch (error) {
       if (
         !(
-          error &&
+          error !== null &&
           typeof error === 'object' &&
           'code' in error &&
           error.code === 'ENOENT'
@@ -140,19 +140,20 @@ export function reactRendererBuildMetadataPlugin(
         const entries = Object.entries(environment.htmlPaths).filter(
           ([, output]) => output === filename,
         );
-        if (entries.length !== 1)
+        const [entry] = entries;
+        if (entry === undefined || entries.length !== 1)
           throw new Error(
             `React HTML output ${filename} has no unambiguous analyzed entry`,
           );
-        const entryName = entries[0][0];
+        const entryName = entry[0];
         const identity = identities?.identities[entryName];
-        if (!identity)
+        if (identity === undefined)
           throw new Error(
             `React HTML output has no resolved renderer identity for ${entryName}`,
           );
         if (
           [...tags.headTags, ...tags.bodyTags].some(
-            tag => tag.attrs?.id === REACT_RENDERER_IDENTITY_ELEMENT_ID,
+            tag => tag.attrs?.['id'] === REACT_RENDERER_IDENTITY_ELEMENT_ID,
           )
         )
           throw new Error('Duplicate React document renderer identity');
@@ -185,7 +186,7 @@ export function reactRendererBuildMetadataPlugin(
               throw new Error(
                 'React BFF runtime identity requires its owning application compilation',
               );
-            if (!identities)
+            if (identities === undefined)
               throw new Error(
                 'React BFF runtime identity requires a completed renderer build',
               );
@@ -200,7 +201,12 @@ export function reactRendererBuildMetadataPlugin(
       api.generateEntryCode(async ({ entrypoints }) => {
         const context = api.getAppContext();
         // A running dev session keeps its first identity; restart to change it.
-        if (context.apiOnly || entrypoints.length === 0 || identities) return;
+        if (
+          context.apiOnly ||
+          entrypoints.length === 0 ||
+          identities !== undefined
+        )
+          return;
         identities = await options.resolveBuildIdentities({
           entrypoints: entrypoints.map(entrypoint => ({ ...entrypoint })),
           appDirectory: context.appDirectory,
@@ -213,7 +219,7 @@ export function reactRendererBuildMetadataPlugin(
             : {}),
         });
         options.onBuildIdentities?.(identities);
-        if (api.getNormalizedConfig().performance?.parallelBuild) {
+        if (Boolean(api.getNormalizedConfig().performance?.parallelBuild)) {
           api.updateAppContext({
             buildWorkerData: {
               ...context.buildWorkerData,
@@ -232,7 +238,7 @@ export function reactRendererBuildMetadataPlugin(
         // Entry planning runs once in the parent. Both compilers must stamp the
         // same identities before their federation manifests can be emitted.
         const planned = api.getAppContext().buildWorkerData?.[pluginName];
-        if (!identities && planned) {
+        if (identities === undefined && Boolean(planned)) {
           identities = planned as RendererBuildIdentities;
           options.onBuildIdentities?.(identities);
         }
@@ -277,7 +283,7 @@ export function reactRendererBuildMetadataPlugin(
             routerBindings: built.routerBindings,
           };
         }
-        if (!identities)
+        if (identities === undefined)
           throw new Error(
             'React server metadata requires resolved build identities',
           );
@@ -295,9 +301,9 @@ export function reactRendererBuildMetadataPlugin(
       api.onAfterBuild(async ({ stats }) => {
         const { apiOnly, distDirectory } = api.getAppContext();
         if (apiOnly) return;
-        if (!identities)
+        if (identities === undefined)
           throw new Error('React build metadata requires its analyzed inputs');
-        if (!stats || stats.hasErrors())
+        if (stats == null || stats.hasErrors())
           throw new Error(
             'React build metadata requires successful compiler stats',
           );

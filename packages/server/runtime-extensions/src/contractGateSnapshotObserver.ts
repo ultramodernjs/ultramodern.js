@@ -30,17 +30,20 @@ export type ContractGateSnapshotObserverOptions = {
 export class ContractGateSnapshotObserver {
   private readonly monitor: TelemetryHealthMonitor;
   private readonly gateSnapshotStore: ContractGateSnapshotStore;
-  private readonly gateSnapshotPath?: string;
+  private readonly gateSnapshotPath: string | undefined;
   private readonly pollIntervalMs: number;
   private readonly gateStaleAfterMs: number;
-  private readonly logger?: LoggerLike;
-  private poller?: ReturnType<typeof setInterval>;
+  private readonly logger: LoggerLike | undefined;
+  private poller: ReturnType<typeof setInterval> | undefined;
   private syncGeneration = 0;
   private readonly appliedGateFingerprints = new Map<string, string>();
 
   constructor(options: ContractGateSnapshotObserverOptions) {
     this.monitor = options.monitor;
-    if (!options.gateSnapshotStore && !options.gateSnapshotPath) {
+    if (
+      options.gateSnapshotStore == null &&
+      !Boolean(options.gateSnapshotPath)
+    ) {
       throw new Error(
         'ContractGateSnapshotObserver requires gateSnapshotPath or gateSnapshotStore',
       );
@@ -63,7 +66,7 @@ export class ContractGateSnapshotObserver {
   async start() {
     await this.syncOnce();
 
-    if (this.poller) {
+    if (this.poller !== undefined) {
       return;
     }
 
@@ -76,7 +79,7 @@ export class ContractGateSnapshotObserver {
   }
 
   stop() {
-    if (this.poller) {
+    if (this.poller !== undefined) {
       clearInterval(this.poller);
       this.poller = undefined;
     }
@@ -85,7 +88,7 @@ export class ContractGateSnapshotObserver {
   async syncOnce() {
     const syncGeneration = ++this.syncGeneration;
     const snapshot = await this.loadSnapshot();
-    if (syncGeneration !== this.syncGeneration || !snapshot) {
+    if (syncGeneration !== this.syncGeneration || snapshot === undefined) {
       return 0;
     }
 
@@ -94,9 +97,10 @@ export class ContractGateSnapshotObserver {
       now: Date.now(),
       gateStaleAfterMs: this.gateStaleAfterMs,
     });
-    let updatedCount = snapshotGateNames
-      ? this.clearOmittedGates(snapshotGateNames)
-      : 0;
+    let updatedCount =
+      snapshotGateNames !== undefined
+        ? this.clearOmittedGates(snapshotGateNames)
+        : 0;
     for (const gate of gates) {
       this.monitor.addRequiredContractGate(gate.name);
       const fingerprint = `${gate.passed ? '1' : '0'}:${gate.reason || ''}`;

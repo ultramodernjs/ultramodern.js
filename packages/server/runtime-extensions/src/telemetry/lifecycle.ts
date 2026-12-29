@@ -76,19 +76,19 @@ export const registerTelemetryLifecycle = ({
 
   let prepared = false;
   api.onPrepare(async () => {
-    if (prepared || closePromise) {
+    if (prepared || closePromise !== undefined) {
       return;
     }
     prepared = true;
 
-    if (telemetryConfig.exporters?.otlp?.enabled) {
+    if (telemetryConfig.exporters?.otlp?.enabled === true) {
       warnOnMetricsOtlpEndpoint(telemetryConfig.exporters.otlp.endpoint);
       await registry.register(
         createOtlpTelemetryExporter(telemetryConfig.exporters.otlp),
       );
     }
 
-    if (telemetryConfig.exporters?.victoriaMetrics?.enabled) {
+    if (telemetryConfig.exporters?.victoriaMetrics?.enabled === true) {
       await registry.register(
         createVictoriaMetricsTelemetryExporter(
           telemetryConfig.exporters.victoriaMetrics,
@@ -100,13 +100,15 @@ export const registerTelemetryLifecycle = ({
       failLoud: telemetryConfig.failLoudStartup ?? true,
     });
 
-    if (!healthMonitor) {
+    if (healthMonitor === undefined) {
       return;
     }
 
     healthMonitor.start();
-    if (gateSnapshotStorePromise) {
+    if (gateSnapshotStorePromise !== undefined) {
       const gateSnapshotStore = await gateSnapshotStorePromise;
+      const { pollIntervalMs, gateStaleAfterMs } =
+        healthConfig?.snapshotObservation ?? {};
       contractGateSnapshotObserver = new ContractGateSnapshotObserver({
         monitor: healthMonitor,
         gateSnapshotPath: resolveContractGateSnapshotPath(
@@ -114,11 +116,11 @@ export const registerTelemetryLifecycle = ({
           healthConfig?.snapshotObservation?.gateSnapshotPath,
         ),
         gateSnapshotStore,
-        pollIntervalMs: healthConfig?.snapshotObservation?.pollIntervalMs,
-        gateStaleAfterMs: healthConfig?.snapshotObservation?.gateStaleAfterMs,
+        ...(pollIntervalMs !== undefined ? { pollIntervalMs } : {}),
+        ...(gateStaleAfterMs !== undefined ? { gateStaleAfterMs } : {}),
       });
     }
-    if (contractGateSnapshotObserver) {
+    if (contractGateSnapshotObserver !== undefined) {
       await contractGateSnapshotObserver.start();
     }
     healthMonitor.evaluate();

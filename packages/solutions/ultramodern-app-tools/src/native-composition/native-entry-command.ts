@@ -19,7 +19,7 @@ export function nativeEntryCommandPlugin(): CliPlugin<AppTools> {
         createRouteGenerationCommand(program).action(async () => {
           try {
             const { entrypoints } = api.getAppContext();
-            if (!entrypoints.length) {
+            if (entrypoints.length === 0) {
               throw new Error('Route generation requires an application entry');
             }
             await api.getHooks().generateEntryCode.call({ entrypoints });

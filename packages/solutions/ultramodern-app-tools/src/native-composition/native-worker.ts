@@ -36,8 +36,11 @@ export interface NativeWorkerConfig {
 
 /** Native Cloudflare SSR builds the same server handler as a module worker. */
 export const isNativeWorkerBuild = (config: NativeWorkerConfig): boolean =>
-  resolveDeployTarget({ configTarget: config.deploy?.target }).target ===
-    'cloudflare' && Boolean(config.deploy?.worker?.ssr);
+  resolveDeployTarget(
+    config.deploy?.target === undefined
+      ? {}
+      : { configTarget: config.deploy.target },
+  ).target === 'cloudflare' && Boolean(config.deploy?.worker?.ssr);
 
 /** The worker entry re-exports the native handler and its Fetch dispatcher. */
 export const nativeWorkerEntrySource = (
@@ -48,16 +51,16 @@ export const nativeWorkerEntrySource = (
     registry?: string;
   },
 ): string =>
-  federation
+  federation !== undefined
     ? `export * from ${JSON.stringify(serverEntry)};
 import {dispatchNativeWorkerRequest as dispatchDocument} from '@modern-js/renderer-core/server';
 import {createNativeWorkerFederationRuntime} from ${JSON.stringify(federation.runtime)};
 import {readRendererFederationContract,assertRendererFederationCompatibility} from '@modern-js/federation-runtime/renderer-contract';
-${federation.registry ? `import {initializeNativeWorkerFederation} from ${JSON.stringify(federation.registry)};` : ''}
+${(federation.registry ?? '') !== '' ? `import {initializeNativeWorkerFederation} from ${JSON.stringify(federation.registry)};` : ''}
 const expectedRenderer = ${JSON.stringify(federation.compatibility)};
 export async function dispatchNativeWorkerRequest(request, options) {
   const runtime = createNativeWorkerFederationRuntime(options, {
-    ${federation.registry ? 'registry:{initialize:initializeNativeWorkerFederation},' : ''}
+    ${(federation.registry ?? '') !== '' ? 'registry:{initialize:initializeNativeWorkerFederation},' : ''}
     admitRendererContract(value) {
       const contract = readRendererFederationContract(value);
       assertRendererFederationCompatibility(expectedRenderer,contract);
@@ -114,7 +117,7 @@ export function nativeWorkerEnvironment(
       htmlPlugin: false,
       bundlerChain: [
         chain,
-        ...(bundlerChains
+        ...(bundlerChains !== undefined
           ? Array.isArray(bundlerChains)
             ? bundlerChains
             : [bundlerChains]
@@ -134,15 +137,16 @@ function serverConfig(
     config.server?.ssr as never,
     config.server?.ssrByEntries as never,
   ) as unknown;
+  const enabled = Boolean(ssr);
   return {
     serverConfig: {
-      ssr: !ssr
+      ssr: !enabled
         ? false
         : typeof ssr === 'object' &&
             (ssr as { mode?: string }).mode === 'stream'
           ? 'stream'
           : true,
-      ...(config.server?.ssrByRouteIds
+      ...(config.server?.ssrByRouteIds !== undefined
         ? { ssrByRouteIds: [...config.server.ssrByRouteIds] }
         : {}),
     },
@@ -173,8 +177,9 @@ export async function writeNativeWorkerResources(options: {
   };
 }): Promise<void> {
   if (
-    options.workerFederation?.plan &&
-    (!options.clientCompilationHash || !options.workerFederation.manifestUrl)
+    options.workerFederation?.plan !== undefined &&
+    ((options.clientCompilationHash ?? '') === '' ||
+      (options.workerFederation.manifestUrl ?? '') === '')
   )
     throw new Error(
       'Native Worker publication requires its completed client compilation and pinned manifest URL.',
@@ -214,7 +219,8 @@ export async function writeNativeWorkerResources(options: {
       identity,
       {
         development: false,
-        ...(options.clientCompilationHash
+        ...(options.clientCompilationHash !== undefined &&
+        options.clientCompilationHash !== ''
           ? { compilationHash: options.clientCompilationHash }
           : {}),
       },
@@ -232,7 +238,8 @@ export async function writeNativeWorkerResources(options: {
         : { hydrationBuildId: validated.hydrationBuildId }),
       serverConfig: entryServerConfig,
       ...(csrFallback ? { csrFallbackHeader: fallbackHeader } : {}),
-      ...(options.config.security?.nonce
+      ...(options.config.security?.nonce !== undefined &&
+      options.config.security.nonce !== ''
         ? { nonce: options.config.security.nonce }
         : {}),
     };
@@ -242,7 +249,7 @@ export async function writeNativeWorkerResources(options: {
     version: 1,
     renderer: options.renderer,
     entries,
-    ...(options.workerFederation?.plan
+    ...(options.workerFederation?.plan !== undefined
       ? {
           workerFederation: {
             renderer: options.workerFederation.plan.renderer,
@@ -254,7 +261,8 @@ export async function writeNativeWorkerResources(options: {
           workerFederationManifestUrl: options.workerFederation.manifestUrl,
         }
       : {}),
-    ...(options.workerFederation?.services.length
+    ...(options.workerFederation !== undefined &&
+    options.workerFederation.services.length > 0
       ? { workerFederationServices: options.workerFederation.services }
       : {}),
   };

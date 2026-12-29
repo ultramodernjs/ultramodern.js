@@ -50,10 +50,12 @@ export function detectSourceRenderer(
 ): { renderer: Renderer; evidence: string } | undefined {
   const extension = path.extname(file);
   const owner = extensionRenderer(extension);
-  if (owner) return { renderer: owner, evidence: `is a ${extension} module` };
+  if (owner !== undefined)
+    return { renderer: owner, evidence: `is a ${extension} module` };
   const pragma = /@jsxImportSource\s+(\S+)/u.exec(source)?.[1];
-  const pragmaRenderer = pragma ? specifierRenderer(pragma) : undefined;
-  if (pragmaRenderer)
+  const pragmaRenderer =
+    pragma !== undefined ? specifierRenderer(pragma) : undefined;
+  if (pragmaRenderer !== undefined)
     return {
       renderer: pragmaRenderer,
       evidence: `declares @jsxImportSource ${pragma}`,
@@ -65,8 +67,10 @@ export function detectSourceRenderer(
     /\b(?:from|import)\s*\(?\s*['"]([^'"\n]+)['"]|\brequire\(\s*['"]([^'"\n]+)['"]\s*\)/gu;
   for (const match of code.matchAll(imports)) {
     const specifier = match[1] ?? match[2];
-    const renderer = specifier ? specifierRenderer(specifier) : undefined;
-    if (renderer) return { renderer, evidence: `imports '${specifier}'` };
+    const renderer =
+      specifier !== undefined ? specifierRenderer(specifier) : undefined;
+    if (renderer !== undefined)
+      return { renderer, evidence: `imports '${specifier}'` };
   }
   return undefined;
 }
@@ -92,10 +96,10 @@ export function assertRouteSourcesMatchRenderer(
       continue;
     }
     const detected = detectSourceRenderer(file, source);
-    if (detected && detected.renderer !== renderer)
+    if (detected !== undefined && detected.renderer !== renderer)
       mismatches.push({ file, ...detected });
   }
-  if (!mismatches.length) return;
+  if (mismatches.length === 0) return;
   const authored = [...new Set(mismatches.map(item => item.renderer))];
   const lines = mismatches
     .slice(0, maxReportedFiles)

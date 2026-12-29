@@ -92,10 +92,10 @@ export function resolveRendererAdapter(
   value: unknown = 'react',
 ): UltramodernRendererAdapter & { readonly name: RegisteredRenderer } {
   const renderer = registeredRenderers.find(name => name === value);
-  if (!renderer)
+  if (renderer === undefined)
     throw new Error(`Unsupported UltraModern renderer: ${String(value)}`);
   let adapter = loadedAdapters.get(renderer);
-  if (!adapter) {
+  if (adapter === undefined) {
     adapter = rendererRegistrations[renderer].load();
     if (adapter?.name !== renderer || adapter.profile?.renderer !== renderer)
       throw new Error(

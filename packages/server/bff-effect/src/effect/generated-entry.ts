@@ -29,7 +29,7 @@ export function createEffectBffEdgeDispatcherFactory(
           };
     return createEffectBffEdgeDispatcher({
       ...options,
-      crossProjectPolicy,
+      ...(crossProjectPolicy !== undefined && { crossProjectPolicy }),
       module,
     });
   };

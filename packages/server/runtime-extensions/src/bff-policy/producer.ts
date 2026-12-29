@@ -10,7 +10,7 @@ export function resolveOperationProducer(options: {
   onDependency?: (filename: string) => void;
 }) {
   for (const directory of options.directories) {
-    if (!directory) continue;
+    if (directory === undefined || directory === '') continue;
     let current = path.resolve(directory);
     while (true) {
       const filename = path.join(current, 'package.json');

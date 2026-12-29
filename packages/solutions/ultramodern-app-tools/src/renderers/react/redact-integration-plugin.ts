@@ -149,20 +149,27 @@ type AliasRecord = Exclude<NonNullable<Aliases>, boolean>;
 export function mergeRedactAliases(
   previous: Aliases,
   canonical: Record<string, string>,
-): Aliases {
+): AliasRecord {
   const owned = (name: string) =>
     Object.hasOwn(canonical, `${name.replace(/\$$/, '')}$`);
   const entries: Array<[string, AliasRecord[string]]> = Array.isArray(previous)
-    ? previous.map(item => [
-        `${item.name}${item.onlyModule && !item.name.endsWith('$') ? '$' : ''}`,
-        item.alias,
-      ])
+    ? previous.map(
+        (item: {
+          name: string;
+          onlyModule?: boolean;
+          alias: AliasRecord[string];
+        }) => [
+          `${item.name}${item.onlyModule === true && !item.name.endsWith('$') ? '$' : ''}`,
+          item.alias,
+        ],
+      )
     : Object.entries(previous ?? {});
   const preserved: AliasRecord = Object.create(null);
   for (const [name, alias] of entries) {
     if (owned(name)) continue;
-    if (Object.hasOwn(preserved, name)) {
-      preserved[name] = [preserved[name], alias].flat();
+    const existing = preserved[name];
+    if (existing !== undefined) {
+      preserved[name] = [existing, alias].flat();
     } else preserved[name] = alias;
   }
   return { ...canonical, ...preserved };
@@ -186,7 +193,8 @@ export function bundleRedactRuntime(
   if (externals instanceof RegExp) {
     const expression = externals;
     return ({ request }, callback) => {
-      if (!request || runtimeRequest(request)) return callback?.();
+      if (request === undefined || request === '' || runtimeRequest(request))
+        return callback?.();
       expression.lastIndex = 0;
       return callback?.(
         undefined,
@@ -197,11 +205,11 @@ export function bundleRedactRuntime(
   if (typeof externals === 'function') {
     const original = externals;
     return (data, callback) =>
-      data.request && runtimeRequest(data.request)
+      data.request !== undefined && runtimeRequest(data.request)
         ? callback?.()
         : original(data, callback);
   }
-  if (externals && typeof externals === 'object')
+  if (externals !== null && typeof externals === 'object')
     return Object.fromEntries(
       Object.entries(externals).filter(([request]) => !runtimeRequest(request)),
     );
@@ -282,7 +290,9 @@ export function createRedactBuilderPlugin(
             rspackConfig.resolve.alias,
             aliases,
           );
-          rspackConfig.externals = bundleRedactRuntime(rspackConfig.externals);
+          const externals = bundleRedactRuntime(rspackConfig.externals);
+          if (externals === undefined) delete rspackConfig.externals;
+          else rspackConfig.externals = externals;
           rspackConfig.plugins ??= [];
           if (!viewTransitions) {
             const feature = path.resolve(
@@ -329,7 +339,11 @@ export const ultramodernRedactIntegrationPlugin = (): CliPlugin<AppTools> => ({
     api.modifyResolvedConfig(config => {
       const selected = config as typeof config & ReactRuntimeConfig;
       validateRedactConfig(selected.redact);
-      if (selected.server?.rsc && selected.redact !== false && !reportedRsc) {
+      if (
+        Boolean(selected.server?.rsc) &&
+        selected.redact !== false &&
+        !reportedRsc
+      ) {
         reportedRsc = true;
         logger.info(
           '[ultramodern] Redact is disabled for this entire RSC app: React Flight requires real React internals that Redact does not implement.',

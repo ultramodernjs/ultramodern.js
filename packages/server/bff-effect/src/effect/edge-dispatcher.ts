@@ -206,43 +206,44 @@ export async function createEffectBffEdgeDispatcher(
   const crossProjectPolicy = options.crossProjectPolicy;
   assertNormalizedCrossProjectPolicy(crossProjectPolicy);
   const loaded = await resolveEffectBffModuleHandler(options.module, {
-    openapi: options.openapi,
-    dataPlatform: options.dataPlatform,
-    validateRequest:
-      crossProjectPolicy?.enabled === true
-        ? request => {
-            const pathname = new URL(request.url).pathname;
-            const observedRequest = resolveCrossProjectRequestObservation(
-              { method: request.method, pathname },
-              crossProjectPolicy,
-            ) ?? {
-              method: request.method,
-              routePath: restoreEffectBffMountPath(request, options.prefix),
-            };
-            const violation = evaluateCrossProjectPolicy(
-              toHeaderRecord(request.headers),
-              crossProjectPolicy,
-              observedRequest,
-            );
-            if (!violation) {
-              return null;
-            }
-            return new Response(
-              JSON.stringify({
-                code: violation.code,
-                reason: violation.reason,
-                message: violation.message,
-              }),
-              {
-                status: violation.status,
-                headers: {
-                  'content-type': 'application/json; charset=utf-8',
-                },
-              },
-            );
-          }
-        : undefined,
-    onWarning: options.onWarning,
+    ...(options.openapi !== undefined && { openapi: options.openapi }),
+    ...(options.dataPlatform !== undefined && {
+      dataPlatform: options.dataPlatform,
+    }),
+    ...(crossProjectPolicy?.enabled === true && {
+      validateRequest: request => {
+        const pathname = new URL(request.url).pathname;
+        const observedRequest = resolveCrossProjectRequestObservation(
+          { method: request.method, pathname },
+          crossProjectPolicy,
+        ) ?? {
+          method: request.method,
+          routePath: restoreEffectBffMountPath(request, options.prefix),
+        };
+        const violation = evaluateCrossProjectPolicy(
+          toHeaderRecord(request.headers),
+          crossProjectPolicy,
+          observedRequest,
+        );
+        if (!violation) {
+          return null;
+        }
+        return new Response(
+          JSON.stringify({
+            code: violation.code,
+            reason: violation.reason,
+            message: violation.message,
+          }),
+          {
+            status: violation.status,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+            },
+          },
+        );
+      },
+    }),
+    ...(options.onWarning !== undefined && { onWarning: options.onWarning }),
   });
   if (!loaded) {
     throw new Error(
@@ -272,8 +273,8 @@ export async function createEffectBffEdgeDispatcher(
       activeDispatches += 1;
       return dispatchEffectBffRequest(loaded.handler, request, {
         ...dispatchOptions,
-        prefix: options.prefix,
-        onError: options.onError,
+        ...(options.prefix !== undefined && { prefix: options.prefix }),
+        ...(options.onError !== undefined && { onError: options.onError }),
       }).finally(() => {
         activeDispatches -= 1;
         if (activeDispatches === 0) {

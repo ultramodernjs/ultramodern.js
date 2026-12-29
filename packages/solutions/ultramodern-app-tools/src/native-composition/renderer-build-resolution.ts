@@ -22,7 +22,7 @@ export function createRendererBuildIdentityResolver(
       context.appDirectory,
     );
     const delivery = await resolveTopologyDeliveryUnit(context.appDirectory);
-    if (delivery && !delivery.surfaces.ui)
+    if (delivery !== undefined && delivery.surfaces.ui === undefined)
       throw new Error(
         'A renderer UI build requires the authoritative UI delivery surface app identity',
       );
@@ -35,8 +35,10 @@ export function createRendererBuildIdentityResolver(
       entryNames: context.entrypoints.map(entrypoint => entrypoint.entryName),
       mode:
         context.mode ??
-        (process.env.NODE_ENV === 'production' ? 'production' : 'development'),
-      ...(delivery
+        (process.env['NODE_ENV'] === 'production'
+          ? 'production'
+          : 'development'),
+      ...(delivery !== undefined
         ? {
             appId: delivery.appId,
             // Already resolved by `resolveUltramodernReleaseIdentity`.
@@ -46,7 +48,9 @@ export function createRendererBuildIdentityResolver(
               sourceRevision: delivery.sourceRevision,
             },
           }
-        : { appId: context.packageName || undefined }),
+        : context.packageName !== undefined && context.packageName.length > 0
+          ? { appId: context.packageName }
+          : {}),
     });
   };
 }

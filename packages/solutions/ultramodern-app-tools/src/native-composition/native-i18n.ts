@@ -96,7 +96,7 @@ function nonJsonPath(
     for (let index = 0; index < value.length; index++)
       if (!(index in value)) return `${at}.${index}`;
   // JSON silently drops symbol-keyed and non-enumerable properties.
-  if (Object.getOwnPropertySymbols(value).length) return `${at}[symbol]`;
+  if (Object.getOwnPropertySymbols(value).length > 0) return `${at}[symbol]`;
   seen.add(value);
   // Read descriptors, never getters: an accessor could answer differently
   // when the module is emitted.
@@ -105,7 +105,7 @@ function nonJsonPath(
   )) {
     if (key === 'length' && Array.isArray(value)) continue;
     if (
-      !descriptor.enumerable ||
+      descriptor.enumerable !== true ||
       !('value' in descriptor) ||
       // JSON keeps only an array's indexes, and an emitted object literal
       // would read `__proto__` as a prototype, not data.
@@ -115,7 +115,7 @@ function nonJsonPath(
     )
       return `${at}.${key}`;
     const path = nonJsonPath(descriptor.value, `${at}.${key}`, seen);
-    if (path) return path;
+    if (path !== undefined) return path;
   }
   return undefined;
 }
@@ -155,7 +155,7 @@ const OWNED_INIT_OPTIONS = [
 
 function resolveOptions(options: NativeI18nPluginOptions): NativeI18nConfig {
   const detection = options?.localeDetection;
-  if (!detection || typeof detection !== 'object')
+  if (detection === null || typeof detection !== 'object')
     throw new Error('i18nPlugin() requires localeDetection.languages');
   const languages = detection.languages;
   if (
@@ -172,7 +172,7 @@ function resolveOptions(options: NativeI18nPluginOptions): NativeI18nConfig {
       'i18nPlugin() localeDetection.languages must list unique language codes',
     );
   const fallbackLanguage = detection.fallbackLanguage ?? languages[0];
-  if (!languages.includes(fallbackLanguage))
+  if (fallbackLanguage === undefined || !languages.includes(fallbackLanguage))
     throw new Error(
       `i18nPlugin() fallbackLanguage ${fallbackLanguage} is not one of localeDetection.languages`,
     );
@@ -195,12 +195,12 @@ function resolveOptions(options: NativeI18nPluginOptions): NativeI18nConfig {
   const owned = OWNED_INIT_OPTIONS.filter(name =>
     Object.hasOwn(initOptions, name),
   );
-  if (owned.length)
+  if (owned.length > 0)
     throw new Error(
       `i18nPlugin() owns these i18next options; configure them through localeDetection/backend instead: ${owned.join(', ')}`,
     );
   const invalid = nonJsonPath(initOptions, 'initOptions');
-  if (invalid)
+  if (invalid !== undefined)
     throw new Error(
       `i18nPlugin() initOptions must be JSON-serializable; ${invalid} is not`,
     );
@@ -215,7 +215,8 @@ function resolveOptions(options: NativeI18nPluginOptions): NativeI18nConfig {
       : { localisedUrls: detection.localisedUrls }),
     backend: {
       enabled: options.backend?.enabled !== false,
-      ...(options.backend?.localesDirectory
+      ...(options.backend?.localesDirectory != null &&
+      options.backend.localesDirectory !== ''
         ? { localesDirectory: options.backend.localesDirectory }
         : {}),
     },
@@ -251,7 +252,7 @@ export function i18nPlugin(
       const adapter = resolveRendererAdapter(
         (api.getConfig() as { renderer?: Renderer }).renderer,
       );
-      if (adapter.kind !== 'native' || !adapter.runtime.i18n)
+      if (adapter.kind !== 'native' || (adapter.runtime.i18n ?? '') === '')
         throw new Error(
           `i18nPlugin() from @modern-js/ultramodern-app-tools serves native renderers with an i18n runtime; with renderer: '${adapter.name}' use i18nPlugin() from @modern-js/plugin-i18n`,
         );
@@ -280,7 +281,7 @@ export function findNativeI18nConfig(
   const found: NativeI18nConfig[] = [];
   const visit = (plugin: CliPlugin<AppTools>) => {
     const config = (plugin as NativeI18nPlugin)[nativeI18nOptions];
-    if (config) found.push(config);
+    if (config != null) found.push(config);
     for (const child of plugin.usePlugins ?? []) visit(child);
   };
   for (const plugin of plugins) visit(plugin);
@@ -305,31 +306,34 @@ export function resolveNativeI18nEntry(
   // `__proto__` is a plain key, never an inherited Object member.
   const resources: Record<string, Record<string, string>> = Object.create(null);
   if (config.backend.enabled) {
-    const candidates = config.backend.localesDirectory
-      ? [config.backend.localesDirectory]
-      : DEFAULT_LOCALES_DIRECTORIES;
+    const candidates =
+      config.backend.localesDirectory != null &&
+      config.backend.localesDirectory !== ''
+        ? [config.backend.localesDirectory]
+        : DEFAULT_LOCALES_DIRECTORIES;
     const directory = candidates
       .map(candidate => path.resolve(appDirectory, candidate))
       .find(candidate =>
         fs.statSync(candidate, { throwIfNoEntry: false })?.isDirectory(),
       );
-    if (!directory)
+    if (directory === undefined)
       throw new Error(
         `i18nPlugin() found no translations; add ${candidates[0]}/<language>/<namespace>.json or set backend.enabled: false`,
       );
     for (const language of config.languages) {
       const languageDirectory = path.join(directory, language);
       if (
-        !fs
+        fs
           .statSync(languageDirectory, { throwIfNoEntry: false })
-          ?.isDirectory()
+          ?.isDirectory() !== true
       )
         continue;
       for (const file of fs.readdirSync(languageDirectory).sort()) {
         if (!file.endsWith('.json')) continue;
         const namespace = file.slice(0, -'.json'.length);
-        resources[language] ??= Object.create(null);
-        resources[language][namespace] = path.join(languageDirectory, file);
+        const namespaces: Record<string, string> = (resources[language] ??=
+          Object.create(null));
+        namespaces[namespace] = path.join(languageDirectory, file);
       }
     }
     if (!Object.hasOwn(resources, config.fallbackLanguage))
@@ -355,7 +359,7 @@ export function validateNativeLocalisedUrls(
   routes: readonly LocalisableRouteNode[],
 ): void {
   const map = entry.localisedUrls;
-  if (!map || typeof map !== 'object') return;
+  if (map === null || typeof map !== 'object') return;
   const toLocalised = (
     route: LocalisableRouteNode,
   ): Parameters<typeof validateLocalisedUrls>[0][number] => ({

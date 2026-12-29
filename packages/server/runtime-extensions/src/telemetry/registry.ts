@@ -29,7 +29,7 @@ export class TelemetryRegistry {
   private readonly maxBatchSize: number;
   private readonly maxQueueSize: number;
   private readonly flushIntervalMs: number;
-  private readonly flushTimer?: ReturnType<typeof setInterval>;
+  private readonly flushTimer: ReturnType<typeof setInterval>;
   private droppedCount = 0;
   private totalDroppedCount = 0;
   private flushing: Promise<void> | null = null;
@@ -40,7 +40,7 @@ export class TelemetryRegistry {
   private readonly queueUtilizationWarnThreshold: number;
   private readonly queueDroppedWarnThreshold: number;
   private readonly alertCooldownMs: number;
-  private readonly onSloAlert?: (alert: TelemetrySloAlert) => void;
+  private readonly onSloAlert: ((alert: TelemetrySloAlert) => void) | undefined;
   private readonly lastSloAlertAt = new Map<TelemetrySloAlertType, number>();
 
   constructor(options: TelemetryRegistryOptions) {
@@ -79,7 +79,7 @@ export class TelemetryRegistry {
       healthy: true,
       failures: 0,
     });
-    if (exporter.init) {
+    if (exporter.init !== undefined) {
       try {
         await exporter.init({
           service: this.service,
@@ -98,7 +98,7 @@ export class TelemetryRegistry {
 
   private getOrCreateExporterHealth(name: string) {
     const existing = this.exporterHealth.get(name);
-    if (existing) {
+    if (existing !== undefined) {
       return existing;
     }
 
@@ -115,7 +115,7 @@ export class TelemetryRegistry {
     const status = this.getOrCreateExporterHealth(name);
     status.healthy = true;
     status.lastSuccessAt = Date.now();
-    status.lastError = undefined;
+    delete status.lastError;
   }
 
   private markExporterFailure(name: string, error: unknown) {
@@ -131,7 +131,7 @@ export class TelemetryRegistry {
     value: number,
     threshold: number,
   ) {
-    if (!this.onSloAlert || value < threshold) {
+    if (this.onSloAlert === undefined || value < threshold) {
       return;
     }
 
@@ -168,13 +168,13 @@ export class TelemetryRegistry {
       return;
     }
 
-    const redactedEnvelope =
-      this.redactionKeys.size > 0
-        ? ({
-            ...envelope,
-            attributes: redactObject(envelope.attributes, this.redactionKeys),
-          } as TelemetryEnvelope)
-        : envelope;
+    let redactedEnvelope = envelope;
+    if (this.redactionKeys.size > 0) {
+      const { attributes, ...rest } = envelope;
+      const redacted = redactObject(attributes, this.redactionKeys);
+      redactedEnvelope =
+        redacted === undefined ? rest : { ...rest, attributes: redacted };
+    }
 
     if (this.queue.length >= this.maxQueueSize) {
       this.queue.shift();
@@ -215,11 +215,15 @@ export class TelemetryRegistry {
       name: input.name,
       value: input.value,
       unit: input.unit || 'count',
-      traceId: input.traceId,
-      spanId: input.spanId,
-      parentSpanId: input.parentSpanId,
-      tags: input.tags,
-      attributes: input.attributes,
+      ...(input.traceId !== undefined ? { traceId: input.traceId } : {}),
+      ...(input.spanId !== undefined ? { spanId: input.spanId } : {}),
+      ...(input.parentSpanId !== undefined
+        ? { parentSpanId: input.parentSpanId }
+        : {}),
+      ...(input.tags !== undefined ? { tags: input.tags } : {}),
+      ...(input.attributes !== undefined
+        ? { attributes: input.attributes }
+        : {}),
     });
   }
 
@@ -238,12 +242,16 @@ export class TelemetryRegistry {
       signalType: 'log',
       name: input.name,
       level: input.level,
-      traceId: input.traceId,
-      spanId: input.spanId,
-      parentSpanId: input.parentSpanId,
-      tags: input.tags,
-      attributes: input.attributes,
-      error: input.error,
+      ...(input.traceId !== undefined ? { traceId: input.traceId } : {}),
+      ...(input.spanId !== undefined ? { spanId: input.spanId } : {}),
+      ...(input.parentSpanId !== undefined
+        ? { parentSpanId: input.parentSpanId }
+        : {}),
+      ...(input.tags !== undefined ? { tags: input.tags } : {}),
+      ...(input.attributes !== undefined
+        ? { attributes: input.attributes }
+        : {}),
+      ...(input.error !== undefined ? { error: input.error } : {}),
     });
   }
 
@@ -259,11 +267,15 @@ export class TelemetryRegistry {
       ...this.baseEnvelope(),
       signalType: 'trace',
       name: input.name,
-      traceId: input.traceId,
-      spanId: input.spanId,
-      parentSpanId: input.parentSpanId,
-      tags: input.tags,
-      attributes: input.attributes,
+      ...(input.traceId !== undefined ? { traceId: input.traceId } : {}),
+      ...(input.spanId !== undefined ? { spanId: input.spanId } : {}),
+      ...(input.parentSpanId !== undefined
+        ? { parentSpanId: input.parentSpanId }
+        : {}),
+      ...(input.tags !== undefined ? { tags: input.tags } : {}),
+      ...(input.attributes !== undefined
+        ? { attributes: input.attributes }
+        : {}),
     });
   }
 
@@ -321,7 +333,7 @@ export class TelemetryRegistry {
         } catch (error) {
           this.markExporterFailure(exporter.name, error);
           const status = this.exporterHealth.get(exporter.name);
-          if (status) {
+          if (status !== undefined) {
             failedExporters.push({ ...status });
           }
         }
@@ -388,7 +400,7 @@ export class TelemetryRegistry {
 
     await Promise.allSettled(
       this.exporters.map(async exporter => {
-        if (exporter.flush) {
+        if (exporter.flush !== undefined) {
           await exporter.flush();
         }
       }),
@@ -396,7 +408,7 @@ export class TelemetryRegistry {
   }
 
   flush() {
-    if (this.flushing) {
+    if (this.flushing !== null) {
       return this.flushing;
     }
 
@@ -408,14 +420,12 @@ export class TelemetryRegistry {
   }
 
   async shutdown() {
-    if (this.flushTimer) {
-      clearInterval(this.flushTimer);
-    }
+    clearInterval(this.flushTimer);
 
     await this.flush();
     await Promise.allSettled(
       this.exporters.map(async exporter => {
-        if (exporter.shutdown) {
+        if (exporter.shutdown !== undefined) {
           await exporter.shutdown();
         }
       }),

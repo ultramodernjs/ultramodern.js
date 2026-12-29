@@ -68,7 +68,7 @@ export const getModuleFederationRequestPath = (
     '',
   );
   const requestPath =
-    normalizedPrefix &&
+    normalizedPrefix !== '' &&
     (pathname === normalizedPrefix ||
       pathname.startsWith(`${normalizedPrefix}/`))
       ? pathname.slice(normalizedPrefix.length)
@@ -95,7 +95,7 @@ const joinModuleFederationAssetPath = (
   assetPath?: string,
   assetName?: string,
 ) => {
-  if (!assetName) {
+  if (assetName == null || assetName === '') {
     return '';
   }
 
@@ -103,7 +103,7 @@ const joinModuleFederationAssetPath = (
 };
 
 const appendModuleFederationAsset = (set: Set<string>, assetPath?: string) => {
-  if (assetPath) {
+  if (assetPath != null && assetPath !== '') {
     set.add(trimLeadingSlash(assetPath));
   }
 };
@@ -160,7 +160,7 @@ const getServerContainerDirectory = (
   const directory = ssrPublicPath
     .slice(publicPath.length)
     .replace(/^\/+|\/+$/gu, '');
-  return directory &&
+  return directory !== '' &&
     directory
       .split('/')
       .every(segment => segment && segment !== '.' && segment !== '..')
@@ -200,7 +200,7 @@ const appendServerContainerAssets = async (
     metaData?.ssrRemoteEntry?.path,
     metaData?.ssrRemoteEntry?.name,
   );
-  if (!directory || !remoteEntry) {
+  if (directory === undefined || remoteEntry === '') {
     return;
   }
   set.add(joinModuleFederationAssetPath(directory, remoteEntry));
@@ -213,7 +213,7 @@ const appendServerContainerAssets = async (
     return;
   }
   const manifest = await readModuleFederationManifest(manifestPath);
-  if (manifest) {
+  if (manifest != null) {
     appendModuleFederationManifestAssets(set, manifest, directory);
   }
 };
@@ -242,7 +242,11 @@ export const patchModuleFederationManifestPublicPath = (
     ) as ModuleFederationManifest;
     const publicPath = manifest.metaData?.publicPath;
 
-    if (!publicPath || hasAbsoluteProtocol(publicPath)) {
+    if (
+      publicPath == null ||
+      publicPath === '' ||
+      hasAbsoluteProtocol(publicPath)
+    ) {
       return manifestBuffer;
     }
 
@@ -314,7 +318,7 @@ export const getModuleFederationAssetList = async (
     manifestFound = true;
     assets.add(manifestFile);
     const manifest = await readModuleFederationManifest(manifestPath);
-    if (!manifest) {
+    if (manifest == null) {
       continue;
     }
 
@@ -332,7 +336,7 @@ export const getModuleFederationAssetList = async (
         manifest.metaData?.types?.api,
       );
 
-      if (remoteEntry) {
+      if (Boolean(remoteEntry)) {
         assets.add(remoteEntry);
         remoteEntries.add(remoteEntry);
       }

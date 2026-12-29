@@ -103,9 +103,7 @@ const exportedRequests = (
   prefix: string,
   exports: unknown,
 ) =>
-  Object.entries(
-    exports && typeof exports === 'object' ? (exports as object) : {},
-  )
+  Object.entries(exports !== null && typeof exports === 'object' ? exports : {})
     .filter(
       ([subpath, target]) =>
         subpath !== './package.json' &&
@@ -167,9 +165,9 @@ const artifactRequirementVersion = (
       `Module Federation: ${request} artifact requiredVersion must match this framework's admitted artifact request and the application's installed package identity: ${requirement}`,
     );
   const app = readPackage(appDirectory);
-  const dependencies = record(app.dependencies) ? app.dependencies : {};
-  const devDependencies = record(app.devDependencies)
-    ? app.devDependencies
+  const dependencies = record(app['dependencies']) ? app['dependencies'] : {};
+  const devDependencies = record(app['devDependencies'])
+    ? app['devDependencies']
     : {};
   if ((dependencies[name] ?? devDependencies[name]) !== requirement)
     throw fail();
@@ -188,20 +186,20 @@ const artifactRequirementVersion = (
     },
   ]) {
     const owner = readRendererFrameworkPackage(authority);
-    const metadata = readPackage(owner.directory).ultramodern;
+    const metadata = readPackage(owner.directory)['ultramodern'];
     if (!record(metadata)) continue;
     for (const descriptor of [
-      metadata.supportArtifacts,
-      metadata.nativeArtifacts,
+      metadata['supportArtifacts'],
+      metadata['nativeArtifacts'],
     ]) {
-      if (!record(descriptor) || !record(descriptor.packages)) continue;
-      const pin = descriptor.packages[name];
-      if (!record(pin) || pin.request !== requirement) continue;
+      if (!record(descriptor) || !record(descriptor['packages'])) continue;
+      const pin = descriptor['packages'][name];
+      if (!record(pin) || pin['request'] !== requirement) continue;
       const installed = resolveInstalledRendererPackage(name, [appDirectory]);
       if (
-        !installed ||
+        installed == null ||
         installed.name !== name ||
-        installed.version !== pin.version
+        installed.version !== pin['version']
       )
         throw fail();
       return installed.version;
@@ -218,7 +216,7 @@ const withArtifactRequirements = (
     let result = entries;
     for (const [request, config] of Object.entries(entries)) {
       if (
-        config &&
+        config !== null &&
         typeof config === 'object' &&
         typeof config.requiredVersion === 'string' &&
         /^https?:\/\//iu.test(config.requiredVersion)
@@ -229,7 +227,7 @@ const withArtifactRequirements = (
             ...config,
             requiredVersion: artifactRequirementVersion(
               appDirectory,
-              typeof config.import === 'string' ? config.import : request,
+              typeof config['import'] === 'string' ? config['import'] : request,
               config.requiredVersion,
             ),
           },
@@ -259,7 +257,7 @@ const peerShare = (
   packageName: string,
 ): FrameworkSharedPackage[] => {
   const manifest = findInstalledManifest(directory, packageName);
-  if (!manifest) return [];
+  if (manifest === undefined) return [];
   return [
     {
       prefix: `${packageName}/`,
@@ -279,7 +277,7 @@ export const resolveFrameworkSharedPackages = (
 ): FrameworkSharedPackage[] =>
   FRAMEWORK_SHARES.flatMap(share => {
     const manifest = findInstalledManifest(appDirectory, share.packageName);
-    if (!manifest) return [];
+    if (manifest === undefined) return [];
     const { version, exports } = readManifest(manifest);
     const directory = realpathSync(path.dirname(manifest));
     const { peers = [], ...shareConfig } = share;
@@ -316,11 +314,11 @@ const withShared = <T>(shared: T, missing: SharedRecord): T => {
   const entries = toEntries(shared);
   const added = Object.fromEntries(
     Object.entries(missing).filter(
-      ([request]) => !findShared(entries, request),
+      ([request]) => findShared(entries, request) === undefined,
     ),
   );
   if (Object.keys(added).length === 0) return shared;
-  if (!shared) return added as T;
+  if (!Boolean(shared)) return added as T;
   return (
     Array.isArray(shared) ? [...shared, added] : { ...shared, ...added }
   ) as T;
@@ -332,9 +330,9 @@ const withShared = <T>(shared: T, missing: SharedRecord): T => {
  * configured explicitly are kept as written.
  */
 export const withReactJsxRuntimeShared = <T>(shared: T): T => {
-  if (!shared || typeof shared !== 'object') return shared;
+  if (shared === null || typeof shared !== 'object') return shared;
   const react = findShared(toEntries(shared), 'react');
-  if (!react) return shared;
+  if (react === undefined) return shared;
   return withShared(
     shared,
     Object.fromEntries(
@@ -388,7 +386,10 @@ type FederationPluginOptions = {
 export const resolveManifestRecoveryRuntimePlugin = (
   appDirectory: string,
 ): string | undefined => {
-  if (!findInstalledManifest(appDirectory, '@modern-js/federation-runtime'))
+  if (
+    findInstalledManifest(appDirectory, '@modern-js/federation-runtime') ===
+    undefined
+  )
     return undefined;
   return createRequire(path.join(appDirectory, 'package.json')).resolve(
     MANIFEST_RECOVERY_RUNTIME_PLUGIN,
@@ -411,7 +412,7 @@ export const withRuntimePlugin = (
 const federationConfig = (
   options: FederationPluginOptions,
 ): FederationPluginOptions =>
-  options.mfConfig && typeof options.mfConfig === 'object'
+  options.mfConfig !== null && typeof options.mfConfig === 'object'
     ? federationConfig(options.mfConfig as FederationPluginOptions)
     : options;
 
@@ -420,37 +421,39 @@ const withDefaults = (
   packages: FrameworkSharedPackage[],
   runtimePlugin: string | undefined,
   appDirectory: string,
-): FederationPluginOptions =>
-  options.mfConfig && typeof options.mfConfig === 'object'
-    ? {
-        ...options,
-        mfConfig: withDefaults(
-          options.mfConfig as FederationPluginOptions,
-          packages,
-          runtimePlugin,
-          appDirectory,
-        ),
-      }
-    : {
-        ...options,
-        shared: withFrameworkShared(
-          withReactJsxRuntimeShared(
-            withArtifactRequirements(options.shared, appDirectory),
+): FederationPluginOptions => {
+  if (options.mfConfig !== null && typeof options.mfConfig === 'object')
+    return {
+      ...options,
+      mfConfig: withDefaults(
+        options.mfConfig as FederationPluginOptions,
+        packages,
+        runtimePlugin,
+        appDirectory,
+      ),
+    };
+  const shared = withFrameworkShared(
+    withReactJsxRuntimeShared(
+      withArtifactRequirements(options.shared, appDirectory),
+    ),
+    packages,
+  );
+  return {
+    ...options,
+    ...(shared === undefined ? {} : { shared }),
+    // A host must start without contacting remotes it has not rendered
+    // yet. Version-first sharing loads every remote entry on start.
+    shareStrategy: options.shareStrategy ?? 'loaded-first',
+    ...(runtimePlugin !== undefined && runtimePlugin !== ''
+      ? {
+          runtimePlugins: withRuntimePlugin(
+            options.runtimePlugins,
+            runtimePlugin,
           ),
-          packages,
-        ),
-        // A host must start without contacting remotes it has not rendered
-        // yet. Version-first sharing loads every remote entry on start.
-        shareStrategy: options.shareStrategy ?? 'loaded-first',
-        ...(runtimePlugin
-          ? {
-              runtimePlugins: withRuntimePlugin(
-                options.runtimePlugins,
-                runtimePlugin,
-              ),
-            }
-          : {}),
-      };
+        }
+      : {}),
+  };
+};
 
 const hasExposes = (options: FederationPluginOptions) => {
   const { exposes } = federationConfig(options);
@@ -466,12 +469,12 @@ const SHARED_MODULE_TYPES = new Set([
 
 // Only normal modules carry a file resource.
 const resourceOf = (module: Rspack.Module | null) =>
-  module && 'resource' in module && typeof module.resource === 'string'
+  module !== null && 'resource' in module && typeof module.resource === 'string'
     ? module.resource
     : undefined;
 
 const describeModule = (module: Rspack.Module | null) =>
-  module ? (resourceOf(module) ?? module.identifier()) : 'an entry';
+  module !== null ? (resourceOf(module) ?? module.identifier()) : 'an entry';
 
 // The dependency type of a Module Federation container entry, the same in
 // Rspack and webpack.
@@ -512,13 +515,13 @@ export class FederationPrivateContextsPlugin {
         if (!buildsContainer(compilation)) return;
         for (const module of modules) {
           const share = definitionOf(module);
-          if (!share) continue;
+          if (share === undefined) continue;
           const importer = compilation.moduleGraph
             .getIncomingConnections(module)
             .map(connection => connection.originModule)
             .find(
               origin =>
-                !(origin && SHARED_MODULE_TYPES.has(origin.type)) &&
+                !(origin !== null && SHARED_MODULE_TYPES.has(origin.type)) &&
                 definitionOf(origin) !== share,
             );
           if (importer === undefined) continue;
