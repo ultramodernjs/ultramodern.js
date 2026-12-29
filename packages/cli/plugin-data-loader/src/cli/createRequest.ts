@@ -1,5 +1,10 @@
 import type { DeferredData } from '@modern-js/runtime-utils/browser';
-import { redirect } from '@modern-js/runtime-utils/router';
+import {
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+  type Params,
+  redirect,
+} from '@modern-js/runtime-utils/router';
 // Todo move this file to `runtime/` dir
 import { compile } from 'path-to-regexp';
 import {
@@ -16,7 +21,7 @@ export const getRequestUrl = ({
   request,
   routeId,
 }: {
-  params: Record<string, string>;
+  params: Params;
   request: Request;
   routeId: string;
 }) => {
@@ -24,16 +29,15 @@ export const getRequestUrl = ({
   // React Router's createMemoryHistory hardcodes "http://localhost" as the
   // request URL base. Rewrite it to the active browser origin when running in
   // memory router mode so server data loader/action fetches hit the real host.
+  const origin =
+    typeof window !== 'undefined' ? window.location?.origin : undefined;
   const url =
-    typeof window !== 'undefined' &&
-    window.location?.origin &&
-    window.location.origin !== 'null' &&
+    origin != null &&
+    origin !== '' &&
+    origin !== 'null' &&
     parsed.origin === 'http://localhost' &&
-    window.location.origin !== 'http://localhost'
-      ? new URL(
-          `${parsed.pathname}${parsed.search}${parsed.hash}`,
-          window.location.origin,
-        )
+    origin !== 'http://localhost'
+      ? new URL(`${parsed.pathname}${parsed.search}${parsed.hash}`, origin)
       : parsed;
   const toPath = compile(url.pathname, {
     encode: encodeURIComponent,
@@ -74,25 +78,22 @@ const rememberUsedPrefetch = (href: string, res: Response) => {
 const handleRedirectResponse = (res: Response) => {
   const { headers } = res;
   const location = headers.get('X-Modernjs-Redirect');
-  if (location) {
+  if (location !== null && location !== '') {
     throw redirect(location);
   }
   return res;
 };
 
-const isDeferredResponse = (res: Response) => {
-  return (
-    res.headers.get('Content-Type')?.match(CONTENT_TYPE_DEFERRED) && res.body
-  );
-};
+const getDeferredBody = (res: Response) =>
+  res.headers.get('Content-Type')?.match(CONTENT_TYPE_DEFERRED) != null
+    ? res.body
+    : null;
 
-const isRedirectResponse = (res: Response) => {
-  return res.headers.get('X-Modernjs-Redirect') != null;
-};
+const isRedirectResponse = (res: Response) =>
+  res.headers.get('X-Modernjs-Redirect') != null;
 
-const isErrorResponse = (res: Response) => {
-  return res.headers.get('X-Modernjs-Error') != null;
-};
+const isErrorResponse = (res: Response) =>
+  res.headers.get('X-Modernjs-Error') != null;
 
 function isOtherErrorResponse(res: Response) {
   return (
@@ -103,9 +104,8 @@ function isOtherErrorResponse(res: Response) {
   );
 }
 
-const isCatchResponse = (res: Response) => {
-  return res.headers.get('X-Modernjs-Catch') != null;
-};
+const isCatchResponse = (res: Response) =>
+  res.headers.get('X-Modernjs-Catch') != null;
 
 const handleErrorResponse = async (res: Response) => {
   const data = await res.json();
@@ -117,18 +117,15 @@ const handleErrorResponse = async (res: Response) => {
 const handleNetworkErrorResponse = async (res: Response) => {
   const text = await res.text();
   const error = new Error(text);
-  error.stack = undefined;
+  Object.assign(error, { stack: undefined });
   throw error;
 };
 
-export const createRequest = (routeId: string, method = 'get') => {
+export function createRequest(routeId: string, method = 'get') {
   return async ({
     params,
     request,
-  }: {
-    params: Record<string, string>;
-    request: Request;
-  }) => {
+  }: Pick<LoaderFunctionArgs, 'params' | 'request'>) => {
     const url = getRequestUrl({ params, request, routeId });
     let res: Response | DeferredData;
     res = await fetch(url, {
@@ -152,8 +149,9 @@ export const createRequest = (routeId: string, method = 'get') => {
       throw res;
     }
 
-    if (isDeferredResponse(res)) {
-      const deferredData = await parseDeferredReadableStream(res.body!);
+    const body = getDeferredBody(res);
+    if (body !== null) {
+      const deferredData = await parseDeferredReadableStream(body);
       return deferredData.data;
     }
 
@@ -164,16 +162,13 @@ export const createRequest = (routeId: string, method = 'get') => {
 
     return res;
   };
-};
+}
 
-export const createActionRequest = (routeId: string) => {
+export function createActionRequest(routeId: string) {
   return async ({
     params,
     request,
-  }: {
-    params: Record<string, string>;
-    request: Request;
-  }) => {
+  }: Pick<ActionFunctionArgs, 'params' | 'request'>) => {
     const url = getRequestUrl({ params, request, routeId });
 
     const init: RequestInit = {
@@ -183,14 +178,14 @@ export const createActionRequest = (routeId: string) => {
       init.method = request.method;
 
       const contentType = request.headers.get('Content-Type');
-      if (contentType && /\bapplication\/json\b/.test(contentType)) {
+      if (contentType !== null && /\bapplication\/json\b/.test(contentType)) {
         init.headers = { 'Content-Type': contentType };
         init.body = JSON.stringify(await request.json());
-      } else if (contentType && /\btext\/plain\b/.test(contentType)) {
+      } else if (contentType !== null && /\btext\/plain\b/.test(contentType)) {
         init.headers = { 'Content-Type': contentType };
         init.body = await request.text();
       } else if (
-        contentType &&
+        contentType !== null &&
         /\bapplication\/x-www-form-urlencoded\b/.test(contentType)
       ) {
         init.body = new URLSearchParams(await request.text());
@@ -213,4 +208,4 @@ export const createActionRequest = (routeId: string) => {
     }
     return res;
   };
-};
+}

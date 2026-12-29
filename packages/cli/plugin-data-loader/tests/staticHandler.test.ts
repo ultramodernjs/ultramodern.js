@@ -20,55 +20,59 @@ const serverRoutes: ServerRoute[] = [
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-const createRoutes = () =>
-  [
-    {
-      path: '/',
-      id: 'layout',
-      type: 'nested',
-      children: [
-        {
-          path: 'user/:id',
-          id: 'user/[id]/page',
-          type: 'nested',
-          loader: async ({ request, params, context }: any) => {
-            // interleave concurrent requests
-            await delay(Number(params.id) % 5);
-            return Response.json({
-              id: params.id,
-              header: request.headers.get('x-request-id'),
-              storageHeader: storage.useContext().headers?.['x-request-id'],
-              context: context.get('user'),
-            });
-          },
+const createRoutes = (): NestedRoute[] => [
+  {
+    path: '/',
+    id: 'layout',
+    type: 'nested',
+    origin: 'config',
+    children: [
+      {
+        path: 'user/:id',
+        id: 'user/[id]/page',
+        type: 'nested',
+        origin: 'config',
+        loader: async ({ request, params, context }: any) => {
+          // interleave concurrent requests
+          await delay(Number(params.id) % 5);
+          return Response.json({
+            id: params.id,
+            header: request.headers.get('x-request-id'),
+            storageHeader: storage.useContext().headers?.['x-request-id'],
+            context: context.get('user'),
+          });
         },
-        {
-          path: 'deferred/:id',
-          id: 'deferred/[id]/page',
-          type: 'nested',
-          // plain objects are tracked in the activeDeferreds of the request storage
-          loader: async ({ params }: any) => {
-            await delay(Number(params.id) % 5);
-            return { id: params.id };
-          },
+      },
+      {
+        path: 'deferred/:id',
+        id: 'deferred/[id]/page',
+        type: 'nested',
+        origin: 'config',
+        // plain objects are tracked in the activeDeferreds of the request storage
+        loader: async ({ params }: any) => {
+          await delay(Number(params.id) % 5);
+          return { id: params.id };
         },
-        {
-          path: 'redirect',
-          id: 'redirect/page',
-          type: 'nested',
-          loader: () => redirect('/user/1'),
+      },
+      {
+        path: 'redirect',
+        id: 'redirect/page',
+        type: 'nested',
+        origin: 'config',
+        loader: () => redirect('/user/1'),
+      },
+      {
+        path: 'error',
+        id: 'error/page',
+        type: 'nested',
+        origin: 'config',
+        loader: () => {
+          throw new Error('loader error');
         },
-        {
-          path: 'error',
-          id: 'error/page',
-          type: 'nested',
-          loader: () => {
-            throw new Error('loader error');
-          },
-        },
-      ],
-    },
-  ] as NestedRoute[];
+      },
+    ],
+  },
+];
 
 const request = (
   routes: NestedRoute[],
@@ -151,6 +155,7 @@ describe('static handler cache', () => {
           path: '/edit',
           id: 'edit/page',
           type: 'nested',
+          origin: 'config',
           action: () => redirect('/user/1'),
         },
       ],
@@ -184,7 +189,7 @@ describe('static handler cache', () => {
     await request(routes, '/three/user/2', 'user/[id]/page', '2');
     await request(routes, '/three/error', 'error/page');
     expect(createStaticHandler).toHaveBeenCalledTimes(1);
-    expect(rstest.mocked(createStaticHandler).mock.calls[0][1]).toEqual({
+    expect(rstest.mocked(createStaticHandler).mock.calls[0]?.[1]).toEqual({
       basename: '/three',
     });
 
@@ -192,7 +197,7 @@ describe('static handler cache', () => {
     expect((await res.json()).id).toBe('3');
     await request(routes, '/user/4', 'user/[id]/page', '4');
     expect(createStaticHandler).toHaveBeenCalledTimes(2);
-    expect(rstest.mocked(createStaticHandler).mock.calls[1][1]).toEqual({
+    expect(rstest.mocked(createStaticHandler).mock.calls[1]?.[1]).toEqual({
       basename: '/',
     });
 

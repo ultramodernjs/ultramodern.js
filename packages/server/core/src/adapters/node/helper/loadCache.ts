@@ -21,11 +21,9 @@ export async function loadCacheConfig(
     },
   );
 
-  if (mod?.cacheOption) {
-    return {
-      strategy: mod.cacheOption,
-      container: mod.customContainer,
-    };
+  const strategy = mod?.cacheOption;
+  if (mod != null && strategy != null && strategy !== false) {
+    return { strategy, container: mod.customContainer };
   }
 
   return undefined;

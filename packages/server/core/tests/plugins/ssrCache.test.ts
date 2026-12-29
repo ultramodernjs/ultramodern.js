@@ -137,7 +137,7 @@ describe('public SSR cache strategy matching', () => {
         ['/user/42', 'user'],
         ['/blog/post', 'blog'],
         ['/user/me', 'other'],
-      ]) {
+      ] as const) {
         const response = await render(
           new Request(`http://localhost${pathname}`, {
             headers: { 'x-custom': 'strategy' },

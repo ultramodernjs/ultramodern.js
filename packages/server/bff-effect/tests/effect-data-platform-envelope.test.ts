@@ -76,7 +76,7 @@ const createEnvelopeHeader = (input: {
   );
 
 const decodeBody = (body?: DataBatchBody) =>
-  body ? Buffer.from(body.data, 'base64').toString('utf8') : '';
+  body === undefined ? '' : Buffer.from(body.data, 'base64').toString('utf8');
 
 describe('Effect data-platform envelope integration', () => {
   test('dispatches a valid envelope and rejects namespace and origin mismatches', async () => {

@@ -10,9 +10,9 @@ type ExtendedNodeRequest = NodeRequest & {
   __honoRequest?: HonoRequest;
   __templates?: Record<string, string>;
   __serverManifest?: ServerManifest;
-  __rscServerManifest?: ServerManifest;
-  __rscClientManifest?: ClientManifest;
-  __rscSSRManifest?: SSRManifest;
+  __rscServerManifest?: ServerManifest | undefined;
+  __rscClientManifest?: ClientManifest | undefined;
+  __rscSSRManifest?: SSRManifest | undefined;
 };
 
 type ExtendedNodeResponse = NodeResponse & {

@@ -52,22 +52,22 @@ export type RequestHandlerOptions = {
 
   html?: string;
 
-  rscServerManifest?: RscServerManifest;
-  rscClientManifest?: RscClientManifest;
-  rscSSRManifest?: RscSSRManifest;
+  rscServerManifest?: RscServerManifest | undefined;
+  rscClientManifest?: RscClientManifest | undefined;
+  rscSSRManifest?: RscSSRManifest | undefined;
   RSCRoot?: any;
   rscRoot?: any;
 
   serverPayload?: any;
 
   /** @deprecated  */
-  locals?: Record<string, any>;
+  locals?: Record<string, any> | undefined;
 
   /** @deprecated  */
   staticGenerate?: boolean;
 
   /** @deprecated ssr runtime code need reporter instance */
-  reporter?: Reporter;
+  reporter?: Reporter | undefined;
 
   monitors: Monitors;
 

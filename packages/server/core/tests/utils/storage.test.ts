@@ -38,7 +38,9 @@ describe('public request context', () => {
         if (++entered === 2) release();
         await bothEntered;
         expect(useHonoContext()).toBe(c);
-        return c.text(useHonoContext().req.param('id'));
+        const id = useHonoContext().req.param('id');
+        if (id === undefined) throw new Error('Missing request id');
+        return c.text(id);
       }),
     );
 

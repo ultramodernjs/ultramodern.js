@@ -105,7 +105,7 @@ function allowPrefetchReuse(request: Request, response: Response) {
   const { headers } = response;
   if (
     request.method !== 'GET' ||
-    !request.headers.get('Sec-Purpose')?.includes('prefetch') ||
+    request.headers.get('Sec-Purpose')?.includes('prefetch') !== true ||
     response.status !== 200 ||
     headers.has('Cache-Control')
   ) {
@@ -135,19 +135,19 @@ function getStaticHandler(
   // The dev server reloads the loader bundle after a rebuild, but Node keeps the
   // old bundle reachable (from the children of its parent module), so a cached
   // handler would be retained with every old bundle.
-  if (process.env.NODE_ENV === 'development') {
+  if (process.env['NODE_ENV'] === 'development') {
     return createStaticHandler(transformNestedRoutes(routesConfig), {
       basename,
     });
   }
 
   let handlers = staticHandlerCache.get(routesConfig);
-  if (!handlers) {
+  if (handlers === undefined) {
     handlers = new Map();
     staticHandlerCache.set(routesConfig, handlers);
   }
   let handler = handlers.get(basename);
-  if (!handler) {
+  if (handler === undefined) {
     const routes = transformNestedRoutes(routesConfig);
     handler = createStaticHandler(routes, { basename });
     handlers.set(basename, handler);
@@ -163,7 +163,7 @@ export const handleRequest: ServerLoaderBundle['handleRequest'] = async ({
   onTiming,
 }): Promise<Response | void> => {
   const url = new URL(request.url);
-  const requestedRouteId = url.searchParams.get(LOADER_ID_PARAM) as string;
+  const requestedRouteId = url.searchParams.get(LOADER_ID_PARAM);
 
   // Check if pathname has file extension (excluding .html)
   // Reject requests like /three/user/profile.js but allow /three/user/profile
@@ -173,7 +173,11 @@ export const handleRequest: ServerLoaderBundle['handleRequest'] = async ({
 
   const entry = matchEntry(url.pathname, serverRoutes);
   // LOADER_ID_PARAM is the indicator for CSR data loader request.
-  if (!requestedRouteId || !entry) {
+  if (
+    requestedRouteId === null ||
+    requestedRouteId === '' ||
+    entry === undefined
+  ) {
     return;
   }
 
@@ -202,17 +206,18 @@ export const handleRequest: ServerLoaderBundle['handleRequest'] = async ({
       const loaderRoutes =
         resolver?.transformRoutes?.(routesConfig) ?? routesConfig;
       const resolveRouteId = resolver?.resolveRouteId;
-      const routeId = resolveRouteId
-        ? resolveRouteId(requestedRouteId, {
-            routes: loaderRoutes,
-            matchedRouteIds:
-              matchRoutes(
-                transformNestedRoutes(loaderRoutes),
-                url.pathname,
-                basename,
-              )?.map(match => match.route.id) ?? [],
-          })
-        : requestedRouteId;
+      const routeId =
+        resolveRouteId !== undefined
+          ? resolveRouteId(requestedRouteId, {
+              routes: loaderRoutes,
+              matchedRouteIds:
+                matchRoutes(
+                  transformNestedRoutes(loaderRoutes),
+                  url.pathname,
+                  basename,
+                )?.map(match => match.route.id) ?? [],
+            })
+          : requestedRouteId;
       const { queryRoute } = getStaticHandler(loaderRoutes, basename);
 
       const requestContext = createRequestContext(loaderContext);
@@ -234,7 +239,7 @@ export const handleRequest: ServerLoaderBundle['handleRequest'] = async ({
           );
         } else if (
           isPlainObject(response) &&
-          (DEFERRED_SYMBOL in response || activeDeferreds.get(routeId))
+          (DEFERRED_SYMBOL in response || activeDeferreds.has(routeId))
         ) {
           let deferredData;
           if (DEFERRED_SYMBOL in response) {
@@ -248,8 +253,8 @@ export const handleRequest: ServerLoaderBundle['handleRequest'] = async ({
             request.signal,
           );
           const init = deferredData.init || {};
-          if (init.status && isRedirectResponse(init.status)) {
-            if (!init.headers) {
+          if (init.status !== undefined && isRedirectResponse(init.status)) {
+            if (init.headers == null) {
               throw new Error('redirect response includes no headers');
             }
             response = convertModernRedirectResponse(

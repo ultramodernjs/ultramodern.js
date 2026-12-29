@@ -3,14 +3,13 @@ import type { Monitors } from '@modern-js/types';
 import type { IncomingHttpHeaders } from 'http';
 
 const createStorage = <T>() => {
-  let storage: ah.AsyncLocalStorage<any>;
-
-  if (typeof ah.AsyncLocalStorage !== 'undefined') {
-    storage = new ah.AsyncLocalStorage();
-  }
+  const storage =
+    typeof ah.AsyncLocalStorage === 'undefined'
+      ? undefined
+      : new ah.AsyncLocalStorage<T>();
 
   const run = <O>(context: T, cb: () => O | Promise<O>): Promise<O> => {
-    if (!storage) {
+    if (storage === undefined) {
       throw new Error(`Unable to use async_hook, please confirm the node version >= 12.17
         `);
     }
@@ -27,12 +26,12 @@ const createStorage = <T>() => {
   };
 
   const useContext: () => T = () => {
-    if (!storage) {
+    if (storage === undefined) {
       throw new Error(`Unable to use async_hook, please confirm the node version >= 12.17
         `);
     }
-    const context = storage?.getStore();
-    if (!context) {
+    const context = storage.getStore();
+    if (context === undefined) {
       throw new Error(
         `Can't call useContext out of scope, make sure @modern-js/runtime-utils is a single version in node_modules`,
       );
@@ -64,6 +63,5 @@ type Storage = typeof storage;
 
 export { type Storage, storage };
 
-export const getAsyncLocalStorage = async (): Promise<Storage> => {
-  return storage;
-};
+export const getAsyncLocalStorage = (): Promise<Storage> =>
+  Promise.resolve(storage);

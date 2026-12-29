@@ -24,7 +24,7 @@ export const getWatchedFiles = (watcher: FSWatcher) => {
   const files: string[] = [];
   Object.keys(watched).forEach(dir => {
     const dirFiles = watched[dir];
-    if (!dirFiles) {
+    if (dirFiles === undefined) {
       return;
     }
     dirFiles.forEach((fileName: string) => {
@@ -38,18 +38,12 @@ export const mergeWatchOptions = (options?: WatchOptions): WatchOptions => {
   const watchOptions = {
     ...options,
   };
-  if (watchOptions) {
-    const { ignored } = watchOptions;
-    const finalIgnored = ignored
-      ? [
-          defaultWatchOptions.ignored,
-          ...(Array.isArray(ignored) ? ignored : [ignored]),
-        ]
-      : ignored;
-
-    if (finalIgnored) {
-      watchOptions.ignored = finalIgnored;
-    }
+  const { ignored } = watchOptions;
+  if (ignored !== undefined && Boolean(ignored)) {
+    watchOptions.ignored = [
+      defaultWatchOptions.ignored,
+      ...(Array.isArray(ignored) ? ignored : [ignored]),
+    ];
   }
 
   const finalWatchOptions = {
@@ -116,7 +110,7 @@ export default class Watcher {
 
   public cleanDepCache(filepath: string) {
     const node = this.dependencyTree?.getNode(filepath);
-    if (node && require.cache[filepath]) {
+    if (node !== undefined && require.cache[filepath] !== undefined) {
       delete require.cache[filepath];
       for (const parentNode of node.parent.values()) {
         this.cleanDepCache(parentNode.module.filename);

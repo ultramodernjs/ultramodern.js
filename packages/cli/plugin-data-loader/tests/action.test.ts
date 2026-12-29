@@ -19,8 +19,19 @@ describe('action redirects', () => {
           return redirect('/dashboard');
         });
         const routes: NestedRoute[] = [
-          { path: '/edit', id: 'edit/page', type: 'nested', action },
-          { path: '/dashboard', id: 'dashboard/page', type: 'nested' },
+          {
+            path: '/edit',
+            id: 'edit/page',
+            type: 'nested',
+            origin: 'config',
+            action,
+          },
+          {
+            path: '/dashboard',
+            id: 'dashboard/page',
+            type: 'nested',
+            origin: 'config',
+          },
         ];
         const serverRoutes: ServerRoute[] = [
           {
@@ -40,7 +51,7 @@ describe('action redirects', () => {
               loaderContext: new Map(),
             },
           });
-          if (!response) {
+          if (response === undefined || response === null) {
             throw new Error('Expected an action response');
           }
           return response;

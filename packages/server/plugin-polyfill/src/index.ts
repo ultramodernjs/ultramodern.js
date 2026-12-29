@@ -1,3 +1,4 @@
+/// <reference path="./global.d.ts" />
 import { getPolyfillString } from '@modern-js/polyfill-lib';
 import type { ServerPlugin } from '@modern-js/server-core';
 import { mime } from '@modern-js/utils';
@@ -15,11 +16,10 @@ export default (): ServerPlugin => ({
       const cache = new PolyfillCache();
       const route = defaultPolyfill;
       const features = getDefaultFeatures();
-      const minify = process.env.NODE_ENV === 'production';
+      const minify = process.env['NODE_ENV'] === 'production';
 
-      const featureDig = Object.keys(features)
-        .map(name => {
-          const { flags = ['gated'] } = features[name];
+      const featureDig = Object.entries(features)
+        .map(([name, { flags = ['gated'] }]) => {
           const flagStr = flags.join(',');
 
           return `${name}-${flagStr}`;
@@ -43,7 +43,7 @@ export default (): ServerPlugin => ({
           minify,
         });
         const matched = cache.get(cacheKey);
-        if (matched) {
+        if (matched !== undefined && matched !== '') {
           context.res.headers.set(
             'content-type',
             mime.contentType('js') as string,

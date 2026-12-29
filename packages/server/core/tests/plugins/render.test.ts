@@ -10,14 +10,43 @@ import path from 'path';
 import { injectResourcePlugin } from '../../src/adapters/node/plugins';
 import { createDefaultPlugins, renderPlugin } from '../../src/plugins';
 import { createRender, matchRoute } from '../../src/plugins/render/render';
+import { createRequestHandlerConfig } from '../../src/plugins/render/utils';
 import { createServerBase } from '../../src/serverBase';
 import type {
+  Context,
+  Next,
   ServerManifest,
   ServerPlugin,
   ServerUserConfig,
   UserConfig,
 } from '../../src/types';
 import { getDefaultAppContext, getDefaultConfig } from '../helpers';
+
+it('omits unset SSR asset options and keeps explicit false values', () => {
+  const defaults = createRequestHandlerConfig({});
+  for (const key of [
+    'nonce',
+    'inlineScripts',
+    'inlineStyles',
+    'crossorigin',
+    'scriptLoading',
+  ]) {
+    expect(defaults).not.toHaveProperty(key);
+  }
+  expect(
+    createRequestHandlerConfig({
+      security: { nonce: '' },
+      output: { inlineScripts: false, inlineStyles: true },
+      html: { crossorigin: false, scriptLoading: 'module' },
+    }),
+  ).toMatchObject({
+    nonce: '',
+    inlineScripts: false,
+    inlineStyles: true,
+    crossorigin: false,
+    scriptLoading: 'module',
+  });
+});
 
 const logger: Logger = {
   error() {
@@ -74,8 +103,9 @@ function createMonitorCapturePlugin(events: MonitorEvent[]): ServerPlugin {
         const { middlewares } = api.getServerContext();
         middlewares.push({
           name: 'monitor-capture',
-          handler: async (c, next) => {
-            c.get('monitors')?.push(event => events.push(event));
+          handler: (c: Context, next: Next) => {
+            const monitors: Monitors | undefined = c.get('monitors');
+            monitors?.push(event => events.push(event));
             return next();
           },
         });
@@ -368,7 +398,7 @@ function createContextForceCSRPlugin(value: string): ServerPlugin {
         const { middlewares } = api.getServerContext();
         middlewares.push({
           name: 'context-force-csr',
-          handler: async (c, next) => {
+          handler: (c: Context, next: Next) => {
             c.set('forceCSR', value);
             return next();
           },

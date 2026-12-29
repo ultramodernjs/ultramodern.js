@@ -13,18 +13,6 @@ describe('configure', () => {
     },
   };
 
-  const run = (
-    headers: Record<string, string>,
-    callback: () => Promise<void> | void,
-  ) =>
-    storage.run(
-      {
-        headers,
-        monitors: {} as any,
-      },
-      callback,
-    );
-
   // beforeEach(() => {
   //   nock.disableNetConnect();
   // });

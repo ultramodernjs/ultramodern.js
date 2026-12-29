@@ -1,5 +1,4 @@
 import { chalk, getPackageManager, logger, tryResolve } from '@modern-js/utils';
-import type Buffer from 'buffer';
 import type { DevServerHttpsOptions } from '../../types';
 
 export const genHttpsOptions = async (
@@ -12,7 +11,7 @@ export const genHttpsOptions = async (
   const httpsOptions: { key?: string; cert?: string } =
     typeof userOptions === 'boolean' ? {} : userOptions;
 
-  if (!httpsOptions.key || !httpsOptions.cert) {
+  if (!Boolean(httpsOptions.key) || !Boolean(httpsOptions.cert)) {
     let devcertPath: string;
 
     try {

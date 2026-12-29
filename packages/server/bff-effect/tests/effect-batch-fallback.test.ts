@@ -199,7 +199,7 @@ describe('Effect batch fallback behavior', () => {
           const payload = parseBatchPayload(init);
           const mutation = payload.items.find(item => item.method === 'DELETE');
           const read = payload.items.find(item => item.method === 'GET');
-          if (!mutation || !read) {
+          if (mutation === undefined || read === undefined) {
             throw new Error('Expected one mutation and one read');
           }
           mutationExecutions.push(mutation.path);
@@ -260,7 +260,7 @@ describe('Effect batch fallback behavior', () => {
           const payload = parseBatchPayload(init);
           const mutation = payload.items.find(item => item.method === 'POST');
           const read = payload.items.find(item => item.method === 'GET');
-          if (!mutation || !read) {
+          if (mutation === undefined || read === undefined) {
             throw new Error('Expected one mutation and one read');
           }
           mutationExecutions.push(mutation.path);

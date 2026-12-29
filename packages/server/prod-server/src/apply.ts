@@ -21,11 +21,12 @@ import { createLogger, isProd, logger } from '@modern-js/utils';
 import type { ProdServerOptions } from './types';
 
 function getLogger() {
-  if (process.env.DEBUG || process.env.NODE_ENV === 'production') {
+  const debug = Boolean(process.env['DEBUG']);
+  if (debug || process.env['NODE_ENV'] === 'production') {
     return createLogger({
       level:
-        (process.env.MODERN_SERVER_LOG_LEVEL as any) ||
-        (process.env.DEBUG ? 'verbose' : 'info'),
+        (process.env['MODERN_SERVER_LOG_LEVEL'] as any) ||
+        (debug ? 'verbose' : 'info'),
     });
   } else {
     return createLogger();
@@ -47,7 +48,11 @@ export async function applyPlugins(
   );
 
   const serverErrorHandler = options.serverConfig?.onError;
-  const loadCachePwd = isProd() ? pwd : appContext.appDirectory || pwd;
+  const appDirectory = isProd() ? undefined : appContext.appDirectory;
+  const loadCachePwd =
+    typeof appDirectory === 'string' && appDirectory !== ''
+      ? appDirectory
+      : pwd;
   const cacheConfig = await loadCacheConfig(loadCachePwd);
 
   serverBase.notFound(c => {
@@ -66,7 +71,7 @@ export async function applyPlugins(
     const monitors = c.get('monitors');
     onError(ErrorDigest.EINTER, err, monitors, c.req.raw, loggerOptions);
 
-    if (serverErrorHandler) {
+    if (typeof serverErrorHandler === 'function') {
       try {
         const result = await serverErrorHandler(err, c);
         if (result instanceof Response) {
@@ -103,11 +108,18 @@ export async function applyPlugins(
   const { middlewares, renderMiddlewares } = options.serverConfig || {};
 
   const plugins = [
-    ...(nodeServer ? [injectNodeSeverPlugin({ nodeServer })] : []),
+    ...(typeof nodeServer === 'object' && nodeServer !== null
+      ? [injectNodeSeverPlugin({ nodeServer })]
+      : []),
     ...createDefaultPlugins({
       cacheConfig,
       staticGenerate: options.staticGenerate,
-      logger: loggerOptions === false ? false : optLogger || getLogger(),
+      logger:
+        loggerOptions === false
+          ? false
+          : typeof optLogger === 'object' && optLogger !== null
+            ? optLogger
+            : getLogger(),
     }),
     injectConfigMiddlewarePlugin(middlewares, renderMiddlewares),
     ...(options.plugins || []),

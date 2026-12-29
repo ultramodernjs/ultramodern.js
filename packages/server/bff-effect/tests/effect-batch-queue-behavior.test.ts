@@ -295,7 +295,7 @@ describe('Effect batch queue behavior', () => {
               cookie: context.cookie,
             },
           };
-          return context.requestInput
+          return context.requestInput === true
             ? request(new Request(url, init))
             : request(url, init);
         }),

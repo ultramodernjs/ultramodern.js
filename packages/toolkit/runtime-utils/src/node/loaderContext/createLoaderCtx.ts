@@ -1,7 +1,7 @@
 export class LoaderContext<T = unknown> {
   public symbol: symbol;
 
-  private defaultValue?: T;
+  private defaultValue: T | undefined;
 
   constructor(defaultValue?: T) {
     this.defaultValue = defaultValue;
@@ -9,7 +9,7 @@ export class LoaderContext<T = unknown> {
   }
 
   getDefaultValue(): T {
-    if (!this.defaultValue) {
+    if (this.defaultValue === undefined || !Boolean(this.defaultValue)) {
       throw new Error("Can't get defaultValue before initialed");
     }
 

@@ -33,8 +33,8 @@ describe('test utils.error', () => {
 
       const headings = errorDocument.querySelectorAll('h1');
       expect(headings).toHaveLength(1);
-      expect(headings[0].textContent).toBe(String(status));
-      expect(headings[0].nextElementSibling?.textContent).toBe(message);
+      expect(headings[0]?.textContent).toBe(String(status));
+      expect(headings[0]?.nextElementSibling?.textContent).toBe(message);
     },
   );
 });

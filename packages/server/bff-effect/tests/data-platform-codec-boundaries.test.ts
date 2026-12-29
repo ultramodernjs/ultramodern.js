@@ -154,7 +154,7 @@ describe('data-platform public codec boundaries', () => {
               String(init?.body),
             ) as DataBatchRequestPayload;
             const firstItem = payload.items[0];
-            if (!firstItem) {
+            if (firstItem === undefined) {
               throw new Error('Expected a batched request item');
             }
             return Response.json({

@@ -1,4 +1,3 @@
-import { AGGRED_DIR } from '@modern-js/server-core';
 import {
   SERVER_BUNDLE_DIRECTORY,
   SERVER_DIR,
@@ -30,8 +29,8 @@ export function startWatcher({
   distDir: string;
   apiDir: string;
   sharedDir: string;
-  mockDir?: string;
-  watchOptions?: WatchOptions;
+  mockDir?: string | undefined;
+  watchOptions?: WatchOptions | undefined;
   /**
    * Called after the require cache for a changed user server file has been
    * busted, so the next runtime build re-imports fresh code. Server loader
@@ -52,7 +51,11 @@ export function startWatcher({
   const mergedWatchOptions = mergeWatchOptions(watchOptions);
   const ignored = mergedWatchOptions.ignored;
   mergedWatchOptions.ignored = [
-    ...(Array.isArray(ignored) ? ignored : ignored ? [ignored] : []),
+    ...(Array.isArray(ignored)
+      ? ignored
+      : ignored != null && ignored !== ''
+        ? [ignored]
+        : []),
     file =>
       file.startsWith(`${loaderDirectory}${path.sep}`) &&
       !file.endsWith('-server-loaders.js'),

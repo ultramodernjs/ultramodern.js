@@ -63,8 +63,8 @@ export class Storage<V = unknown> {
     const keys = await this.keys?.();
     await Promise.all(
       keys?.map(async key => {
-        return this.container.delete(key);
-      }) || [],
+        await this.container.delete(key);
+      }) ?? [],
     );
   }
 

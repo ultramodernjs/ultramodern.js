@@ -104,7 +104,7 @@ export const initMonitorsPlugin = (): ServerPlugin => ({
       middlewares.push({
         name: 'init-monitor',
         handler: (async (c: Context<ServerEnv>, next) => {
-          if (!c.get('monitors')) {
+          if (c.get('monitors') == null) {
             const monitors = createMonitors();
             c.set('monitors', monitors);
           }
@@ -146,7 +146,7 @@ export const injectloggerPlugin = (inputLogger: Logger): ServerPlugin => ({
             if (event.type === 'timing') {
               const { name, dur, desc } = event.payload;
 
-              if (desc) {
+              if (desc != null && desc !== '') {
                 logger.debug(
                   `%s Debug - ${name}, cost: %s, req.url = %s `,
                   desc,
@@ -178,12 +178,6 @@ export const injectServerTiming = (): ServerPlugin => ({
   name: '@modern-js/inject-server-timing',
 
   setup(api) {
-    interface ServerTiming {
-      name: string;
-      dur: number;
-      desc?: string;
-    }
-
     api.onPrepare(() => {
       const { middlewares, metaName } = api.getServerContext();
 
@@ -191,7 +185,7 @@ export const injectServerTiming = (): ServerPlugin => ({
         name: 'inject-server-timing',
 
         handler: (async (c: Context<ServerEnv>, next) => {
-          const serverTimings: ServerTiming[] = [];
+          const serverTimings: TimingEvent['payload'][] = [];
 
           const timingMonitor: CoreMonitor = event => {
             if (event.type === 'timing') {
@@ -213,7 +207,7 @@ export const injectServerTiming = (): ServerPlugin => ({
           const value = serverTimings
             .map(
               ({ name, desc, dur }) =>
-                `bd-${metaName}-${name};${desc ? `decs="${desc}";` : ''} dur=${dur}`,
+                `bd-${metaName}-${name};${desc != null && desc !== '' ? `decs="${desc}";` : ''} dur=${dur}`,
             )
             .join(', ');
 
@@ -232,7 +226,7 @@ export function requestLatencyMiddleware() {
   return async (c: Context<ServerEnv>, next: Next) => {
     const monitors = c.get('monitors');
 
-    if (!monitors) {
+    if (monitors == null) {
       await next();
       return;
     }

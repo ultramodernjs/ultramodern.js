@@ -1,21 +1,13 @@
-async function loader() {
-  return 'request profile page';
+function loader() {
+  return Promise.resolve('request profile page');
 }
-async function loader2() {
-  return 'request profile layout';
+function loader2() {
+  return Promise.resolve('request profile layout');
 }
-const loader3 = async () => {
-  return {
-    message: 'hello user',
-  };
-};
+const loader3 = () => Promise.resolve({ message: 'hello user' });
 
 // src/routes/layout.tsx
-const loader4 = async () => {
-  return {
-    message: 'from  server',
-  };
-};
+const loader4 = () => Promise.resolve({ message: 'from  server' });
 
 export {
   loader as loader_0,

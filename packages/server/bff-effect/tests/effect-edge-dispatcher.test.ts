@@ -57,7 +57,7 @@ describe('Effect edge dispatcher', () => {
         return {
           handler: request => {
             const denial = options?.validateRequest?.(request);
-            if (denial) {
+            if (denial !== undefined && denial !== null) {
               return denial;
             }
             handled += 1;

@@ -3,7 +3,7 @@ export default {
 
   '/api/getExample': { id: 1 },
 
-  'GET /api/addInfo': (req: any, res: any) => {
+  'GET /api/addInfo': (_req: unknown, res: { end(body: string): void }) => {
     setTimeout(() => {
       res.end('delay 2000ms');
     }, 2000);

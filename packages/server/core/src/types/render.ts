@@ -19,26 +19,26 @@ export interface RenderOptions {
   templates: Record<string, string>;
 
   /** Communicating with custom server hook & modern ssr runtime. */
-  locals?: Record<string, any>;
+  locals?: Record<string, any> | undefined;
   /** @deprecated */
-  reporter?: Reporter;
+  reporter?: Reporter | undefined;
 
   /** For compat rewrite MPA, while not modify request  */
-  matchPathname?: string;
+  matchPathname?: string | undefined;
 
   /** For compat rewrite MPA, while not modify request  */
-  matchEntryName?: string;
+  matchEntryName?: string | undefined;
 
   serverManifest: ServerManifest;
 
-  rscServerManifest?: RscServerManifest;
+  rscServerManifest?: RscServerManifest | undefined;
 
-  rscClientManifest?: RscClientManifest;
+  rscClientManifest?: RscClientManifest | undefined;
 
-  rscSSRManifest?: RscSSRManifest;
+  rscSSRManifest?: RscSSRManifest | undefined;
 
   nodeReq?: NodeRequest;
-  contextForceCSR?: string;
+  contextForceCSR?: string | undefined;
 }
 
 export type Render = (

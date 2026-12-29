@@ -23,23 +23,15 @@ export const compatPlugin = (): ServerPlugin => ({
       createAsyncPipelineHook<AfterStreamingRenderContextFn>(),
   },
   _registryApi: (getServerContext, updateServerContext) => {
-    const getInternalContext = () => {
-      return getServerContext()._internalContext!;
-    };
+    const getInternalContext = () => getServerContext()._internalContext!;
     return {
-      useConfigContext: () => {
-        return getInternalContext().config;
-      },
+      useConfigContext: () => getInternalContext().config,
       useAppContext: () => {
         const { _internalContext, ...serverContext } = getServerContext();
         return serverContext;
       },
-      setAppContext: context => {
-        return updateServerContext(context);
-      },
-      useHookRunners: () => {
-        return getHookRunners(getInternalContext());
-      },
+      setAppContext: context => updateServerContext(context),
+      useHookRunners: () => getHookRunners(getInternalContext()),
     };
   },
   setup: () => {},

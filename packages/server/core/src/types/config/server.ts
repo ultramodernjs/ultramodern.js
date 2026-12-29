@@ -88,7 +88,7 @@ export interface ServerUserConfig {
    * @description set `Cache-Control` for static files served by the production server
    * @default true
    */
-  staticCacheControl?: boolean | StaticCacheControlOptions;
+  staticCacheControl?: boolean | StaticCacheControlOptions | undefined;
   /**
    * @description disable hook middleware for performance
    * @default false

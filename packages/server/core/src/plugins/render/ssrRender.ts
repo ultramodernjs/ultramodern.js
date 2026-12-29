@@ -33,23 +33,23 @@ export interface SSRRenderOptions {
   config: UserConfig;
   serverManifest: ServerManifest;
 
-  rscServerManifest?: RscServerManifest;
-  rscClientManifest?: RscClientManifest;
-  rscSSRManifest?: RscSSRManifest;
+  rscServerManifest?: RscServerManifest | undefined;
+  rscClientManifest?: RscClientManifest | undefined;
+  rscSSRManifest?: RscSSRManifest | undefined;
 
   loaderContext: Map<string, unknown>;
-  serverContext?: Context;
+  serverContext?: Context | undefined;
 
   params: Params;
   /** Produce by custom server hook */
-  locals?: Record<string, any>;
-  cacheConfig?: CacheConfig;
-  nodeReq?: NodeRequest;
+  locals?: Record<string, any> | undefined;
+  cacheConfig?: CacheConfig | undefined;
+  nodeReq?: NodeRequest | undefined;
 
   monitors: Monitors;
   onError: OnError;
   onTiming: OnTiming;
-  reporter?: Reporter;
+  reporter?: Reporter | undefined;
 }
 
 const SERVER_RUNTIME_ENTRY = 'requestHandler';
@@ -85,7 +85,7 @@ export async function ssrRender(
   const renderBundle =
     serverManifest.renderBundles?.[entryName || MAIN_ENTRY_NAME];
 
-  if (!renderBundle) {
+  if (renderBundle == null) {
     throw new Error(`Can't find renderBundle ${entryName || MAIN_ENTRY_NAME}`);
   }
 
@@ -125,7 +125,11 @@ export async function ssrRender(
 
   let response: Response;
 
-  if (cacheControl && shouldUseCache(request)) {
+  if (
+    cacheControl != null &&
+    cacheControl !== false &&
+    shouldUseCache(request)
+  ) {
     response = await getCacheResult(request, {
       cacheControl,
       container: cacheConfig?.container,

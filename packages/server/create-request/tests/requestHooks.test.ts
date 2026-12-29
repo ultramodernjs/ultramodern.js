@@ -63,7 +63,7 @@ describe('native request clients and optional hooks', () => {
           expect(headers).toEqual(callerHeaders);
           expect(forwardedHeaders).toEqual({ authorization: 'incoming' });
           expect(allowedHeaders).toEqual(['authorization']);
-          forwardedHeaders.authorization = 'resolved';
+          forwardedHeaders['authorization'] = 'resolved';
         },
         dispatch: ({ url, init, fetcher }) => {
           order.push('dispatch');

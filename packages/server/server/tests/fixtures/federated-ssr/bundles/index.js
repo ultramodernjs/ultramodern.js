@@ -16,7 +16,7 @@ const federation = init({
     },
   },
 });
-globalThis.host = { generation: react.generation };
+Object.assign(globalThis, { host: { generation: react.generation } });
 
 module.exports = {
   react,

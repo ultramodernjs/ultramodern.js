@@ -15,14 +15,14 @@ export const serverActionHandler = async (
   const serverBundle =
     serverManifest?.renderBundles?.[routeInfo.entryName || MAIN_ENTRY_NAME];
 
-  if (!serverBundle) {
+  if (serverBundle == null) {
     return new Response('Cannot find server bundle for server action', {
       status: 500,
     });
   }
 
   const { handleAction } = serverBundle;
-  if (!handleAction) {
+  if (handleAction == null) {
     return new Response('Cannot find server action handler', { status: 500 });
   }
 

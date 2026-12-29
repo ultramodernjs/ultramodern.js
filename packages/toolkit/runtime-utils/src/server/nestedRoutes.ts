@@ -7,7 +7,7 @@ export const matchEntry = (pathname: string, entries: ServerRoute[]) => {
   for (const entry of entries) {
     if (
       pathname.startsWith(entry.urlPath) &&
-      (!matched || entry.urlPath.length > matched.urlPath.length)
+      (matched === undefined || entry.urlPath.length > matched.urlPath.length)
     ) {
       matched = entry;
     }

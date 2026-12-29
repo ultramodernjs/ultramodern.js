@@ -1,13 +1,5 @@
 const SCRIPT_UNSAFE_CHARACTER = /[<>/\u2028\u2029]/gu;
 
-const SCRIPT_UNSAFE_CHARACTER_ESCAPE: Readonly<Record<string, string>> = {
-  '<': '\\u003C',
-  '>': '\\u003E',
-  '/': '\\u002F',
-  '\u2028': '\\u2028',
-  '\u2029': '\\u2029',
-};
-
 export const serializeJson = (data: any) => {
   const serialized = JSON.stringify(data);
 
@@ -17,6 +9,7 @@ export const serializeJson = (data: any) => {
 
   return serialized.replace(
     SCRIPT_UNSAFE_CHARACTER,
-    character => SCRIPT_UNSAFE_CHARACTER_ESCAPE[character],
+    character =>
+      `\\u${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
   );
 };

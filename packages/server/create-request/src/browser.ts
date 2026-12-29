@@ -4,8 +4,8 @@ import { createRequestFactory } from './requestFactory';
 const originFetch = (...params: Parameters<typeof fetch>) => {
   const [url, init] = params;
 
-  if (init?.method?.toLowerCase() === 'get') {
-    init.body = undefined;
+  if (init?.method?.toLowerCase() === 'get' && init.body !== undefined) {
+    init.body = null;
   }
   return fetch(url, init).then(handleRes);
 };

@@ -25,8 +25,8 @@ const DEFERRED_VALUE_PLACEHOLDER_PREFIX = '__deferred_promise:';
 
 function serializeDeferredError(error: Error) {
   if (
-    process.env.NODE_ENV !== 'development' &&
-    process.env.NODE_ENV !== 'test'
+    process.env['NODE_ENV'] !== 'development' &&
+    process.env['NODE_ENV'] !== 'test'
   ) {
     return {
       message: 'Unexpected Server Error',
@@ -76,8 +76,8 @@ export function createDeferredReadableStream(
         );
       }
 
-      const unsubscribe = deferredData.subscribe((aborted, settledKey) => {
-        if (settledKey) {
+      const unsubscribe = deferredData.subscribe((_aborted, settledKey) => {
+        if (settledKey !== undefined && settledKey !== '') {
           enqueueTrackedPromise(
             controller,
             encoder,

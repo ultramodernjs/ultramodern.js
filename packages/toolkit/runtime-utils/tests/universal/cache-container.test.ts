@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import Redis from 'ioredis-mock';
 import {
   CacheTime,
@@ -30,7 +31,7 @@ class RedisContainer implements Container {
   async get(key: string): Promise<string | null> {
     this.operations.push(`get:${key}`);
     const value = await this.redis.get(key);
-    return value ? JSON.parse(value) : null;
+    return value !== null && value !== '' ? JSON.parse(value) : null;
   }
 
   async set(
@@ -39,9 +40,9 @@ class RedisContainer implements Container {
     options?: { ttl?: number },
   ): Promise<void> {
     this.operations.push(
-      `set:${key}${options?.ttl ? `:ttl=${options.ttl}` : ''}`,
+      `set:${key}${Boolean(options?.ttl) ? `:ttl=${options?.ttl}` : ''}`,
     );
-    if (options?.ttl && options.ttl > 0) {
+    if (options?.ttl !== undefined && options.ttl > 0) {
       await this.redis.set(key, JSON.stringify(value), 'EX', options.ttl);
     } else {
       await this.redis.set(key, JSON.stringify(value));
@@ -119,6 +120,18 @@ describe('Custom Container Integration', () => {
       );
     });
 
+    it('omits ttl for entries with no positive lifetime', () => {
+      const container = new RedisContainer();
+      const set = rs.spyOn(container, 'set');
+      configureCache({ container });
+      const read = cache(() => Promise.resolve('value'), { maxAge: 0 });
+      return read().then(value => {
+        expect(value).toBe('value');
+        expect(set).toHaveBeenCalledTimes(1);
+        expect(set.mock.calls[0]?.[2]).not.toHaveProperty('ttl');
+      });
+    });
+
     it('should handle TTL and expiration correctly', async () => {
       const redisContainer = new RedisContainer();
       configureCache({ container: redisContainer });
@@ -172,13 +185,9 @@ describe('Custom Container Integration', () => {
       const redisContainer = new RedisContainer();
       configureCache({ container: redisContainer });
 
-      const mockFn1 = rs.fn(async (_param: string): Promise<string> => {
-        return 'data1';
-      });
+      const mockFn1 = rs.fn((_param: string) => Promise.resolve('data1'));
 
-      const mockFn2 = rs.fn(async (_param: string): Promise<string> => {
-        return 'data2';
-      });
+      const mockFn2 = rs.fn((_param: string) => Promise.resolve('data2'));
 
       const cachedFn1 = cache(mockFn1, {
         tag: ['shared', 'fn1'],
@@ -312,10 +321,12 @@ describe('Custom Container Integration', () => {
       const [first, ...waiting] = await Promise.all(
         Array.from({ length: 5 }, () => cachedFn()),
       );
+      assert(first !== undefined);
       first.items.push('private');
 
       expect(mockFn).toHaveBeenCalledTimes(1);
       expect(waiting).toEqual(Array(4).fill({ items: ['shared'] }));
+      assert(waiting[0] !== undefined);
       waiting[0].items.push('private');
       expect(waiting[1]).toEqual({ items: ['shared'] });
     });

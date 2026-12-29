@@ -82,17 +82,17 @@ export class DependencyTree {
       const { parent } = treeNode.module;
       const { children } = treeNode.module;
 
-      if (parent && !this.shouldIgnore(parent.filename)) {
-        const parentTreeNode = this.tree.get(parent.filename)!;
-        if (parentTreeNode) {
+      if (parent != null && !this.shouldIgnore(parent.filename)) {
+        const parentTreeNode = this.tree.get(parent.filename);
+        if (parentTreeNode !== undefined) {
           treeNode.parent.add(parentTreeNode);
         }
       }
 
       children?.forEach(child => {
         if (!this.shouldIgnore(child.filename)) {
-          const childTreeNode = this.tree.get(child.filename)!;
-          if (childTreeNode) {
+          const childTreeNode = this.tree.get(child.filename);
+          if (childTreeNode !== undefined) {
             treeNode.children.add(childTreeNode);
             childTreeNode.parent.add(treeNode);
           }
@@ -103,7 +103,7 @@ export class DependencyTree {
 
   private shouldIgnore(filename: string): boolean {
     return (
-      !filename ||
+      !Boolean(filename) ||
       this.ignore.some(rule => {
         const candidate =
           rule.pattern === hiddenDirectory

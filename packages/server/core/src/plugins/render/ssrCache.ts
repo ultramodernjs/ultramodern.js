@@ -28,7 +28,7 @@ const isCacheableResponse = (response: Response): boolean =>
   response.status === 200 &&
   !preventsSharedCaching(response.headers) &&
   !response.headers.has('set-cookie') &&
-  !response.headers.get('vary');
+  !Boolean(response.headers.get('vary'));
 
 const removeTailSlash = (s: string): string => s.replace(/\/+$/, '');
 const ZERO_RENDER_LEVEL = /"renderLevel":0/;
@@ -76,7 +76,7 @@ async function processCache(
     }
   };
 
-  if (!isCacheableResponse(response) || !response.body) {
+  if (!isCacheableResponse(response) || response.body == null) {
     // A refresh can change a previously public response into a private one.
     await deleteCache();
     onSettled('private');
@@ -86,7 +86,7 @@ async function processCache(
 
   const decoder: TextDecoder = new TextDecoder();
 
-  if (response.body) {
+  if (response.body != null) {
     const stream = createTransformStream();
 
     const reader = response.body.getReader();
@@ -141,7 +141,7 @@ async function processCache(
         }
       } catch (error) {
         await Promise.allSettled([cancel(error), writer.abort(error)]);
-        if (cacheStatus) {
+        if (cacheStatus != null) {
           try {
             (onError || console.error)('[render-cache] response stream failed');
           } catch {
@@ -180,7 +180,7 @@ const privatePages = createMemoryStorage<number>('__ssr__private');
 
 const getPendingRenders = (container: Container) => {
   let renders = pendingRenders.get(container);
-  if (!renders) {
+  if (renders == null) {
     renders = new Map();
     pendingRenders.set(container, renders);
   }
@@ -245,7 +245,7 @@ function computedKey(req: Request, cacheControl: CacheControl): string {
   // pathname1 as same as pathname2
   const defaultKey = pathname === '/' ? pathname : removeTailSlash(pathname);
 
-  if (customKey) {
+  if (customKey != null && customKey !== '') {
     if (typeof customKey === 'string') {
       return customKey;
     } else {
@@ -276,7 +276,7 @@ const cacheKeyRegExps = new Map<string, RegExp>();
 
 function getCacheKeyRegExp(key: string): RegExp {
   let regExp = cacheKeyRegExps.get(key);
-  if (!regExp) {
+  if (regExp == null) {
     regExp = new RegExp(key);
     cacheKeyRegExps.set(key, regExp);
   }
@@ -288,7 +288,7 @@ export function matchCacheControl(
   // TODO: remove nodeReq
   req?: NodeRequest,
 ): MaybeAsync<CacheControl | undefined | false> {
-  if (!cacheOption || !req) {
+  if (cacheOption == null || cacheOption === false || req == null) {
     return undefined;
   } else if (isCacheControl(cacheOption)) {
     return cacheOption;
@@ -326,7 +326,7 @@ export interface GetCacheResultOptions {
   cacheControl: CacheControl;
   requestHandler: RequestHandler;
   requestHandlerOptions: RequestHandlerOptions;
-  container?: Container;
+  container?: Container | undefined;
 }
 
 export async function getCacheResult(
@@ -348,7 +348,7 @@ export async function getCacheResult(
     request.method !== 'GET' ||
     !shouldUseCache(request) ||
     preventsSharedCaching(request.headers) ||
-    (hasCredentials && !cacheControl.customKey)
+    (hasCredentials && !Boolean(cacheControl.customKey))
   ) {
     return requestHandler(request, requestHandlerOptions);
   }
@@ -374,7 +374,7 @@ export async function getCacheResult(
     try {
       value = await container.get(key);
     } catch {
-      if (onError) {
+      if (Boolean(onError)) {
         onError('[render-cache] get cache failed');
       } else {
         console.error('[render-cache] get cache failed');
@@ -382,7 +382,7 @@ export async function getCacheResult(
       value = undefined;
     }
 
-    if (value) {
+    if (value != null && value !== '') {
       // has cache
       const cache: CacheStruct = JSON.parse(value);
       const interval = Date.now() - cache.cursor;
@@ -405,7 +405,7 @@ export async function getCacheResult(
               // Consume the response so the cache can finish writing the stream.
               await response.text();
             })
-            .catch(error => {
+            .catch(() => {
               try {
                 (onError || console.error)(
                   '[render-cache] revalidation failed',
@@ -430,7 +430,7 @@ export async function getCacheResult(
     // filling it, then look again.
     const render = renders.get(key);
     const timeout = waitUntil - performance.now();
-    if (render && timeout > 0) {
+    if (render != null && timeout > 0) {
       const privateUntil = (await privatePages.get(key)) ?? 0;
       if (privateUntil <= Date.now()) {
         const outcome = await waitForRender(render, timeout);
@@ -442,7 +442,7 @@ export async function getCacheResult(
 
     return renderToCache({
       ...renderOptions,
-      cacheStatus: value ? 'expired' : 'miss',
+      cacheStatus: Boolean(value) ? 'expired' : 'miss',
     });
   }
 }

@@ -38,15 +38,15 @@ export type StaticAsset = {
   responseHeaders?: ServerRoute['responseHeaders'];
   /** Controls whether to include the served byte length. */
   contentLength?: boolean;
-  cacheControl?: string;
+  cacheControl?: string | undefined;
   /** Disable conditional and range responses when an extension will rewrite the body. */
   revalidate?: boolean;
   /** Optional lexical containment boundary. Use real paths to contain symlinks. */
-  root?: string;
+  root?: string | undefined;
   /** Resolve symlinks before checking root. Implies a regular file is required. */
   realpath?: boolean;
   /** Metadata lookup for unresolved static files, after containment checks. */
-  stat?: StaticAssetStat;
+  stat?: StaticAssetStat | undefined;
 };
 
 export type StaticAssetRequest = { root: string; pathPrefix: string };
@@ -102,19 +102,27 @@ export async function serveStaticAsset(
 ): Promise<Response | null> {
   let { filename } = asset;
   const { kind } = asset;
-  if (asset.root && !isPathInside(filename, asset.root)) {
+  if (
+    asset.root != null &&
+    asset.root !== '' &&
+    !isPathInside(filename, asset.root)
+  ) {
     return null;
   }
-  if (asset.realpath) {
+  if (Boolean(asset.realpath)) {
     try {
       const [realFilename, realRoot, stat] = await Promise.all([
         fs.realpath(filename),
-        asset.root ? fs.realpath(asset.root) : Promise.resolve(undefined),
+        asset.root != null && asset.root !== ''
+          ? fs.realpath(asset.root)
+          : Promise.resolve(undefined),
         fs.stat(filename),
       ]);
       if (
         !stat.isFile() ||
-        (realRoot && !isPathInside(realFilename, realRoot))
+        (realRoot != null &&
+          realRoot !== '' &&
+          !isPathInside(realFilename, realRoot))
       ) {
         return null;
       }
@@ -124,13 +132,13 @@ export async function serveStaticAsset(
       return null;
     }
   }
-  if (kind === 'static' && !asset.realpath) {
+  if (kind === 'static' && !Boolean(asset.realpath)) {
     const stat = await (asset.stat ?? statFile)(filename);
-    if (!stat?.isFile()) {
+    if (!Boolean(stat?.isFile())) {
       return null;
     }
   }
-  if (respond) {
+  if (respond != null) {
     return respond(asset, representation =>
       serveStaticAsset(context, {
         ...asset,
@@ -148,7 +156,7 @@ export async function serveStaticAsset(
     return null;
   }
   const mimeType = getMimeType(asset.mimeFilename ?? filename);
-  if (mimeType) {
+  if (mimeType != null && mimeType !== '') {
     context.header('Content-Type', mimeType);
   }
   Object.entries(asset.responseHeaders || {}).forEach(([key, value]) => {
@@ -166,7 +174,7 @@ export async function serveStaticAsset(
       context.header('Cache-Control', 'no-store');
       return context.body(null, 416);
     }
-    if (range) {
+    if (range != null) {
       const { start, end } = range;
       context.header(
         'Content-Range',
@@ -183,8 +191,8 @@ export async function serveStaticAsset(
 }
 
 export type ServerStaticPluginOptions = {
-  respondAsset?: StaticAssetResponder;
-  respondPublicFallback?: StaticPublicFallbackResponder;
+  respondAsset?: StaticAssetResponder | undefined;
+  respondPublicFallback?: StaticPublicFallbackResponder | undefined;
   /** Metadata lookup for matched static files, after containment checks. */
   stat?: StaticAssetStat;
 };
@@ -227,7 +235,7 @@ export type PublicMiddlewareOptions = {
   pwd: string;
   routes: ServerRoute[];
   pathPrefix?: string;
-  cacheControl?: ResolvedStaticCacheControl;
+  cacheControl?: ResolvedStaticCacheControl | undefined;
 } & ServerStaticPluginOptions;
 
 export function createPublicMiddleware({
@@ -239,13 +247,15 @@ export function createPublicMiddleware({
   respondPublicFallback,
 }: PublicMiddlewareOptions): Middleware {
   const publicRoutes = routes
-    .filter(route => !route.isSSR && route.entryPath?.startsWith('public'))
+    .filter(
+      route => !Boolean(route.isSSR) && route.entryPath?.startsWith('public'),
+    )
     .sort(sortRoutes);
 
   return async (c, next) => {
     const respondPublic = async (): Promise<Response | null> => {
       const route = matchPublicRoute(c.req, publicRoutes);
-      if (!route) {
+      if (route == null) {
         return null;
       }
       const asset: StaticAsset = {
@@ -261,14 +271,19 @@ export function createPublicMiddleware({
           filename: representation?.filename ?? asset.filename,
           mimeFilename: asset.filename,
         });
-      const response = respondAsset
-        ? await respondAsset(c, asset, serve, { root: pwd, pathPrefix })
-        : undefined;
+      const response =
+        respondAsset != null
+          ? await respondAsset(c, asset, serve, { root: pwd, pathPrefix })
+          : undefined;
       return response === undefined ? serve() : response;
     };
-    const response = respondPublicFallback
-      ? await respondPublicFallback(c, respondPublic, { root: pwd, pathPrefix })
-      : await respondPublic();
+    const response =
+      respondPublicFallback != null
+        ? await respondPublicFallback(c, respondPublic, {
+            root: pwd,
+            pathPrefix,
+          })
+        : await respondPublic();
     return response ?? next();
   };
 }
@@ -372,7 +387,7 @@ export function createStaticMiddleware(
     // If page route hit, we should skip static middleware for performance
     const pageRoute = c.get('route');
     const pathname = c.req.path;
-    if (pageRoute && path.extname(pathname) === '') {
+    if (pageRoute != null && path.extname(pathname) === '') {
       return next();
     }
 
@@ -392,9 +407,9 @@ export function createStaticMiddleware(
         return next();
       }
       // Responders only select representations of an existing native asset.
-      if (options.respondAsset) {
+      if (options.respondAsset != null) {
         const stat = await (options.stat ?? statFile)(filepath);
-        if (!stat?.isFile()) {
+        if (!Boolean(stat?.isFile())) {
           return next();
         }
       }
@@ -415,9 +430,13 @@ export function createStaticMiddleware(
           filename: representation?.filename ?? asset.filename,
           mimeFilename: filepath,
         });
-      const response = options.respondAsset
-        ? await options.respondAsset(c, asset, serve, { root: pwd, pathPrefix })
-        : undefined;
+      const response =
+        options.respondAsset != null
+          ? await options.respondAsset(c, asset, serve, {
+              root: pwd,
+              pathPrefix,
+            })
+          : undefined;
       return (response === undefined ? await serve() : response) ?? next();
     } else {
       return publicMiddleware(c, next);
@@ -431,7 +450,7 @@ const prepareFavicons = (
   const faviconNames = [];
 
   // TODO: handle favicon as function.
-  if (favicon && typeof favicon === 'string') {
+  if (typeof favicon === 'string' && favicon !== '') {
     faviconNames.push(favicon.substring(favicon.lastIndexOf('/') + 1));
   }
   return faviconNames;

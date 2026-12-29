@@ -8,6 +8,4 @@ export const DELETE = ({ data: { id } }: { data: { id: string } }) => ({ id });
 
 export const handler = () => 'Hello Jupiter';
 
-export const putRepo = Api(Put('/put-repo'), async () => {
-  return 'Put repo';
-});
+export const putRepo = Api(Put('/put-repo'), () => Promise.resolve('Put repo'));

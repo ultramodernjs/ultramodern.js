@@ -27,12 +27,12 @@ interface CreateRenderOptions {
   pwd: string;
   routes: ServerRoute[];
   config: UserConfig;
-  cacheConfig?: CacheConfig;
-  staticGenerate?: boolean;
+  cacheConfig?: CacheConfig | undefined;
+  staticGenerate?: boolean | undefined;
   metaName?: string;
-  forceCSR?: boolean;
+  forceCSR?: boolean | undefined;
   forceCSRMap?: Map<string, boolean>;
-  nonce?: string;
+  nonce?: string | undefined;
 }
 
 type FallbackReason = 'error' | 'header' | 'query' | `header,${string}`;
@@ -80,7 +80,7 @@ export function matchRoute(
   >;
   // For route rewrite in server.ts
   // If entryName is existed and the pathname matched multiple routes, we use entryName to find the target route
-  if (entryName && matchedRoutes.length > 1) {
+  if (Boolean(entryName) && matchedRoutes.length > 1) {
     for (const [route, params] of matchedRoutes) {
       if (route.entryName === entryName) {
         return [route, params as Params];
@@ -90,7 +90,7 @@ export function matchRoute(
     return [undefined, {}];
   } else {
     const result = matchedRoutes[0];
-    if (!result) {
+    if (result == null) {
       return [undefined, {}];
     }
 
@@ -147,7 +147,7 @@ export async function createRender({
       monitors?.counter('ssr-fallback', { type: reason });
     };
 
-    if (!routeInfo) {
+    if (routeInfo == null) {
       return new Response(createErrorHtml(404), {
         status: 404,
         headers: {
@@ -157,7 +157,7 @@ export async function createRender({
     }
 
     const html = templates[uniqueKeyByRoute(routeInfo)];
-    if (!html) {
+    if (html == null || html === '') {
       return new Response(createErrorHtml(404), {
         status: 404,
         headers: {
@@ -166,9 +166,10 @@ export async function createRender({
       });
     }
 
-    const finalForceCSR = routeInfo.entryName
-      ? (forceCSRMap?.get(routeInfo.entryName) ?? forceCSR)
-      : forceCSR;
+    const finalForceCSR =
+      routeInfo.entryName != null && routeInfo.entryName !== ''
+        ? (forceCSRMap?.get(routeInfo.entryName) ?? forceCSR)
+        : forceCSR;
 
     const renderMode = await getRenderMode(
       req,
@@ -181,11 +182,17 @@ export async function createRender({
     );
 
     const onError = (e: unknown, key?: string) => {
-      monitors?.error(
-        `SSR Error - ${
-          key || (e instanceof Error ? e.name : e)
-        }, error = %s, req.url = %s, req.headers = %o`,
-        e instanceof Error ? e.stack || e.message : e,
+      if (monitors == null) return;
+      const message = `SSR Error - ${
+        key || (e instanceof Error ? e.name : e)
+      }, error = %s, req.url = %s, req.headers = %o`;
+      let detail = e;
+      if (e instanceof Error) {
+        detail = e.stack || e.message;
+      }
+      monitors.error(
+        message,
+        detail,
         forMatchpathname,
         getHeadersForErrorLog(req, config.server?.logger),
       );
@@ -221,7 +228,7 @@ export async function createRender({
       reporter,
     };
 
-    if (fallbackReason) {
+    if (fallbackReason !== null) {
       renderOptions.html = injectFallbackReasonToHtml({
         html: renderOptions.html,
         reason: fallbackReason,
@@ -263,7 +270,7 @@ export async function createRender({
         throw new Error(`Unknown render mode: ${renderMode}`);
     }
     // inject ssr fallback header info
-    if (fallbackReason) {
+    if (fallbackReason !== null) {
       response.headers.set(fallbackHeader, `1;reason=${fallbackReason}`);
     }
     return response;
@@ -285,15 +292,15 @@ async function renderHandler(
   const runtimeEnv = getRuntimeEnv();
 
   if (
-    serverManifest.nestedRoutesJson &&
-    ssrByRouteIds &&
-    ssrByRouteIds?.length > 0 &&
+    serverManifest.nestedRoutesJson != null &&
+    ssrByRouteIds != null &&
+    ssrByRouteIds.length > 0 &&
     runtimeEnv === 'node'
   ) {
     const { nestedRoutesJson } = serverManifest;
     const routes = nestedRoutesJson?.[options.routeInfo.entryName!];
 
-    if (routes) {
+    if (Boolean(routes)) {
       const { matchRoutes } = require('@modern-js/runtime-utils/router');
 
       const url = new URL(request.url);
@@ -303,12 +310,12 @@ async function renderHandler(
         options.routeInfo.urlPath,
       );
 
-      if (!matchedRoutes) {
+      if (!Boolean(matchedRoutes)) {
         response = await csrRender(request, options);
       } else {
         const lastMatch = matchedRoutes[matchedRoutes.length - 1];
         if (
-          !lastMatch?.route?.id ||
+          !Boolean(lastMatch?.route?.id) ||
           !ssrByRouteIds.includes(lastMatch.route.id)
         ) {
           response = await csrRender(request, options);
@@ -317,7 +324,7 @@ async function renderHandler(
     }
   }
 
-  if (mode === 'ssr' && !response) {
+  if (mode === 'ssr' && response === null) {
     try {
       response = await ssrRender(request, options);
     } catch (e) {
@@ -359,28 +366,31 @@ async function getRenderMode(
   contextForceCSR?: string,
 ): Promise<'ssr' | 'csr' | 'data' | 'rsc-action' | 'rsc-tree'> {
   const query = parseQuery(req);
-  if (req.headers.get('x-rsc-action')) {
+  if (Boolean(req.headers.get('x-rsc-action'))) {
     return 'rsc-action';
   }
 
-  if (req.headers.get('x-rsc-tree')) {
+  if (Boolean(req.headers.get('x-rsc-tree'))) {
     return 'rsc-tree';
   }
 
-  if (isSSR) {
-    if (query.__loader) {
+  if (Boolean(isSSR)) {
+    if (Boolean(query['__loader'])) {
       return 'data';
     }
     const fallbackHeaderValue: string | null =
       (req.headers.get(fallbackHeader) as string) ||
       (nodeReq?.headers[fallbackHeader] as string);
 
-    if (forceCSR && (query.csr || fallbackHeaderValue || contextForceCSR)) {
-      if (query.csr) {
+    if (
+      Boolean(forceCSR) &&
+      Boolean(query['csr'] || fallbackHeaderValue || contextForceCSR)
+    ) {
+      if (Boolean(query['csr'])) {
         await onFallback?.('query');
       } else {
         const reason = fallbackHeaderValue?.split(';')[1]?.split('=')[1];
-        await onFallback?.(reason ? `header,${reason}` : 'header');
+        await onFallback?.(Boolean(reason) ? `header,${reason}` : 'header');
       }
       return 'csr';
     }
@@ -388,7 +398,7 @@ async function getRenderMode(
     // `c.set('forceCSR', ...)` is set by server code, so it also applies when
     // `ssr.forceCSR` is off. The request header may come from the client in
     // this case, so its reason is not reported.
-    if (contextForceCSR) {
+    if (Boolean(contextForceCSR)) {
       await onFallback?.('header');
       return 'csr';
     }
@@ -416,7 +426,10 @@ async function csrRender(
   options: SSRRenderOptions,
 ): Promise<Response> {
   const { html } = options;
-  if (process.env.MODERN_DISABLE_INJECT_RSC_DATA || !options.routeInfo.isRSC) {
+  if (
+    Boolean(process.env['MODERN_DISABLE_INJECT_RSC_DATA']) ||
+    !Boolean(options.routeInfo.isRSC)
+  ) {
     return new Response(html, {
       status: 200,
       headers: new Headers({

@@ -4,7 +4,7 @@ const isBrowser =
   typeof window !== 'undefined' && typeof window.document !== 'undefined';
 
 // Fallback for test environment where IS_WEB is not defined, for ut test and bff cases
-// @ts-ignore
+declare const IS_WEB: boolean;
 const IS_WEB_FALLBACK = typeof IS_WEB !== 'undefined' ? IS_WEB : isBrowser;
 
 export const getAsyncLocalStorage = async (): Promise<Storage | null> => {

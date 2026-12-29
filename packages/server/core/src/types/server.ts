@@ -33,7 +33,7 @@ export type ServerLoaderBundle = {
     routes: NestedRoute[];
     context: {
       monitors: Monitors;
-      reporter?: Reporter;
+      reporter?: Reporter | undefined;
       loaderContext?: Map<string, unknown>;
     };
 

@@ -2,7 +2,7 @@ export * from 'react-router';
 export const DEFERRED_SYMBOL = Symbol('deferred');
 /** @deprecated Please use Response.json instead. */
 export const json = (data: any, init?: number | ResponseInit): Response => {
-  const responseInit = init
+  const responseInit = Boolean(init)
     ? typeof init === 'number'
       ? { status: init }
       : init
@@ -15,7 +15,7 @@ export const defer = (data: any, init?: number | ResponseInit) => {
   if (typeof init === 'undefined') {
     return data;
   } else {
-    const responseInit = init
+    const responseInit = Boolean(init)
       ? typeof init === 'number'
         ? { status: init }
         : init

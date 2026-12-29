@@ -17,8 +17,6 @@ export * from './constants';
 export * from './types';
 
 export class ApiRouter {
-  private appDir?: string;
-
   private apiDir: string;
 
   // lambdaDir is the dir which equal to the apiDir in function mode, and equal to the api/lambda dir in framework mode
@@ -32,31 +30,25 @@ export class ApiRouter {
 
   private apiFiles: string[] = [];
 
-  private isBuild?: boolean;
-
   constructor({
-    appDir,
     apiDir,
     lambdaDir,
     prefix,
-    isBuild,
     httpMethodDecider = 'functionName',
   }: {
     appDir?: string;
     apiDir: string;
-    lambdaDir?: string;
-    prefix?: string;
+    lambdaDir?: string | undefined;
+    prefix?: string | undefined;
     isBuild?: boolean;
-    httpMethodDecider?: HttpMethodDecider;
+    httpMethodDecider?: HttpMethodDecider | undefined;
   }) {
     this.validateAbsolute(apiDir, 'apiDir');
     this.validateAbsolute(lambdaDir, 'lambdaDir');
 
     this.prefix = this.initPrefix(prefix);
-    this.appDir = appDir;
     this.apiDir = apiDir;
     this.httpMethodDecider = httpMethodDecider;
-    this.isBuild = isBuild;
     this.lambdaDir = this.getExactLambdaDir(this.apiDir, lambdaDir);
     this.existLambdaDir = fs.existsSync(this.lambdaDir);
     debug(`apiDir:`, this.apiDir, `lambdaDir:`, this.lambdaDir);
@@ -79,7 +71,7 @@ export class ApiRouter {
 
   public async getSingleModuleHandlers(filename: string) {
     const moduleInfo = await this.getModuleInfo(filename);
-    if (moduleInfo) {
+    if (moduleInfo !== null) {
       return this.getModuleHandlerInfos(moduleInfo);
     }
     return null;
@@ -90,12 +82,10 @@ export class ApiRouter {
     originFuncName: string,
     handler: ApiHandler,
   ): APIHandlerInfo | null {
-    const httpMethod = this.getHttpMethod(
-      originFuncName,
-      handler,
-    ) as HttpMethod;
+    const httpMethod = this.getHttpMethod(originFuncName, handler);
     const routeName = this.getRouteName(filename, handler);
     const action = this.getAction(handler);
+    if (httpMethod === null || routeName === '') return null;
     const responseObj: APIHandlerInfo = {
       handler,
       name: originFuncName,
@@ -104,13 +94,10 @@ export class ApiRouter {
       filename,
       routePath: this.getRoutePath(this.prefix, routeName),
     };
-    if (action) {
+    if (action !== undefined && action !== '') {
       responseObj.action = action;
     }
-    if (httpMethod && routeName) {
-      return responseObj;
-    }
-    return null;
+    return responseObj;
   }
 
   // TODO: 性能提升，开发环境，判断下 lambda 目录修改时间
@@ -121,10 +108,10 @@ export class ApiRouter {
   }
 
   public getRouteName(filename: string, handler?: ApiHandler): string {
-    if (handler) {
+    if (handler != null) {
       const trigger = Reflect.getMetadata(OperatorType.Trigger, handler);
-      if (trigger && trigger.type === TriggerType.Http) {
-        if (!trigger.path) {
+      if (trigger?.type === TriggerType.Http) {
+        if (!Boolean(trigger.path)) {
           throw new Error(
             `The http trigger ${trigger.name} needs to specify a path`,
           );
@@ -148,9 +135,9 @@ export class ApiRouter {
     originHandlerName: string,
     handler?: ApiHandler,
   ): HttpMethod | null {
-    if (handler) {
+    if (handler != null) {
       const trigger = Reflect.getMetadata(OperatorType.Trigger, handler);
-      if (trigger && httpMethods.includes(trigger.method)) {
+      if (Boolean(trigger) && httpMethods.includes(trigger.method)) {
         return trigger.method;
       }
     }
@@ -179,7 +166,7 @@ export class ApiRouter {
           return HttpMethod.Get;
         }
         default:
-          if (process.env.NODE_ENV !== 'test') {
+          if (process.env['NODE_ENV'] !== 'test') {
             logger.warn(
               `Only api handlers are allowd to be exported, please remove the function ${originHandlerName} from exports`,
             );
@@ -187,7 +174,7 @@ export class ApiRouter {
           return null;
       }
     } else {
-      if (!handler) {
+      if (handler == null) {
         return null;
       }
       if (typeof handler === 'function' && handler.length > 0) {
@@ -198,12 +185,13 @@ export class ApiRouter {
   }
 
   public getAction(handler?: ApiHandler): string | undefined {
-    if (handler) {
+    if (handler != null) {
       const trigger = Reflect.getMetadata(OperatorType.Trigger, handler);
-      if (trigger?.action) {
+      if (Boolean(trigger?.action)) {
         return trigger.action;
       }
     }
+    return undefined;
   }
 
   public loadApiFiles() {
@@ -252,15 +240,13 @@ export class ApiRouter {
   private getExactLambdaDir = (
     apiDir: string,
     originLambdaDir?: string,
-  ): string => {
-    return originLambdaDir || path.join(apiDir, FRAMEWORK_MODE_LAMBDA_DIR);
-  };
+  ): string => originLambdaDir || path.join(apiDir, FRAMEWORK_MODE_LAMBDA_DIR);
 
   private async getModuleInfos(filenames: string[]): Promise<ModuleInfo[]> {
     const moduleInfos = await Promise.all(
       filenames.map(filename => this.getModuleInfo(filename)),
     );
-    return moduleInfos.filter(Boolean) as ModuleInfo[];
+    return moduleInfos.filter(info => info !== null);
   }
 
   private async getModuleInfo(filename: string) {
@@ -271,7 +257,7 @@ export class ApiRouter {
         module,
       };
     } catch (err) {
-      if (process.env.NODE_ENV === 'production') {
+      if (process.env['NODE_ENV'] === 'production') {
         const error = new Error(
           `Failed to load BFF module '${filename}': ${(err as Error).message}`,
           { cause: err },
@@ -289,9 +275,7 @@ export class ApiRouter {
 
     moduleInfos.forEach(moduleInfo => {
       const handlerInfos = this.getModuleHandlerInfos(moduleInfo);
-      if (handlerInfos) {
-        apiHandlers = apiHandlers.concat(handlerInfos);
-      }
+      apiHandlers = apiHandlers.concat(handlerInfos);
     });
     const sortedHandlers = sortRoutes(apiHandlers);
     return sortedHandlers;
@@ -302,8 +286,7 @@ export class ApiRouter {
     const { httpMethodDecider } = this;
     return Object.entries(module)
       .filter(([, handler]) => typeof handler === 'function')
-      .map(([key]) => {
-        const handler = module[key];
+      .map(([key, handler]) => {
         if (httpMethodDecider === 'inputParams') {
           Object.assign(handler, {
             [INPUT_PARAMS_DECIDER]: true,
@@ -312,7 +295,7 @@ export class ApiRouter {
         const handlerInfo = this.getHandlerInfo(filename, key, handler);
         return handlerInfo;
       })
-      .filter(handlerInfo => Boolean(handlerInfo)) as APIHandlerInfo[];
+      .filter(handlerInfo => handlerInfo !== null);
   }
 
   private validateValidApifile(filename: string) {

@@ -25,11 +25,11 @@ export const createProdServer = async (
   const serverBaseOptions = options;
 
   const serverCliConfig =
-    process.env.NODE_ENV === 'production'
+    process.env['NODE_ENV'] === 'production'
       ? loadServerCliConfig(options.pwd, options.config)
       : options.config;
 
-  if (serverCliConfig) {
+  if (Boolean(serverCliConfig)) {
     serverBaseOptions.config = serverCliConfig;
   }
 
@@ -37,7 +37,7 @@ export const createProdServer = async (
     options.serverConfigPath,
   );
 
-  if (serverRuntimeConfig) {
+  if (typeof serverRuntimeConfig === 'object' && serverRuntimeConfig !== null) {
     serverBaseOptions.serverConfig = serverRuntimeConfig;
     serverBaseOptions.plugins = [
       ...(serverRuntimeConfig.plugins || []),

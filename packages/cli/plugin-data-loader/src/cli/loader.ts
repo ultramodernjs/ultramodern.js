@@ -22,12 +22,9 @@ export default async function loader(
   this.cacheable();
   const target = this._compiler?.options.target;
 
-  const shouldSkip = (compileTarget: string) => {
-    return (
-      target === compileTarget ||
-      (Array.isArray(target) && (target as string[]).includes(compileTarget))
-    );
-  };
+  const shouldSkip = (compileTarget: string) =>
+    target === compileTarget ||
+    (Array.isArray(target) && (target as string[]).includes(compileTarget));
 
   if (
     this.getOptions().server === true ||
@@ -46,7 +43,12 @@ export default async function loader(
     .reduce(
       (pre, cur) => {
         const [key, value] = cur.split('=');
-        if (key && value) {
+        if (
+          key !== undefined &&
+          key !== '' &&
+          value !== undefined &&
+          value !== ''
+        ) {
           pre[key] =
             value === 'true' ? true : value === 'false' ? false : value;
         }
@@ -55,21 +57,22 @@ export default async function loader(
       {} as Record<string, any>,
     );
 
-  if (!options.loaderId || options.retain) {
+  if (!Boolean(options['loaderId']) || Boolean(options['retain'])) {
     return source;
   }
 
-  if (options.clientData) {
+  if (Boolean(options['clientData'])) {
     const ext = path.extname(this.resourcePath);
     // Older route manifests only carry a boolean flag for the sibling module.
     const request =
-      options.clientData === true
+      options['clientData'] === true
         ? `./${path.basename(this.resourcePath, ext).replace(/\.(data|loader)$/, '.data.client')}`
-        : decodeURIComponent(options.clientData);
+        : decodeURIComponent(options['clientData']);
     const resolve = this.getResolve({
-      extensions: ext
-        ? [ext, ...JS_EXTENSIONS.filter(candidate => candidate !== ext)]
-        : [...JS_EXTENSIONS],
+      extensions:
+        ext !== ''
+          ? [ext, ...JS_EXTENSIONS.filter(candidate => candidate !== ext)]
+          : [...JS_EXTENSIONS],
       fullySpecified: false,
     });
     let clientModule: string | false | undefined;
@@ -82,19 +85,19 @@ export default async function loader(
         { cause: error },
       );
     }
-    if (!clientModule) {
+    if (!Boolean(clientModule)) {
       throw new Error(
         `Cannot resolve client loader ${request} for ${this.resourcePath}`,
       );
     }
-    const reexports = options.inline ? '*' : '{ default }';
+    const reexports = Boolean(options['inline']) ? '*' : '{ default }';
     return `export ${reexports} from ${JSON.stringify(clientModule)};`;
   }
 
   const code = generateClient({
-    inline: options.inline,
-    action: options.action,
-    routeId: options.routeId,
+    inline: options['inline'],
+    action: options['action'],
+    routeId: options['routeId'],
   });
 
   return code;

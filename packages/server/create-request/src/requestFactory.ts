@@ -43,7 +43,7 @@ type RequestFactoryEnvironment<F> = {
 
 export const extractPathParamNames = (path: string): string[] =>
   Array.from(path.matchAll(/:([A-Za-z0-9_]+)/g)).flatMap(([, key]) =>
-    key ? [key] : [],
+    key === undefined ? [] : [key],
   );
 
 export const createRequestFactory = <F>(
@@ -96,7 +96,7 @@ export const createRequestFactory = <F>(
   };
 
   const dispatch = (context: RequestDispatchContext, hooks?: RequestHooks) =>
-    hooks?.dispatch
+    hooks?.dispatch != null
       ? hooks.dispatch(context)
       : context.fetcher(context.url, context.init);
 
@@ -109,7 +109,7 @@ export const createRequestFactory = <F>(
       requestId = 'default',
     } = options;
     let configuredRequest = request || environment.originFetch;
-    if (interceptor && !request) {
+    if (interceptor != null && !Boolean(request)) {
       configuredRequest = interceptor(environment.getFetch());
     }
     const resolvedDomain = setDomain?.({
@@ -126,11 +126,11 @@ export const createRequestFactory = <F>(
     realRequest.set(requestId, configuredRequest);
   };
 
-  const createRequest: RequestCreator<F> = ((
-    ...args: Parameters<RequestCreator<F>>
+  const createRequest: RequestCreator<F> = (
+    ...args: [RequestCreatorOptions<F>] | Parameters<RequestCreator<F>>
   ) => {
-    const options: RequestCreatorOptions<F> =
-      typeof args[0] === 'object' && args[0] !== null
+    const options =
+      args.length === 1
         ? args[0]
         : {
             path: args[0],
@@ -138,6 +138,7 @@ export const createRequestFactory = <F>(
             port: args[2],
             httpMethodDecider: args[3],
             fetch: args[4],
+            domain: undefined,
             requestId: args[5],
             hooks: args[6],
           };
@@ -180,40 +181,44 @@ export const createRequestFactory = <F>(
           typeof senderArgs[senderArgs.length - 1] === 'object'
             ? senderArgs[senderArgs.length - 1]
             : {};
-        payload.params = payload.params || {};
+        const pathParams = payload.params || {};
+        payload.params = pathParams;
 
         const requestParams = senderArgs[0];
-        if (typeof requestParams === 'object' && requestParams.params) {
+        if (
+          typeof requestParams === 'object' &&
+          Boolean(requestParams.params)
+        ) {
           const { params } = requestParams;
           keyNames.forEach(keyName => {
-            payload.params![keyName] = params[keyName];
+            pathParams[keyName] = params[keyName];
           });
         } else {
           keyNames.forEach((keyName, index) => {
-            payload.params![keyName] = senderArgs[index];
+            pathParams[keyName] = senderArgs[index];
           });
         }
 
-        const plainPath = getFinalPath(payload.params);
-        const finalPath = payload.query
+        const plainPath = getFinalPath(pathParams);
+        const finalPath = Boolean(payload.query)
           ? `${plainPath}?${stringify(payload.query)}`
           : plainPath;
-        headers = payload.headers ? { ...payload.headers } : {};
+        headers = Boolean(payload.headers) ? { ...payload.headers } : {};
 
         headers = prepareHeaders(headers, context, hooks);
 
-        if (payload.data) {
+        if (Boolean(payload.data)) {
           headers['Content-Type'] = 'application/json';
           body =
             typeof payload.data === 'object'
               ? JSON.stringify(payload.data)
               : payload.body;
-        } else if (payload.body) {
+        } else if (Boolean(payload.body)) {
           headers['Content-Type'] = 'text/plain';
           body = payload.body;
-        } else if (payload.formData) {
+        } else if (Boolean(payload.formData)) {
           body = payload.formData;
-        } else if (payload.formUrlencoded) {
+        } else if (Boolean(payload.formUrlencoded)) {
           headers['Content-Type'] = 'application/x-www-form-urlencoded';
           body =
             !isServerTarget &&
@@ -264,12 +269,12 @@ export const createRequestFactory = <F>(
       );
     };
 
-    const sender: Sender<F> = isServerTarget
+    const sender: Sender = isServerTarget
       ? send
       : async (...senderArgs: any[]) => send(...senderArgs);
 
     return sender;
-  }) as RequestCreator<F>;
+  };
 
   const createUploader: UploadCreator = ({
     path,
@@ -286,7 +291,8 @@ export const createRequestFactory = <F>(
       const fetcher = realRequest.get(requestId) || environment.originFetch;
       const { body, headers: uploadHeaders, params } = getUploadPayload(args);
       let headers: HeaderMap = { ...uploadHeaders };
-      const finalPath = getUploadPath ? getUploadPath(params) : path;
+      const finalPath =
+        getUploadPath !== undefined ? getUploadPath(params) : path;
 
       const configDomain = domainMap.get(requestId);
       const finalURL = environment.resolveUploadUrl({

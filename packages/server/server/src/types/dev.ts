@@ -42,20 +42,22 @@ export interface DevServerConfig {
 
 export type DevServerOptions = {
   /** Provides the ability to execute a custom function and apply custom middlewares */
-  setupMiddlewares?: Array<
-    (
-      /** Order: `devServer.before` => `unshift` => internal middlewares => `push` => `devServer.after` */
-      middlewares: {
-        /** Use the `unshift` method if you want to run a middleware before all other middlewares */
-        unshift: (...handlers: RequestHandler[]) => void;
-        /** Use the `push` method if you want to run a middleware after all other middlewares */
-        push: (...handlers: RequestHandler[]) => void;
-      },
-      server: ExposeServerApis,
-    ) => void
-  >;
+  setupMiddlewares?:
+    | Array<
+        (
+          /** Order: `devServer.before` => `unshift` => internal middlewares => `push` => `devServer.after` */
+          middlewares: {
+            /** Use the `unshift` method if you want to run a middleware before all other middlewares */
+            unshift: (...handlers: RequestHandler[]) => void;
+            /** Use the `push` method if you want to run a middleware after all other middlewares */
+            push: (...handlers: RequestHandler[]) => void;
+          },
+          server: ExposeServerApis,
+        ) => void
+      >
+    | undefined;
   /** Whether to enable hot reload. */
-  https?: DevServerHttpsOptions;
+  https?: DevServerHttpsOptions | undefined;
   /** Dev server specific options. */
   server?: DevServerConfig;
 };

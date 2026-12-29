@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {
   CacheSize,
   CacheTime,
@@ -191,6 +192,7 @@ describe('cache function', () => {
       const callers = Array.from({ length: 100 }, () => cachedFn('a'));
       const other = cachedFn('b');
       await waitForCalls(2);
+      assert(pending[0] !== undefined && pending[1] !== undefined);
       pending[0].resolve('data a');
       pending[1].resolve('data b');
 
@@ -224,6 +226,7 @@ describe('cache function', () => {
       await revalidateTag('post');
       const after = cachedFn('a');
       await waitForCalls(2);
+      assert(pending[0] !== undefined && pending[1] !== undefined);
       pending[0].resolve('old');
       pending[1].resolve('new');
 
@@ -331,9 +334,7 @@ describe('cache function', () => {
       const mockFn = rs.fn().mockResolvedValue('test data');
       const cachedFn = cache(mockFn);
 
-      const handler = withRequestCache(async (_req: Request) => {
-        return cachedFn('param1');
-      });
+      const handler = withRequestCache((_req: Request) => cachedFn('param1'));
 
       const result1 = await handler(new MockRequest() as unknown as Request);
       const result2 = await handler(new MockRequest() as unknown as Request);
@@ -355,6 +356,7 @@ describe('cache function', () => {
           await cachedFn('param1');
           return 'should not reach here';
         }
+        return undefined;
       });
 
       await expect(
@@ -367,9 +369,9 @@ describe('cache function', () => {
       const mockFn = rs.fn().mockResolvedValue('test data');
       const cachedFn = cache(mockFn);
 
-      const innerHandler = withRequestCache(async (_req: Request) => {
-        return cachedFn('param1');
-      });
+      const innerHandler = withRequestCache((_req: Request) =>
+        cachedFn('param1'),
+      );
 
       const outerHandler = withRequestCache(async (req: Request) => {
         const result1 = await innerHandler(req);
@@ -387,14 +389,10 @@ describe('cache function', () => {
     });
 
     it('should handle concurrent requests with same parameters', async () => {
-      const mockFn = rs.fn().mockImplementation(async () => {
-        return 'test data';
-      });
+      const mockFn = rs.fn().mockResolvedValue('test data');
       const cachedFn = cache(mockFn);
 
-      const handler = withRequestCache(async (_req: Request) => {
-        return cachedFn('param1');
-      });
+      const handler = withRequestCache((_req: Request) => cachedFn('param1'));
 
       const request = new MockRequest() as unknown as Request;
 
@@ -412,9 +410,7 @@ describe('cache function', () => {
       const mockFn = rs.fn().mockResolvedValue('test data');
       const cachedFn = cache(mockFn);
 
-      const handler = withRequestCache(async (_req: Request) => {
-        return cachedFn('param1');
-      });
+      const handler = withRequestCache((_req: Request) => cachedFn('param1'));
 
       await Promise.all([
         handler(new MockRequest() as unknown as Request),
@@ -434,9 +430,11 @@ describe('cache function', () => {
     it('should limit cache based on data size', async () => {
       configureCache({ maxSize: 3 * CacheSize.KB });
 
-      const mockFn = rs.fn().mockImplementation((size: number) => {
-        return Promise.resolve('x'.repeat(size));
-      });
+      const mockFn = rs
+        .fn()
+        .mockImplementation((size: number) =>
+          Promise.resolve('x'.repeat(size)),
+        );
       const cachedFn = cache(mockFn, { tag: 'sizeTest' });
 
       await cachedFn(1024);
@@ -872,9 +870,8 @@ describe('cache function', () => {
 
       configureCache({
         maxSize: CacheSize.GB,
-        unstable_shouldDisable: ({ request }) => {
-          return request.url.includes('no-cache');
-        },
+        unstable_shouldDisable: ({ request }) =>
+          request.url.includes('no-cache'),
       });
 
       const handlerWithCache = withRequestCache(async (_req: Request) => {
@@ -925,9 +922,7 @@ describe('cache function', () => {
 
       configureCache({
         maxSize: CacheSize.GB,
-        unstable_shouldDisable: async () => {
-          return Promise.resolve(true);
-        },
+        unstable_shouldDisable: () => Promise.resolve(true),
       });
 
       const handler = withRequestCache(async (_req: Request) => {

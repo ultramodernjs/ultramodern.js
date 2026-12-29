@@ -47,7 +47,7 @@ const createBatchRequest = (
   });
 
 const decodeBody = (body?: DataBatchBody) =>
-  body ? Buffer.from(body.data, 'base64').toString('utf8') : '';
+  body === undefined ? '' : Buffer.from(body.data, 'base64').toString('utf8');
 
 describe('Effect batch server trust boundary', () => {
   test('binds auth and verified identity to the outer request and strips hop-by-hop headers', async () => {

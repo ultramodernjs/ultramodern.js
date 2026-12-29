@@ -222,12 +222,10 @@ describe('static file cache headers', () => {
     // e.g. `dev.writeToDisk: false`, where `fileReader` reads from the
     // compiler's filesystem and the file is not on disk.
     const content = Buffer.from('in memory');
-    const memoryFs = {
-      stat: (_: string, callback: (err: Error | null, stats?: any) => void) =>
-        callback(null, { isFile: () => true }),
-      promises: { readFile: async () => content },
-    };
-    await fileReader.reset(memoryFs as any);
+    await fileReader.reset({
+      stat: (_, callback) => callback(null, { isFile: () => true }),
+      promises: { readFile: () => Promise.resolve(content) },
+    });
     try {
       const app = await createApp();
       const res = await app.request('/memory.txt');
@@ -239,8 +237,25 @@ describe('static file cache headers', () => {
       });
       expect(revalidated.status).toBe(304);
     } finally {
-      await fileReader.reset(fs as any);
+      await fileReader.reset(fs);
     }
+  });
+
+  it('reads public assets from a callback-only compiler filesystem', () => {
+    const content = Buffer.from([0, 0xff, 0x80]);
+    return fileReader
+      .reset({
+        stat: (_, callback) => callback(null, { isFile: () => true }),
+        readFile: (_, callback) => callback(null, content),
+      })
+      .then(() => createApp())
+      .then(app => app.request('/memory.txt'))
+      .then(response => {
+        expect(response.status).toBe(200);
+        return response.arrayBuffer();
+      })
+      .then(bytes => expect(Buffer.from(bytes)).toEqual(content))
+      .finally(() => fileReader.reset(fs));
   });
 
   it('should let route response headers override the default', async () => {

@@ -116,24 +116,24 @@ export const match: <Req extends RequestSchema, Res extends SchemaCtorInput>(
 const createRequestSchemaValidator = <T extends RequestSchema>(schema: T) => {
   const descriptors: FieldDescriptors = {};
 
-  if (schema.params) {
-    descriptors.params = schema.params;
+  if (schema.params != null) {
+    descriptors['params'] = schema.params;
   }
 
-  if (schema.query) {
-    descriptors.query = schema.query;
+  if (schema.query != null) {
+    descriptors['query'] = schema.query;
   }
 
-  if (schema.data) {
-    descriptors.data = schema.data;
+  if (schema.data != null) {
+    descriptors['data'] = schema.data;
   }
 
-  if (schema.headers) {
-    descriptors.headers = schema.headers;
+  if (schema.headers != null) {
+    descriptors['headers'] = schema.headers;
   }
 
-  if (schema.cookies) {
-    descriptors.cookies = schema.cookies;
+  if (schema.cookies != null) {
+    descriptors['cookies'] = schema.cookies;
   }
 
   const RequestStruct = Struct(descriptors);

@@ -38,6 +38,7 @@ describe('server base', () => {
       });
       server.get('/unfinished', c => {
         c.status(404);
+        return Promise.resolve();
       });
 
       const response = await server.request('/unfinished');
@@ -69,6 +70,7 @@ describe('server base', () => {
     const server = createDefaultServer();
     server.get('/assigned', c => {
       c.res = c.text('assigned', 429);
+      return Promise.resolve();
     });
 
     const response = await server.request('/assigned');

@@ -6,7 +6,7 @@ import {
 } from '@modern-js/server-core/node';
 import { logger } from '@modern-js/utils';
 import { createDevServer } from '../src/createDevServer';
-import { devRuntimeMiddlewarePlugin, setupDevInfra } from '../src/dev';
+import { setupDevInfra } from '../src/dev';
 import type { ApplyPlugins, ModernDevServerOptions } from '../src/types';
 
 rstest.mock('@modern-js/server-core', () => ({
@@ -79,8 +79,7 @@ afterEach(() => {
 describe('native dev server lifecycle', () => {
   test('keeps process resources and builds fresh options for every runtime', async () => {
     rstest.useFakeTimers();
-    const { nodeServer, builder, builderDevServer, options, runtimes } =
-      setup();
+    const { nodeServer, builderDevServer, options, runtimes } = setup();
     const applyPlugins = rstest.fn<ApplyPlugins>(
       async (_server, runtimeOptions) => {
         runtimeOptions.plugins!.push({ name: 'local-to-this-runtime' });
