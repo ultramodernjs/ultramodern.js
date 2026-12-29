@@ -1,9 +1,5 @@
 import path from 'path';
-import puppeteer, {
-  type Browser,
-  type ConsoleMessage,
-  type Page,
-} from 'puppeteer';
+import puppeteer, { type ConsoleMessage, type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
@@ -15,16 +11,17 @@ import { clearI18nTestState, waitForText } from '../../test-utils';
 const projectDir = path.resolve(__dirname, '..');
 
 describe('router-csr-i18n', () => {
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  const resources = new AsyncDisposableStack();
   let page: Page;
-  let browser: Browser;
   let appPort: number;
   beforeAll(async () => {
     const appDir = projectDir;
     appPort = await getPort();
-    app = await launchApp(appDir, appPort);
+    const app = await launchApp(appDir, appPort);
+    resources.defer(() => killApp(app));
 
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
     // Set default Accept-Language to English to avoid unexpected redirects
     await page.setExtraHTTPHeaders({
@@ -33,14 +30,7 @@ describe('router-csr-i18n', () => {
   });
 
   beforeEach(() => clearI18nTestState(page));
-  afterAll(async () => {
-    if (browser !== undefined) {
-      await browser.close();
-    }
-    if (app !== undefined) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('redirect-to-en', async () => {
     // Set cookie to en to ensure consistent language detection

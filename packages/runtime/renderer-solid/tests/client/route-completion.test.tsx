@@ -64,32 +64,45 @@ function byteResponse(
     controller.enqueue(
       new TextEncoder().encode(`${serializePublicData(frame)}\n`),
     );
-  const body = new ReadableStream<Uint8Array>({
-    start(stream) {
-      controller = stream;
-      send({
-        type: 'initial',
-        envelope: {
-          version: 1,
-          identity,
-          routeId,
-          operation: 'loader',
-          outcome: { kind: 'success', value: critical, status: 200 },
-          deferredKeys,
-        },
-      });
+  let receipt: (() => void) | undefined;
+  const body = new ReadableStream<Uint8Array>(
+    {
+      start(stream) {
+        controller = stream;
+        send({
+          type: 'initial',
+          envelope: {
+            version: 1,
+            identity,
+            routeId,
+            operation: 'loader',
+            outcome: { kind: 'success', value: critical, status: 200 },
+            deferredKeys,
+          },
+        });
+      },
+      cancel() {
+        cancellations++;
+      },
+      pull() {
+        receipt?.();
+      },
     },
-    cancel() {
-      cancellations++;
-    },
-  });
+    { highWaterMark: 0 },
+  );
   return {
     response: new Response(body, {
       headers: { 'content-type': DATA_STREAM_CONTENT_TYPE },
     }),
     resolve: (key: string, value: unknown) =>
       send({ type: 'resolve', key, value }),
-    terminal: () => send({ type: 'complete' }),
+    terminal() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      send({ type: 'complete' });
+      // With no prefetch, the next pull is the parser asking for EOF.
+      receipt = resolve;
+      return promise;
+    },
     close: () => controller.close(),
     complete() {
       send({ type: 'complete' });
@@ -261,6 +274,20 @@ function fixture(
     disposers.push(dispose);
     return dispose;
   };
+  function withCompletion(
+    generation: number,
+    observe: (completion: Promise<void>) => Promise<void>,
+  ) {
+    const signal = signals[generation - 1];
+    const load = signal === undefined ? undefined : loads.get(signal);
+    if (load === undefined)
+      throw new Error(`Missing load for generation ${generation}`);
+    return load.then(outcome => {
+      if (!('completion' in outcome) || outcome.completion === undefined)
+        throw new Error(`Missing completion for generation ${generation}`);
+      return observe(outcome.completion);
+    });
+  }
   return {
     router,
     element,
@@ -269,15 +296,18 @@ function fixture(
     streams,
     errors,
     mount,
-    completionFor(generation: number) {
-      const signal = signals[generation - 1];
-      const load = signal === undefined ? undefined : loads.get(signal);
-      if (load === undefined)
-        throw new Error(`Missing load for generation ${generation}`);
-      return load.then(outcome => {
-        if (!('completion' in outcome) || outcome.completion === undefined)
-          throw new Error(`Missing completion for generation ${generation}`);
-        return outcome.completion;
+    completionFor: (generation: number) =>
+      withCompletion(generation, completion => completion),
+    expectPendingAtTerminal(generation: number, stream: ByteResponse) {
+      return withCompletion(generation, completion => {
+        let settled = false;
+        const markSettled = () => {
+          settled = true;
+        };
+        void completion.then(markSettled, markSettled);
+        return stream.terminal().then(() => {
+          expect(settled).toBe(false);
+        });
       });
     },
     resetBoundary: () => resetBoundary?.(),
@@ -417,8 +447,7 @@ describe('native Solid progressive route completion', () => {
         'action-overlap-late-value',
     );
     await navigation;
-    deferred.terminal();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await app.expectPendingAtTerminal(3, deferred);
     flush();
     expect(app.signals[2]?.aborted).toBe(false);
     expect(deferred.cancellations()).toBe(0);
@@ -479,8 +508,7 @@ describe('native Solid progressive route completion', () => {
         'index-late-value',
     );
     await navigation;
-    stream.terminal();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await app.expectPendingAtTerminal(2, stream);
     flush();
     expect(app.signals[1]?.aborted).toBe(false);
     expect(stream.cancellations()).toBe(0);
@@ -535,8 +563,7 @@ describe('native Solid progressive route completion', () => {
         'pending-late-value',
     );
     await navigation;
-    stream.terminal();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await app.expectPendingAtTerminal(1, stream);
     flush();
     expect(app.signals[0]?.aborted).toBe(false);
     expect(stream.cancellations()).toBe(0);
@@ -582,8 +609,7 @@ describe('native Solid progressive route completion', () => {
     expect(app.signals[0]?.aborted).toBe(false);
     expect(stream.cancellations()).toBe(0);
     expect(app.requests).toHaveLength(1);
-    stream.terminal();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await app.expectPendingAtTerminal(1, stream);
     flush();
     expect(app.signals[0]?.aborted).toBe(false);
     expect(stream.cancellations()).toBe(0);

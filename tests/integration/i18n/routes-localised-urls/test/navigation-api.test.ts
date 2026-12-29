@@ -1,6 +1,6 @@
 import dns from 'node:dns';
 import path from 'node:path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
@@ -18,34 +18,28 @@ const host = 'http://localhost';
 const productSlug = 'red-shoe';
 
 describe('router-ssr-i18n-localised-urls navigation and API exclusions', () => {
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
-  let browser: Browser;
+  const resources = new AsyncDisposableStack();
   let page: Page;
   let appPort: number;
 
   beforeAll(async () => {
     appPort = await getPort();
-    app = await launchApp(projectDir, appPort, {
+    const app = await launchApp(projectDir, appPort, {
       requiredWorkspacePackages: [
         '@modern-js/plugin-bff',
         '@modern-js/plugin-i18n',
         '@modern-js/runtime',
       ],
     });
-    browser = await puppeteer.launch(launchOptions as any);
+    resources.defer(() => killApp(app));
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
   });
 
   beforeEach(() => clearI18nTestState(page));
 
-  afterAll(async () => {
-    if (browser !== undefined) {
-      await browser.close();
-    }
-    if (app !== undefined) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('redirects an unprefixed canonical English path to /en/about', () =>
     expectLocalizedRedirect(

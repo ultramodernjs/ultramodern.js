@@ -24,13 +24,15 @@ describe('test dev', () => {
   beforeAll(async () => {
     appPort = await getPort();
     app = await launchApp(appDir, appPort, {}, {});
-    browser = await puppeteer.launch(launchOptions as any);
+    browser = await puppeteer.launch(launchOptions);
     page = await browser.newPage();
   });
-  afterAll(async () => {
-    await killApp(app);
-    await page?.close();
-    await browser?.close();
+  afterAll(() => {
+    const resources = new AsyncDisposableStack();
+    resources.defer(() => browser?.close());
+    resources.defer(() => page?.close());
+    resources.defer(() => killApp(app));
+    return resources.disposeAsync();
   });
   test(`should render page correctly`, async () => {
     await page.goto(`http://localhost:${appPort}`, {
@@ -83,7 +85,7 @@ describe('test build', () => {
     process.env['DEBUG'] = 'rsbuild';
     buildRes = await modernBuild(appDir);
 
-    browser = await puppeteer.launch(launchOptions as any);
+    browser = await puppeteer.launch(launchOptions);
     page = await browser.newPage();
 
     app = await modernServe(appDir, port, {
@@ -91,14 +93,15 @@ describe('test build', () => {
     });
   });
 
-  afterAll(async () => {
-    try {
-      await page?.close();
-      await browser?.close();
-    } finally {
-      await killApp(app);
+  afterAll(() => {
+    const resources = new AsyncDisposableStack();
+    resources.defer(() => {
       delete process.env['DEBUG'];
-    }
+    });
+    resources.defer(() => killApp(app));
+    resources.defer(() => browser?.close());
+    resources.defer(() => page?.close());
+    return resources.disposeAsync();
   });
 
   test(`emits route metadata and entry HTML`, () => {

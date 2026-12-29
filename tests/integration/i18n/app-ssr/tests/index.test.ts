@@ -1,6 +1,6 @@
 import { fs } from '@modern-js/utils';
 import path from 'path';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 import {
   getPort,
   killApp,
@@ -20,17 +20,14 @@ const projectDir = path.resolve(__dirname, '..');
 // node_modules/.modern-js/*/routes.js, which makes the dev server trigger HMR
 // full reloads mid-test (and races the prod build/serve suite below).
 // Serialize this file against it.
+let runningApps = 0;
 let releaseFixtureLock: (() => Promise<void>) | undefined;
 beforeAll(async () => {
   releaseFixtureLock = await acquireTestLock('i18n-app-ssr-fixture', {
     timeoutMs: 240_000,
   });
 });
-afterAll(async () => {
-  if (releaseFixtureLock !== undefined) {
-    await releaseFixtureLock();
-  }
-});
+afterAll(() => (runningApps === 0 ? releaseFixtureLock?.() : undefined));
 
 // Helper function to wait for element text content
 async function waitForElementText(
@@ -86,30 +83,29 @@ async function waitForBuildFile(filePath: string, timeout = 15_000) {
 }
 
 describe('app-ssr-i18n', () => {
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  const resources = new AsyncDisposableStack();
   let page: Page;
-  let browser: Browser;
   let appPort: number;
 
   beforeAll(async () => {
     const appDir = projectDir;
     appPort = await getPort();
-    app = await launchApp(appDir, appPort);
+    const app = await launchApp(appDir, appPort);
+    runningApps++;
+    resources.defer(() =>
+      killApp(app).then(() => {
+        runningApps--;
+      }),
+    );
 
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
     // Disable cache for translation JSON requests to avoid 304 responses
     await page.setCacheEnabled(false);
   });
 
-  afterAll(async () => {
-    if (browser !== undefined) {
-      await browser.close();
-    }
-    if (app !== undefined) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('should redirect root path to /en', async () => {
     await page.goto(`http://localhost:${appPort}`, {
@@ -202,24 +198,26 @@ describe('app-ssr-i18n', () => {
 });
 
 describe('app-ssr-i18n-request-detection', () => {
-  let app: Awaited<ReturnType<typeof launchApp>> | undefined;
+  const resources = new AsyncDisposableStack();
   let appPort: number;
 
   beforeAll(async () => {
     appPort = await getPort();
-    app = await launchApp(
+    const app = await launchApp(
       projectDir,
       appPort,
       {},
       { I18N_REQUEST_DETECTION: 'true' },
     );
+    runningApps++;
+    resources.defer(() =>
+      killApp(app).then(() => {
+        runningApps--;
+      }),
+    );
   });
 
-  afterAll(async () => {
-    if (app !== undefined) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test.each([
     {
@@ -264,9 +262,8 @@ describe('app-ssr-i18n-request-detection', () => {
 });
 
 describe('app-ssr-i18n-build-and-server', () => {
-  let app: Awaited<ReturnType<typeof modernServe>> | undefined;
+  const resources = new AsyncDisposableStack();
   let page: Page;
-  let browser: Browser;
   let appPort: number;
 
   beforeAll(async () => {
@@ -301,20 +298,20 @@ describe('app-ssr-i18n-build-and-server', () => {
     });
 
     appPort = await getPort();
-    app = await modernServe(appDir, appPort);
+    const app = await modernServe(appDir, appPort);
+    runningApps++;
+    resources.defer(() =>
+      killApp(app).then(() => {
+        runningApps--;
+      }),
+    );
 
-    browser = await puppeteer.launch(launchOptions as any);
+    const browser = await puppeteer.launch(launchOptions);
+    resources.defer(() => browser.close());
     page = await browser.newPage();
   });
 
-  afterAll(async () => {
-    if (browser !== undefined) {
-      await browser.close();
-    }
-    if (app !== undefined) {
-      await killApp(app);
-    }
-  });
+  afterAll(() => resources.disposeAsync());
 
   test('should serve English translation JSON in production', async () => {
     const response = await page.goto(
