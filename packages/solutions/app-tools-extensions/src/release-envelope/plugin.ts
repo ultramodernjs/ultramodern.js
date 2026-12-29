@@ -62,6 +62,7 @@ export const createUltramodernReleaseEnvelopePlugin = <
   pre: [
     '@modern-js/backend-federation-build',
     '@modern-js/plugin-bff',
+    '@modern-js/plugin-ssg',
     '@modern-js/deploy-output-aliases',
     '@modern-js/deploy-output-public-assets',
   ],

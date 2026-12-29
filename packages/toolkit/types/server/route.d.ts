@@ -24,3 +24,16 @@ export interface ServerRoute {
   // response header for routes
   responseHeaders?: Record<string, unknown>;
 }
+
+export interface SSGRouteKey {
+  entryName: string;
+  urlPath: string;
+}
+
+/** Build evidence in route.json. Successful documents are the isSSG routes. */
+export interface SSGFinalization {
+  version: 1;
+  expected: Array<SSGRouteKey & { entryPath: string }>;
+  skipped: SSGRouteKey[];
+  unresolved: SSGRouteKey[];
+}

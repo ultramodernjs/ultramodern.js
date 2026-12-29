@@ -1140,6 +1140,12 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/cli/plugin-ssg/src/index.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Capture the prerender plan before rendering and finalize only successfully written documents after invalidating prior watch results. Keep API and public file routes out of the plan.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-ssg/src/libs/output.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Validate all document destinations and collisions before writing and identify skipped responses without publishing partial route evidence.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-ssg/src/libs/replace.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Register exact prerendered routes without the request-time dispatch handles copied from their parent entry.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-ssg/src/libs/util.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Read current route metadata without the module cache and distinguish an explicitly expanded dynamic path from an unrelated page.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-ssg/tests/lib.test.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Check that both new and replaced prerendered routes explicitly disable request SSR.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/types/server/route.d.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Type the private route finalization record for planned, skipped and unresolved documents; successful routes remain the sole rendered set.","dispositions":["inline-patch"]},
     {"path":"packages/server/utils/tests/fixtures/es-example/server/index.js","owner":"bleedingdev","reason":"2026-12-29: Return the ES fixture's server label directly from its shared alias.","dispositions":["inline-patch"]},
     {"path":"packages/server/utils/tests/fixtures/es-example/shared/runtime/server.js","owner":"bleedingdev","reason":"2026-12-29: Return the ES runtime marker without an extra block in the emitted fixture.","dispositions":["inline-patch"]},
     {"path":"packages/server/utils/tests/fixtures/ts-example/api/js-alias.ts","owner":"bleedingdev","reason":"2026-12-29: Return the JS-suffix alias value directly while preserving the original specifier.","dispositions":["inline-patch"]},
@@ -4564,6 +4570,12 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/cli/plugin-ssg/src/index.ts` | bleedingdev | 2026-12-29 (#217): Capture the prerender plan before rendering and finalize only successfully written documents after invalidating prior watch results. Keep API and public file routes out of the plan. | `inline-patch` |
+| `packages/cli/plugin-ssg/src/libs/output.ts` | bleedingdev | 2026-12-29 (#217): Validate all document destinations and collisions before writing and identify skipped responses without publishing partial route evidence. | `inline-patch` |
+| `packages/cli/plugin-ssg/src/libs/replace.ts` | bleedingdev | 2026-12-29 (#217): Register exact prerendered routes without the request-time dispatch handles copied from their parent entry. | `inline-patch` |
+| `packages/cli/plugin-ssg/src/libs/util.ts` | bleedingdev | 2026-12-29 (#217): Read current route metadata without the module cache and distinguish an explicitly expanded dynamic path from an unrelated page. | `inline-patch` |
+| `packages/cli/plugin-ssg/tests/lib.test.ts` | bleedingdev | 2026-12-29 (#217): Check that both new and replaced prerendered routes explicitly disable request SSR. | `inline-patch` |
+| `packages/toolkit/types/server/route.d.ts` | bleedingdev | 2026-12-29 (#217): Type the private route finalization record for planned, skipped and unresolved documents; successful routes remain the sole rendered set. | `inline-patch` |
 | `packages/server/utils/tests/fixtures/es-example/server/index.js` | bleedingdev | 2026-12-29: Return the ES fixture's server label directly from its shared alias. | `inline-patch` |
 | `packages/server/utils/tests/fixtures/es-example/shared/runtime/server.js` | bleedingdev | 2026-12-29: Return the ES runtime marker without an extra block in the emitted fixture. | `inline-patch` |
 | `packages/server/utils/tests/fixtures/ts-example/api/js-alias.ts` | bleedingdev | 2026-12-29: Return the JS-suffix alias value directly while preserving the original specifier. | `inline-patch` |

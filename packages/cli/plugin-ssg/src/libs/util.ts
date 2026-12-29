@@ -1,5 +1,8 @@
 import type { ServerUserConfig } from '@modern-js/app-tools';
-import type { ServerRoute as ModernRoute } from '@modern-js/types';
+import type {
+  ServerRoute as ModernRoute,
+  SSGFinalization,
+} from '@modern-js/types';
 import {
   fs,
   getSSGEntryOptions,
@@ -7,6 +10,7 @@ import {
   ROUTE_SPEC_FILE,
   SERVER_BUNDLE_DIRECTORY,
 } from '@modern-js/utils';
+import normalize from 'normalize-path';
 import path from 'path';
 import type {
   AgreedRoute,
@@ -18,10 +22,8 @@ import type {
 } from '../types';
 
 export function formatOutput(filename: string) {
-  const outputPath = Boolean(path.extname(filename))
-    ? filename
-    : `${filename}/index.html`;
-  return outputPath;
+  const file = path.posix.normalize(normalize(filename));
+  return path.posix.extname(file) ? file : path.posix.join(file, 'index.html');
 }
 
 export function formatPath(str: string) {
@@ -43,7 +45,23 @@ export function formatPath(str: string) {
 }
 
 export function isDynamicUrl(url: string): boolean {
-  return url.includes(':') || url.endsWith('*');
+  return url.includes(':') || normalize(url).endsWith('*');
+}
+
+// Only a concrete path for this pattern counts, not an unrelated allowlist.
+export function hasExplicitExpansion(pattern: string, urls: Set<string>) {
+  if (!urls.size) return false;
+  const segments = pattern
+    .split('/')
+    .slice(1)
+    .map(segment => {
+      if (segment === '*') return '(?:/.*)?';
+      const name = segment.replace(/\?$/u, '');
+      const part = /^:[\w-]+$/u.test(name) ? '[^/]+' : RegExp.escape(name);
+      return segment.endsWith('?') ? `(?:/${part})?` : `/${part}`;
+    });
+  const matches = new RegExp(`^${segments.join('')}$`, 'u');
+  return [...urls].some(url => matches.test(url === '/' ? '' : url));
 }
 
 export function getUrlPrefix(route: SsgRoute, baseUrl: string | string[]) {
@@ -89,19 +107,18 @@ export function getOutput(route: SsgRoute, base: string, agreed?: boolean) {
   );
 }
 
-export const readJSONSpec = (dir: string) => {
+type RouteSpec = { routes: ModernRoute[]; ssg?: SSGFinalization };
+
+export const readJSONSpec = (dir: string): RouteSpec => {
   const routeJSONPath = path.join(dir, ROUTE_SPEC_FILE);
-  const routeJSON: {
-    routes: ModernRoute[];
-  } = require(routeJSONPath);
-  const { routes } = routeJSON;
-  return routes;
+  if (!fs.lstatSync(routeJSONPath).isFile()) {
+    throw new Error(`Expected a regular route specification: ${routeJSONPath}`);
+  }
+  return fs.readJSONSync(routeJSONPath);
 };
 
-export const writeJSONSpec = (dir: string, routes: ModernRoute[]) => {
-  const routeJSONPath = path.join(dir, ROUTE_SPEC_FILE);
-  fs.writeJSONSync(routeJSONPath, { routes }, { spaces: 2 });
-};
+export const writeJSONSpec = (dir: string, spec: RouteSpec) =>
+  fs.writeJSONSync(path.join(dir, ROUTE_SPEC_FILE), spec, { spaces: 2 });
 
 export const replaceWithAlias = (
   base: string,

@@ -1,14 +1,19 @@
 import type { AppTools, CliPlugin } from '@modern-js/app-tools';
-import type { NestedRouteForCli, PageRoute } from '@modern-js/types';
+import type {
+  NestedRouteForCli,
+  PageRoute,
+  ServerRoute,
+  SSGRouteKey,
+} from '@modern-js/types';
 import { filterRoutesForServer, logger } from '@modern-js/utils';
-import path from 'path';
+import normalize from 'normalize-path';
 import { makeRoute } from './libs/make';
-import { writeHtmlFile } from './libs/output';
+import { planDocuments, writeHtmlFile } from './libs/output';
 import { createParamsResolver } from './libs/params';
-import { replaceRoute } from './libs/replace';
+import { exist, replaceRoute } from './libs/replace';
 import {
   flattenRoutes,
-  formatOutput,
+  hasExplicitExpansion,
   isDynamicUrl,
   readJSONSpec,
   selectRoutesForSSG,
@@ -16,14 +21,14 @@ import {
   writeJSONSpec,
 } from './libs/util';
 import { createServer } from './server';
-import type {
-  AgreedRouteMap,
-  SSGConfig,
-  SSGRouteOptions,
-  SsgRoute,
-} from './types';
+import type { AgreedRouteMap, SSGConfig, SsgRoute } from './types';
 
 export type { SSGParams } from '@modern-js/types';
+
+const isPage = (
+  route: ServerRoute,
+): route is ServerRoute & { entryName: string } =>
+  route.isSPA === true && !route.isApi && Boolean(route.entryName);
 
 export const ssgPlugin = (): CliPlugin<AppTools> => ({
   name: '@modern-js/plugin-ssg',
@@ -46,19 +51,23 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
       const resolvedConfig = api.getNormalizedConfig();
       const appContext = api.getAppContext();
 
-      const { appDirectory, entrypoints } = appContext;
+      const { distDirectory: buildDir, entrypoints, serverRoutes } = appContext;
       const { output, server } = resolvedConfig;
-      const { ssg, ssgByEntries, distPath: { root: outputPath } = {} } = output;
+      const { ssg, ssgByEntries } = output;
 
       const ssgOptions: SSGConfig =
         (Array.isArray(ssg) ? ssg.at(-1) : ssg) ?? true;
 
-      const buildDir = path.join(appDirectory, outputPath as string);
-      const routes = readJSONSpec(buildDir);
-
-      // filter all routes not web
-      const pageRoutes = routes.filter(route => route.isSPA);
-      const apiRoutes = routes.filter(route => !Boolean(route.isSPA));
+      const spec = readJSONSpec(buildDir);
+      // Watch builds generate the original route spec only on first compile.
+      // Never use a previous render's documents as new entry mounts.
+      if (spec.ssg !== undefined || spec.routes.some(route => route.isSSG)) {
+        delete spec.ssg;
+        spec.routes = [...serverRoutes];
+        writeJSONSpec(buildDir, spec);
+      }
+      const pageRoutes = spec.routes.filter(isPage);
+      const apiRoutes = spec.routes.filter(route => !isPage(route));
 
       // if no web page route, skip ssg render
       if (pageRoutes.length === 0) {
@@ -78,123 +87,129 @@ export const ssgPlugin = (): CliPlugin<AppTools> => ({
       }
 
       const ssgRoutes: SsgRoute[] = [];
+      const unresolved = new Map<string, SSGRouteKey>();
+      const recordUnresolved = (entryName: string, url: string) => {
+        const urlPath = normalize(url);
+        unresolved.set(JSON.stringify([entryName, urlPath]), {
+          entryName,
+          urlPath,
+        });
+      };
       const resolveParams = createParamsResolver(buildDir);
       // each route will try to match the configuration
       for (const pageRoute of pageRoutes) {
         const { entryName, entryPath } = pageRoute;
-        const agreedRoutes = agreedRouteMap[entryName as string];
+        const agreedRoutes = agreedRouteMap[entryName];
         const entryOptions =
-          intermediateOptions[entryName as string] ||
+          intermediateOptions[entryName] ??
           intermediateOptions[pageRoute.urlPath];
         if (entryOptions === undefined || entryOptions === false) {
           continue;
         }
 
+        if (isDynamicUrl(pageRoute.urlPath)) {
+          recordUnresolved(entryName, pageRoute.urlPath);
+          continue;
+        }
+        const { routes: explicitRoutes = [], headers } =
+          entryOptions === true ? {} : entryOptions;
+        const explicit = new Set<string>();
+        for (const route of explicitRoutes) {
+          const target = makeRoute(pageRoute, route, headers);
+          if (isDynamicUrl(target.urlPath)) {
+            recordUnresolved(entryName, target.urlPath);
+            continue;
+          }
+          explicit.add(target.urlPath);
+          ssgRoutes.push(target);
+        }
+
         if (agreedRoutes === undefined) {
-          // default behavior for non-agreed route
-          // only add entry route if entryOptions is true
           if (entryOptions === true) {
             ssgRoutes.push({ ...pageRoute, output: entryPath });
-          } else if (
-            entryOptions.routes !== undefined &&
-            entryOptions.routes.length > 0
-          ) {
-            // if entryOptions is object and has routes options
-            // add every route in options
-            const { routes: enrtyRoutes, headers } = entryOptions;
-            enrtyRoutes.forEach((route: SSGRouteOptions) => {
-              ssgRoutes.push(makeRoute(pageRoute, route, headers));
-            });
           }
-        } else {
-          const { routes: explicitRoutes = [], headers } =
-            entryOptions === true ? {} : entryOptions;
-          const seen = new Set<string>();
-          for (const route of explicitRoutes) {
-            const explicitRoute = makeRoute(pageRoute, route, headers);
-            seen.add(explicitRoute.urlPath);
-            ssgRoutes.push(explicitRoute);
+          continue;
+        }
+
+        const selected = selectRoutesForSSG(agreedRoutes);
+        const seen = new Set(explicit);
+        // A literal page takes precedence over a parameter or splat at the
+        // same URL. It cannot prove the dynamic page was enumerated.
+        if (explicit.size) {
+          for (const route of selected) {
+            if (!isDynamicUrl(route.path || '/')) {
+              explicit.delete(makeRoute(pageRoute, route.path || '/').urlPath);
+            }
           }
-
-          for (const route of selectRoutesForSSG(agreedRoutes)) {
-            const { ssgParams, path: routePath = '/' } = route;
-            const hasParams = Boolean(ssgParams);
-            if (
-              !hasParams &&
-              (explicitRoutes.length > 0 || isDynamicUrl(routePath))
-            ) {
-              continue;
+        }
+        for (const route of selected) {
+          const routePath = route.path || '/';
+          if (!route.ssgParams && isDynamicUrl(routePath)) {
+            const { urlPath } = makeRoute(pageRoute, routePath);
+            if (!hasExplicitExpansion(urlPath, explicit)) {
+              recordUnresolved(entryName, urlPath);
             }
+            continue;
+          }
+          if (!route.ssgParams && explicitRoutes.length > 0) continue;
 
-            const paths = hasParams
-              ? await resolveParams(entryName!, route)
-              : [routePath];
-            for (const url of paths) {
-              const target = makeRoute(pageRoute, url, headers);
-              if (seen.has(target.urlPath)) {
-                continue;
-              }
-              seen.add(target.urlPath);
-              if (hasParams) {
-                // A slug such as "release.v1" is a directory, not a filename.
-                target.output = path.join(target.output, 'index.html');
-              }
-              ssgRoutes.push(target);
+          const paths = route.ssgParams
+            ? await resolveParams(entryName, route)
+            : [routePath];
+          for (const url of paths) {
+            const target = makeRoute(pageRoute, url, headers);
+            if (seen.has(target.urlPath)) continue;
+            seen.add(target.urlPath);
+            if (route.ssgParams) {
+              // A slug such as "release.v1" is a directory, not a filename.
+              target.output = `${target.output}/index.html`;
             }
+            ssgRoutes.push(target);
           }
         }
       }
 
-      if (ssgRoutes.length === 0) {
-        return;
-      }
+      const expected = planDocuments(ssgRoutes, spec.routes);
 
-      // currently SSG and SSR cannot be turned on at the same time、same route
-      ssgRoutes.forEach((ssgRoute: SsgRoute) => {
-        if (Boolean(ssgRoute.isSSR)) {
-          const isOriginRoute = pageRoutes.some(
-            pageRoute =>
-              pageRoute.urlPath === ssgRoute.urlPath &&
-              pageRoute.entryName === ssgRoute.entryName,
+      for (const ssgRoute of ssgRoutes) {
+        if (pageRoutes[exist(ssgRoute, pageRoutes)]?.isSSR) {
+          throw new Error(
+            `SSG and SSR cannot share ${ssgRoute.urlPath} in entry ${ssgRoute.entryName}`,
           );
-
-          if (isOriginRoute) {
-            throw new Error(
-              `ssg can not using with ssr，url - ${
-                ssgRoute.urlPath
-              }, entry - ${ssgRoute.entryName!} `,
-            );
-          }
-
+        }
+        if (ssgRoute.isSSR) {
           logger.warn(
-            `new ssg route ${
-              ssgRoute.urlPath
-            } is using ssr now，maybe from parent route ${ssgRoute.entryName!}，close ssr`,
+            `SSG document ${ssgRoute.urlPath} overrides SSR inherited from ${ssgRoute.entryName}`,
           );
         }
         ssgRoute.isSSR = false;
-        ssgRoute.output = formatOutput(ssgRoute.output);
-      });
+      }
 
-      const htmlAry = await createServer(
-        appContext,
-        ssgRoutes,
-        pageRoutes,
-        apiRoutes,
-        resolvedConfig,
-      );
-
-      // write to dist file
-      writeHtmlFile(htmlAry, ssgRoutes, buildDir);
-
-      // format route info, side effect
+      const htmlAry =
+        ssgRoutes.length === 0
+          ? []
+          : await createServer(
+              appContext,
+              ssgRoutes,
+              pageRoutes,
+              apiRoutes,
+              resolvedConfig,
+            );
+      const skipped = writeHtmlFile(htmlAry, expected, buildDir);
       replaceRoute(
         ssgRoutes.filter((_, index) => htmlAry[index] !== undefined),
-        pageRoutes,
+        spec.routes,
       );
 
-      // write routes to spec file
-      writeJSONSpec(buildDir, pageRoutes.concat(apiRoutes));
+      writeJSONSpec(buildDir, {
+        ...spec,
+        ssg: {
+          version: 1,
+          expected,
+          skipped,
+          unresolved: [...unresolved.values()],
+        },
+      });
 
       logger.info('ssg Compiled successfully');
     });

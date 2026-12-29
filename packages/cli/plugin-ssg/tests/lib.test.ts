@@ -65,7 +65,13 @@ describe('test functional function', () => {
     expect(exist(rendered, [pc, mobile])).toBe(1);
     expect(replaceRoute([rendered], [{ ...pc }, { ...mobile }])).toEqual([
       pc,
-      { ...mobile, entryPath: rendered.output, isSSG: true },
+      {
+        ...mobile,
+        urlPath: '/lib/user',
+        entryPath: 'html/mobile/user',
+        isSSG: true,
+        isSSR: false,
+      },
     ]);
   });
 
@@ -80,7 +86,11 @@ describe('test functional function', () => {
     const { origin, ssg, final } = material;
     const result = replaceRoute(ssg, origin);
 
-    expect(result).toEqual(final);
+    expect(result).toEqual(
+      final.map((route: ModernRoute) =>
+        route.isSSG ? { ...route, isSSR: false } : route,
+      ),
+    );
   });
 
   it('keeps the original path and strips render-only headers without an output override', () => {
@@ -95,8 +105,8 @@ describe('test functional function', () => {
         [],
       ),
     ).toEqual([
-      { ...news, isSSG: true },
-      { ...about, isSSG: true },
+      { ...news, isSSG: true, isSSR: false },
+      { ...about, isSSG: true, isSSR: false },
     ]);
   });
 
