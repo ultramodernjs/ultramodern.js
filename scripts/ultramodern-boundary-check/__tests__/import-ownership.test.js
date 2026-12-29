@@ -14,21 +14,37 @@ const {
   DEFAULT_UPSTREAM_PROVENANCE_REF,
 } = require('../divergence');
 
+/** @param {ReturnType<typeof scanUpstreamOwnedForkImports>} report */
+const onlyViolation = ({ violations }) => {
+  assert.equal(violations.length, 1);
+  assert.ok(violations[0]);
+  return violations[0];
+};
+
 const MCP_UPSTREAM_COMMIT = 'ce64c5d62541341b66611379e9996c1d5a718ed7';
 const MCP_ROOT = 'packages/toolkit/mcp-apps';
 
+/**
+ * @param {string} root
+ * @param {...string} args
+ */
 const git = (root, ...args) =>
   execFileSync('git', args, {
     cwd: root,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
+/** @param {import('node:test').TestContext} t */
 const fixture = t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-import-owner-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   git(root, 'init');
   git(root, 'config', 'user.email', 'fixture@example.test');
   git(root, 'config', 'user.name', 'Fixture');
+  /**
+   * @param {string} file
+   * @param {string} content
+   */
   const write = (file, content) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), content);
@@ -38,6 +54,11 @@ const fixture = t => {
     git(root, 'commit', '-m', 'fixture');
     return git(root, 'rev-parse', 'HEAD');
   };
+  /**
+   * @param {string} directory
+   * @param {string} name
+   * @param {Record<string, unknown>} [fields]
+   */
   const manifest = (directory, name, fields = {}) =>
     write(
       `${directory}/package.json`,
@@ -71,6 +92,7 @@ const fixture = t => {
     'export const policy = true;',
   );
   const source = 'packages/runtime/native/src/index.ts';
+  /** @param {string} [headRef] */
   const scan = headRef =>
     scanUpstreamOwnedForkImports({ rootDir: root, baseRef, headRef });
   return { root, baseRef, source, write, commit, manifest, scan };
@@ -78,6 +100,7 @@ const fixture = t => {
 
 // Borrow immutable objects, not refs or worktree metadata. The small target tree
 // deliberately differs from upstream; only package identity is being proved.
+/** @param {import('node:test').TestContext} t */
 const mcpFixture = t => {
   const value = fixture(t);
   const { root, write, manifest, commit } = value;
@@ -96,11 +119,13 @@ const mcpFixture = t => {
   write(`${MCP_ROOT}/src/cli/index.ts`, 'export const mcp = true;');
   commit();
   const tree = git(root, 'rev-parse', 'HEAD^{tree}');
+  /** @param {string} parent */
   const target = parent =>
     git(root, 'commit-tree', tree, '-p', parent, '-m', 'target');
   const verifiedHead = target(MCP_UPSTREAM_COMMIT);
   const unverifiedHead = target(DEFAULT_UPSTREAM_PROVENANCE_REF);
   git(root, 'reset', '--soft', verifiedHead);
+  /** @param {string} [headRef] */
   const scan = headRef =>
     scanUpstreamOwnedForkImports({
       rootDir: root,
@@ -152,14 +177,14 @@ test('MCP package path and name alone cannot establish upstream ownership withou
   manifest(MCP_ROOT, '@modern-js/mcp-apps');
   write(`${MCP_ROOT}/src/index.ts`, 'export const fork = true;');
   write(source, "import '@modern-js/mcp-apps';");
-  assert.equal(scan().violations[0].specifier, '@modern-js/mcp-apps');
+  assert.equal(onlyViolation(scan()).specifier, '@modern-js/mcp-apps');
 });
 
 test('an available MCP provenance object or remote-looking ref is not proof it is an ancestor of the target', t => {
   const { root, scan, unverifiedHead } = mcpFixture(t);
   git(root, 'update-ref', 'refs/remotes/upstream/main', MCP_UPSTREAM_COMMIT);
   assert.equal(
-    scan(unverifiedHead).violations[0].specifier,
+    onlyViolation(scan(unverifiedHead)).specifier,
     '@modern-js/mcp-apps/cli',
   );
   git(root, 'reset', '--soft', unverifiedHead);
@@ -170,11 +195,11 @@ test('MCP receipt cannot bless a different package name or a copy at another pat
   const { root, source, write, manifest, scan, commit } = mcpFixture(t);
   manifest(MCP_ROOT, '@modern-js/impostor');
   write(source, "import '@modern-js/impostor';");
-  assert.equal(scan(commit()).violations[0].specifier, '@modern-js/impostor');
+  assert.equal(onlyViolation(scan(commit())).specifier, '@modern-js/impostor');
   git(root, 'mv', MCP_ROOT, 'packages/toolkit/copied-mcp');
   manifest('packages/toolkit/copied-mcp', '@modern-js/mcp-apps');
   write(source, "import '@modern-js/mcp-apps';");
-  assert.equal(scan(commit()).violations[0].specifier, '@modern-js/mcp-apps');
+  assert.equal(onlyViolation(scan(commit())).specifier, '@modern-js/mcp-apps');
 });
 
 test('Git replacements cannot forge MCP ancestry or replace its pinned source identity', t => {
@@ -199,6 +224,7 @@ test('reviewed MCP exports cannot transfer native ownership to a fork source out
   });
   const violations = scan().violations;
   assert.equal(violations.length, 1);
+  assert.ok(violations[0]);
   assert.deepEqual(violations[0].targets, [
     'packages/toolkit/innocent/src/index.ts',
   ]);
@@ -235,6 +261,7 @@ test('ownership catches innocuous fork package names and deep source exports, wh
     violations.map(record => record.specifier),
     ['@modern-js/ordinary', '@modern-js/ordinary/detail/policy'],
   );
+  assert.ok(violations[1]);
   assert.deepEqual(violations[1].targets, [
     'packages/toolkit/innocent/src/detail/policy.ts',
   ]);
@@ -250,6 +277,7 @@ test('package export patterns select the longest static prefix before a longer s
   );
   write(source, "import '@modern-js/ordinary/policy.js';");
   for (const modernSource of [false, true]) {
+    /** @param {string} value */
     const target = value => (modernSource ? { 'modern:source': value } : value);
     manifest('packages/toolkit/innocent', '@modern-js/ordinary', {
       exports: {
@@ -259,6 +287,7 @@ test('package export patterns select the longest static prefix before a longer s
     });
     const violations = scan(commit()).violations;
     assert.equal(violations.length, 1);
+    assert.ok(violations[0]);
     assert.deepEqual(violations[0].targets, [
       'packages/toolkit/innocent/src/fork.js.ts',
     ]);
@@ -287,10 +316,12 @@ test('measured workspace patterns distinguish nested packages from fixture manif
   const violations = scan().violations;
   assert.equal(violations.length, 2);
   assert.ok(
-    violations.some(
-      record =>
-        record.targets[0] === 'packages/toolkit/parent/nested/src/index.ts',
-    ),
+    violations.some(record => {
+      assert.ok(record.targets);
+      return (
+        record.targets[0] === 'packages/toolkit/parent/nested/src/index.ts'
+      );
+    }),
   );
   assert.ok(
     violations.some(record => record.file.endsWith('/fixtures/input.ts')),
@@ -316,6 +347,7 @@ test('pnpm directory glob normalization includes ./ prefixes and trailing slashe
     );
     const violations = scan().violations;
     assert.equal(violations.length, 1);
+    assert.ok(violations[0]);
     assert.deepEqual(violations[0].targets, [
       'packages/toolkit/innocent/src/index.ts',
     ]);
@@ -333,6 +365,7 @@ test('versionless scoped and unscoped npm aliases retain measured fork package o
       });
       const violations = scan().violations;
       assert.equal(violations.length, 1);
+      assert.ok(violations[0]);
       assert.deepEqual(violations[0].targets, [
         'packages/toolkit/innocent/src/index.ts',
       ]);
@@ -379,6 +412,7 @@ test('runtime package imports branches cannot hide fork ownership behind a nativ
   assert.equal(value, 'fork');
   const violations = scan().violations;
   assert.equal(violations.length, 1);
+  assert.ok(violations[0]);
   assert.deepEqual(violations[0].targets, [
     'packages/toolkit/innocent/src/runtime.cjs',
     'packages/toolkit/innocent/src/index.ts',
@@ -440,6 +474,7 @@ test('actual ownership scanning uses only the CI-provided Babel dependency, with
   );
   const violations = JSON.parse(output);
   assert.equal(violations.length, 1);
+  assert.ok(violations[0]);
   assert.equal(violations[0].specifier, 'policy');
   assert.deepEqual(violations[0].targets, [
     'packages/toolkit/innocent/src/index.ts',
@@ -485,7 +520,10 @@ test('relative deep imports retain target package ownership while native helpers
   );
   assert.deepEqual(
     scan()
-      .violations.map(record => record.targets[0])
+      .violations.map(record => {
+        assert.ok(record.targets);
+        return record.targets[0];
+      })
       .sort(),
     ['packages/toolkit/innocent/src/detail/policy.ts'],
   );
@@ -557,7 +595,7 @@ test('TypeScript source aliases take precedence over package imports aliases tha
     '{"compilerOptions":{"baseUrl":".","paths":{"#policy":["packages/toolkit/innocent/src/index.ts"]}}}',
   );
   write(source, "import '#policy';");
-  assert.deepEqual(scan().violations[0].targets, [
+  assert.deepEqual(onlyViolation(scan()).targets, [
     'packages/toolkit/innocent/src/index.ts',
   ]);
 });
@@ -569,6 +607,7 @@ test('new source files inside native packages cannot hide a fork dependency reve
   write(source, "export * from './shim';");
   const violations = scan().violations;
   assert.equal(violations.length, 1);
+  assert.ok(violations[0]);
   assert.equal(violations[0].file, shim);
 });
 
@@ -610,7 +649,7 @@ test('child path aliases use inherited baseUrl and classify the actual fork targ
     '{"extends":"../../../tsconfig.base.json","compilerOptions":{"paths":{"@modern-js/native":["src/index.ts"]}}}',
   );
   write(source, "import '@modern-js/native';");
-  assert.deepEqual(scan().violations[0].targets, [
+  assert.deepEqual(onlyViolation(scan()).targets, [
     'packages/toolkit/innocent/src/index.ts',
   ]);
 });
@@ -631,7 +670,7 @@ test('child baseUrl overrides apply to inherited paths and cannot mistake native
     'packages/runtime/native/tsconfig.json',
     '{"extends":"../../../tsconfig.base.json","compilerOptions":{"baseUrl":"../../toolkit/innocent"}}',
   );
-  assert.deepEqual(scan().violations[0].targets, [
+  assert.deepEqual(onlyViolation(scan()).targets, [
     'packages/toolkit/innocent/src/index.ts',
   ]);
 });
@@ -643,7 +682,7 @@ test('an exact TypeScript alias wins over a longer wildcard that would shadow th
     '{"compilerOptions":{"baseUrl":".","paths":{"policy":["packages/toolkit/innocent/src/index.ts"],"policy*":["packages/runtime/native/src/stable.ts"]}}}',
   );
   write(source, "import 'policy';");
-  assert.deepEqual(scan().violations[0].targets, [
+  assert.deepEqual(onlyViolation(scan()).targets, [
     'packages/toolkit/innocent/src/index.ts',
   ]);
 });
@@ -655,7 +694,7 @@ test('TypeScript wildcard aliases choose the longest prefix rather than the long
     '{"compilerOptions":{"baseUrl":".","paths":{"p*longsuffix":["packages/runtime/native/src/stable.ts"],"policy*":["packages/toolkit/innocent/src/index.ts"]}}}',
   );
   write(source, "import 'policylongsuffix';");
-  assert.deepEqual(scan().violations[0].targets, [
+  assert.deepEqual(onlyViolation(scan()).targets, [
     'packages/toolkit/innocent/src/index.ts',
   ]);
 });
@@ -667,7 +706,7 @@ test('TypeScript baseUrl source imports retain actual package ownership without 
     source,
     "import 'packages/toolkit/innocent/src/index'; import 'packages/runtime/native/src/stable';",
   );
-  assert.deepEqual(scan().violations[0].targets, [
+  assert.deepEqual(onlyViolation(scan()).targets, [
     'packages/toolkit/innocent/src/index.ts',
   ]);
   assert.equal(scan().violations.length, 1);
@@ -685,7 +724,7 @@ test('upstream source and package ownership survive renames into new roots and n
   git(root, 'mv', source, moved);
   write(moved, `${stable}\nimport '@modern-js/ordinary';`);
   let head = commit();
-  assert.equal(scan(head).violations[0].file, moved);
+  assert.equal(onlyViolation(scan(head)).file, moved);
   const outsideSource = 'packages/runtime/native/lib/moved.ts';
   fs.mkdirSync(path.dirname(path.join(root, outsideSource)), {
     recursive: true,
@@ -693,7 +732,7 @@ test('upstream source and package ownership survive renames into new roots and n
   git(root, 'mv', moved, outsideSource);
   head = commit();
   assert.equal(
-    scan(head).violations[0].file,
+    onlyViolation(scan(head)).file,
     outsideSource,
     'moving outside src does not erase audited source ownership',
   );

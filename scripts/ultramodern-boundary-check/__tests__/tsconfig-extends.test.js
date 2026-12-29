@@ -19,21 +19,29 @@ const forkPaths = {
   compilerOptions: { paths: { policy: ['../innocent/src/index.ts'] } },
 };
 
+/**
+ * @typedef {{ tsconfig?: string, exports?: Record<string, string | Record<string, string>> }} ConfigManifest
+ * @param {import('node:test').TestContext} t
+ * @param {{ extends: string | string[], manifest?: ConfigManifest, directoryManifest?: { types?: string, main?: string } }} options
+ */
 const fixture = (t, { manifest = {}, extends: parents, directoryManifest }) => {
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), 'modern-tsconfig-extends-'),
   );
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  /** @param {...string} args */
   const git = (...args) =>
     execFileSync('git', args, {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
+  /** @param {string} file @param {string} content */
   const write = (file, content) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), content);
   };
+  /** @param {string} file @param {Record<string, unknown>} value */
   const json = (file, value) => write(file, JSON.stringify(value));
   const commit = () => {
     git('add', '.');
@@ -74,7 +82,7 @@ const fixture = (t, { manifest = {}, extends: parents, directoryManifest }) => {
   ]) {
     json(`${configDirectory}/${file}`, nativePaths);
   }
-  if (directoryManifest) {
+  if (directoryManifest !== undefined) {
     json(`${nativeDirectory}/src/redirect/package.json`, {
       name: 'native-directory',
       ...directoryManifest,
@@ -91,17 +99,21 @@ const fixture = (t, { manifest = {}, extends: parents, directoryManifest }) => {
   });
   write(forkTarget, 'export const fork = true;');
   write(source, "import 'policy';");
+  /** @param {string} [headRef] */
   const scan = headRef =>
     scanUpstreamOwnedForkImports({ rootDir: root, baseRef, headRef });
   return { root, write, json, commit, scan };
 };
 
+/** @param {ReturnType<typeof scanUpstreamOwnedForkImports>} report */
 const assertForkTarget = (report, specifier = 'policy') => {
   assert.equal(report.violations.length, 1);
+  assert.ok(report.violations[0]);
   assert.equal(report.violations[0].file, source);
   assert.equal(report.violations[0].specifier, specifier);
   assert.deepEqual(report.violations[0].targets, [forkTarget]);
 };
+/** @param {ReturnType<typeof fixture>} setup @param {string} configFile */
 const assertMeasuredConfig = (setup, configFile) => {
   setup.json(`${configDirectory}/${configFile}`, forkPaths);
   assertForkTarget(setup.scan());

@@ -3,13 +3,20 @@
 // quoted strings (JSON escapes for double quotes), plain scalars and comments.
 // Validate the whole document before using packages; unsupported YAML features
 // never fall back to guessed patterns or an installed/network parser.
+/** @param {string} source */
 const parseWorkspacePatterns = source => {
+  /** @param {string} text */
   const trimSpaces = text => text.replace(/^ +| +$/g, '');
+  /**
+   * @param {number} line
+   * @returns {never}
+   */
   const fail = line => {
     throw new Error(
       `Unsupported or ambiguous measured workspace YAML at line ${line}. Use block mappings/sequences and single-line scalar values; aliases, anchors, tags, nonempty flow collections, directives and document markers are unsupported.`,
     );
   };
+  /** @type {{ indent: number, text: string, line: number }[]} */
   const lines = [];
   for (const [index, original] of source
     .replace(/^\uFEFF/, '')
@@ -31,10 +38,10 @@ const parseWorkspacePatterns = source => {
       } else if (char === quote) {
         if (quote === "'" && original[cursor + 1] === "'") cursor += 1;
         else quote = null;
-      } else if (!quote && (char === "'" || char === '"')) {
+      } else if (quote === null && (char === "'" || char === '"')) {
         quote = char;
       } else if (
-        !quote &&
+        quote === null &&
         char === '#' &&
         (cursor === 0 || original[cursor - 1] === ' ')
       ) {
@@ -42,15 +49,20 @@ const parseWorkspacePatterns = source => {
         break;
       }
     }
-    if (quote) fail(line);
+    if (quote !== null) fail(line);
     const text = original.slice(0, end).replace(/ +$/, '');
-    if (!text) continue;
-    const indent = text.match(/^ */)[0].length;
+    if (text === '') continue;
+    const indent = text.search(/[^ ]/);
     lines.push({ indent, text: text.slice(indent), line });
   }
+  /**
+   * @param {string} text
+   * @param {number} line
+   */
   const scalar = (text, line) => {
     if (text.startsWith('"')) {
       try {
+        /** @type {unknown} */
         const value = JSON.parse(text);
         if (typeof value === 'string') return value;
       } catch {
@@ -63,7 +75,7 @@ const parseWorkspacePatterns = source => {
       return text.slice(1, -1).replace(/''/g, "'");
     }
     if (
-      !text ||
+      text === '' ||
       /^-(?: |$)/.test(text) ||
       /^(?:---|\.\.\.)(?: |$)/.test(text) ||
       /^[!&*%@`[{\]}|>?]/.test(text) ||
@@ -86,6 +98,7 @@ const parseWorkspacePatterns = source => {
     if (/^\.(?:nan|NaN|NAN)$/.test(text)) return NaN;
     return text;
   };
+  /** @param {string} text */
   const mappingColon = text => {
     let quote = null;
     for (let index = 0; index < text.length; index += 1) {
@@ -94,9 +107,9 @@ const parseWorkspacePatterns = source => {
       else if (char === quote) {
         if (quote === "'" && text[index + 1] === "'") index += 1;
         else quote = null;
-      } else if (!quote && (char === '"' || char === "'")) quote = char;
+      } else if (quote === null && (char === '"' || char === "'")) quote = char;
       else if (
-        !quote &&
+        quote === null &&
         char === ':' &&
         (index === text.length - 1 || text[index + 1] === ' ')
       )
@@ -104,14 +117,24 @@ const parseWorkspacePatterns = source => {
     }
     return -1;
   };
+  /** @param {string} text */
   const sequenceItem = text => text === '-' || text.startsWith('- ');
+  /**
+   * @param {number} start
+   * @returns {{ value: unknown[] | Record<string, unknown>, cursor: number }}
+   */
   const block = start => {
-    const indent = lines[start].indent;
-    const sequence = sequenceItem(lines[start].text);
+    const first = lines[start];
+    if (first === undefined) return fail(1);
+    const indent = first.indent;
+    const sequence = sequenceItem(first.text);
+    /** @type {unknown[] | Record<string, unknown>} */
     const value = sequence ? [] : Object.create(null);
     let cursor = start;
-    while (cursor < lines.length && lines[cursor].indent >= indent) {
-      const { text, line, indent: currentIndent } = lines[cursor];
+    while (cursor < lines.length) {
+      const current = lines[cursor];
+      if (current === undefined || current.indent < indent) break;
+      const { text, line, indent: currentIndent } = current;
       if (currentIndent !== indent || sequenceItem(text) !== sequence)
         fail(line);
       let key;
@@ -125,32 +148,36 @@ const parseWorkspacePatterns = source => {
         rest = trimSpaces(text.slice(colon + 1));
       }
       cursor += 1;
+      const next = lines[cursor];
       let item;
-      if (rest) {
+      if (rest !== '') {
         // An empty list has no nested values or selectors to interpret.
         item = rest === '[]' ? [] : scalar(rest, line);
-        if (cursor < lines.length && lines[cursor].indent > indent)
-          fail(lines[cursor].line);
-      } else if (cursor < lines.length && lines[cursor].indent > indent) {
+        if (next !== undefined && next.indent > indent) fail(next.line);
+      } else if (next !== undefined && next.indent > indent) {
         const child = block(cursor);
         item = child.value;
         cursor = child.cursor;
       } else item = null;
-      if (sequence) value.push(item);
-      else value[key] = item;
+      if (Array.isArray(value)) value.push(item);
+      else if (key !== undefined) value[key] = item;
+      else fail(line);
     }
     return { value, cursor };
   };
-  if (!lines.length || lines[0].indent !== 0) fail(lines[0]?.line ?? 1);
+  if (lines[0]?.indent !== 0) fail(lines[0]?.line ?? 1);
   const { value, cursor } = block(0);
-  if (cursor !== lines.length) fail(lines[cursor].line);
-  const patterns = value.packages;
-  if (
-    Array.isArray(value) ||
-    !Array.isArray(patterns) ||
-    patterns.length === 0 ||
-    patterns.some(pattern => typeof pattern !== 'string' || !pattern)
-  ) {
+  if (cursor !== lines.length) fail(lines[cursor]?.line ?? 1);
+  const patterns = Array.isArray(value) ? undefined : value['packages'];
+  /**
+   * @param {unknown} input
+   * @returns {input is string[]}
+   */
+  const isPatterns = input =>
+    Array.isArray(input) &&
+    input.length > 0 &&
+    input.every(pattern => typeof pattern === 'string' && pattern !== '');
+  if (!isPatterns(patterns)) {
     throw new Error(
       'Import ownership requires one top-level nonempty measured workspace packages string sequence.',
     );

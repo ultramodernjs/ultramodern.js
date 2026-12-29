@@ -82,15 +82,37 @@ const TWO_BUCKET_RULE = [
   '     entry explaining why the other resolutions do not apply.',
 ];
 
+/**
+ * @typedef {{hunks:number, changedLines:number}} Metric
+ * @typedef {Metric & {file:string}} Budget
+ * @typedef {Budget & {addedLines:number, removedLines:number}} Measurement
+ * @typedef {{oldPath:string|null,newPath:string|null,added:boolean,deleted:boolean,binary:boolean,hunks:number,addedLines:number,removedLines:number}} Patch
+ * @typedef {{rootDir:string,args:string[],maxBuffer?:number}} GitRequest
+ * @typedef {{rootDir:string,mergeBaseRef:string,headRef:string}} RangeRefs
+ * @typedef {{rootDir:string,auditedBaseRef:string,upstreamRef:string,pathspec:readonly string[]}} Provenance
+ * @typedef {{rootDir?:string,baseRef?:string|undefined,upstreamRef?:string|undefined,headRef?:string|undefined,pathspec?:readonly string[]|undefined,allowlistPath?:string|undefined}} RunOptions
+ * @typedef {{expectedBaseRef?:string|undefined,expectedUpstreamRef?:string|undefined}} Pins
+ * @typedef {{schemaVersion:number,baseRef:string,upstreamRef?:string,pathspec:readonly string[],migrationGoal:string,totalFiles:number,totalHunks:number,totalChangedLines:number,files:readonly Budget[]}} Snapshot
+ * @typedef {{baseAllowlist:Snapshot|null,headAllowlist:Snapshot}} Transition
+ * @typedef {{file:string,budgetHunks:number,budgetChangedLines:number,measuredHunks:number,measuredChangedLines:number}} Delta
+ * @typedef {Delta & {reason:string}} Growth
+ * @typedef {{path:string,owner:string,reason:string,disposition:string,problems:string[]}} Evidence
+ * @typedef {Evidence & {raw:string,key:string}} EvidenceRow
+ */
+
+/** @param {string} left @param {string} right */
 const lexicalCompare = (left, right) => left.localeCompare(right, 'en');
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isPlainObject = value =>
   value !== null &&
   typeof value === 'object' &&
   !Array.isArray(value) &&
   Object.getPrototypeOf(value) === Object.prototype;
+/** @param {readonly string[]} left @param {readonly string[]} right */
 const arraysEqual = (left, right) =>
   left.length === right.length &&
   left.every((entry, index) => entry === right[index]);
+/** @param {string} file @param {string} scope */
 const pathIsInScope = (file, scope) =>
   file === scope || file.startsWith(`${scope}/`);
 
@@ -98,7 +120,9 @@ const pathIsInScope = (file, scope) =>
 // Refs, allowlist validation, measurements and ledger decisions remain fresh.
 // As with a measurement itself, the repository's graph interpretation (shallow
 // boundaries, replacements and grafts) must remain stable during the operation.
+/** @type {{ancestry:Set<string>,postProvenanceHistory:Map<string,boolean>,postProvenanceAdditions:Map<string,Set<string>>}|null} */
 let activeDivergenceOperation = null;
+/** @template T @param {() => T} operation */
 const runDivergenceOperation = operation => {
   const previous = activeDivergenceOperation;
   activeDivergenceOperation ??= {
@@ -111,6 +135,7 @@ const runDivergenceOperation = operation => {
     if (
       result !== null &&
       (typeof result === 'object' || typeof result === 'function') &&
+      'then' in result &&
       typeof result.then === 'function'
     ) {
       throw new Error('Divergence operations must be synchronous.');
@@ -120,28 +145,33 @@ const runDivergenceOperation = operation => {
     activeDivergenceOperation = previous;
   }
 };
+/** @template {unknown[]} Args @template T @param {(...args:Args) => T} operation @returns {(...args:Args) => T} */
 const operationEntry =
   operation =>
   (...args) =>
     runDivergenceOperation(() => operation(...args));
 
 const sanitizedGitEnv = () => {
+  /** @type {NodeJS.ProcessEnv} */
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (!key.startsWith('GIT_')) {
       env[key] = value;
     }
   }
-  env.LC_ALL = 'C';
+  env['LC_ALL'] = 'C';
   return env;
 };
 
-const runGit = ({
+/** @overload @param {GitRequest & {allowFailure?:false}} options @returns {string} */
+/** @overload @param {GitRequest & {allowFailure:true}} options @returns {string|null} */
+/** @param {GitRequest & {allowFailure?:boolean}} options */
+function runGit({
   rootDir,
   args,
   allowFailure = false,
   maxBuffer = GIT_MAX_BUFFER_BYTES,
-}) => {
+}) {
   // Paths from recorded identities must never become Git wildcard pathspecs.
   // Apply this to every Git query, including post-provenance history checks.
   const result = spawnSync('git', ['--literal-pathspecs', ...args], {
@@ -152,7 +182,7 @@ const runGit = ({
     stdio: 'pipe',
   });
 
-  if (result.error) {
+  if (result.error !== undefined) {
     throw new Error(`git ${args.join(' ')} failed: ${result.error.message}`);
   }
   if (result.status !== 0) {
@@ -161,30 +191,34 @@ const runGit = ({
     }
     const stderr = (result.stderr || '').trim();
     throw new Error(
-      `git ${args.join(' ')} failed${stderr ? `: ${stderr}` : ''}`,
+      `git ${args.join(' ')} failed${stderr !== '' ? `: ${stderr}` : ''}`,
     );
   }
   return result.stdout || '';
-};
+}
 
+/** @param {Set<string>} baseTreeSet */
 const resolveForkOwnedPackageRoots = baseTreeSet =>
   FORK_OWNED_PACKAGE_ROOTS.filter(
     root => !baseTreeSet.has(`${root}/package.json`),
   );
 
+/** @template T @param {T[]} entries */
 const sampleDivergenceEntries = entries => {
   if (entries.length <= MAX_DIVERGENCE_REPORT_ENTRIES) {
     return entries;
   }
   const leadingCount = Math.floor((MAX_DIVERGENCE_REPORT_ENTRIES - 1) / 2);
+  const middle = Math.floor((entries.length - 1) / 2);
   const trailingCount = MAX_DIVERGENCE_REPORT_ENTRIES - leadingCount - 1;
   return [
     ...entries.slice(0, leadingCount),
-    entries[Math.floor((entries.length - 1) / 2)],
+    ...entries.slice(middle, middle + 1),
     ...entries.slice(-trailingCount),
   ];
 };
 
+/** @param {string} value */
 const canonicalFsPath = value => {
   const resolved = path.resolve(value);
   try {
@@ -213,6 +247,7 @@ const resolveRepositoryTopLevel = ({
   return topLevel;
 };
 
+/** @param {{rootDir:string,ref:unknown}} options */
 const resolveCommitSha = ({ rootDir, ref }) => {
   if (typeof ref !== 'string' || ref.length === 0) {
     return null;
@@ -222,26 +257,29 @@ const resolveCommitSha = ({ rootDir, ref }) => {
     args: ['rev-parse', '--verify', `${ref}^{commit}`],
     allowFailure: true,
   });
-  return output === null ? null : output.trim() || null;
+  const sha = output?.trim();
+  return sha === undefined || sha === '' ? null : sha;
 };
 
+/** @param {{rootDir:string,ref:unknown,label:string}} options */
 const resolveRequiredCommitSha = ({ rootDir, ref, label }) => {
   const resolved = resolveCommitSha({ rootDir, ref });
-  if (!resolved) {
+  if (resolved === null) {
     throw new Error(`${label} ${String(ref)} does not resolve to a commit.`);
   }
   return resolved;
 };
 
+/** @param {{rootDir:string,ancestorRef:string,descendantRef:string,label:string}} options */
 const assertAncestor = ({ rootDir, ancestorRef, descendantRef, label }) => {
   const evidence = activeDivergenceOperation;
   const key =
-    evidence &&
+    evidence !== null &&
     /^[0-9a-f]{40}$/.test(ancestorRef) &&
     /^[0-9a-f]{40}$/.test(descendantRef)
       ? JSON.stringify([canonicalFsPath(rootDir), ancestorRef, descendantRef])
       : null;
-  if (key !== null && evidence.ancestry.has(key)) return;
+  if (key !== null && evidence !== null && evidence.ancestry.has(key)) return;
   const result = runGit({
     rootDir,
     args: ['merge-base', '--is-ancestor', ancestorRef, descendantRef],
@@ -252,12 +290,14 @@ const assertAncestor = ({ rootDir, ancestorRef, descendantRef, label }) => {
       `${label}: ${ancestorRef} is not an ancestor of ${descendantRef}.`,
     );
   }
-  if (key !== null) evidence.ancestry.add(key);
+  if (key !== null && evidence !== null) evidence.ancestry.add(key);
 };
 
+/** @param {string} rootDir */
 const getCanonicalDivergenceAllowlistPath = rootDir =>
   path.join(rootDir, ...DEFAULT_DIVERGENCE_ALLOWLIST_REPO_PATH.split('/'));
 
+/** @param {unknown} value @param {string} label */
 const validateCanonicalRepoPath = (value, label) => {
   if (typeof value !== 'string' || value.length === 0) {
     throw new Error(`${label} must be a non-empty string.`);
@@ -284,6 +324,7 @@ const validateCanonicalRepoPath = (value, label) => {
   return value;
 };
 
+/** @param {unknown} pathspec */
 const validatePathspec = (pathspec, { label = 'Divergence pathspec' } = {}) => {
   if (!Array.isArray(pathspec) || pathspec.length === 0) {
     throw new Error(`${label} must be a non-empty array.`);
@@ -300,25 +341,26 @@ const validatePathspec = (pathspec, { label = 'Divergence pathspec' } = {}) => {
     return file;
   });
   const seen = new Set();
-  for (let index = 0; index < validated.length; index += 1) {
-    const entry = validated[index];
+  let previous;
+  for (const [index, entry] of validated.entries()) {
     if (seen.has(entry)) {
       throw new Error(`${label} contains duplicate path ${entry}.`);
     }
     seen.add(entry);
-    if (index > 0 && lexicalCompare(validated[index - 1], entry) >= 0) {
+    if (
+      index > 0 &&
+      (previous === undefined || lexicalCompare(previous, entry) >= 0)
+    ) {
       throw new Error(`${label} must be uniquely sorted in lexical order.`);
     }
+    previous = entry;
   }
 
-  for (let outer = 0; outer < validated.length; outer += 1) {
-    for (let inner = outer + 1; inner < validated.length; inner += 1) {
-      if (
-        pathIsInScope(validated[inner], validated[outer]) ||
-        pathIsInScope(validated[outer], validated[inner])
-      ) {
+  for (const [outer, left] of validated.entries()) {
+    for (const right of validated.slice(outer + 1)) {
+      if (pathIsInScope(right, left) || pathIsInScope(left, right)) {
         throw new Error(
-          `${label} contains redundant overlapping paths ${validated[outer]} and ${validated[inner]}.`,
+          `${label} contains redundant overlapping paths ${left} and ${right}.`,
         );
       }
     }
@@ -327,6 +369,7 @@ const validatePathspec = (pathspec, { label = 'Divergence pathspec' } = {}) => {
   return validated;
 };
 
+/** @param {{rootDir:string,baseRef:string,pathspec:readonly string[]}} options */
 const listTreePaths = ({ rootDir, baseRef, pathspec }) => {
   const output = runGit({
     rootDir,
@@ -339,6 +382,7 @@ const listTreePaths = ({ rootDir, baseRef, pathspec }) => {
 // upstream..target must have been added inside that range, so its history is
 // proven without walking the range once per file. A file outside this set is
 // undecided, never rejected: callers must still query its exact history.
+/** @param {{rootDir:string,upstreamRef:string,targetRef:string,pathspec:readonly string[]}} options */
 const listPostProvenanceAdditions = ({
   rootDir,
   upstreamRef,
@@ -348,7 +392,7 @@ const listPostProvenanceAdditions = ({
   const evidence = activeDivergenceOperation;
   const key = JSON.stringify([rootDir, upstreamRef, targetRef, pathspec]);
   const known = evidence?.postProvenanceAdditions.get(key);
-  if (known) return known;
+  if (known !== undefined) return known;
   const additions = new Set(
     listTreePaths({ rootDir, baseRef: targetRef, pathspec }),
   );
@@ -368,6 +412,7 @@ const listPostProvenanceAdditions = ({
   return additions;
 };
 
+/** @param {{value:object,expected:string[],label:string}} options */
 const assertExactKeys = ({ value, expected, label }) => {
   const actual = Object.keys(value).sort(lexicalCompare);
   const sortedExpected = [...expected].sort(lexicalCompare);
@@ -378,13 +423,15 @@ const assertExactKeys = ({ value, expected, label }) => {
   }
 };
 
+/** @param {unknown} value @param {string} label */
 const assertSafeBudget = (value, label) => {
-  if (!Number.isSafeInteger(value) || value < 0) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new Error(`${label} must be a finite nonnegative safe integer.`);
   }
   return value;
 };
 
+/** @param {unknown} input @param {string} source @returns {unknown} */
 const parseAllowlistInput = (input, source) => {
   if (typeof input !== 'string') {
     return input;
@@ -392,11 +439,15 @@ const parseAllowlistInput = (input, source) => {
   try {
     return JSON.parse(input);
   } catch (error) {
+    if (!(error instanceof Error)) throw error;
     throw new Error(`Invalid JSON in ${source}: ${error.message}`);
   }
 };
 
-const validateDivergenceAllowlist = (
+/** @overload @param {unknown} input @param {{rootDir?:string,source?:string,identityRef?:string,allowLegacyProvenance?:false}} [options] @returns {Snapshot & {upstreamRef:string}} */
+/** @overload @param {unknown} input @param {{rootDir?:string,source?:string,identityRef?:string,allowLegacyProvenance?:boolean}} [options] @returns {Snapshot} */
+/** @param {unknown} input @returns {Snapshot} */
+function validateDivergenceAllowlist(
   input,
   {
     rootDir = process.cwd(),
@@ -404,15 +455,15 @@ const validateDivergenceAllowlist = (
     allowLegacyProvenance = false,
     identityRef = 'HEAD',
   } = {},
-) => {
+) {
   const repositoryRoot = resolveRepositoryTopLevel({ rootDir });
   const allowlist = parseAllowlistInput(input, source);
   if (!isPlainObject(allowlist)) {
     throw new Error(`${source} must contain a JSON object.`);
   }
 
-  const legacyProvenance =
-    allowLegacyProvenance && allowlist.schemaVersion === 1;
+  const schemaVersion = allowlist['schemaVersion'];
+  const legacyProvenance = allowLegacyProvenance && schemaVersion === 1;
   assertExactKeys({
     value: allowlist,
     expected: [
@@ -429,33 +480,28 @@ const validateDivergenceAllowlist = (
     label: source,
   });
 
-  if (
-    allowlist.schemaVersion !== DIVERGENCE_SCHEMA_VERSION &&
-    !legacyProvenance
-  ) {
+  if (schemaVersion !== DIVERGENCE_SCHEMA_VERSION && !legacyProvenance) {
     throw new Error(
-      `Unsupported divergence allowlist schemaVersion ${String(
-        allowlist.schemaVersion,
-      )}; expected ${String(DIVERGENCE_SCHEMA_VERSION)}.`,
+      `Unsupported divergence allowlist schemaVersion ${String(schemaVersion)}; expected ${String(DIVERGENCE_SCHEMA_VERSION)}.`,
     );
   }
-  if (!/^[0-9a-f]{40}$/.test(allowlist.baseRef)) {
+  if (!/^[0-9a-f]{40}$/.test(String(allowlist['baseRef']))) {
     throw new Error(
       `${source} baseRef must be a full lowercase 40-hex commit OID.`,
     );
   }
   const resolvedBase = resolveRequiredCommitSha({
     rootDir: repositoryRoot,
-    ref: allowlist.baseRef,
+    ref: allowlist['baseRef'],
     label: `${source} baseRef`,
   });
-  if (resolvedBase !== allowlist.baseRef) {
+  if (resolvedBase !== allowlist['baseRef']) {
     throw new Error(`${source} baseRef must record the resolved commit OID.`);
   }
   const upstreamRef = legacyProvenance
-    ? allowlist.baseRef
-    : allowlist.upstreamRef;
-  if (!/^[0-9a-f]{40}$/.test(upstreamRef)) {
+    ? allowlist['baseRef']
+    : allowlist['upstreamRef'];
+  if (!/^[0-9a-f]{40}$/.test(String(upstreamRef))) {
     throw new Error(
       `${source} upstreamRef must be a full lowercase 40-hex commit OID.`,
     );
@@ -477,13 +523,13 @@ const validateDivergenceAllowlist = (
     label: `${source} provenance ancestry mismatch`,
   });
   if (
-    typeof allowlist.migrationGoal !== 'string' ||
-    allowlist.migrationGoal.trim().length === 0
+    typeof allowlist['migrationGoal'] !== 'string' ||
+    allowlist['migrationGoal'].trim().length === 0
   ) {
     throw new Error(`${source} migrationGoal must be a non-empty string.`);
   }
 
-  const pathspec = validatePathspec(allowlist.pathspec, {
+  const pathspec = validatePathspec(allowlist['pathspec'], {
     label: `${source} pathspec`,
   });
   const baseTreePaths = listTreePaths({
@@ -506,7 +552,9 @@ const validateDivergenceAllowlist = (
   const forkOwnedPackageRoots = resolveForkOwnedPackageRoots(
     new Set(upstreamTreePaths),
   );
+  /** @type {string|undefined} */
   let resolvedIdentityRef;
+  /** @param {string} file */
   const hasPostProvenanceHistory = file => {
     resolvedIdentityRef ??= resolveRequiredCommitSha({
       rootDir: repositoryRoot,
@@ -538,8 +586,8 @@ const validateDivergenceAllowlist = (
       resolvedIdentityRef,
       file,
     ]);
-    if (evidence?.postProvenanceHistory.has(key))
-      return evidence.postProvenanceHistory.get(key);
+    const cached = evidence?.postProvenanceHistory.get(key);
+    if (cached !== undefined) return cached;
     const hasHistory = runGit({
       rootDir: repositoryRoot,
       args: [
@@ -572,13 +620,13 @@ const validateDivergenceAllowlist = (
     }
   }
 
-  if (!Array.isArray(allowlist.files)) {
+  if (!Array.isArray(allowlist['files'])) {
     throw new Error(`${source} files must be an array.`);
   }
   const files = [];
   const seenFiles = new Set();
-  for (let index = 0; index < allowlist.files.length; index += 1) {
-    const entry = allowlist.files[index];
+  for (let index = 0; index < allowlist['files'].length; index += 1) {
+    const entry = allowlist['files'][index];
     const label = `${source} files[${String(index)}]`;
     if (!isPlainObject(entry)) {
       throw new Error(`${label} must be an object.`);
@@ -588,11 +636,12 @@ const validateDivergenceAllowlist = (
       expected: ['file', 'hunks', 'changedLines'],
       label,
     });
-    const file = validateCanonicalRepoPath(entry.file, `${label}.file`);
+    const file = validateCanonicalRepoPath(entry['file'], `${label}['file']`);
     if (seenFiles.has(file)) {
       throw new Error(`${source} contains duplicate file entry ${file}.`);
     }
-    if (files.length > 0 && lexicalCompare(files.at(-1).file, file) >= 0) {
+    const previous = files.at(-1);
+    if (previous !== undefined && lexicalCompare(previous.file, file) >= 0) {
       throw new Error(
         `${source} files must be uniquely sorted in lexical order.`,
       );
@@ -614,9 +663,9 @@ const validateDivergenceAllowlist = (
     seenFiles.add(file);
     files.push({
       file,
-      hunks: assertSafeBudget(entry.hunks, `${label}.hunks`),
+      hunks: assertSafeBudget(entry['hunks'], `${label}['hunks']`),
       changedLines: assertSafeBudget(
-        entry.changedLines,
+        entry['changedLines'],
         `${label}.changedLines`,
       ),
     });
@@ -630,28 +679,29 @@ const validateDivergenceAllowlist = (
       0,
     ),
   };
-  for (const key of ['totalFiles', 'totalHunks', 'totalChangedLines']) {
+  for (const [key, total] of Object.entries(totals)) {
     assertSafeBudget(allowlist[key], `${source} ${key}`);
-    if (allowlist[key] !== totals[key]) {
+    if (allowlist[key] !== total) {
       throw new Error(
         `${source} ${key} mismatch: recorded ${String(
           allowlist[key],
-        )}, recomputed ${String(totals[key])}.`,
+        )}, recomputed ${String(total)}.`,
       );
     }
   }
 
   return {
-    schemaVersion: allowlist.schemaVersion,
+    schemaVersion,
     baseRef: resolvedBase,
     ...(legacyProvenance ? {} : { upstreamRef: resolvedUpstream }),
     pathspec,
-    migrationGoal: allowlist.migrationGoal,
+    migrationGoal: allowlist['migrationGoal'],
     ...totals,
     files,
   };
-};
+}
 
+/** @param {string} allowlistPath */
 const readDivergenceAllowlist = (
   allowlistPath,
   { rootDir = process.cwd() } = {},
@@ -665,6 +715,7 @@ const readDivergenceAllowlist = (
   });
 };
 
+/** @param {{rootDir:string,ref:string,allowMissing?:boolean,allowLegacyProvenance?:boolean}} options */
 const readDivergenceAllowlistAtRef = ({
   rootDir,
   ref,
@@ -711,6 +762,7 @@ const readDivergenceAllowlistAtRef = ({
   });
 };
 
+/** @param {{rootDir:string,baseRef:string,allowlistBaseRef:string,allowlistPath:string,hint?:string}} options */
 const assertAllowlistBaseMatches = ({
   rootDir,
   baseRef,
@@ -742,6 +794,7 @@ const assertAllowlistBaseMatches = ({
   );
 };
 
+/** @param {{recordedPathspec:readonly string[],requestedPathspec?:readonly string[]|undefined}} options */
 const assertPathspecMatches = ({ recordedPathspec, requestedPathspec }) => {
   if (requestedPathspec === undefined) {
     return;
@@ -758,6 +811,7 @@ const assertPathspecMatches = ({ recordedPathspec, requestedPathspec }) => {
   }
 };
 
+/** @param {{baseRef:string,headRef?:string|null,pathspec:readonly string[]}} options */
 const buildDiffArgs = ({ baseRef, headRef, pathspec }) => [
   '-c',
   'core.quotePath=false',
@@ -772,11 +826,12 @@ const buildDiffArgs = ({ baseRef, headRef, pathspec }) => [
   '--diff-filter=MD',
   '-U0',
   baseRef,
-  ...(headRef ? [headRef] : []),
+  ...(headRef != null && headRef !== '' ? [headRef] : []),
   '--',
   ...pathspec,
 ];
 
+/** @param {{upstreamRef:string,headRef?:string|null,pathspec:readonly string[]}} options */
 const buildProvenanceDiffArgs = ({ upstreamRef, headRef, pathspec }) => [
   '-c',
   'core.quotePath=false',
@@ -791,11 +846,12 @@ const buildProvenanceDiffArgs = ({ upstreamRef, headRef, pathspec }) => [
   '--diff-filter=ACDMRT',
   '-U0',
   upstreamRef,
-  ...(headRef ? [headRef] : []),
+  ...(headRef != null && headRef !== '' ? [headRef] : []),
   '--',
   ...pathspec,
 ];
 
+/** @param {string} value */
 const stripDiffPathPrefix = value => {
   const trimmed = value.trim();
   if (trimmed === '/dev/null') {
@@ -806,18 +862,22 @@ const stripDiffPathPrefix = value => {
     : trimmed;
 };
 
+/** @param {string} line */
 const parseHeaderPaths = line => {
   const match = /^diff --git a\/(.+) b\/(.+)$/.exec(line);
-  return match ? { oldPath: match[1], newPath: match[2] } : null;
+  return match !== null ? { oldPath: match[1], newPath: match[2] } : null;
 };
 
+/** @param {string} patchText */
 const parsePatchRecords = patchText => {
+  /** @type {(Patch & {changedLines:number,renamed:boolean})[]} */
   const records = [];
+  /** @type {(Patch & {headerOldPath:string|null,headerNewPath:string|null})|null} */
   let current = null;
   let inHunk = false;
 
   const flush = () => {
-    if (current) {
+    if (current !== null) {
       const oldPath = current.added
         ? null
         : (current.oldPath ?? current.headerOldPath);
@@ -860,7 +920,7 @@ const parsePatchRecords = patchText => {
       inHunk = false;
       continue;
     }
-    if (!current) {
+    if (current === null) {
       continue;
     }
     if (line.startsWith('@@')) {
@@ -898,6 +958,7 @@ const parsePatchRecords = patchText => {
   return records;
 };
 
+/** @param {string} patchText @param {{filePattern?:RegExp|null,forkOwnedPackageRoots?:readonly string[]}} [options] */
 const parseDivergenceDiff = (
   patchText,
   { filePattern = DIVERGENCE_FILE_PATTERN, forkOwnedPackageRoots = [] } = {},
@@ -927,10 +988,15 @@ const parseDivergenceDiff = (
       removedLines: record.removedLines,
     }))
     .filter(
-      entry => entry.file && (!filePattern || filePattern.test(entry.file)),
+      /** @returns {entry is Measurement} */
+      entry =>
+        entry.file !== null &&
+        entry.file !== '' &&
+        (filePattern === null || filePattern.test(entry.file)),
     )
     .sort((left, right) => lexicalCompare(left.file, right.file));
 
+/** @param {RunOptions & {filePattern?:RegExp|null}} options */
 const measureDivergence = ({
   rootDir = process.cwd(),
   baseRef = DEFAULT_DIVERGENCE_BASE_REF,
@@ -957,7 +1023,7 @@ const measureDivergence = ({
     descendantRef: resolvedUpstream,
     label: 'Reviewed upstream provenance ancestry mismatch',
   });
-  const resolvedHead = headRef
+  const resolvedHead = Boolean(headRef)
     ? resolveRequiredCommitSha({
         rootDir: repositoryRoot,
         ref: headRef,
@@ -993,13 +1059,14 @@ const measureDivergence = ({
   });
   const upstreamTreeSet = upstreamSet;
   const forkOwnedPackageRoots = resolveForkOwnedPackageRoots(upstreamTreeSet);
+  /** @type {Map<string,Measurement>} */
   const grouped = new Map();
   for (const record of parsePatchRecords(patchText)) {
     let identity =
       (record.oldPath && ownership.get(record.oldPath)) ||
       (record.newPath && ownership.get(record.newPath)) ||
       null;
-    if (!identity) {
+    if (identity === null || identity === '') {
       const file = record.newPath;
       if (
         (!record.added && !record.renamed) ||
@@ -1010,7 +1077,7 @@ const measureDivergence = ({
       }
       identity = file;
     }
-    if (filePattern && !filePattern.test(identity)) {
+    if (filePattern != null && !filePattern.test(identity)) {
       continue;
     }
     const current = grouped.get(identity) ?? {
@@ -1047,6 +1114,7 @@ const measureDivergence = ({
   };
 };
 
+/** @param {{baseRef:string,upstreamRef?:string,pathspec:readonly string[],files?:readonly Budget[]}} options */
 const createDivergenceSnapshot = ({
   baseRef,
   upstreamRef = baseRef,
@@ -1078,6 +1146,7 @@ const createDivergenceSnapshot = ({
 };
 
 const PATHSPEC_TOKEN = '__ULTRAMODERN_PATHSPEC__';
+/** @param {Snapshot} snapshot */
 const serializeDivergenceSnapshot = snapshot => {
   const inlinePathspec = JSON.stringify(snapshot.pathspec);
   const body = JSON.stringify(
@@ -1090,6 +1159,7 @@ const serializeDivergenceSnapshot = snapshot => {
     : `${body.replace(`"${PATHSPEC_TOKEN}"`, inlinePathspec)}\n`;
 };
 
+/** @param {{measuredFiles?:readonly Budget[],allowlistFiles?:readonly Budget[],completeScope?:boolean}} options */
 const compareDivergence = ({
   measuredFiles = [],
   allowlistFiles = [],
@@ -1106,7 +1176,7 @@ const compareDivergence = ({
 
   for (const measured of measuredFiles) {
     const allowed = allowedByFile.get(measured.file);
-    if (!allowed) {
+    if (allowed === undefined) {
       violations.push({
         reason: 'unallowlisted-divergence',
         file: measured.file,
@@ -1168,7 +1238,8 @@ const compareDivergence = ({
   };
 };
 
-const checkAllowlistGovernance = ({ baseAllowlist, headAllowlist } = {}) => {
+/** @param {Transition} options */
+const checkAllowlistGovernance = ({ baseAllowlist, headAllowlist }) => {
   const introduced = baseAllowlist === null;
   const provenanceModelMigrated =
     !introduced &&
@@ -1221,18 +1292,19 @@ const checkAllowlistGovernance = ({ baseAllowlist, headAllowlist } = {}) => {
   };
 };
 
+/** @param {string} output */
 const parseNameStatus = output => {
   const tokens = output.split('\0').filter(Boolean);
   const records = [];
   for (let index = 0; index < tokens.length; ) {
     const status = tokens[index++];
     const oldPath = tokens[index++];
-    if (!status || !oldPath) {
+    if (status === undefined || oldPath === undefined) {
       throw new Error('Unexpected truncated git --name-status -z output.');
     }
     if (status.startsWith('R') || status.startsWith('C')) {
       const newPath = tokens[index++];
-      if (!newPath) {
+      if (newPath === undefined) {
         throw new Error('Unexpected truncated git rename record.');
       }
       records.push({ status, oldPath, newPath });
@@ -1243,6 +1315,7 @@ const parseNameStatus = output => {
   return records;
 };
 
+/** @param {Provenance} options */
 function buildProvenanceOwnership({
   rootDir,
   auditedBaseRef,
@@ -1255,6 +1328,7 @@ function buildProvenanceOwnership({
     pathspec,
   });
   const auditedSet = new Set(auditedPaths);
+  /** @type {Map<string,string>} */
   const ownership = new Map();
   const upstreamPaths = listTreePaths({
     rootDir,
@@ -1296,6 +1370,7 @@ function buildProvenanceOwnership({
   };
 }
 
+/** @param {Provenance & {comparisonRef:string}} options */
 const buildOwnershipMap = ({
   rootDir,
   auditedBaseRef,
@@ -1336,7 +1411,7 @@ const buildOwnershipMap = ({
     for (const record of parseNameStatus(status)) {
       if (record.status.startsWith('R')) {
         const owner = ownership.get(record.oldPath);
-        if (owner) {
+        if (owner !== undefined && owner !== '') {
           ownership.set(record.newPath, owner);
         }
       }
@@ -1362,8 +1437,11 @@ const buildOwnershipMap = ({
   };
 };
 
+/** @param {readonly Budget[]} files */
 const metricByFile = files => new Map(files.map(entry => [entry.file, entry]));
+/** @param {readonly Budget[]} files @param {Map<string,string>} ownership */
 const metricByOwner = (files, ownership) => {
+  /** @type {Map<string,Metric>} */
   const metrics = new Map();
   for (const entry of files) {
     const owner = ownership.get(entry.file) ?? entry.file;
@@ -1375,11 +1453,13 @@ const metricByOwner = (files, ownership) => {
   return metrics;
 };
 const EMPTY_METRIC = Object.freeze({ hunks: 0, changedLines: 0 });
+/** @param {Metric} before @param {Metric} after */
 const isGenuineShrink = (before, after) =>
   after.hunks <= before.hunks &&
   after.changedLines <= before.changedLines &&
   (after.hunks < before.hunks || after.changedLines < before.changedLines);
 
+/** @param {Provenance & RangeRefs} options */
 const measureRule5Changes = ({
   rootDir,
   auditedBaseRef,
@@ -1417,31 +1497,34 @@ const measureRule5Changes = ({
       ...pathspec,
     ],
   });
+  /** @type {Map<string,{file:string,currentPaths:Set<string>,addedLines:number,removedLines:number,renamed:boolean,binary:boolean}>} */
   const grouped = new Map();
   for (const record of parsePatchRecords(patchText)) {
+    const { oldPath, newPath } = record;
     let owner =
-      (record.oldPath && ownership.get(record.oldPath)) ||
-      (record.newPath && ownership.get(record.newPath)) ||
-      (record.oldPath && upstreamOwnedSet.has(record.oldPath)
-        ? record.oldPath
+      (oldPath && ownership.get(oldPath)) ||
+      (newPath && ownership.get(newPath)) ||
+      (oldPath !== null && oldPath !== '' && upstreamOwnedSet.has(oldPath)
+        ? oldPath
         : null) ||
-      (record.newPath && upstreamOwnedSet.has(record.newPath)
-        ? record.newPath
+      (newPath !== null && newPath !== '' && upstreamOwnedSet.has(newPath)
+        ? newPath
         : null);
     if (
-      !owner &&
+      (owner === null || owner === '') &&
       (record.added || record.renamed) &&
-      record.newPath &&
-      !forkOwnedPackageRoots.some(root => pathIsInScope(record.newPath, root))
+      newPath !== null &&
+      newPath !== '' &&
+      !forkOwnedPackageRoots.some(root => pathIsInScope(newPath, root))
     ) {
-      owner = record.newPath;
-      ownership.set(record.newPath, owner);
+      owner = newPath;
+      ownership.set(newPath, owner);
     }
-    if (!owner) {
+    if (owner === null || owner === '') {
       continue;
     }
-    if (record.renamed && record.newPath) {
-      ownership.set(record.newPath, owner);
+    if (record.renamed && newPath !== null && newPath !== '') {
+      ownership.set(newPath, owner);
     }
     const current = grouped.get(owner) ?? {
       file: owner,
@@ -1451,8 +1534,8 @@ const measureRule5Changes = ({
       renamed: false,
       binary: false,
     };
-    if (record.newPath) {
-      current.currentPaths.add(record.newPath);
+    if (newPath !== null && newPath !== '') {
+      current.currentPaths.add(newPath);
     }
     current.addedLines += record.addedLines;
     current.removedLines += record.removedLines;
@@ -1508,6 +1591,7 @@ const measureRule5Changes = ({
     .sort((left, right) => lexicalCompare(left.file, right.file));
 };
 
+/** @param {RangeRefs} options */
 const checkLedgerChanged = ({ rootDir, mergeBaseRef, headRef }) =>
   runGit({
     rootDir,
@@ -1521,6 +1605,7 @@ const checkLedgerChanged = ({ rootDir, mergeBaseRef, headRef }) =>
     ],
   }).trim().length > 0;
 
+/** @param {string} line */
 const splitMarkdownTableRow = line => {
   const trimmed = line.trim();
   if (!trimmed.startsWith('|') || !trimmed.endsWith('|')) {
@@ -1553,12 +1638,15 @@ const splitMarkdownTableRow = line => {
   return cells;
 };
 
+/** @param {string} cell */
 const normalizeLedgerHeader = cell =>
   cell.replace(/[*_`]/g, '').trim().toLowerCase();
 
+/** @param {string[]} cells */
 const isMarkdownSeparatorRow = cells =>
   cells.every(cell => /^:?-{3,}:?$/.test(cell.replace(/\s/g, '')));
 
+/** @param {string} cell */
 const stripMarkdownCell = cell =>
   cell
     .replace(/<!--[\s\S]*?-->/gu, '')
@@ -1569,11 +1657,15 @@ const stripMarkdownCell = cell =>
     .replace(/\s+/gu, ' ')
     .trim();
 
+/** @param {string} value */
 const isMissingLedgerValue = value =>
   value.length === 0 || /^(?:-|—|none|n\/a)$/iu.test(value);
 
+/** @param {string} cell */
 const parseLedgerDisposition = cell => {
-  const tokens = [...cell.matchAll(/`([^`]+)`/g)].map(match => match[1]);
+  const tokens = [...cell.matchAll(/`([^`]+)`/g)].map(match =>
+    match[0].slice(1, -1),
+  );
   const invalidTokens = tokens.filter(
     token => !ALLOWED_LEDGER_DISPOSITIONS.has(token),
   );
@@ -1592,6 +1684,7 @@ const parseLedgerDisposition = cell => {
   };
 };
 
+/** @param {Evidence} row */
 const ledgerEvidenceKey = row =>
   JSON.stringify({
     path: row.path,
@@ -1601,6 +1694,7 @@ const ledgerEvidenceKey = row =>
     problems: row.problems,
   });
 
+/** @param {string} contents */
 const parseHistoricalLedgerEvidenceRows = contents => {
   const lines = contents.split(/\r?\n/);
   const rows = [];
@@ -1614,7 +1708,7 @@ const parseHistoricalLedgerEvidenceRows = contents => {
 
   for (const line of lines) {
     const cells = splitMarkdownTableRow(line);
-    if (!cells) {
+    if (cells === null) {
       columns = null;
       awaitingSeparator = false;
       continue;
@@ -1638,7 +1732,7 @@ const parseHistoricalLedgerEvidenceRows = contents => {
       awaitingSeparator = false;
       continue;
     }
-    if (!columns || isMarkdownSeparatorRow(cells)) {
+    if (columns === null || isMarkdownSeparatorRow(cells)) {
       continue;
     }
     const maxColumn = Math.max(...Object.values(columns));
@@ -1646,19 +1740,27 @@ const parseHistoricalLedgerEvidenceRows = contents => {
       continue;
     }
     const pathCell = cells[columns.path];
+    const ownerCell = cells[columns.owner];
+    const reasonCell = cells[columns.reason];
+    const dispositionCell = cells[columns.disposition];
+    if (
+      pathCell === undefined ||
+      ownerCell === undefined ||
+      reasonCell === undefined ||
+      dispositionCell === undefined
+    )
+      continue;
     const pathMatch = /^`([^`]+)`$/u.exec(pathCell);
     const codePaths = [...pathCell.matchAll(/`([^`]+)`/g)].map(
       match => match[1],
     );
-    if (!pathMatch && codePaths.length === 0) {
-      continue;
-    }
     const pathValue = pathMatch?.[1] ?? codePaths[0];
-    const owner = stripMarkdownCell(cells[columns.owner]);
-    const reason = stripMarkdownCell(cells[columns.reason]);
-    const disposition = parseLedgerDisposition(cells[columns.disposition]);
+    if (pathValue === undefined) continue;
+    const owner = stripMarkdownCell(ownerCell);
+    const reason = stripMarkdownCell(reasonCell);
+    const disposition = parseLedgerDisposition(dispositionCell);
     const problems = [];
-    if (!pathMatch) {
+    if (pathMatch === null) {
       problems.push('path must be exactly one backticked canonical path');
     } else {
       try {
@@ -1702,9 +1804,11 @@ const LEDGER_VIEW_START = '<!-- fork-evidence:table -->';
 const LEDGER_VIEW_END = '<!-- /fork-evidence:table -->';
 // Representation changes must preserve the historical semantic key. Formatting
 // and invisible comments cannot authorize a new upstream-owned change.
+/** @param {unknown} value */
 const normalizeEvidenceText = value =>
   typeof value === 'string' ? stripMarkdownCell(value) : '';
 
+/** @param {string} contents */
 const parseLedgerEvidenceRows = (contents, { historical = false } = {}) => {
   const starts = contents.split(LEDGER_DATA_START);
   if (
@@ -1724,21 +1828,26 @@ const parseLedgerEvidenceRows = (contents, { historical = false } = {}) => {
     );
   }
   const match = /^\s*```json\s*\n([\s\S]*?)\n```\s*$/.exec(
-    starts[1].split(LEDGER_DATA_END)[0],
+    contents.slice(
+      contents.indexOf(LEDGER_DATA_START) + LEDGER_DATA_START.length,
+      contents.indexOf(LEDGER_DATA_END),
+    ),
   );
-  if (!match) throw new Error('Malformed fork-evidence:v1 JSON block.');
+  if (match?.[1] === undefined)
+    throw new Error('Malformed fork-evidence:v1 JSON block.');
+  /** @type {unknown} */
   const data = JSON.parse(match[1]);
   if (
     !isPlainObject(data) ||
     Object.keys(data).sort().join(',') !== 'entries,schemaVersion' ||
-    data.schemaVersion !== 1 ||
-    !Array.isArray(data.entries)
+    data['schemaVersion'] !== 1 ||
+    !Array.isArray(data['entries'])
   ) {
     throw new Error(
       'Invalid fork evidence schema; expected version 1 and entries.',
     );
   }
-  return data.entries.map((entry, index) => {
+  return data['entries'].map((entry, index) => {
     if (
       !isPlainObject(entry) ||
       Object.keys(entry).sort().join(',') !== 'dispositions,owner,path,reason'
@@ -1747,38 +1856,44 @@ const parseLedgerEvidenceRows = (contents, { historical = false } = {}) => {
         `Invalid fork evidence entry ${index}: unknown or missing fields.`,
       );
     }
-    validateCanonicalRepoPath(entry.path, 'ledger path');
-    if (!DIVERGENCE_FILE_PATTERN.test(entry.path) || /[{}]/u.test(entry.path)) {
-      throw new Error(`Invalid fork evidence path ${entry.path}.`);
+    const ledgerPath = validateCanonicalRepoPath(entry['path'], 'ledger path');
+    if (!DIVERGENCE_FILE_PATTERN.test(ledgerPath) || /[{}]/u.test(ledgerPath)) {
+      throw new Error(`Invalid fork evidence path ${entry['path']}.`);
     }
-    const owner = normalizeEvidenceText(entry.owner);
-    const reason = normalizeEvidenceText(entry.reason);
+    const owner = normalizeEvidenceText(entry['owner']);
+    const reason = normalizeEvidenceText(entry['reason']);
     if (isMissingLedgerValue(owner) || isMissingLedgerValue(reason)) {
-      throw new Error(`Fork evidence ${entry.path} requires owner and reason.`);
+      throw new Error(
+        `Fork evidence ${entry['path']} requires owner and reason.`,
+      );
     }
     if (
-      !Array.isArray(entry.dispositions) ||
-      entry.dispositions.length === 0 ||
-      entry.dispositions.some(
+      !Array.isArray(entry['dispositions']) ||
+      entry['dispositions'].length === 0 ||
+      entry['dispositions'].some(
         value => !ALLOWED_LEDGER_DISPOSITIONS.has(value),
       ) ||
-      new Set(entry.dispositions).size !== entry.dispositions.length
+      new Set(entry['dispositions']).size !== entry['dispositions'].length
     ) {
-      throw new Error(`Fork evidence ${entry.path} has invalid dispositions.`);
+      throw new Error(
+        `Fork evidence ${entry['path']} has invalid dispositions.`,
+      );
     }
     const row = {
-      path: entry.path,
+      path: ledgerPath,
       owner,
       reason,
-      disposition: [...entry.dispositions].sort(lexicalCompare).join(' + '),
+      disposition: [...entry['dispositions']].sort(lexicalCompare).join(' + '),
       problems: [],
     };
     return { ...row, raw: JSON.stringify(entry), key: ledgerEvidenceKey(row) };
   });
 };
 
+/** @param {string} contents */
 const renderLedgerEvidence = contents => {
   const rows = parseLedgerEvidenceRows(contents);
+  /** @param {string} value */
   const escapeCell = value =>
     value
       .replace(/&/g, '&amp;')
@@ -1814,8 +1929,9 @@ const renderLedgerEvidence = contents => {
   return contents.slice(0, start) + table + contents.slice(end);
 };
 
+/** @param {{rootDir:string,headRef?:string|undefined}} options */
 const validateLedgerDocument = ({ rootDir, headRef }) => {
-  const contents = headRef
+  const contents = Boolean(headRef)
     ? runGit({
         rootDir,
         args: [
@@ -1831,7 +1947,9 @@ const validateLedgerDocument = ({ rootDir, headRef }) => {
   }
 };
 
+/** @param {RangeRefs} options */
 const collectLedgerEvidence = ({ rootDir, mergeBaseRef, headRef }) => {
+  /** @param {string} ref */
   const readLedgerAtRef = ref =>
     runGit({
       rootDir,
@@ -1844,6 +1962,7 @@ const collectLedgerEvidence = ({ rootDir, mergeBaseRef, headRef }) => {
   const headRows = parseLedgerEvidenceRows(readLedgerAtRef(headRef));
   const baseKeys = new Set(baseRows.map(row => row.key));
   const rows = headRows.filter(row => !baseKeys.has(row.key));
+  /** @type {Map<string,EvidenceRow[]>} */
   const byFile = new Map();
   for (const row of rows) {
     const candidates = byFile.get(row.path) ?? [];
@@ -1853,6 +1972,7 @@ const collectLedgerEvidence = ({ rootDir, mergeBaseRef, headRef }) => {
   return { changed: rows.length > 0, rows, byFile };
 };
 
+/** @param {{evidence:ReturnType<typeof collectLedgerEvidence>,file:string}} options */
 const validateLedgerEvidenceForFile = ({ evidence, file }) => {
   const rows = evidence.byFile.get(file) ?? [];
   if (rows.length === 0) {
@@ -1871,6 +1991,7 @@ const validateLedgerEvidenceForFile = ({ evidence, file }) => {
     .join(', ')}.`;
 };
 
+/** @param {RangeRefs & Pins & {baseAllowlist:Snapshot|null,headAllowlist:Snapshot|null}} options */
 const evaluateDivergenceGovernance = ({
   rootDir,
   mergeBaseRef,
@@ -1896,13 +2017,13 @@ const evaluateDivergenceGovernance = ({
     source: 'head divergence allowlist',
     identityRef: head,
   });
-  if (expectedBaseRef && validatedHead.baseRef !== expectedBaseRef) {
+  if (Boolean(expectedBaseRef) && validatedHead.baseRef !== expectedBaseRef) {
     throw new Error(
       `Canonical audited base mismatch: expected ${expectedBaseRef}, received ${validatedHead.baseRef}.`,
     );
   }
   if (
-    expectedUpstreamRef &&
+    Boolean(expectedUpstreamRef) &&
     validatedHead.upstreamRef !== expectedUpstreamRef
   ) {
     throw new Error(
@@ -1955,6 +2076,7 @@ const evaluateDivergenceGovernance = ({
   });
   const errors = [];
   const ledgerEvidenceChecked = new Set();
+  /** @param {string} file */
   const requireLedgerEvidence = file => {
     if (ledgerEvidenceChecked.has(file)) {
       return;
@@ -1964,7 +2086,7 @@ const evaluateDivergenceGovernance = ({
       evidence: ledgerEvidence,
       file,
     });
-    if (error) {
+    if (error !== null) {
       errors.push(error);
     }
   };
@@ -2017,7 +2139,7 @@ const evaluateDivergenceGovernance = ({
       requireLedgerEvidence(growth.file);
       const actual = measuredByFile.get(growth.file);
       if (
-        !actual ||
+        actual === undefined ||
         actual.hunks !== growth.measuredHunks ||
         actual.changedLines !== growth.measuredChangedLines
       ) {
@@ -2054,6 +2176,7 @@ const evaluateDivergenceGovernance = ({
   };
 };
 
+/** @param {string} allowlistPath @param {Snapshot} snapshot */
 const writeSnapshotAtomically = (allowlistPath, snapshot) => {
   fs.mkdirSync(path.dirname(allowlistPath), { recursive: true });
   const temporaryPath = `${allowlistPath}.tmp-${String(process.pid)}`;
@@ -2069,6 +2192,7 @@ const writeSnapshotAtomically = (allowlistPath, snapshot) => {
   }
 };
 
+/** @param {RunOptions & Pins & {mergeBaseRef?:string|undefined,filePattern?:RegExp|null,rebaseAllowlist?:boolean|undefined,recordGrowth?:boolean|undefined}} options */
 const writeDivergenceAllowlist = ({
   rootDir = process.cwd(),
   baseRef,
@@ -2090,14 +2214,14 @@ const writeDivergenceAllowlist = ({
     ? readDivergenceAllowlist(targetPath, { rootDir: repositoryRoot })
     : null;
 
-  if (!existingAllowlist && !rebaseAllowlist) {
+  if (existingAllowlist === null && !rebaseAllowlist) {
     throw new Error(
       `Refusing to create ${targetPath} without the explicit --rebase-divergence-allowlist reviewed re-record operation.`,
     );
   }
   const requestedBaseRef =
     baseRef ?? existingAllowlist?.baseRef ?? DEFAULT_DIVERGENCE_BASE_REF;
-  if (existingAllowlist && !rebaseAllowlist) {
+  if (existingAllowlist !== null && !rebaseAllowlist) {
     assertAllowlistBaseMatches({
       rootDir: repositoryRoot,
       baseRef: requestedBaseRef,
@@ -2111,7 +2235,7 @@ const writeDivergenceAllowlist = ({
     pathspec ?? existingAllowlist?.pathspec ?? DEFAULT_PATHSPEC;
   const validatedPathspec = validatePathspec(requestedPathspec);
   if (
-    existingAllowlist &&
+    existingAllowlist !== null &&
     !rebaseAllowlist &&
     !arraysEqual(existingAllowlist.pathspec, validatedPathspec)
   ) {
@@ -2129,7 +2253,7 @@ const writeDivergenceAllowlist = ({
   });
   const requestedUpstreamRef =
     upstreamRef ??
-    (rebaseAllowlist && baseRef ? requestedBaseRef : null) ??
+    (rebaseAllowlist && Boolean(baseRef) ? requestedBaseRef : null) ??
     existingAllowlist?.upstreamRef ??
     resolvedBase;
   const resolvedUpstream = resolveRequiredCommitSha({
@@ -2137,17 +2261,23 @@ const writeDivergenceAllowlist = ({
     ref: requestedUpstreamRef,
     label: 'Divergence writer upstream provenance',
   });
-  if (expectedBaseRef && resolvedBase !== expectedBaseRef) {
+  if (Boolean(expectedBaseRef) && resolvedBase !== expectedBaseRef) {
     throw new Error(
       `Canonical audited base mismatch: expected ${expectedBaseRef}, received ${resolvedBase}.`,
     );
   }
-  if (expectedUpstreamRef && resolvedUpstream !== expectedUpstreamRef) {
+  if (
+    Boolean(expectedUpstreamRef) &&
+    resolvedUpstream !== expectedUpstreamRef
+  ) {
     throw new Error(
       `Canonical upstream provenance mismatch: expected ${expectedUpstreamRef}, received ${resolvedUpstream}.`,
     );
   }
-  if (existingAllowlist && resolvedUpstream !== existingAllowlist.upstreamRef) {
+  if (
+    existingAllowlist !== null &&
+    resolvedUpstream !== existingAllowlist.upstreamRef
+  ) {
     throw new Error(
       `Divergence upstream provenance mismatch: writers must retain ${existingAllowlist.upstreamRef}; provenance transitions cannot reset divergence debt and need a separately reviewed identity-preserving carry-forward design.`,
     );
@@ -2176,19 +2306,20 @@ const writeDivergenceAllowlist = ({
     rootDir: repositoryRoot,
     source: 'candidate divergence allowlist',
   });
-  const growth = existingAllowlist
-    ? compareDivergence({
-        measuredFiles: validatedSnapshot.files,
-        allowlistFiles: existingAllowlist.files,
-      }).violations
-    : validatedSnapshot.files.map(entry => ({
-        reason: 'unallowlisted-divergence',
-        file: entry.file,
-        budgetHunks: 0,
-        budgetChangedLines: 0,
-        measuredHunks: entry.hunks,
-        measuredChangedLines: entry.changedLines,
-      }));
+  const growth =
+    existingAllowlist !== null
+      ? compareDivergence({
+          measuredFiles: validatedSnapshot.files,
+          allowlistFiles: existingAllowlist.files,
+        }).violations
+      : validatedSnapshot.files.map(entry => ({
+          reason: 'unallowlisted-divergence',
+          file: entry.file,
+          budgetHunks: 0,
+          budgetChangedLines: 0,
+          measuredHunks: entry.hunks,
+          measuredChangedLines: entry.changedLines,
+        }));
 
   if (growth.length > 0 && !recordGrowth && !rebaseAllowlist) {
     throw new Error(
@@ -2211,7 +2342,7 @@ const writeDivergenceAllowlist = ({
         'Reviewed growth/re-record operations may write only the canonical repository divergence allowlist.',
       );
     }
-    if (!mergeBaseRef || !headRef) {
+    if (!Boolean(mergeBaseRef) || !Boolean(headRef)) {
       throw new Error(
         'Reviewed growth/re-record operations require both --merge-base <commit> and --head <commit>.',
       );
@@ -2266,6 +2397,7 @@ const writeDivergenceAllowlist = ({
   };
 };
 
+/** @param {RunOptions} options */
 const checkForkDivergence = ({
   rootDir = process.cwd(),
   baseRef,
@@ -2338,6 +2470,7 @@ const checkForkDivergence = ({
   };
 };
 
+/** @param {Growth} violation */
 const formatDivergenceViolation = violation => {
   const label =
     violation.reason === 'unallowlisted-divergence'
@@ -2350,6 +2483,7 @@ const formatDivergenceViolation = violation => {
   )} hunks / ${String(violation.measuredChangedLines)} lines (${violation.reason})`;
 };
 
+/** @param {Growth} entry */
 const formatDivergenceGrowth = entry =>
   entry.reason === 'unallowlisted-divergence'
     ? `- ${entry.file}: added at ${String(entry.measuredHunks)} hunks / ${String(
@@ -2361,6 +2495,7 @@ const formatDivergenceGrowth = entry =>
         entry.measuredChangedLines,
       )} lines (${entry.reason})`;
 
+/** @param {Delta} entry */
 const formatShrinkHint = entry =>
   `- ${entry.file}: budget ${String(entry.budgetHunks)} hunks / ${String(
     entry.budgetChangedLines,
@@ -2368,8 +2503,9 @@ const formatShrinkHint = entry =>
     entry.measuredChangedLines,
   )} lines`;
 
+/** @param {ReturnType<typeof checkForkDivergence>} report */
 const formatDivergenceReport = report => {
-  const range = report.headRef
+  const range = Boolean(report.headRef)
     ? `${report.upstreamRef ?? report.baseRef}..${report.headRef}`
     : `${report.upstreamRef ?? report.baseRef}..worktree`;
   const lines = [
@@ -2457,7 +2593,9 @@ const SELF_TEST_PATCH = [
 ].join('\n');
 
 const runSelfTest = () => {
+  /** @type {{name:string,pass:boolean,detail:string}[]} */
   const results = [];
+  /** @param {string} name @param {boolean} pass @param {string} detail */
   const record = (name, pass, detail) => results.push({ name, pass, detail });
   const parsed = parseDivergenceDiff(SELF_TEST_PATCH);
   const byFile = new Map(parsed.map(entry => [entry.file, entry]));
@@ -2472,7 +2610,7 @@ const runSelfTest = () => {
   const kept = byFile.get('packages/runtime/src/kept.ts');
   record(
     'parser: hunk and changed-line counts exclude diff headers',
-    Boolean(kept) &&
+    kept !== undefined &&
       kept.hunks === 2 &&
       kept.addedLines === 3 &&
       kept.removedLines === 1 &&
@@ -2482,7 +2620,7 @@ const runSelfTest = () => {
   const removed = byFile.get('packages/runtime/src/removed.ts');
   record(
     'parser: deleted upstream file resolves its old path',
-    Boolean(removed) && removed.hunks === 1 && removed.changedLines === 2,
+    removed !== undefined && removed.hunks === 1 && removed.changedLines === 2,
     JSON.stringify(removed),
   );
   const budget = [

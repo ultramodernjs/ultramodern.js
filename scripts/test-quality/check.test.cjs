@@ -19,9 +19,11 @@ const text = readFileSync('../src/service.ts', 'utf8');
 assert.match(text, /token/);
 `;
 
+/** @param {import('node:test').TestContext} t */
 function repository(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'test-quality-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  /** @param {string[]} args */
   const git = (...args) =>
     execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   git('init', '-q');
@@ -29,6 +31,10 @@ function repository(t) {
   git('config', 'user.email', 'test-quality@example.invalid');
   git('config', 'commit.gpgsign', 'false');
   git('config', 'core.hooksPath', '/dev/null');
+  /**
+   * @param {string} name
+   * @param {string} text
+   */
   function write(name, text) {
     const path = join(cwd, name);
     mkdirSync(dirname(path), { recursive: true });
@@ -39,6 +45,10 @@ function repository(t) {
     git('commit', '-qm', 'Fixture', '--allow-empty');
     return git('rev-parse', 'HEAD');
   }
+  /**
+   * @param {string} base
+   * @param {0 | 1} status
+   */
   function run(base, status) {
     git('add', '-A');
     const result = spawnSync(process.execPath, [check, '--base', base], {
@@ -53,6 +63,12 @@ function repository(t) {
   return { cwd, write, commit, run };
 }
 
+/**
+ * @param {string} output
+ * @param {string} name
+ * @param {number} line
+ * @param {'source-text' | 'package-version' | 'file-count'} rule
+ */
 function diagnostic(output, name, line, rule) {
   const prefix = `${name}:${line}: ${rule}: `;
   assert.ok(
@@ -113,12 +129,14 @@ test('ignores historical assertions moved, reformatted, or removed relative to b
   const removed = `${tests}/removed.test.ts`;
   const deleted = `${tests}/deleted.test.ts`;
   const moved = `${tests}/old-name.test.ts`;
-  for (const [file, marker] of [
+  /** @type {[file: string, marker: string][]} */
+  const fixtures = [
     [reformatted, 'format'],
     [removed, 'remove'],
     [deleted, 'delete'],
     [moved, 'move'],
-  ]) {
+  ];
+  for (const [file, marker] of fixtures) {
     repo.write(file, `${sourceText}// ${marker}\n`);
   }
   const base = repo.commit();

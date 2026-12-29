@@ -27,18 +27,27 @@ const document = (entries = [entry]) =>
 const legacy =
   '| Upstream-owned path | Owner | Reason | Disposition |\n| --- | --- | --- | --- |\n' +
   `| \`${entry.path}\` | ${entry.owner} | ${entry.reason} | \`inline-patch\` |\n`;
+/**
+ * @param {string} root
+ * @param {...string} args
+ */
 const git = (root, ...args) =>
   execFileSync('git', args, {
     cwd: root,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
+/** @param {import('node:test').TestContext} t */
 const fixture = t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-evidence-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   git(root, 'init');
   git(root, 'config', 'user.email', 'fixture@example.test');
   git(root, 'config', 'user.name', 'Fixture');
+  /**
+   * @param {string} file
+   * @param {string} text
+   */
   const write = (file, text) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), text);
@@ -52,39 +61,50 @@ const fixture = t => {
 };
 
 const faultableDivergence = () => {
+  /**
+   * @typedef {{ error: Error } | { status: number, stdout: string, stderr: string }} GitFailure
+   * @typedef {(args: readonly string[]) => GitFailure | undefined} GitFault
+   * @typedef {import('node:child_process').SpawnSyncOptionsWithStringEncoding} GitOptions
+   * @type {{ spawnSync: (command: string, args: readonly string[], options: GitOptions) => GitFailure | import('node:child_process').SpawnSyncReturns<string> }}
+   */
   const child = require('node:child_process');
   const filename = require.resolve('../divergence');
   const savedModule = require.cache[filename];
   const savedSpawn = child.spawnSync;
+  /** @type {GitFault | undefined} */
   let fault;
   delete require.cache[filename];
   child.spawnSync = (command, args, options) => {
     if (command === 'git') {
       const failure = fault?.(args);
-      if (failure) return failure;
+      if (failure !== undefined) return failure;
     }
     return savedSpawn(command, args, options);
   };
+  /** @type {typeof import('../divergence')} */
   let api;
   try {
     api = require(filename);
   } finally {
     child.spawnSync = savedSpawn;
     delete require.cache[filename];
-    if (savedModule) require.cache[filename] = savedModule;
+    if (savedModule !== undefined) require.cache[filename] = savedModule;
   }
   return {
     ...api,
+    /** @param {GitFault | undefined} value */
     setFault: value => {
       fault = value;
     },
   };
 };
 
+/** @param {import('node:test').TestContext} t */
 const historyFixture = t => {
   const repo = fixture(t);
   repo.write('packages/native/src/index.ts', 'export const native = true;\n');
   const base = repo.commit();
+  /** @type {[string, string]} */
   const files = ['packages/native/src/gone.ts', 'packages/native/src/old.ts'];
   for (const file of files) repo.write(file, 'export const value = 1;\n');
   repo.commit();
@@ -93,6 +113,7 @@ const historyFixture = t => {
   const head = repo.commit();
   return { ...repo, base, head, files };
 };
+/** @param {{ base: string, files: string[] }} repo */
 const snapshotFor = repo =>
   createDivergenceSnapshot({
     baseRef: repo.base,
@@ -104,6 +125,7 @@ const snapshotFor = repo =>
 test('deleted and renamed identities require exact paths and matching totals', t => {
   const repo = historyFixture(t);
   const snapshot = snapshotFor(repo);
+  /** @param {typeof snapshot} input */
   const validate = input =>
     validateDivergenceAllowlist(input, {
       rootDir: repo.root,
@@ -142,6 +164,7 @@ test('a merge can retain a file deleted at provenance without authorizing unknow
   repo.commit();
   git(repo.root, 'merge', '--no-commit', '--no-ff', '-s', 'ours', base);
   const head = repo.commit();
+  /** @param {string[]} files */
   const validate = files =>
     validateDivergenceAllowlist(snapshotFor({ base, files }), {
       rootDir: repo.root,
@@ -239,10 +262,11 @@ test('strict current data rejects Markdown-only, malformed schema and policy smu
   const formatted = document([
     { ...entry, reason: ' Preserve  the native\n extension seam. ' },
   ]);
-  assert.equal(
-    parseLedgerEvidenceRows(formatted)[0].key,
-    parseLedgerEvidenceRows(document())[0].key,
-  );
+  const [formattedRow] = parseLedgerEvidenceRows(formatted);
+  const [originalRow] = parseLedgerEvidenceRows(document());
+  assert.ok(formattedRow);
+  assert.ok(originalRow);
+  assert.equal(formattedRow.key, originalRow.key);
   const rendered = renderLedgerEvidence(
     document([{ ...entry, reason: 'a | <b> `c`' }]),
   );
@@ -262,10 +286,9 @@ test('historical migration does not launder old rows; only one changed semantic 
     headRef: head,
   });
   assert.equal(evidence.rows.length, 0);
-  assert.match(
-    validateLedgerEvidenceForFile({ evidence, file: entry.path }),
-    /requires/,
-  );
+  const missing = validateLedgerEvidenceForFile({ evidence, file: entry.path });
+  assert.ok(missing !== null);
+  assert.match(missing, /requires/);
   const structuredBase = head;
   write(
     'FORK-DIVERGENCE.md',
@@ -289,10 +312,12 @@ test('historical migration does not launder old rows; only one changed semantic 
       0,
       'formatting grants no historical or structured evidence rights',
     );
-    assert.match(
-      validateLedgerEvidenceForFile({ evidence, file: entry.path }),
-      /requires/,
-    );
+    const unchanged = validateLedgerEvidenceForFile({
+      evidence,
+      file: entry.path,
+    });
+    assert.ok(unchanged !== null);
+    assert.match(unchanged, /requires/);
   }
   write(
     'FORK-DIVERGENCE.md',
@@ -321,10 +346,12 @@ test('historical migration does not launder old rows; only one changed semantic 
     mergeBaseRef: base,
     headRef: head,
   });
-  assert.match(
-    validateLedgerEvidenceForFile({ evidence, file: entry.path }),
-    /ambiguous/,
-  );
+  const ambiguous = validateLedgerEvidenceForFile({
+    evidence,
+    file: entry.path,
+  });
+  assert.ok(ambiguous !== null);
+  assert.match(ambiguous, /ambiguous/);
 });
 
 test('every sidecar is fork-owned, so deleting one (even an empty file) is no Rule 5 change', t => {
@@ -368,29 +395,32 @@ test('import and Rule 5 ownership survive renames; equal metrics do not count as
       headRef: head,
       pathspec: ['packages'],
     });
-  assert.equal(changes()[0].genuineShrink, false);
+  const [replacement] = changes();
+  assert.ok(replacement);
+  assert.equal(replacement.genuineShrink, false);
   const renamed = 'packages/runtime/src/renamed.ts';
   git(root, 'mv', entry.path, renamed);
   head = commit();
   const [change] = changes();
+  assert.ok(change);
   assert.equal(change.file, entry.path);
   assert.equal(change.renamed, true);
   assert.equal(change.genuineShrink, false);
   write(renamed, stable + 'import "@modern-js/plugin-tanstack";\n');
-  assert.equal(
-    scanUpstreamOwnedForkImports({ rootDir: root, baseRef: base }).violations[0]
-      .file,
-    renamed,
-  );
+  const [working] = scanUpstreamOwnedForkImports({
+    rootDir: root,
+    baseRef: base,
+  }).violations;
+  assert.ok(working);
+  assert.equal(working.file, renamed);
   head = commit();
-  assert.equal(
-    scanUpstreamOwnedForkImports({
-      rootDir: root,
-      baseRef: base,
-      headRef: head,
-    }).violations[0].file,
-    renamed,
-  );
+  const [committed] = scanUpstreamOwnedForkImports({
+    rootDir: root,
+    baseRef: base,
+    headRef: head,
+  }).violations;
+  assert.ok(committed);
+  assert.equal(committed.file, renamed);
 });
 
 test('native request ownership preserves policy, alias, unknown-file and symlink rejection', t => {

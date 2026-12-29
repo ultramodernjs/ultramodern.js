@@ -34,6 +34,7 @@ const MODES = Object.freeze([
   'allowlist-governance',
 ]);
 
+/** @param {string[]} argv */
 const parseCliArgs = argv =>
   parseArgs({
     args: argv,
@@ -75,7 +76,9 @@ const printSelfTest = () => {
   return ok;
 };
 
+/** @param {ReturnType<typeof parseCliArgs>} args */
 const assertNoVerificationOverrides = args => {
+  /** @type {Array<[keyof typeof args, string]>} */
   const rejected = [
     ['root', '--root'],
     ['base-ref', '--base-ref'],
@@ -93,6 +96,7 @@ const assertNoVerificationOverrides = args => {
   }
 };
 
+/** @param {ReturnType<typeof evaluateDivergenceGovernance>} governance */
 const printGovernance = governance => {
   const { allowlist, ledgerChanged, rule5Changes } = governance;
   if (allowlist.growth.length > 0) {
@@ -188,12 +192,12 @@ const main = () => {
     : undefined;
 
   if (args.mode === 'allowlist-governance') {
-    if (!args['merge-base']) {
+    if (args['merge-base'] === undefined || args['merge-base'] === '') {
       throw new Error(
         '--mode allowlist-governance requires --merge-base <commit>',
       );
     }
-    if (!args.head) {
+    if (args.head === undefined || args.head === '') {
       throw new Error('--mode allowlist-governance requires --head <commit>');
     }
     const baseAllowlist = readDivergenceAllowlistAtRef({
@@ -233,9 +237,11 @@ const main = () => {
     args.allowlist ??
       path.join(rootDir, 'scripts/ultramodern-boundary-check/allowlist.json'),
   );
-  const divergenceAllowlistPath = args['divergence-allowlist']
-    ? path.resolve(args['divergence-allowlist'])
-    : canonicalDivergenceAllowlistPath;
+  const divergenceAllowlistPath =
+    args['divergence-allowlist'] !== undefined &&
+    args['divergence-allowlist'] !== ''
+      ? path.resolve(args['divergence-allowlist'])
+      : canonicalDivergenceAllowlistPath;
 
   if (args['write-allowlist']) {
     const report = writeAllowlist({
@@ -323,18 +329,18 @@ const main = () => {
     );
   } else {
     const sections = [];
-    if (importReport) {
+    if (importReport !== null) {
       sections.push(formatBoundaryReport(importReport));
     }
-    if (divergenceReport) {
+    if (divergenceReport !== null) {
       sections.push(formatDivergenceReport(divergenceReport));
     }
     console.log(sections.join('\n\n'));
   }
 
   if (
-    !(importReport ? importReport.ok : true) ||
-    !(divergenceReport ? divergenceReport.ok : true)
+    (importReport !== null && !importReport.ok) ||
+    (divergenceReport !== null && !divergenceReport.ok)
   ) {
     process.exitCode = 1;
   }
@@ -342,7 +348,9 @@ const main = () => {
 
 try {
   runDivergenceOperation(main);
-} catch (error) {
+} catch (cause) {
+  const error =
+    cause instanceof Error ? cause : new Error(String(cause), { cause });
   console.error(`[ultramodern-boundary] ${error.message}`);
   process.exit(1);
 }

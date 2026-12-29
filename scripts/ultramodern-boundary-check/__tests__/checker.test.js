@@ -70,6 +70,13 @@ const makeGitFixture = () => {
   };
 };
 
+/**
+ * @param {{
+ *   rootDir: string,
+ *   baseRef: string,
+ *   violations?: { file: string, markers: string[], specifier: string }[],
+ * }} options
+ */
 const writeFixtureAllowlist = ({ rootDir, baseRef, violations = [] }) => {
   const allowlistPath = path.join(rootDir, 'allowlist.json');
   fs.writeFileSync(
@@ -215,7 +222,10 @@ test('an actual import scan fails closed when its source parser is unavailable',
           { cwd: repoRoot, stdio: 'pipe' },
         ),
       error => {
+        assert.ok(error instanceof Error);
+        assert.ok('status' in error);
         assert.equal(error.status, 1);
+        assert.ok('stderr' in error && Buffer.isBuffer(error.stderr));
         assert.match(error.stderr.toString(), /Source parser unavailable/);
         return true;
       },
@@ -227,22 +237,22 @@ test('an actual import scan fails closed when its source parser is unavailable',
 
 test('inherited Git repository redirection cannot empty the import scan', () => {
   const { rootDir, baseRef, cleanup } = makeGitFixture();
-  const previous = process.env.GIT_DIR;
+  const previous = process.env['GIT_DIR'];
   try {
     const allowlistPath = writeFixtureAllowlist({ rootDir, baseRef });
     fs.writeFileSync(
       path.join(rootDir, 'packages/runtime/src/index.ts'),
       "import '@modern-js/plugin-tanstack';\n",
     );
-    process.env.GIT_DIR = path.join(rootDir, 'missing-git-directory');
+    process.env['GIT_DIR'] = path.join(rootDir, 'missing-git-directory');
     assert.equal(
       checkForkImportBoundary({ rootDir, baseRef, allowlistPath })
         .currentViolations.length,
       1,
     );
   } finally {
-    if (previous === undefined) delete process.env.GIT_DIR;
-    else process.env.GIT_DIR = previous;
+    if (previous === undefined) delete process.env['GIT_DIR'];
+    else process.env['GIT_DIR'] = previous;
     cleanup();
   }
 });
@@ -260,7 +270,10 @@ test('import verification CLI rejects caller-narrowed scope', () => {
         { cwd: repoRoot, stdio: 'pipe' },
       ),
     error => {
+      assert.ok(error instanceof Error);
+      assert.ok('status' in error);
       assert.equal(error.status, 1);
+      assert.ok('stderr' in error && Buffer.isBuffer(error.stderr));
       assert.match(
         error.stderr.toString(),
         /is not accepted in verification modes/,

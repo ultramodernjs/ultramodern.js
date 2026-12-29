@@ -28,17 +28,27 @@ const baseline = execFileSync('git', ['show', `${base}:${file}`], {
   maxBuffer: 32 * 1024 * 1024,
 });
 const baselineMatch = pattern.exec(baseline);
-assert(baselineMatch, 'Expected structured fork evidence at the PR base');
+assert(
+  baselineMatch?.[2] !== undefined,
+  'Expected structured fork evidence at the PR base',
+);
+/** @type {{ entries: { path: string, owner: string, reason: string, dispositions: string[] }[] }} */
 const document = JSON.parse(baselineMatch[2]);
-const changes = measureRule5Changes({
+/** @type {readonly { file: string, currentPaths: readonly string[], genuineShrink: boolean }[]} */
+const measured = measureRule5Changes({
   rootDir: process.cwd(),
   auditedBaseRef: DEFAULT_DIVERGENCE_BASE_REF,
   upstreamRef: DEFAULT_UPSTREAM_PROVENANCE_REF,
   mergeBaseRef: base,
   headRef: head,
   pathspec: ['packages'],
-}).filter(change => !change.genuineShrink);
+});
+const changes = measured.filter(change => !change.genuineShrink);
 
+/**
+ * @param {string} ref
+ * @param {string} path
+ */
 function blob(ref, path) {
   const result = execFileSync('git', ['ls-tree', ref, '--', path], {
     encoding: 'utf8',
@@ -46,6 +56,7 @@ function blob(ref, path) {
   return result.split(/\s+/)[2];
 }
 
+/** @param {string} path */
 function retainedContract(path) {
   if (path.endsWith('/package.json'))
     return 'qualified dependency cohort, compiled exports, and native build scripts';
@@ -67,8 +78,9 @@ function retainedContract(path) {
 for (const change of changes) {
   const current = change.currentPaths[0];
   const exact =
-    current &&
-    blob(head, current) &&
+    current !== undefined &&
+    current !== '' &&
+    Boolean(blob(head, current)) &&
     blob(head, current) === blob(upstream, current);
   const reason = exact
     ? `${date}: Adopt exact upstream ${upstream} source for this identity without introducing fork behavior.`

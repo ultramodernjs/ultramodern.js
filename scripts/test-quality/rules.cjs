@@ -1,5 +1,12 @@
 const { parseSync, traverse } = require('@babel/core');
 
+/**
+ * @typedef {import('@babel/core').NodePath} Path
+ * @typedef {import('@babel/core').NodePath<import('@babel/core').types.CallExpression>} CallPath
+ * @typedef {keyof typeof guidance} Rule
+ * @typedef {Rule | 'directory' | 'manifest' | 'dependency-section'} Origin
+ * @typedef {{rule: Rule, fingerprint: string, line: number, message: string}} Finding
+ */
 const guidance = {
   'source-text':
     'Run the code or check a parsed public artifact instead of matching implementation text.',
@@ -59,8 +66,9 @@ const metadata = new Set([
   'trailingComments',
 ]);
 
+/** @param {Path} path */
 function member(path) {
-  if (!path?.isMemberExpression() && !path?.isOptionalMemberExpression())
+  if (!path.isMemberExpression() && !path.isOptionalMemberExpression())
     return undefined;
   const prop = path.get('property');
   if (prop.isStringLiteral()) return prop.node.value;
@@ -68,65 +76,88 @@ function member(path) {
   return undefined;
 }
 
+/** @param {Path} path */
 function name(path) {
   return path.isIdentifier() ? path.node.name : member(path);
 }
 
 // Follow immutable local aliases with Babel's lexical bindings. Do not follow
 // imported helpers or arbitrary calls: a parser/executor ends raw provenance.
-function resolve(path, seen = new Set()) {
-  while (path?.node) {
+/**
+ * @param {Path|undefined} path
+ * @returns {Path|undefined}
+ */
+function resolve(path) {
+  /** @type {Set<NonNullable<ReturnType<Path['scope']['getBinding']>>>} */
+  const seen = new Set();
+  while (path?.node != null) {
     if (
       path.isAwaitExpression() ||
       path.isTSAsExpression() ||
       path.isTSNonNullExpression()
     ) {
-      path = path.get(path.isAwaitExpression() ? 'argument' : 'expression');
+      path = path.isAwaitExpression()
+        ? path.get('argument')
+        : path.get('expression');
       continue;
     }
     if (!path.isIdentifier()) return path;
     const binding = path.scope.getBinding(path.node.name);
     if (
-      !binding?.constant ||
+      binding === undefined ||
+      !binding.constant ||
       !binding.path.isVariableDeclarator() ||
       !binding.path.get('id').isIdentifier() ||
       seen.has(binding)
     )
       return path;
     seen.add(binding);
-    path = binding.path.get('init');
+    const init = binding.path.get('init');
+    path = init.isExpression() ? init : undefined;
   }
   return path;
 }
 
+/** @param {CallPath} path */
 function callName(path) {
   const callee = path.get('callee');
   if (!callee.isIdentifier()) return member(callee);
   const binding = callee.scope.getBinding(callee.node.name);
-  return binding?.path.isImportSpecifier()
+  return binding !== undefined && binding.path.isImportSpecifier()
     ? name(binding.path.get('imported'))
     : callee.node.name;
 }
 
+/**
+ * @param {Path|undefined} actual
+ * @param {Path|undefined} expected
+ * @param {string|undefined} method
+ */
 function assertedComparison(actual, expected, method) {
   const expression = resolve(actual);
   if (
-    expression?.isBinaryExpression() &&
+    expression !== undefined &&
+    expression.isBinaryExpression() &&
     ['===', '!=='].includes(expression.node.operator) &&
-    (!method ||
+    (method === undefined ||
+      method === '' ||
       method === 'ok' ||
-      typeof resolve(expected)?.node?.value === 'boolean')
+      resolve(expected)?.isBooleanLiteral() === true)
   ) {
     const left = expression.get('left');
     const right = expression.get('right');
-    return comparison(left, right, 'equal') || comparison(right, left, 'equal');
+    return comparison(left, right, 'equal') ?? comparison(right, left, 'equal');
   }
   return comparison(actual, expected, method);
 }
 
+/**
+ * @param {Path|undefined} path
+ * @returns {string[]}
+ */
 function pathStrings(path, depth = 0) {
   path = resolve(path);
-  if (!path?.node || depth > 8) return [];
+  if (path?.node == null || depth > 8) return [];
   if (path.isStringLiteral()) return [path.node.value];
   if (path.isTemplateLiteral())
     return [path.node.quasis.map(part => part.value.raw).join('*')];
@@ -136,9 +167,14 @@ function pathStrings(path, depth = 0) {
   return [];
 }
 
+/**
+ * @param {Path|undefined} path
+ * @returns {Origin|undefined}
+ */
 function origin(path, depth = 0) {
   path = resolve(path);
-  if (!path?.node || depth > 12) return undefined;
+  if (path?.node == null || depth > 12) return undefined;
+  /** @param {Path | undefined} arg */
   const from = arg => origin(arg, depth + 1);
   if (path.isUnaryExpression({ operator: '!' }))
     return from(path.get('argument'));
@@ -151,23 +187,30 @@ function origin(path, depth = 0) {
       object === 'dependency-section'
     )
       return 'package-version';
-    if (object === 'manifest' && dependencySection.test(key))
+    if (
+      object === 'manifest' &&
+      key !== undefined &&
+      dependencySection.test(key)
+    )
       return 'dependency-section';
     if (object === 'source-text') return object;
   }
   if (path.isIdentifier()) {
     const binding = path.scope.getBinding(path.node.name);
     if (
-      binding?.path.isImportDefaultSpecifier() ||
-      binding?.path.isImportNamespaceSpecifier()
+      binding !== undefined &&
+      (binding.path.isImportDefaultSpecifier() ||
+        binding.path.isImportNamespaceSpecifier()) &&
+      binding.path.parentPath.isImportDeclaration()
     ) {
-      const file = binding.path.parent.source.value;
+      const file = binding.path.parentPath.node.source.value;
       if (manifestPath.test(file) && !/(?:^|\/)fixtures?\//u.test(file))
         return 'manifest';
     }
   }
   if (!path.isCallExpression()) return undefined;
   const method = callName(path);
+  if (method === undefined) return undefined;
   const callee = path.get('callee');
   const args = path.get('arguments');
   const receiver = callee.isMemberExpression()
@@ -187,7 +230,7 @@ function origin(path, depth = 0) {
   }
   if (
     method === 'parse' &&
-    receiver?.isIdentifier({ name: 'JSON' }) &&
+    receiver?.isIdentifier({ name: 'JSON' }) === true &&
     from(args[0]) === 'manifest'
   )
     return 'manifest';
@@ -201,11 +244,21 @@ function origin(path, depth = 0) {
   return undefined;
 }
 
+/**
+ * @param {Path|undefined} actual
+ * @param {Path|undefined} expected
+ * @param {string|undefined} method
+ */
 function comparison(actual, expected, method) {
-  const value = resolve(expected)?.node?.value;
+  const node = resolve(expected)?.node;
+  const value = node !== undefined && 'value' in node ? node.value : undefined;
   const kind = origin(actual);
   if (kind === 'source-text') return kind;
-  if (!equality.has(method) && method !== 'toHaveLength') return undefined;
+  if (
+    method === undefined ||
+    (!equality.has(method) && method !== 'toHaveLength')
+  )
+    return undefined;
   if (
     kind === 'package-version' &&
     typeof value === 'string' &&
@@ -222,31 +275,46 @@ function comparison(actual, expected, method) {
   return undefined;
 }
 
+/** @param {CallPath} path */
 function assertion(path) {
   const callee = path.get('callee');
   const args = path.get('arguments');
   const method = member(callee);
+  const object =
+    callee.isMemberExpression() || callee.isOptionalMemberExpression()
+      ? callee.get('object')
+      : undefined;
   if (
     callee.isIdentifier({ name: 'assert' }) ||
-    (assertMethods.has(method) &&
-      callee.get('object').isIdentifier({ name: 'assert' }))
+    (method !== undefined &&
+      assertMethods.has(method) &&
+      object?.isIdentifier({ name: 'assert' }) === true)
   ) {
     return (
-      assertedComparison(args[0], args[1], method) ||
-      (equality.has(method) && comparison(args[1], args[0], method))
+      assertedComparison(args[0], args[1], method) ??
+      (method !== undefined && equality.has(method)
+        ? comparison(args[1], args[0], method)
+        : undefined)
     );
   }
-  if (!method) return undefined;
-  let expect = callee.get('object');
+  if (method === undefined || method === '' || object === undefined)
+    return undefined;
+  /** @type {Path} */
+  let expect = object;
   while (expect.isMemberExpression()) expect = expect.get('object');
   if (!expect.isCallExpression() || callName(expect) !== 'expect')
     return undefined;
   return assertedComparison(expect.get('arguments')[0], args[0], method);
 }
 
+/**
+ * @param {string} file
+ * @param {string} source
+ */
 function findings(file, source) {
   if (!/\b(?:assert|expect)\b/u.test(source)) return [];
   const typed = /\.[cm]?tsx?$/u.test(file);
+  /** @type {('decorators-legacy' | 'typescript' | 'jsx')[]} */
   const plugins = ['decorators-legacy'];
   if (typed) plugins.push('typescript');
   if (!typed || file.endsWith('.tsx')) plugins.push('jsx');
@@ -257,11 +325,14 @@ function findings(file, source) {
     sourceType: 'unambiguous',
     parserOpts: { plugins, allowReturnOutsideFunction: true },
   });
+  if (ast === null) throw new Error(`No AST for ${file}`);
+  /** @type {Finding[]} */
   const found = [];
   traverse(ast, {
     CallExpression(path) {
       const rule = assertion(path);
-      if (!rule) return;
+      if (rule === undefined) return;
+      if (path.node.loc == null) throw new Error(`Missing location in ${file}`);
       const fingerprint = JSON.stringify(path.node, (key, value) =>
         metadata.has(key) ? undefined : value,
       );
