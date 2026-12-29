@@ -52,7 +52,7 @@ export function useOctaneWorkerContextKeys(
   const selected: string[] = [];
   for (const key of builtinKeys) {
     const hasProvider = contexts.get(key);
-    if (hasProvider?.() && !explicit.includes(key)) selected.push(key);
+    if (hasProvider?.() === true && !explicit.includes(key)) selected.push(key);
   }
   return [...selected, ...explicit];
 }
@@ -68,7 +68,7 @@ export function registerOctaneWorkerRouterRewrite(
   codec: OctaneWorkerRouterRewrite,
 ): () => void {
   if (
-    routerRewrite ||
+    routerRewrite !== undefined ||
     typeof codec.capture !== 'function' ||
     typeof codec.restore !== 'function'
   )

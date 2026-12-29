@@ -1,4 +1,4 @@
-import type { HistoryLocation } from '@tanstack/history';
+import type {} from '@tanstack/history';
 
 declare module '@tanstack/history' {
   interface HistoryState {

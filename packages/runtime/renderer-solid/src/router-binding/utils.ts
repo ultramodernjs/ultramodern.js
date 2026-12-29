@@ -35,7 +35,7 @@ export function useIntersectionObserver<T extends Element>(
   Solid.createEffect(
     () => [ref(), disabled()] as const,
     ([r, isDisabled]) => {
-      if (isDisabled || !r || !isIntersectionObserverAvailable) {
+      if (isDisabled || r == null || !isIntersectionObserverAvailable) {
         return () => callback();
       }
 

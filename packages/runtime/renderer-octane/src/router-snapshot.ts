@@ -43,10 +43,13 @@ export function descriptors(
   const result: Record<string, PropertyDescriptor> = Object.create(null);
   for (const key of Reflect.ownKeys(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-    if (typeof key !== 'string' || (allowed && !allowed.has(key))) {
+    if (
+      typeof key !== 'string' ||
+      (allowed !== undefined && !allowed.has(key))
+    ) {
       throw invalid('an unsupported own field cannot be transferred');
     }
-    if (descriptor.get || descriptor.set) {
+    if (descriptor.get !== undefined || descriptor.set !== undefined) {
       if (key === 'stack' && allowLazyStack) continue;
       throw invalid('accessors cannot be transferred');
     }
@@ -106,7 +109,8 @@ function decodeRouteError(error: unknown): unknown {
     const type = stringField(errorFields, 'type');
     const Constructor = Object.getOwnPropertyDescriptor(nativeErrorTypes, type)
       ?.value as typeof Error | undefined;
-    if (!Constructor) throw invalid('the native Error type is unsupported');
+    if (Constructor === undefined)
+      throw invalid('the native Error type is unsupported');
     const restored = new Constructor(stringField(errorFields, 'message'));
     clearStack(restored, errorFields['stack']?.value);
     Object.defineProperty(restored, 'name', {
@@ -114,7 +118,7 @@ function decodeRouteError(error: unknown): unknown {
       writable: true,
       configurable: true,
     });
-    if (errorFields['cause'])
+    if (errorFields['cause'] !== undefined)
       Object.defineProperty(restored, 'cause', {
         value: errorFields['cause'].value,
         writable: true,
@@ -138,7 +142,7 @@ function decodeRouteError(error: unknown): unknown {
   const message = stringField(errorFields, 'message');
   const status: unknown = errorFields['status']?.value;
   if (
-    !routeId ||
+    routeId === '' ||
     !Number.isInteger(status) ||
     (status as number) < 400 ||
     (status as number) > 599
@@ -154,7 +158,7 @@ function decodeRouteError(error: unknown): unknown {
     thrown: true,
   });
   clearStack(restored, errorFields['stack']?.value);
-  if (errorFields['cause']) {
+  if (errorFields['cause'] !== undefined) {
     Object.defineProperty(restored, 'cause', {
       value: errorFields['cause'].value,
       writable: true,
@@ -183,7 +187,7 @@ function decodeNativeSnapshot(value: unknown): object {
   };
   const decodePromise = (promise: Promise<unknown>) => {
     const previous = promises.get(promise);
-    if (previous) return previous;
+    if (previous !== undefined) return previous;
     const restored = Promise.prototype.then.call(
       promise,
       undefined,
@@ -202,7 +206,7 @@ function decodeNativeSnapshot(value: unknown): object {
     if (!Object.values(properties).some(field => nativePromise(field.value)))
       return loader;
     const previous = loaders.get(loader);
-    if (previous) return previous;
+    if (previous !== undefined) return previous;
     const restored = Object.create(Object.getPrototypeOf(loader));
     loaders.set(loader, restored);
     for (const [key, field] of Object.entries(properties)) {

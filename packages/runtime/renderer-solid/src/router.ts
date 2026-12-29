@@ -86,7 +86,7 @@ export interface FileSystemRouteModule {
 }
 
 function isPublicRecord(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== 'object') return false;
+  if (value === null || typeof value !== 'object') return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
@@ -103,7 +103,7 @@ export function resolveApplicationRedirect(
 /** The native server load resolves status independently from rendered UI. */
 export function getApplicationStatus(router: AnyRouter): number {
   const result = router._serverResult;
-  if (!result)
+  if (result === undefined)
     throw new Error(
       'Load the native Solid router before resolving HTTP status',
     );
@@ -132,7 +132,7 @@ export function createFileSystemRouteTree<Context = unknown>(
 ): AnyRoute {
   const { root: rootDescriptor, children } = splitFileSystemRoutes(routes);
   const privateRoots =
-    options.context &&
+    options.context !== null &&
     (typeof options.context === 'object' ||
       typeof options.context === 'function')
       ? [options.context]
@@ -197,8 +197,8 @@ export function createFileSystemRouteTree<Context = unknown>(
       if (
         typeof key !== 'string' ||
         !moduleFields.has(key) ||
-        descriptor.get ||
-        descriptor.set
+        descriptor.get !== undefined ||
+        descriptor.set !== undefined
       )
         throw new DataProtocolError(
           'Unsupported native Solid filesystem route option; use the declared public route module contract',
@@ -207,21 +207,23 @@ export function createFileSystemRouteTree<Context = unknown>(
     const beforeLoad = module.beforeLoad;
     const validateSearch = module.validateSearch;
     const context = module.context;
-    const contextOptions = context
+    const contextOptions = Boolean(context)
       ? {
           context(...args: Parameters<typeof context>) {
             return projectModuleContext(context(...args), 'context');
           },
         }
       : {};
-    const searchOptions = validateSearch
-      ? {
-          validateSearch(search: Record<string, unknown>) {
-            return projectModuleContext(validateSearch(search), 'search');
-          },
-        }
-      : {};
-    if (!beforeLoad) return { ...module, ...searchOptions, ...contextOptions };
+    const searchOptions =
+      validateSearch !== undefined
+        ? {
+            validateSearch(search: Record<string, unknown>) {
+              return projectModuleContext(validateSearch(search), 'search');
+            },
+          }
+        : {};
+    if (!Boolean(beforeLoad))
+      return { ...module, ...searchOptions, ...contextOptions };
     return {
       ...module,
       ...searchOptions,
@@ -234,11 +236,11 @@ export function createFileSystemRouteTree<Context = unknown>(
         )?.abortController?.signal;
         let value: unknown;
         try {
-          value = await (signal
+          value = await (signal !== undefined
             ? untilAborted(beforeLoad(...args), signal)
             : beforeLoad(...args));
         } catch (error) {
-          if (signal?.aborted) throw error;
+          if (signal?.aborted === true) throw error;
           if (isRedirect(error)) throw error;
           let projected: unknown;
           try {
@@ -255,31 +257,35 @@ export function createFileSystemRouteTree<Context = unknown>(
           }
           if (isNotFound(projected)) throw projected;
           if (
-            projected &&
+            projected !== null &&
             typeof projected === 'object' &&
             Object.getOwnPropertyDescriptor(projected, 'kind')?.value ===
               'ultramodern-route-data-error'
           )
             throw Object.freeze(restoreRouteDataError(projected));
           const message =
-            projected && typeof projected === 'object'
+            projected !== null && typeof projected === 'object'
               ? Object.getOwnPropertyDescriptor(projected, 'message')?.value
               : undefined;
           const name =
-            projected && typeof projected === 'object'
+            projected !== null && typeof projected === 'object'
               ? Object.getOwnPropertyDescriptor(projected, 'name')?.value
               : undefined;
           const diagnostic = new Error(
             typeof message === 'string' ? message : 'Unexpected Server Error',
           );
           diagnostic.name = typeof name === 'string' ? name : 'Error';
-          if (projected && typeof projected === 'object') {
+          if (projected !== null && typeof projected === 'object') {
             for (const key of ['cause', 'stack']) {
               const descriptor = Object.getOwnPropertyDescriptor(
                 projected,
                 key,
               );
-              if (descriptor && !descriptor.get && !descriptor.set)
+              if (
+                descriptor !== undefined &&
+                descriptor.get === undefined &&
+                descriptor.set === undefined
+              )
                 Object.defineProperty(diagnostic, key, {
                   value: descriptor.value,
                   configurable: true,
@@ -296,7 +302,10 @@ export function createFileSystemRouteTree<Context = unknown>(
 
   function loaderOptions(route: FileSystemRouteIR) {
     const loadRoute = options.loadRoute;
-    if (!(route.modules?.data || route.modules?.clientData) || !loadRoute) {
+    if (
+      !Boolean(route.modules?.data || route.modules?.clientData) ||
+      loadRoute === undefined
+    ) {
       return {};
     }
     return {
@@ -340,7 +349,7 @@ export function createFileSystemRouteTree<Context = unknown>(
       modules[rootDescriptor?.id ?? '']?.component ?? Outlet,
     ),
     staticData: { ultramodernRouteId: rootDescriptor?.id },
-    ...(rootDescriptor ? loaderOptions(rootDescriptor) : {}),
+    ...(rootDescriptor !== undefined ? loaderOptions(rootDescriptor) : {}),
   });
 
   // Like a React Router error element, error.tsx covers its whole subtree.
@@ -355,7 +364,7 @@ export function createFileSystemRouteTree<Context = unknown>(
       getParentRoute: () => parent,
       ...nativeRoutePath(route),
       ...routeModuleOptions(route.id),
-      ...(errorComponent ? { errorComponent } : {}),
+      ...(errorComponent !== undefined ? { errorComponent } : {}),
       component: completionScope.component(
         modules[route.id]?.component ?? Outlet,
       ),

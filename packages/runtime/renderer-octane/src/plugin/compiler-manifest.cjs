@@ -3,14 +3,58 @@ const path = require('node:path');
 const { getOctaneRspackBuildInfo } = require('@octanejs/rspack-plugin');
 
 const name = 'ultramodern:octane:compiler-manifest';
+/** @param {Uint8Array} bytes */
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
-/** The released native compiler remains responsible for every transformation. */
+/**
+ * @import { Rspack } from '@rsbuild/core'
+ * @typedef {{files: ReadonlySet<string>, getAllReferencedChunks(): Iterable<ManifestChunk>}} ManifestChunk
+ * @typedef {{
+ *   resource?: string | undefined, modules?: Iterable<ManifestModule> | undefined,
+ *   identifier(): string, originalSource(): {buffer(): Uint8Array} | null
+ * }} ManifestModule
+ * @typedef {{
+ *   hash: string | null, errors: readonly unknown[], modules: Iterable<ManifestModule>,
+ *   entries: Iterable<[string, {dependencies: readonly {type: string}[]}]>,
+ *   entrypoints: ReadonlyMap<string, {chunks: Iterable<ManifestChunk>}>,
+ *   chunkGraph: {
+ *     getModuleChunksIterable(module: ManifestModule): Iterable<ManifestChunk>,
+ *     getModuleId(module: ManifestModule): string | number | null
+ *   },
+ *   hooks: {processAssets: {tap(options: {name: string, stage: number}, publish: () => void): void}},
+ *   getAsset(name: string): {source: {source(): string | Buffer, buffer(): Uint8Array}} | undefined,
+ *   emitAsset(name: string, source: InstanceType<Rspack.Compiler['webpack']['sources']['RawSource']>): void
+ * }} ManifestCompilation
+ * @typedef {{
+ *   webpack: Rspack.Compiler['webpack'],
+ *   hooks: {
+ *     normalModuleFactory: Pick<Rspack.Compiler['hooks']['normalModuleFactory'], 'tap'>,
+ *     thisCompilation: {tap(name: string, register: (compilation: ManifestCompilation) => void): void}
+ *   }
+ * }} ManifestCompiler
+ */
+
+/**
+ * The released native compiler remains responsible for every transformation.
+ * @implements {Rspack.RspackPluginInstance}
+ */
 class OctaneCompilerManifestPlugin {
+  /**
+   * @param {{
+   *   emitClientManifest: boolean,
+   *   root: string,
+   *   runtimeVersion: typeof import('../manifest').OCTANE_RUNTIME_VERSION,
+   *   compilerVersion: typeof import('../manifest').OCTANE_COMPILER_VERSION,
+   *   rendererIdentities: import('@modern-js/renderer-core/adapter').NativeRendererCompilerOptions['rendererIdentities'],
+   *   manifestFilename: typeof import('../manifest').octaneModuleManifestFileName,
+   *   validateManifest: typeof import('../manifest').validateOctaneModuleManifest
+   * }} options
+   */
   constructor(options) {
     this.options = options;
   }
 
+  /** @param {ManifestCompiler} compiler */
   apply(compiler) {
     compiler.hooks.normalModuleFactory.tap(name, factory => {
       factory.hooks.beforeResolve.tap(name, result => {
@@ -22,7 +66,11 @@ class OctaneCompilerManifestPlugin {
       });
       factory.hooks.afterResolve.tap(name, result => {
         const resource = result.createData?.resource?.split('?')[0];
-        if (resource && path.extname(resource).toLowerCase() === '.jsx') {
+        if (
+          resource !== undefined &&
+          resource !== '' &&
+          path.extname(resource).toLowerCase() === '.jsx'
+        ) {
           throw new Error(
             `unsupported-renderer-capability: Octane does not support .jsx source: ${resource}. Supported source extensions: .tsx, .tsrx, .ts, .js.`,
           );
@@ -38,14 +86,15 @@ class OctaneCompilerManifestPlugin {
         },
         () => {
           // Preserve the owning resolver/compiler diagnostic on an invalid graph.
-          if (compilation.errors.length) return;
+          if (compilation.errors.length > 0) return;
           const buildAsset = compilation.getAsset('octane-client-build.json');
-          if (!buildAsset)
+          if (buildAsset === undefined)
             throw new Error(
               'The native Octane client build manifest is missing.',
             );
           const nativeBuild = JSON.parse(buildAsset.source.source().toString());
           if (
+            compilation.hash === null ||
             nativeBuild.version !== 1 ||
             nativeBuild.buildId !== compilation.hash
           ) {
@@ -53,8 +102,14 @@ class OctaneCompilerManifestPlugin {
               'The native Octane client manifest does not match the completed compilation.',
             );
           }
+          /** @type {Map<ManifestModule, import('../manifest').OctaneCompiledSource>} */
           const sourcesByModule = new Map();
+          /** @type {Map<ManifestModule, Set<string>>} */
           const moduleAssets = new Map();
+          /**
+           * @param {ManifestModule} module
+           * @param {string[]} [inheritedAssets]
+           */
           const visit = (module, inheritedAssets = []) => {
             const chunks = [
               ...compilation.chunkGraph.getModuleChunksIterable(module),
@@ -72,16 +127,20 @@ class OctaneCompilerManifestPlugin {
             // Rspack also lists concatenated children as standalone modules.
             // A later parent visit can supply their first emitted chunk.
             if (
-              previousAssets &&
+              previousAssets !== undefined &&
               assets.every(file => previousAssets.has(file))
             )
               return;
             moduleAssets.set(module, new Set(assets));
             const info = getOctaneRspackBuildInfo(module);
-            if (info && assets.length) {
+            if (info !== null && assets.length > 0) {
               const resource = module.resource?.split('?')[0];
               const emitted = module.originalSource();
-              if (!resource || !emitted) {
+              if (
+                resource === undefined ||
+                resource === '' ||
+                emitted === null
+              ) {
                 throw new Error(
                   `Octane compiled module has no source: ${module.identifier()}.`,
                 );
@@ -111,6 +170,7 @@ class OctaneCompilerManifestPlugin {
           // separate container entry in this same compilation. Its browser
           // closure belongs to this application's publication, even when the
           // document itself never imports an exposed component.
+          /** @type {Set<ManifestChunk>} */
           const containerChunks = new Set();
           for (const [entryName, entry] of compilation.entries) {
             if (
@@ -120,7 +180,7 @@ class OctaneCompilerManifestPlugin {
             )
               continue;
             const container = compilation.entrypoints.get(entryName);
-            if (!container)
+            if (container === undefined)
               throw new Error(
                 `Octane compiler has no federation container entry for ${entryName}.`,
               );
@@ -131,7 +191,11 @@ class OctaneCompilerManifestPlugin {
             }
           }
           const identities = this.options.rendererIdentities();
-          if (!identities || !Object.keys(identities).length) {
+          if (
+            identities === undefined ||
+            identities === null ||
+            Object.keys(identities).length === 0
+          ) {
             throw new Error(
               'Octane compiler requires immutable application entry identities.',
             );
@@ -148,7 +212,7 @@ class OctaneCompilerManifestPlugin {
               );
             }
             const entrypoint = compilation.entrypoints.get(entryName);
-            if (!entrypoint)
+            if (entrypoint === undefined)
               throw new Error(
                 `Octane compiler has no client entry for ${entryName}.`,
               );
@@ -177,12 +241,16 @@ class OctaneCompilerManifestPlugin {
               nativeHydrationBuildId: nativeBuild.buildId,
               sourceModules: sources.flatMap(source => {
                 const assets = source.assets.filter(file => fileSet.has(file));
-                return assets.length ? [{ ...source, assets }] : [];
+                return assets.length > 0 ? [{ ...source, assets }] : [];
               }),
-              assets: files.map(file => ({
-                file,
-                sha256: digest(compilation.getAsset(file).source.buffer()),
-              })),
+              assets: files.map(file => {
+                const asset = compilation.getAsset(file);
+                if (asset === undefined)
+                  throw new Error(
+                    `Octane compiler has no emitted asset for ${file}.`,
+                  );
+                return { file, sha256: digest(asset.source.buffer()) };
+              }),
             };
             this.options.validateManifest(
               manifest,

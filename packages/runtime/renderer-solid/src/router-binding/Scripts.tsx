@@ -24,15 +24,15 @@ export const Scripts = (): JSX.Element => {
           nonce,
         ),
       );
-      return previous ? replaceEqualDeep(previous, next) : next;
+      return previous !== undefined ? replaceEqualDeep(previous, next) : next;
     },
   );
   const initialHydrationScripts =
-    (isServer ?? router.isServer) && router.serverSsr
+    (isServer ?? router.isServer) && router.serverSsr !== undefined
       ? router.serverSsr.takeInitialHydrationScriptTags()
       : undefined;
   const tags = () =>
-    initialHydrationScripts
+    initialHydrationScripts !== undefined
       ? composeSsrBodyScripts([scripts(), []], initialHydrationScripts)
       : scripts();
 

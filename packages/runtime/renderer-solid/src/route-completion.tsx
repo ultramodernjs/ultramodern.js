@@ -39,8 +39,12 @@ const routeScopes = new WeakMap<AnyRoute, RouteCompletionScope>();
 const routerScopes = new WeakMap<AnyRouter, RouteCompletionScope>();
 
 function assertManagedRouteData(route: AnyRoute | undefined): void {
-  if (!route) return;
-  if (route.options.loader || route.options.beforeLoad || route.options.context)
+  if (route == null) return;
+  if (
+    Boolean(
+      route.options.loader || route.options.beforeLoad || route.options.context,
+    )
+  )
     throw new DataProtocolError(
       'Custom native Solid loader/beforeLoad/context routes are unsupported by the immutable public-data profile; use createFileSystemRouteTree',
     );
@@ -56,11 +60,10 @@ export function registerRouteCompletionScope(
 
 export const createApplicationRouter: CreateRouterFn = options => {
   assertNativeSerializationOptions(options);
-  const scope = options.routeTree
-    ? routeScopes.get(options.routeTree)
-    : undefined;
-  if (!scope) assertManagedRouteData(options.routeTree);
-  if (scope && options.routeTree)
+  const scope =
+    options.routeTree != null ? routeScopes.get(options.routeTree) : undefined;
+  if (scope === undefined) assertManagedRouteData(options.routeTree);
+  if (scope !== undefined && options.routeTree != null)
     registerPublicRouteDataOwner(
       options.routeTree,
       scope.hydrationOwner,
@@ -72,13 +75,13 @@ export const createApplicationRouter: CreateRouterFn = options => {
   );
   if (
     context !== undefined &&
-    (!context || typeof context !== 'object' || Array.isArray(context))
+    (context === null || typeof context !== 'object' || Array.isArray(context))
   )
     throw new DataProtocolError(
       'The native Solid router context must be a public record',
     );
   const router = createRouter({ ...options, context });
-  if (scope) {
+  if (scope !== undefined) {
     scope.attach(router);
     routerScopes.set(router, scope);
   }
@@ -87,7 +90,7 @@ export const createApplicationRouter: CreateRouterFn = options => {
 
 export function ownApplicationRouteData(router: AnyRouter): void {
   const scope = routerScopes.get(router);
-  if (scope) onCleanup(() => scope.dispose());
+  if (scope !== undefined) onCleanup(() => scope.dispose());
   else assertManagedRouteData(router.options.routeTree);
 }
 
@@ -105,7 +108,7 @@ export function createRouteCompletionScope(
     signal: AbortSignal,
     cancel: () => void,
   ): PublicDataGeneration {
-    if (!router)
+    if (router == null)
       throw new Error(
         'Use createApplicationRouter to own progressive Solid route data',
       );
@@ -118,7 +121,7 @@ export function createRouteCompletionScope(
     const stop = () => {
       if (!settled) {
         pending.delete(stop);
-        if (value && typeof value === 'object')
+        if (value !== null && typeof value === 'object')
           native.clearCache({ filter: match => match.loaderData === value });
         cancel();
       }
@@ -128,7 +131,7 @@ export function createRouteCompletionScope(
       failed = true;
       settled = true;
       pending.delete(stop);
-      if (value && typeof value === 'object')
+      if (value !== null && typeof value === 'object')
         native.clearCache({ filter: match => match.loaderData === value });
       setFailure({ reason });
       cancel();
@@ -154,24 +157,26 @@ export function createRouteCompletionScope(
       publish(publicValue, completion) {
         value = publicValue;
         const deferred =
-          value && typeof value === 'object'
+          value !== null && typeof value === 'object'
             ? Reflect.ownKeys(value).flatMap(key => {
                 const entry = Object.getOwnPropertyDescriptor(value, key);
-                return entry && !entry.get && entry.value instanceof Promise
+                return entry !== undefined &&
+                  entry.get === undefined &&
+                  entry.value instanceof Promise
                   ? [entry.value]
                   : [];
               })
             : [];
-        if (!completion && deferred.length === 0) return;
-        if (value && typeof value === 'object') {
+        if (completion === undefined && deferred.length === 0) return;
+        if (value !== null && typeof value === 'object') {
           records.set(value, record);
           pending.add(stop);
-        } else if (completion) {
+        } else if (completion !== undefined) {
           throw new DataProtocolError(
             'Progressive route data requires its native value object',
           );
         }
-        if (completion)
+        if (completion !== undefined)
           void completion.then(() => {
             settled = true;
             pending.delete(stop);
@@ -192,7 +197,7 @@ export function createRouteCompletionScope(
       fail: error => hydration.abort(error),
     },
     attach(native) {
-      if (router && router !== native)
+      if (router !== undefined && router !== native)
         throw new Error('A Solid data scope already owns its native router');
       router = native;
     },
@@ -204,14 +209,14 @@ export function createRouteCompletionScope(
         const record = useMatch({
           strict: false,
           select: match =>
-            match.loaderData && typeof match.loaderData === 'object'
+            match.loaderData !== null && typeof match.loaderData === 'object'
               ? records.get(match.loaderData)
               : undefined,
         });
         createEffect(record, current => current?.acquire());
         const ready = createMemo(() => {
           const failure = record()?.failure();
-          if (failure) throw failure.reason;
+          if (failure !== undefined) throw failure.reason;
           return component;
         });
         return <Dynamic component={ready()} />;

@@ -2,27 +2,46 @@ const babel = require('@babel/core');
 const compiler = require('@solidjs/compiler');
 const { markerVisitor, resolveLazyModule } = require('./lazy-modules.cjs');
 
+/** @import { SourceMapInput } from '@jridgewell/remapping' with { 'resolution-mode': 'import' } */
+
+/**
+ * @this {{ addDependency(file: string): void, getOptions(): { projectRoot: string, server: boolean, isProd: boolean, sourceExtensions?: string[] }, resourcePath: string, async(): (error: unknown, code?: string | null, map?: unknown) => void }}
+ * @param {string} source
+ * @param {SourceMapInput} [inputMap]
+ */
 module.exports = async function solidLoader(source, inputMap) {
   const callback = this.async();
   const { projectRoot, server, isProd, sourceExtensions } = this.getOptions();
   const filename = this.resourcePath;
+  /** @type {SourceMapInput[]} */
   const maps = [];
+  /** @param {import('@solidjs/compiler').TransformResult | import('@babel/core').FileResult | null} result */
   const step = result => {
-    if (!result || typeof result.code !== 'string') {
+    if (result == null || typeof result.code !== 'string') {
       throw new Error(
         `The native Solid compiler produced no code for ${filename}`,
       );
     }
-    if (result.map)
-      maps.unshift(
-        typeof result.map === 'string' ? JSON.parse(result.map) : result.map,
-      );
+    if (typeof result.map === 'string') {
+      if (result.map !== '') maps.unshift(result.map);
+    } else if (result.map != null) {
+      // Babel 8 provides readonly arrays; remapping takes mutable map inputs.
+      const { names, sources, sourcesContent, ignoreList, ...map } = result.map;
+      maps.unshift({
+        ...map,
+        names: [...names],
+        sources: [...sources],
+        ...(sourcesContent === undefined
+          ? {}
+          : { sourcesContent: [...sourcesContent] }),
+        ...(ignoreList === undefined ? {} : { ignoreList: [...ignoreList] }),
+      });
+    }
     return result.code;
   };
   try {
     const { default: remapping } = await import('@jridgewell/remapping');
-    if (inputMap)
-      maps.push(typeof inputMap === 'string' ? JSON.parse(inputMap) : inputMap);
+    if (inputMap != null && inputMap !== '') maps.push(inputMap);
     let code = step(
       compiler.transformLazy(source, { filename, sourceMap: true }),
     );
@@ -75,7 +94,7 @@ module.exports = async function solidLoader(source, inputMap) {
         sourceMap: true,
       }),
     );
-    const map = maps.length ? remapping(maps, () => null) : undefined;
+    const map = maps.length > 0 ? remapping(maps, () => null) : undefined;
     callback(null, code, map);
   } catch (error) {
     callback(error);

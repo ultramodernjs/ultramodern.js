@@ -55,12 +55,12 @@ export function applyResponseMetadata(
     response.headers.get(REDIRECT_HEADER),
   );
   const declared = response.headers.get(REVALIDATE_HEADER);
-  if (!carried && declared === null) return;
+  if (carried == null && declared === null) return;
   const reload = declared === null || declared.split(',').some(Boolean);
 
-  const target = carried ? new URL(carried.url) : undefined;
+  const target = carried != null ? new URL(carried.url) : undefined;
   const origin = router.options.origin ?? window.location.origin;
-  if (target && target.origin !== origin) {
+  if (target != null && target.origin !== origin) {
     // A full url makes `navigate` reload the document (through the
     // router, so protocol allowlisting and blockers still apply).
     router.navigate({ href: target.href, replace: true });
@@ -78,7 +78,7 @@ export function applyResponseMetadata(
   // commits with the layouts reloaded, and the page being left never has
   // its own loaders rerun. The other order would reload the abandoned
   // page first.
-  if (target) {
+  if (target != null) {
     router
       .navigate({
         href: target.pathname + target.search + target.hash,

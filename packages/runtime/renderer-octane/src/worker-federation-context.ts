@@ -41,11 +41,12 @@ export function WorkerFederationApplication(props: {
 }) {
   return createElement(WorkerFederationRoot, {
     scope: props.scope,
-    children: props.federation
-      ? createElement(FederationApplication, {
-          scope: props.federation,
-          application: props.application,
-        })
-      : createElement(props.application.default, props.application.props),
+    children:
+      props.federation !== undefined
+        ? createElement(FederationApplication, {
+            scope: props.federation,
+            application: props.application,
+          })
+        : createElement(props.application.default, props.application.props),
   });
 }

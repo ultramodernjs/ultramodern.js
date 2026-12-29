@@ -27,7 +27,7 @@ export function validateNativeClientAssetManifest(
   value: unknown,
   expectedIdentity: RendererIdentity,
 ): readonly DocumentAsset[] {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(
       'Missing native client asset manifest. Rebuild the application before serving.',
     );
@@ -44,7 +44,11 @@ export function validateNativeClientAssetManifest(
     );
   }
   const entry = manifest.entries?.[expectedIdentity.entryName];
-  if (!entry?.rendererIdentity || !Array.isArray(entry.assets)) {
+  if (
+    entry == null ||
+    Boolean(entry.rendererIdentity) === false ||
+    !Array.isArray(entry.assets)
+  ) {
     throw new Error(
       `Native client asset manifest is missing entry ${expectedIdentity.entryName}.`,
     );

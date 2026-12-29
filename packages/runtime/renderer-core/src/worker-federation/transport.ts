@@ -82,14 +82,14 @@ async function readResponseJson(
   if (
     !response.ok ||
     response.redirected ||
-    (response.url && response.url !== expectedUrl)
+    (Boolean(response.url) && response.url !== expectedUrl)
   ) {
     cancelBody();
     throw new Error(
       `Worker federation publication request failed (${response.status}).`,
     );
   }
-  if (!response.body)
+  if (response.body == null)
     throw new Error('Worker federation response has no body.');
   return readWorkerFederationJsonBody(
     response.body,
@@ -148,12 +148,15 @@ export function createWorkerFederationTransport(options: {
     throw new Error('Worker federation requires a positive request deadline.');
   const services = new Map<string, WorkerFederationService>();
   for (const service of options.services) {
-    if (!service.remote || services.has(service.remote))
+    if (Boolean(service.remote) === false || services.has(service.remote))
       throw new Error('Worker federation service remotes must be unique.');
     const exposes = new Set<string>();
     for (const fragment of service.fragments) {
       Object.values(fragment.paths).forEach(readWorkerFederationPath);
-      if (!fragment.boundaryId || exposes.has(fragment.expose))
+      if (
+        Boolean(fragment.boundaryId) === false ||
+        exposes.has(fragment.expose)
+      )
         throw new Error(
           'Worker federation service exposes must be explicit and unique.',
         );
@@ -171,7 +174,11 @@ export function createWorkerFederationTransport(options: {
       ),
     };
     services.set(service.remote, captured);
-    if (service.alias && service.alias !== service.remote) {
+    if (
+      service.alias != null &&
+      Boolean(service.alias) &&
+      service.alias !== service.remote
+    ) {
       if (services.has(service.alias))
         throw new Error('Worker federation service aliases must be unique.');
       services.set(service.alias, captured);
@@ -188,7 +195,7 @@ export function createWorkerFederationTransport(options: {
 
   // Read the live closure state at each use, including after awaited work.
   function checkDocumentLiveness(): void {
-    if (retired) throw retired.reason;
+    if (retired != null) throw retired.reason;
   }
 
   function dispose(
@@ -197,7 +204,7 @@ export function createWorkerFederationTransport(options: {
       'AbortError',
     ),
   ): void {
-    if (retired) return;
+    if (retired != null) return;
     retired = { reason };
     options.signal?.removeEventListener('abort', onOwnerAbort);
     for (const pending of [...snapshots.values(), ...admissions.values()])
@@ -206,13 +213,17 @@ export function createWorkerFederationTransport(options: {
     admissions.clear();
   }
 
-  if (options.signal?.aborted) onOwnerAbort();
+  if (options.signal?.aborted === true) onOwnerAbort();
   else options.signal?.addEventListener('abort', onOwnerAbort, { once: true });
 
   function serviceCoordinate(remote: string, expose: string, locale: string) {
     const service = services.get(remote);
     const fragment = service?.fragments.find(value => value.expose === expose);
-    if (!service || !fragment || !Object.hasOwn(fragment.paths, locale))
+    if (
+      service == null ||
+      fragment == null ||
+      !Object.hasOwn(fragment.paths, locale)
+    )
       throw new Error(
         'Worker federation remote/expose has no configured service binding.',
       );
@@ -231,9 +242,9 @@ export function createWorkerFederationTransport(options: {
     retainFulfilled = true,
   ): Promise<Value> {
     checkDocumentLiveness();
-    if (signal?.aborted) throw workerAbortReason(signal);
+    if (signal?.aborted === true) throw workerAbortReason(signal);
     let pending = cache.get(key);
-    if (!pending) {
+    if (pending == null) {
       const controller = new AbortController();
       const checkDeadline = () =>
         checkWorkerFederationDeadline(
@@ -269,7 +280,7 @@ export function createWorkerFederationTransport(options: {
     const captured = pending;
     captured.waiters++;
     try {
-      const value = await (signal
+      const value = await (signal != null
         ? workerAbortable(captured.promise, signal)
         : captured.promise);
       checkDocumentLiveness();
@@ -357,7 +368,7 @@ export function createWorkerFederationTransport(options: {
     async request({ remote, expose, locale, payload, signal }) {
       const deadlineAt = performance.now() + timeout;
       checkDocumentLiveness();
-      if (signal?.aborted) throw workerAbortReason(signal);
+      if (signal?.aborted === true) throw workerAbortReason(signal);
       const { service } = serviceCoordinate(remote, expose, locale);
       if (typeof payload === 'string') assertWorkerFederationBodySize(payload);
       const encodedPayload = assertWorkerFederationBodySize(

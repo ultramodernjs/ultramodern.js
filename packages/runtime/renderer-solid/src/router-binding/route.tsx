@@ -93,38 +93,32 @@ export class RouteApi<
     super({ id });
   }
 
-  useMatch: UseMatchRoute<TId> = opts => {
-    return useMatch({
+  useMatch: UseMatchRoute<TId> = opts =>
+    useMatch({
       select: opts?.select,
       from: this.id,
     } as any) as any;
-  };
 
-  useRouteContext: UseRouteContextRoute<TId> = opts => {
-    return useRouteContext({ ...(opts as any), from: this.id });
-  };
+  useRouteContext: UseRouteContextRoute<TId> = opts =>
+    useRouteContext({ ...(opts as any), from: this.id });
 
-  useSearch: UseSearchRoute<TId> = opts => {
-    return useSearch({
+  useSearch: UseSearchRoute<TId> = opts =>
+    useSearch({
       select: opts?.select,
       from: this.id,
     } as any) as any;
-  };
 
-  useParams: UseParamsRoute<TId> = opts => {
-    return useParams({
+  useParams: UseParamsRoute<TId> = opts =>
+    useParams({
       select: opts?.select,
       from: this.id,
     } as any) as any;
-  };
 
-  useLoaderDeps: UseLoaderDepsRoute<TId> = opts => {
-    return useLoaderDeps({ ...opts, from: this.id, strict: false } as any);
-  };
+  useLoaderDeps: UseLoaderDepsRoute<TId> = opts =>
+    useLoaderDeps({ ...opts, from: this.id, strict: false } as any);
 
-  useLoaderData: UseLoaderDataRoute<TId> = opts => {
-    return useLoaderData({ ...opts, from: this.id, strict: false } as any);
-  };
+  useLoaderData: UseLoaderDataRoute<TId> = opts =>
+    useLoaderData({ ...opts, from: this.id, strict: false } as any);
 
   useNavigate = (): UseNavigateResult<
     RouteTypesById<TRouter, TId>['fullPath']
@@ -133,9 +127,8 @@ export class RouteApi<
     return useNavigate({ from: router.routesById[this.id as string].fullPath });
   };
 
-  override notFound = (opts?: NotFoundError) => {
-    return notFound({ routeId: this.id as string, ...opts });
-  };
+  override notFound = (opts?: NotFoundError) =>
+    notFound({ routeId: this.id as string, ...opts });
 
   Link: LinkComponentRoute<RouteTypesById<TRouter, TId>['fullPath']> =
     (props => {
@@ -240,46 +233,39 @@ export class Route<
     super(options);
   }
 
-  useMatch: UseMatchRoute<TId> = opts => {
-    return useMatch({
+  useMatch: UseMatchRoute<TId> = opts =>
+    useMatch({
       select: opts?.select,
       from: this.id,
     } as any) as any;
-  };
 
-  useRouteContext: UseRouteContextRoute<TId> = (opts?) => {
-    return useRouteContext({ ...(opts as any), from: this.id }) as any;
-  };
+  useRouteContext: UseRouteContextRoute<TId> = (opts?) =>
+    useRouteContext({ ...(opts as any), from: this.id }) as any;
 
-  useSearch: UseSearchRoute<TId> = opts => {
-    return useSearch({
+  useSearch: UseSearchRoute<TId> = opts =>
+    useSearch({
       select: opts?.select,
       from: this.id,
     } as any) as any;
-  };
 
-  useParams: UseParamsRoute<TId> = opts => {
-    return useParams({
+  useParams: UseParamsRoute<TId> = opts =>
+    useParams({
       select: opts?.select,
       from: this.id,
     } as any) as any;
-  };
 
-  useLoaderDeps: UseLoaderDepsRoute<TId> = opts => {
-    return useLoaderDeps({ ...opts, from: this.id } as any);
-  };
+  useLoaderDeps: UseLoaderDepsRoute<TId> = opts =>
+    useLoaderDeps({ ...opts, from: this.id } as any);
 
-  useLoaderData: UseLoaderDataRoute<TId> = opts => {
-    return useLoaderData({ ...opts, from: this.id } as any);
-  };
+  useLoaderData: UseLoaderDataRoute<TId> = opts =>
+    useLoaderData({ ...opts, from: this.id } as any);
 
-  useNavigate = (): UseNavigateResult<TFullPath> => {
-    return useNavigate({ from: this.fullPath });
-  };
+  useNavigate = (): UseNavigateResult<TFullPath> =>
+    useNavigate({ from: this.fullPath });
 
-  Link: LinkComponentRoute<TFullPath> = (props => {
-    return <Link from={this.fullPath} {...props} />;
-  }) as LinkComponentRoute<TFullPath>;
+  Link: LinkComponentRoute<TFullPath> = (props => (
+    <Link from={this.fullPath} {...props} />
+  )) as LinkComponentRoute<TFullPath>;
 }
 
 export function createRoute<
@@ -398,8 +384,8 @@ export function createRootRouteWithContext<TRouterContext extends {}>() {
       TSSR,
       THandlers
     >,
-  ) => {
-    return createRootRoute<
+  ) =>
+    createRootRoute<
       TRegister,
       TSearchValidator,
       TRouterContext,
@@ -410,7 +396,6 @@ export function createRootRouteWithContext<TRouterContext extends {}>() {
       TSSR,
       THandlers
     >(options);
-  };
 }
 
 /**
@@ -478,46 +463,39 @@ export class RootRoute<
     super(options);
   }
 
-  useMatch: UseMatchRoute<RootRouteId> = opts => {
-    return useMatch({
+  useMatch: UseMatchRoute<RootRouteId> = opts =>
+    useMatch({
       select: opts?.select,
       from: this.id,
     } as any) as any;
-  };
 
-  useRouteContext: UseRouteContextRoute<RootRouteId> = opts => {
-    return useRouteContext({ ...(opts as any), from: this.id });
-  };
+  useRouteContext: UseRouteContextRoute<RootRouteId> = opts =>
+    useRouteContext({ ...(opts as any), from: this.id });
 
-  useSearch: UseSearchRoute<RootRouteId> = opts => {
-    return useSearch({
+  useSearch: UseSearchRoute<RootRouteId> = opts =>
+    useSearch({
       select: opts?.select,
       from: this.id,
     } as any) as any;
-  };
 
-  useParams: UseParamsRoute<RootRouteId> = opts => {
-    return useParams({
+  useParams: UseParamsRoute<RootRouteId> = opts =>
+    useParams({
       select: opts?.select,
       from: this.id,
     } as any) as any;
-  };
 
-  useLoaderDeps: UseLoaderDepsRoute<RootRouteId> = opts => {
-    return useLoaderDeps({ ...opts, from: this.id } as any);
-  };
+  useLoaderDeps: UseLoaderDepsRoute<RootRouteId> = opts =>
+    useLoaderDeps({ ...opts, from: this.id } as any);
 
-  useLoaderData: UseLoaderDataRoute<RootRouteId> = opts => {
-    return useLoaderData({ ...opts, from: this.id } as any);
-  };
+  useLoaderData: UseLoaderDataRoute<RootRouteId> = opts =>
+    useLoaderData({ ...opts, from: this.id } as any);
 
-  useNavigate = (): UseNavigateResult<'/'> => {
-    return useNavigate({ from: this.fullPath });
-  };
+  useNavigate = (): UseNavigateResult<'/'> =>
+    useNavigate({ from: this.fullPath });
 
-  Link: LinkComponentRoute<'/'> = (props => {
-    return <Link from={this.fullPath} {...(props as any)} />;
-  }) as LinkComponentRoute<'/'>;
+  Link: LinkComponentRoute<'/'> = (props => (
+    <Link from={this.fullPath} {...(props as any)} />
+  )) as LinkComponentRoute<'/'>;
 }
 
 export function createRouteMask<

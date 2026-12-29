@@ -27,7 +27,7 @@ export function useLocation<
 ): Accessor<UseLocationResult<TRouter, TSelected>> {
   const router = useRouter<TRouter>();
 
-  if (!opts?.select) {
+  if (opts?.select == null) {
     return (() => router.stores.location.get()) as Accessor<
       UseLocationResult<TRouter, TSelected>
     >;

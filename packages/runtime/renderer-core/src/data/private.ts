@@ -31,8 +31,7 @@ export function createRequestDataPolicy(
       // carry private identities, while accessors remain completely untouched.
       for (const key of Reflect.ownKeys(value)) {
         const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-        if (!descriptor.get && !descriptor.set)
-          visit(descriptor.value, depth + 1);
+        if ('value' in descriptor) visit(descriptor.value, depth + 1);
       }
       if (value instanceof Map) {
         for (const [key, entry] of Map.prototype.entries.call(value)) {

@@ -158,7 +158,8 @@ async function readDeferredResponse(
   },
   signal?: AbortSignal,
 ): Promise<DecodedDataOutcome> {
-  if (!response.body) throw new DataProtocolError('Missing deferred data body');
+  if (response.body === null)
+    throw new DataProtocolError('Missing deferred data body');
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let buffer = '';
@@ -194,7 +195,7 @@ async function readDeferredResponse(
     reject(reason);
     void reader.cancel(reason).catch(() => undefined);
   };
-  if (signal?.aborted) abort();
+  if (signal?.aborted === true) abort();
   else signal?.addEventListener('abort', abort, { once: true });
   const consume = (text: string) => {
     if (completed)
@@ -269,7 +270,7 @@ async function readDeferredResponse(
     while (lineEnd !== -1) {
       const line = buffer.slice(0, lineEnd);
       buffer = buffer.slice(lineEnd + 1);
-      if (!line) throw new DataProtocolError('Empty data stream frame');
+      if (line === '') throw new DataProtocolError('Empty data stream frame');
       consume(line);
       lineEnd = buffer.indexOf('\n');
     }
@@ -322,7 +323,7 @@ export async function readDataResponse(
   const discard = (reason: unknown) => {
     void response.body?.cancel(reason).catch(() => undefined);
   };
-  if (signal?.aborted) {
+  if (signal?.aborted === true) {
     discard(signal.reason);
     signal.throwIfAborted();
   }
@@ -358,7 +359,7 @@ async function readStaticPayload(
   fetchData: typeof globalThis.fetch,
   request: Request,
 ): Promise<Response | undefined> {
-  if (url.search || !isPrerenderedDocument()) return undefined;
+  if (url.search !== '' || !isPrerenderedDocument()) return undefined;
   let response: Response;
   try {
     // An injected fetch that ignores the signal must not hold the loader.
@@ -407,7 +408,7 @@ async function readStaticPayload(
  * chunk into memory.
  */
 async function bufferRequestBody(request: Request): Promise<Blob | null> {
-  if (!request.body) return null;
+  if (request.body === null) return null;
   const { signal } = request;
   if (
     /^multipart\/form-data\b/iu.test(request.headers.get('content-type') ?? '')
@@ -442,7 +443,7 @@ export function createDataClient(
   loader(input: { request: Request }): Promise<DecodedDataOutcome>;
   action(input: { request: Request }): Promise<DecodedDataOutcome>;
 } {
-  if (!routeId)
+  if (typeof routeId !== 'string' || routeId === '')
     throw new DataProtocolError('A data client requires a route ID');
   const fetchData = options.fetch ?? globalThis.fetch;
   const execute = async (
@@ -463,7 +464,7 @@ export function createDataClient(
         fetchData,
         request,
       );
-      if (replayed)
+      if (replayed !== undefined)
         return readDataResponse(
           replayed,
           { identity, routeId, operation },

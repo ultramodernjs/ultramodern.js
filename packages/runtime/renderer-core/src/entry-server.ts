@@ -124,9 +124,10 @@ function serverRouteLoader(
 ): NativeRouterOptions['loadRoute'] {
   return async (route, input) => {
     const loader = application.dataModules[route.id]?.loader;
-    if (!loader) return { kind: 'success', value: undefined, status: 200 };
+    if (loader == null)
+      return { kind: 'success', value: undefined, status: 200 };
     return invokeRouteData(loader, input, {
-      production: process.env.NODE_ENV !== 'development',
+      production: process.env['NODE_ENV'] !== 'development',
     });
   };
 }
@@ -136,13 +137,15 @@ function resolveDocumentPolicy(
   session: RequestSession,
   vary?: readonly string[],
 ): void {
-  if (!session.responsePolicy)
+  if (session.responsePolicy == null)
     session.resolveResponse({
       kind: 'document',
       status: 200,
       headers: [
         ['content-type', 'text/html; charset=utf-8'],
-        ...(vary?.length ? [['vary', vary.join(', ')] as const] : []),
+        ...(vary != null && vary.length > 0
+          ? [['vary', vary.join(', ')] as const]
+          : []),
       ],
       cache: { mode: 'no-store' },
     });
@@ -210,7 +213,7 @@ export function createNativeServerEntry<
   ) =>
     adapter.run(context.session, async () => {
       const document = prepare(request, context);
-      if (!i18n) {
+      if (i18n == null) {
         resolveDocumentPolicy(context.session);
         return adapter.renderCSR(context, document);
       }
@@ -241,7 +244,7 @@ export function createNativeServerEntry<
         request,
         context: context.session.platform.bindings,
         session: context.session,
-        ...(i18n
+        ...(i18n != null
           ? {
               rewrite: i18n.rewrite(
                 () => i18n.resolveRequest(request).language,
@@ -266,14 +269,15 @@ export function createNativeServerEntry<
         : request;
       // One isolated instance per request; the URL decides its language.
       const language = i18n?.resolveRequest(nativeRequest);
-      if (!routed && i18n && language?.kind === 'redirect')
+      if (!routed && i18n != null && language?.kind === 'redirect')
         return adapter.respond(session, i18n.redirect(language.location));
       // Data requests and redirects never read translations, so the instance
       // is created only once a document is about to render.
       const localize = async (
         inlineData: readonly DocumentInlineData[] = [],
       ) => {
-        if (!i18n || !language) return { document, localization: undefined };
+        if (i18n == null || language == null)
+          return { document, localization: undefined };
         const instance = await untilAborted(
           i18n.create(language.language),
           session.signal,
@@ -325,7 +329,7 @@ export function createNativeServerEntry<
             );
             const rank = routeOrder.indexOf(routeId);
             addOutcome(rank < 0 ? Number.POSITIVE_INFINITY : rank, outcome);
-          } else if (outcome.completion) {
+          } else if (outcome.completion != null) {
             const completion = outcome.completion;
             void completion.catch(error => session.fail(error));
             session.registerCleanup(() => completion);
@@ -333,7 +337,7 @@ export function createNativeServerEntry<
         },
         session,
         ...(context.nonce === undefined ? {} : { nonce: context.nonce }),
-        ...(i18n && language
+        ...(i18n != null && language != null
           ? { rewrite: i18n.rewrite(() => language.language) }
           : {}),
       });
@@ -343,7 +347,7 @@ export function createNativeServerEntry<
         context: bindings,
         privateValues: [context, session, session.platform, bindings],
         // Only development keeps loader errors' messages; an unset mode stays private.
-        production: process.env.NODE_ENV !== 'development',
+        production: process.env['NODE_ENV'] !== 'development',
         selectRoute: (dataRequest, routeId, operation) =>
           selectApplicationDataRoute(
             router,
@@ -353,13 +357,13 @@ export function createNativeServerEntry<
             application.dataModules,
           ),
       });
-      if (dataResponse) return adapter.respond(session, dataResponse);
-      if (i18n && language?.kind === 'redirect')
+      if (dataResponse != null) return adapter.respond(session, dataResponse);
+      if (i18n != null && language?.kind === 'redirect')
         return adapter.respond(session, i18n.redirect(language.location));
       // A header-detected language makes the document depend on those headers:
       // the header-only outcome adds `Vary` and keeps it out of public caches.
       const vary = detectedVary(language);
-      if (vary?.length)
+      if (vary != null && vary.length > 0)
         addOutcome(
           Number.POSITIVE_INFINITY,
           await normalizeDataResult(
@@ -380,7 +384,9 @@ export function createNativeServerEntry<
           bindings,
           nativeRequest,
         ],
-        ...(localized.localization ? { i18n: localized.localization } : {}),
+        ...(localized.localization != null
+          ? { i18n: localized.localization }
+          : {}),
       });
     });
 

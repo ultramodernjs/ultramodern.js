@@ -35,7 +35,7 @@ interface Registry {
 
 function registry(): Registry {
   const root = globalThis as typeof globalThis & { [REGISTRY]?: Registry };
-  if (!root[REGISTRY])
+  if (root[REGISTRY] === undefined)
     Object.defineProperty(root, REGISTRY, {
       value: { sources: new WeakMap(), bindings: new Set() } satisfies Registry,
     });
@@ -44,7 +44,7 @@ function registry(): Registry {
 
 function firstReference(binding: Binding): Reference {
   const reference = binding.references.values().next().value;
-  if (!reference)
+  if (reference === undefined)
     throw new Error('Native browser refresh has no mounted boundary owner.');
   return reference;
 }
@@ -71,19 +71,20 @@ export function createNativeBrowserDevRuntimePlugin(options: {
           const remote = options.remotes.find(remote =>
             id.startsWith(`${remote.alias}/`),
           );
-          if (!remote)
+          if (remote === undefined)
             throw new Error(
               `Native browser refresh has no registered remote for ${id}.`,
             );
           const state = registry();
           let sources = state.sources.get(source);
-          if (!sources) state.sources.set(source, (sources = new Map()));
+          if (sources === undefined)
+            state.sources.set(source, (sources = new Map()));
           let binding = sources.get(id);
-          if (binding && binding.remoteName !== remote.name)
+          if (binding !== undefined && binding.remoteName !== remote.name)
             throw new Error(
               'Native browser refresh source has conflicting remote ownership.',
             );
-          if (!binding) {
+          if (binding === undefined) {
             const references = new Set<Reference>();
             const current = (): Reference => firstReference(created);
             const created: Binding = {
@@ -120,7 +121,7 @@ export function createNativeBrowserDevRuntimePlugin(options: {
             if (released) return;
             released = true;
             owned.references.delete(reference);
-            if (owned.references.size) return;
+            if (owned.references.size > 0) return;
             sources!.delete(id);
             state.bindings.delete(owned);
             owned.coordinator.dispose();
@@ -139,7 +140,7 @@ export async function replaceNativeBrowserDevRemote(
   const bindings = [...registry().bindings].filter(
     binding => binding.remoteName === graph.remote.name,
   );
-  if (!bindings.length)
+  if (bindings.length === 0)
     throw new Error(
       'Native browser refresh has no mounted publisher for this remote.',
     );
@@ -152,7 +153,7 @@ export async function replaceNativeBrowserDevRemote(
   } catch (error) {
     // Separate exposed roots are not an atomic remote-wide transaction. If an
     // earlier root committed, its runtime must survive a later root's failure.
-    if (committed && !isNativeBrowserDevCommitError(error, graph.revision))
+    if (committed > 0 && !isNativeBrowserDevCommitError(error, graph.revision))
       throw nativeBrowserDevCommitFailure(graph.revision, error);
     throw error;
   }
@@ -175,7 +176,7 @@ export async function readNativeBrowserDevPublication(
   const binding = [...registry().bindings].find(
     binding => binding.remoteName === remoteName,
   );
-  if (!binding)
+  if (binding === undefined)
     throw new Error(
       'Native browser refresh has no mounted publisher for discovery.',
     );
@@ -217,28 +218,32 @@ export async function readNativeBrowserDevPublication(
         parameters!,
       ),
     );
-    if (!revision || !/^[a-f0-9]{64}$/u.test(revision) || links.length !== 1)
+    if (
+      revision === null ||
+      !/^[a-f0-9]{64}$/u.test(revision) ||
+      links.length !== 1
+    )
       throw new Error(
         'Native browser manifest has no unique completed graph coordinate.',
       );
     const entry = new URL(links[0]![1]!, remote.entry);
     if (
       !['http:', 'https:'].includes(entry.protocol) ||
-      entry.username ||
-      entry.password ||
-      entry.hash
+      entry.username !== '' ||
+      entry.password !== '' ||
+      entry.hash !== ''
     )
       throw new Error('Native browser completed graph URL is invalid.');
     const namespace = /\/__ultramodern_mf__\/([a-f0-9]+)\//u.exec(
       entry.pathname,
     );
-    if (!namespace)
+    if (namespace === null)
       throw new Error(
         'Native browser graph is not in the immutable runtime namespace.',
       );
     const metadata =
-      record(manifest) && record(manifest.metaData)
-        ? manifest.metaData.ultramodernRenderer
+      record(manifest) && record(manifest['metaData'])
+        ? manifest['metaData']['ultramodernRenderer']
         : undefined;
     const contract = readRendererFederationContract(metadata);
     const buildIds = new Set(

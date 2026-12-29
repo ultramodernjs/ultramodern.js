@@ -40,7 +40,7 @@ const exactFields = (
 ): void => {
   const unknown = Object.keys(value).filter(key => !fields.includes(key));
   const missing = fields.filter(key => !Object.hasOwn(value, key));
-  if (unknown.length || missing.length)
+  if (unknown.length > 0 || missing.length > 0)
     throw rendererFederationError(
       `${label} fields differ (unknown=${unknown.join(',')}; missing=${missing.join(',')}).`,
     );
@@ -85,11 +85,11 @@ export function readRendererFederationCompatibility(
   if (!record(value))
     throw rendererFederationError('the consuming renderer tuple is absent.');
   exactFields(value, ['profile', 'runtime', 'bootstrap'], 'compatibility');
-  const profile = assertProfile(value.profile);
+  const profile = assertProfile(value['profile']);
   return Object.freeze({
     profile,
-    runtime: assertPackage(value.runtime, profile, 'runtime'),
-    bootstrap: assertPackage(value.bootstrap, profile, 'bootstrap'),
+    runtime: assertPackage(value['runtime'], profile, 'runtime'),
+    bootstrap: assertPackage(value['bootstrap'], profile, 'bootstrap'),
   });
 }
 
@@ -111,22 +111,27 @@ export function readRendererFederationContract(
     'publication',
   );
   if (
-    value.schema !== RENDERER_FEDERATION_SCHEMA ||
-    value.schemaVersion !== RENDERER_FEDERATION_SCHEMA_VERSION
+    value['schema'] !== RENDERER_FEDERATION_SCHEMA ||
+    value['schemaVersion'] !== RENDERER_FEDERATION_SCHEMA_VERSION
   )
     throw rendererFederationError('unsupported renderer publication schema.');
   const compatibility = readRendererFederationCompatibility({
-    profile: value.profile,
-    runtime: value.runtime,
-    bootstrap: value.bootstrap,
+    profile: value['profile'],
+    runtime: value['runtime'],
+    bootstrap: value['bootstrap'],
   });
-  if (!record(value.identities) || !Object.keys(value.identities).length)
+  if (
+    !record(value['identities']) ||
+    !Boolean(Object.keys(value['identities']).length)
+  )
     throw rendererFederationError(
       'finalized application entry identities are absent.',
     );
   const identities: Record<string, RendererIdentity> = Object.create(null);
   let appId: string | undefined;
-  for (const [entryName, valueIdentity] of Object.entries(value.identities)) {
+  for (const [entryName, valueIdentity] of Object.entries(
+    value['identities'],
+  )) {
     const result = validateRendererIdentity(
       valueIdentity,
       `identities.${entryName}`,

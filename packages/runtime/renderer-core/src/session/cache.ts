@@ -70,7 +70,7 @@ function cacheDirectives(value: string | null): CacheDirectives {
   const ages: number[] = [];
   const ageNames = new Set<string>();
   const parsed = parseCacheControl(value ?? '');
-  if (!parsed) return NO_STORE;
+  if (parsed == null) return NO_STORE;
   for (const { name, value: raw } of parsed) {
     if (name === 'no-store' || name === 'no-cache') mode = 'no-store';
     else if (name === 'private' && mode !== 'no-store') mode = 'private';
@@ -104,7 +104,7 @@ function headerCacheMode(headers: Headers, ages: number[]): CacheMode {
     headers
       .get('vary')
       ?.split(',')
-      .some(value => value.trim() === '*')
+      .some(value => value.trim() === '*') === true
   ) {
     return 'no-store';
   }
@@ -114,7 +114,7 @@ function headerCacheMode(headers: Headers, ages: number[]): CacheMode {
 function isSingleHtmlContentType(headers: Headers): boolean {
   const type = headers.get('content-type');
   return (
-    !type?.includes(',') &&
+    type?.includes(',') !== true &&
     type?.split(';')[0]?.trim().toLowerCase() === 'text/html'
   );
 }

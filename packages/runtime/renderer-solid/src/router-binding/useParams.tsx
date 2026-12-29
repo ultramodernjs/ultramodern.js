@@ -64,7 +64,7 @@ export function useParams<
     ...opts,
     select: match => {
       const params = opts.strict === false ? match.params : match._strictParams;
-      return opts.select ? opts.select(params) : params;
+      return opts.select != null ? opts.select(params) : params;
     },
   }) as Accessor<any>;
 }

@@ -100,7 +100,7 @@ function actionFailure(
   }
   const nested = 'error' in projection ? projection.error : undefined;
   const diagnostic = (
-    nested && typeof nested === 'object' ? nested : projection
+    nested !== null && typeof nested === 'object' ? nested : projection
   ) as PublicMatchError;
   const failure = new Error(
     typeof diagnostic.message === 'string' &&
@@ -145,7 +145,7 @@ function routerIdentity(router: AnyRouter): RendererIdentity | undefined {
     | undefined;
   if (context?.ultramodern === undefined) return undefined;
   const identity = context.ultramodern?.rendererIdentity;
-  if (!identity) {
+  if (identity === undefined || !Boolean(identity)) {
     throw new Error('Solid router context requires its renderer identity');
   }
   identityCacheKey(identity);
@@ -154,21 +154,21 @@ function routerIdentity(router: AnyRouter): RendererIdentity | undefined {
 
 export function createRouteAction(options: RouteActionOptions): RouteAction {
   const { router, routeId } = options;
-  if (!routeId)
+  if (!Boolean(routeId))
     throw new Error('A Solid action requires its filesystem route ID');
   identityCacheKey(options.rendererIdentity);
   if (options.rendererIdentity.renderer !== 'solid') {
     throw new Error('A Solid action requires the Solid renderer identity');
   }
   const configuredIdentity = routerIdentity(router);
-  if (configuredIdentity) {
+  if (configuredIdentity !== undefined) {
     assertRendererIdentity(options.rendererIdentity, configuredIdentity);
   }
   const identity = Object.freeze({ ...options.rendererIdentity });
   const client = createDataClient(
     routeId,
     identity,
-    options.fetch ? { fetch: options.fetch } : {},
+    options.fetch !== undefined ? { fetch: options.fetch } : {},
   );
   // Capture the request while the native SSR request scope is active.
   const requestURL = getRequestEvent()?.request.url;
@@ -176,7 +176,7 @@ export function createRouteAction(options: RouteActionOptions): RouteAction {
     const base =
       typeof window === 'undefined' ? requestURL : window.location.href;
     const location = options.url ?? router.state.location.publicHref;
-    if (!base && !URL.canParse(String(location))) {
+    if (!Boolean(base) && !URL.canParse(String(location))) {
       throw new Error('A server Solid action requires its native request URL');
     }
     return new URL(location, base).href;
@@ -189,7 +189,7 @@ export function createRouteAction(options: RouteActionOptions): RouteAction {
 
   function cancel() {
     const current = active;
-    if (!current) return;
+    if (current === undefined) return;
     active = undefined;
     current.abort(new DOMException('The action was cancelled', 'AbortError'));
     setPending(false);
@@ -292,9 +292,10 @@ export function createRouteAction(options: RouteActionOptions): RouteAction {
             ...resolved.options,
             replace: true,
           });
-          const refresh = resolved.options.reloadDocument
-            ? Promise.resolve()
-            : router.invalidate({ sync: true });
+          const refresh =
+            resolved.options.reloadDocument === true
+              ? Promise.resolve()
+              : router.invalidate({ sync: true });
           await Promise.race([
             Promise.all([navigation, refresh]),
             cancellation,
@@ -327,27 +328,31 @@ export function createRouteAction(options: RouteActionOptions): RouteAction {
         submitter instanceof HTMLInputElement
           ? submitter
           : undefined;
-      const method = button?.hasAttribute('formmethod')
-        ? button.formMethod
-        : form.method;
+      const method =
+        button?.hasAttribute('formmethod') === true
+          ? button.formMethod
+          : form.method;
       if (method.toLowerCase() !== 'post') {
         throw new Error('A Solid action form requires method="post"');
       }
-      const target = button?.hasAttribute('formtarget')
-        ? button.formTarget
-        : form.target;
-      if (target && target.toLowerCase() !== '_self') {
+      const target =
+        button?.hasAttribute('formtarget') === true
+          ? button.formTarget
+          : form.target;
+      if (Boolean(target) && target.toLowerCase() !== '_self') {
         throw new Error(
           'A Solid action form requires the current browsing context',
         );
       }
-      const destination = button?.hasAttribute('formaction')
-        ? button.formAction
-        : form.action;
+      const destination =
+        button?.hasAttribute('formaction') === true
+          ? button.formAction
+          : form.action;
       const formData = new FormData(form, button);
-      const encoding = button?.hasAttribute('formenctype')
-        ? button.formEnctype
-        : form.enctype;
+      const encoding =
+        button?.hasAttribute('formenctype') === true
+          ? button.formEnctype
+          : form.enctype;
       let body: BodyInit;
       if (encoding === 'multipart/form-data') {
         body = formData;
@@ -374,7 +379,7 @@ export function createRouteAction(options: RouteActionOptions): RouteAction {
     }
   }
 
-  if (getOwner()) onCleanup(dispose);
+  if (getOwner() != null) onCleanup(dispose);
   return Object.freeze({
     routeId,
     pending,
@@ -391,9 +396,10 @@ export function createRouteAction(options: RouteActionOptions): RouteAction {
 /** Bind a form to the closest native route without a second route-ID authority. */
 export function useRouteAction(): RouteAction {
   const router = useRouter();
-  if (!router) throw new Error('useRouteAction requires a native Solid router');
+  if (router == null)
+    throw new Error('useRouteAction requires a native Solid router');
   const identity = routerIdentity(router);
-  if (!identity) {
+  if (identity === undefined || !Boolean(identity)) {
     throw new Error(
       'useRouteAction requires the application renderer identity',
     );
@@ -409,7 +415,7 @@ export function useRouteAction(): RouteAction {
   const routeId = (
     route?.options.staticData as { ultramodernRouteId?: string } | undefined
   )?.ultramodernRouteId;
-  if (!routeId) {
+  if (routeId === undefined || !Boolean(routeId)) {
     throw new Error('useRouteAction requires a native filesystem route');
   }
   return createRouteAction({ router, routeId, rendererIdentity: identity });

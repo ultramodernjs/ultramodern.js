@@ -221,7 +221,7 @@ export function defineRendererAdapter<T extends RendererAdapter>(
   const { name, profile } = adapter;
   if (profile.renderer !== name)
     throw adapterError(name, `profile names ${profile.renderer}`);
-  if (!adapter.routerFrameworks.length)
+  if (adapter.routerFrameworks.length === 0)
     throw adapterError(name, 'it declares no router framework');
   if (adapter.worker.rsc !== profile.capabilities.rsc)
     throw adapterError(name, 'worker RSC support contradicts its profile');

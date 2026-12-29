@@ -39,8 +39,7 @@ export function useLoaderDeps<
 ): Accessor<UseLoaderDepsResult<TRouter, TFrom, TSelected>> {
   return useMatch({
     ...opts,
-    select: match => {
-      return opts.select ? opts.select(match.loaderDeps) : match.loaderDeps;
-    },
+    select: match =>
+      opts.select != null ? opts.select(match.loaderDeps) : match.loaderDeps,
   }) as Accessor<UseLoaderDepsResult<TRouter, TFrom, TSelected>>;
 }

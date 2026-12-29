@@ -7,7 +7,7 @@ export function ScrollRestoration(): JSX.Element {
   const router = useRouter();
   const script = getScrollRestorationScriptForRouter(router);
 
-  if (!script) {
+  if (script == null || script === '') {
     return null;
   }
 

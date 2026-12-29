@@ -51,13 +51,6 @@ function splitProps<T extends Record<string, any>, TKey extends keyof T>(
   props: T,
   keys: ReadonlyArray<TKey>,
 ): [Pick<T, TKey>, Omit<T, TKey>] {
-  const _local = {} as Pick<T, TKey>;
-  const _rest = {} as Omit<T, TKey>;
-
-  // A safe way to polyfill splitProps if native getter copy is too complex
-  // is just to return [props, Solid.omit(props, keys)] but it modifies typing.
-  // Actually, Solid.omit exists!
-  // Note: Solid.omit uses rest params (...keys), so we must spread the array.
   return [props as any, Solid.omit(props, ...(keys as any)) as any];
 }
 const timeoutMap = new WeakMap<object, ReturnType<typeof setTimeout>>();
@@ -76,7 +69,7 @@ export function useLinkProps<
   options: UseLinkPropsOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
 ): ComponentProps<'a'> {
   const router = useRouter();
-  const shouldHydrateHash = !isServer && !!router.options.ssr;
+  const shouldHydrateHash = !isServer && Boolean(router.options.ssr);
   const hasHydrated = useHydrated();
 
   let hasRenderFetched = false;
@@ -165,7 +158,7 @@ export function useLinkProps<
   // an href, so the browser cannot follow it either.
   const hrefOption = Solid.createMemo(
     () => {
-      if (_options().disabled) return undefined;
+      if (Boolean(_options().disabled)) return undefined;
       const direct = directExternalLink();
       if (direct !== undefined) return direct ?? undefined;
       return getHrefOption(next(), router);
@@ -178,7 +171,9 @@ export function useLinkProps<
       const direct = directExternalLink();
       if (direct !== undefined) return direct ?? undefined;
       const href = hrefOption();
-      return href && getUrlScheme(href) ? href : undefined;
+      return href != null && href !== '' && Boolean(getUrlScheme(href))
+        ? href
+        : undefined;
     },
     { lazy: true },
   );
@@ -186,14 +181,20 @@ export function useLinkProps<
   // Disabled and blocked links render without an href, do not preload and do
   // not navigate. Enabled external links stay plain anchors.
   const linkDisabled = Solid.createMemo(
-    () => !!local.disabled || (!externalLink() && hrefOption() === undefined),
+    () =>
+      Boolean(local.disabled) ||
+      (!Boolean(externalLink()) && hrefOption() === undefined),
     { lazy: true },
   );
-  const blockedLink = () => linkDisabled() && !local.disabled;
+  const blockedLink = () => linkDisabled() && !Boolean(local.disabled);
 
   const preload = Solid.createMemo(
     () => {
-      if (_options().reloadDocument || externalLink() || linkDisabled()) {
+      if (
+        Boolean(_options().reloadDocument) ||
+        Boolean(externalLink()) ||
+        linkDisabled()
+      ) {
         return false;
       }
       return local.preload ?? router.options.defaultPreload;
@@ -205,12 +206,12 @@ export function useLinkProps<
 
   const isActive = Solid.createMemo(
     () => {
-      if (externalLink() || blockedLink()) return false;
+      if (Boolean(externalLink()) || blockedLink()) return false;
       const activeOptions = local.activeOptions;
       const current = currentLocation();
       const nextLocation = next();
 
-      if (activeOptions?.exact) {
+      if (Boolean(activeOptions?.exact)) {
         const testExact = exactPathTest(
           current.pathname,
           nextLocation.pathname,
@@ -242,7 +243,7 @@ export function useLinkProps<
         const searchTest = deepEqual(
           current.search,
           nextLocation.search,
-          !activeOptions?.exact,
+          !Boolean(activeOptions?.exact),
           activeOptions?.explicitUndefined,
         );
         if (!searchTest) {
@@ -250,7 +251,7 @@ export function useLinkProps<
         }
       }
 
-      if (activeOptions?.includeHash) {
+      if (Boolean(activeOptions?.includeHash)) {
         const currentHash =
           shouldHydrateHash && !hasHydrated() ? '' : current.hash;
         return currentHash === nextLocation.hash;
@@ -279,7 +280,7 @@ export function useLinkProps<
   const enqueuePreload = (
     e?: MouseEvent | FocusEvent | IntersectionObserverEntry,
   ) => {
-    if (!e) {
+    if (e == null) {
       cancelPreload(ref);
       return;
     }
@@ -296,7 +297,7 @@ export function useLinkProps<
       return;
     }
 
-    if (!preloadDelay()) {
+    if (!Boolean(preloadDelay())) {
       doPreload();
       return;
     }
@@ -330,7 +331,7 @@ export function useLinkProps<
   // The click handler
   const handleClick = (e: MouseEvent) => {
     // The browser follows external hrefs; blocked links have none to follow.
-    if (externalLink() || linkDisabled()) return;
+    if (Boolean(externalLink()) || linkDisabled()) return;
     const element = e.currentTarget as HTMLAnchorElement | SVGAElement;
     // A download link fetches its resource; the browser handles that click.
     if (element.hasAttribute('download')) return;
@@ -341,7 +342,7 @@ export function useLinkProps<
     if (
       !isCtrlEvent(e) &&
       !e.defaultPrevented &&
-      (!effectiveTarget || effectiveTarget === '_self') &&
+      (!Boolean(effectiveTarget) || effectiveTarget === '_self') &&
       e.button === 0
     ) {
       e.preventDefault();
@@ -417,12 +418,12 @@ export function useLinkProps<
   // External links keep the caller's props as given, without state props.
   const resolvedStateProps = Solid.createMemo(
     (): ResolvedLinkStateProps => {
-      const stateProps: ResolvedLinkStateProps = externalLink()
+      const stateProps: ResolvedLinkStateProps = Boolean(externalLink())
         ? EMPTY_OBJECT
         : ((isActive()
             ? functionalUpdate(activeProps() as any, {})
             : functionalUpdate(inactiveProps(), {})) ?? EMPTY_OBJECT);
-      if (process.env.NODE_ENV !== 'production')
+      if (process.env['NODE_ENV'] !== 'production')
         warnUnknownStateKeys(stateProps, extraStateKeys);
       return stateProps;
     },
@@ -475,7 +476,7 @@ export function useLinkProps<
       functionalUpdate(activeProps() as any, {}),
       functionalUpdate(inactiveProps(), {}),
     ]) {
-      if (stateProps) {
+      if (Boolean(stateProps)) {
         for (const key of Object.keys(stateProps)) {
           if (key !== 'class' && key !== 'style') extraStateKeys.add(key);
         }
@@ -545,7 +546,8 @@ export function useLinkProps<
     return () =>
       preload() === 'intent'
         ? composed
-        : (local as Record<string, unknown>)[key] || stateHandler(key)()
+        : Boolean((local as Record<string, unknown>)[key]) ||
+            Boolean(stateHandler(key)())
           ? passthrough
           : undefined;
   };
@@ -562,7 +564,7 @@ export function useLinkProps<
 
   defineGetters({
     href: hrefOption,
-    disabled: () => !!local.disabled || linkDisabled(),
+    disabled: () => Boolean(local.disabled) || linkDisabled(),
     target: resolvedTarget,
     // The Link owns these only while disabled or active, as upstream Links
     // do; otherwise a value from the state props, then the base props, wins.
@@ -604,7 +606,7 @@ function createComposedHandler<T, TEvent extends Event>(
   return (event: TEvent & { currentTarget: T; target: Element }) => {
     for (const getHandler of getHandlers) {
       const handler = getHandler();
-      if (handler && callHandler(event, handler)) return;
+      if (handler != null && callHandler(event, handler)) return;
     }
     fallback?.(event);
   };
@@ -760,7 +762,7 @@ export const Link: LinkComponent<'a'> = props => {
     );
   }
 
-  if (!local._asChild) {
+  if (!Boolean(local._asChild)) {
     return <a {...linkProps}>{children()}</a>;
   }
 
@@ -797,7 +799,7 @@ function warnUnknownStateKeys(
 }
 
 function warnBlockedLink(href: string) {
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env['NODE_ENV'] !== 'production') {
     console.warn(`Blocked Link with dangerous protocol: ${href}`);
   }
 }
@@ -811,13 +813,14 @@ function resolveExternalLink(
   to: unknown,
   protocolAllowlist: AnyRouter['protocolAllowlist'],
 ): string | null | undefined {
-  const scheme = typeof to === 'string' ? getUrlScheme(to) : undefined;
-  if (!scheme) return undefined;
+  if (typeof to !== 'string') return undefined;
+  const scheme = getUrlScheme(to);
+  if (scheme === undefined || scheme === '') return undefined;
   if (!protocolAllowlist.has(scheme)) {
-    warnBlockedLink(to as string);
+    warnBlockedLink(to);
     return null;
   }
-  return to as string;
+  return to;
 }
 
 /**
@@ -831,9 +834,13 @@ function getHrefOption(
   router: AnyRouter,
 ): string | undefined {
   const location = next.maskedLocation ?? next;
-  const href = location.external
-    ? location.publicHref
-    : router.history.createHref(location.publicHref) || '/';
+  let href: string;
+  if (location.external) {
+    href = location.publicHref;
+  } else {
+    const formatted = router.history.createHref(location.publicHref);
+    href = formatted === '' ? '/' : formatted;
+  }
   if (
     (location.external || href !== location.publicHref) &&
     isDangerousProtocol(href, router.protocolAllowlist)
@@ -860,6 +867,4 @@ export type LinkOptionsFn<TComp> = <
   options: LinkOptionsFnOptions<TOptions, TComp, TRouter>,
 ) => TOptions;
 
-export const linkOptions: LinkOptionsFn<'a'> = options => {
-  return options as any;
-};
+export const linkOptions: LinkOptionsFn<'a'> = options => options as any;

@@ -29,7 +29,7 @@ export function useRouterState<
   });
   const router = opts?.router || contextRouter;
 
-  if (!opts?.select) {
+  if (opts?.select == null) {
     return (() => router.stores.__store.get()) as Accessor<
       UseRouterStateResult<TRouter, TSelected>
     >;

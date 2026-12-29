@@ -64,7 +64,7 @@ export function getFederationHost(
   if (typeof binding?.instance !== 'function')
     throw new TypeError('The native federation host binding is invalid.');
   const instance = binding.instance();
-  if (!instance || typeof instance.loadRemote !== 'function')
+  if (instance == null || typeof instance.loadRemote !== 'function')
     throw new TypeError('The application federation runtime has not started.');
   return instance;
 }
@@ -74,22 +74,25 @@ export async function loadFederatedModule<T>(
   instance: FederationInstance | undefined,
   id: string,
 ): Promise<{ module: T; assets: FederatedAssets | undefined }> {
-  if (!instance)
+  if (instance == null)
     throw new Error(
       `Cannot load ${id}: this application has no Module Federation runtime. Add module-federation.config.ts with its remotes.`,
     );
   const coupledLoad = instance[LOAD_WITH_CAPTURE];
-  const result = coupledLoad
-    ? await coupledLoad<T, FederatedAssets | undefined>(
-        id,
-        (_module, resolution) => remoteBrowserAssets(instance, id, resolution),
-      )
-    : {
-        module: await instance.loadRemote<T>(id),
-        captured: remoteBrowserAssets(instance, id),
-      };
+  const result =
+    coupledLoad != null
+      ? await coupledLoad<T, FederatedAssets | undefined>(
+          id,
+          (_module, resolution) =>
+            remoteBrowserAssets(instance, id, resolution),
+        )
+      : {
+          module: await instance.loadRemote<T>(id),
+          captured: remoteBrowserAssets(instance, id),
+        };
   const module = result.module;
-  if (!module) throw new Error(`Remote module ${id} is unavailable`);
+  if (module === null || Boolean(module) === false)
+    throw new Error(`Remote module ${id} is unavailable`);
   return { module, assets: result.captured };
 }
 
@@ -102,24 +105,25 @@ export function remoteBrowserAssets(
   const target = instance.remoteHandler?.idToRemoteMap?.[id];
   const loaded = target && instance.moduleCache?.get(target.name);
   const snapshot = (
-    resolution
+    resolution != null
       ? resolution.remoteSnapshot
-      : loaded &&
-        instance.snapshotHandler?.getGlobalRemoteInfo(loaded.remoteInfo)
-          .remoteSnapshot
+      : loaded == null
+        ? undefined
+        : instance.snapshotHandler?.getGlobalRemoteInfo(loaded.remoteInfo)
+            .remoteSnapshot
   ) as RemoteSnapshot | undefined;
   if (
-    !snapshot ||
+    snapshot == null ||
     typeof snapshot.publicPath !== 'string' ||
-    !snapshot.publicPath ||
+    snapshot.publicPath === '' ||
     typeof snapshot.remoteEntry !== 'string' ||
-    !snapshot.remoteEntry
+    snapshot.remoteEntry === ''
   )
     return undefined;
   const expose = snapshot.modules?.find(
     module => module.modulePath === (resolution?.expose ?? target?.expose),
   );
-  if (!expose?.assets) return undefined;
+  if (expose?.assets == null) return undefined;
   const publicPath = snapshot.publicPath;
   const url = (file: string) =>
     /^(?:https?:)?\/\//iu.test(file)

@@ -27,11 +27,17 @@ export function captureFederatedServerAssets(
   assets: FederatedAssets | undefined,
 ): string | undefined {
   const instance = scope.instance;
-  if (!assets || !scope.hydrationModule || !instance?.name) return undefined;
+  if (
+    assets == null ||
+    !Boolean(scope.hydrationModule) ||
+    instance?.name === undefined ||
+    instance.name === ''
+  )
+    return undefined;
   // The browser module finds this host by name among the realm's instances.
   const hydration = `${scope.hydrationModule}?id=${encodeURIComponent(id)}&host=${encodeURIComponent(instance.name)}`;
   let records = capturedAssets.get(scope);
-  if (!records) {
+  if (records === undefined) {
     records = new Map();
     capturedAssets.set(scope, records);
   }
@@ -65,7 +71,7 @@ interface StaticAssetChunk {
 /** Solid's own asset path join: absolute URLs pass through. */
 function joinAssetPath(base: unknown, file: string): string {
   if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//iu.test(file)) return file;
-  let prefix = typeof base === 'string' && base ? base : '/';
+  let prefix = typeof base === 'string' && base !== '' ? base : '/';
   if (!prefix.endsWith('/')) prefix += '/';
   return prefix + (file.startsWith('/') ? file.slice(1) : file);
 }
@@ -76,7 +82,7 @@ function resolveStaticAssets(
   key: string,
 ): ResolvedDocumentAssets | null {
   if (key === '_base' || !Object.hasOwn(manifest, key)) return null;
-  const base = manifest._base;
+  const base = manifest['_base'];
   const js: string[] = [];
   const css: string[] = [];
   let preloads: Record<string, unknown>[] | undefined;
@@ -85,23 +91,22 @@ function resolveStaticAssets(
     if (visited.has(name) || name === '_base') return;
     visited.add(name);
     const chunk = manifest[name] as StaticAssetChunk | undefined;
-    if (!chunk) return;
+    if (chunk == null) return;
     js.push(joinAssetPath(base, chunk.file));
     for (const file of chunk.css ?? []) css.push(joinAssetPath(base, file));
     for (const link of chunk.preloads ?? []) {
-      const href = typeof link.href === 'string' && link.href;
-      if (!href && typeof link.imagesrcset !== 'string') continue;
-      preloads ??= [];
-      if (href) preloads.push({ ...link, href: joinAssetPath(base, href) });
-      else {
+      const href = link['href'];
+      if (typeof href === 'string' && href !== '') {
+        (preloads ??= []).push({ ...link, href: joinAssetPath(base, href) });
+      } else if (typeof link['imagesrcset'] === 'string') {
         const { href: _ignored, ...rest } = link;
-        preloads.push(rest);
+        (preloads ??= []).push(rest);
       }
     }
     for (const dependency of chunk.imports ?? []) walk(dependency);
   };
   walk(key);
-  return preloads ? { js, css, preloads } : { js, css };
+  return preloads !== undefined ? { js, css, preloads } : { js, css };
 }
 
 /**
@@ -115,7 +120,8 @@ export function withFederatedAssets<Manifest>(
   scope: SolidFederationScope | undefined,
 ): Manifest {
   if (
-    !scope?.hydrationModule ||
+    scope?.hydrationModule === undefined ||
+    scope.hydrationModule === '' ||
     manifest === null ||
     typeof manifest !== 'object' ||
     typeof (manifest as { resolve?: unknown }).resolve === 'function'
@@ -126,9 +132,12 @@ export function withFederatedAssets<Manifest>(
     if (!key.startsWith(FEDERATED_ASSET_PREFIX))
       return resolveStaticAssets(modules, key);
     const remote = capturedAssets.get(scope)?.get(key);
-    if (!remote) return null;
+    if (remote === undefined) return null;
     return {
-      js: [joinAssetPath(modules._base, remote.hydration), ...remote.assets.js],
+      js: [
+        joinAssetPath(modules['_base'], remote.hydration),
+        ...remote.assets.js,
+      ],
       css: [...remote.assets.css],
     };
   };

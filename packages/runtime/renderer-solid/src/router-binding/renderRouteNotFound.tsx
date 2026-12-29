@@ -3,6 +3,9 @@ import type { AnyRoute, AnyRouter } from '@tanstack/router-core';
 import { renderInNonRouteComponentContext } from './nonRouteComponentContext';
 import { DefaultGlobalNotFound } from './not-found';
 
+// Load Solid's router option augmentation without importing the router at runtime.
+import type {} from './router';
+
 /**
  * Renders a not found component for a route when no matching route is found.
  *
@@ -16,9 +19,9 @@ export function renderRouteNotFound(
   route: AnyRoute,
   data: any,
 ): JSX.Element {
-  if (process.env.NODE_ENV !== 'production') {
-    if (!route.options.notFoundComponent) {
-      if (router.options.defaultNotFoundComponent) {
+  if (process.env['NODE_ENV'] !== 'production') {
+    if (route.options.notFoundComponent === undefined) {
+      if (router.options.defaultNotFoundComponent !== undefined) {
         const DefaultNotFoundComponent =
           router.options.defaultNotFoundComponent;
         return renderInNonRouteComponentContext(
@@ -41,8 +44,8 @@ export function renderRouteNotFound(
     );
   }
 
-  if (!route.options.notFoundComponent) {
-    if (router.options.defaultNotFoundComponent) {
+  if (route.options.notFoundComponent === undefined) {
+    if (router.options.defaultNotFoundComponent !== undefined) {
       return <router.options.defaultNotFoundComponent {...data} />;
     }
 

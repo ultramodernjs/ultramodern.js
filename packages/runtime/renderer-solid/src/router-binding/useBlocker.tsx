@@ -274,11 +274,9 @@ export function useBlocker(
   );
 
   // Clean up on unmount
-  Solid.onSettled(() => {
-    return () => {
-      disposeBlock?.();
-      disposeBlock = undefined;
-    };
+  Solid.onSettled(() => () => {
+    disposeBlock?.();
+    disposeBlock = undefined;
   });
 
   return resolver;
@@ -337,7 +335,8 @@ export const Block: BlockComponent = function Block(
   const resolver = useBlocker(args);
   const children = Solid.createMemo(() => {
     const child = propsWithChildren.children;
-    if (resolver && typeof child === 'function') return child(resolver());
+    if (resolver != null && typeof child === 'function')
+      return child(resolver());
     return child;
   });
 

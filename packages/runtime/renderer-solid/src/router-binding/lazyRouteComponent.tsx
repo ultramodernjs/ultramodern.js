@@ -35,7 +35,7 @@ export function lazyRouteComponent<
           typeof sessionStorage !== 'undefined'
         ) {
           const storageKey = `tanstack_router_reload:${error.message}`;
-          if (!sessionStorage.getItem(storageKey)) {
+          if (!Boolean(sessionStorage.getItem(storageKey))) {
             sessionStorage.setItem(storageKey, '1');
             window.location.reload();
 
@@ -55,7 +55,7 @@ export function lazyRouteComponent<
   // rejects. lazy() does not cache rejected module promises, so a failed
   // download is retried by the next preload or render.
   comp.preload = () => {
-    if (!preloadPromise) {
+    if (preloadPromise == null) {
       preloadPromise = load().then(
         () => {},
         () => {

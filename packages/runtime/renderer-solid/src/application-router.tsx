@@ -28,7 +28,7 @@ export function ApplicationRouter<
       'Set public Solid router context in createApplicationRouter; ApplicationRouter context overrides are unsupported',
     );
     const session: RequestSession | undefined =
-      getRequestEvent()?.locals.session;
+      getRequestEvent()?.locals['session'];
     session?.fail(error);
     throw error;
   }

@@ -14,7 +14,7 @@ import type {
 } from '@tanstack/router-core';
 import { replaceEqualDeep } from '@tanstack/router-core';
 import * as Solid from 'solid-js';
-import { CatchBoundary, ErrorComponent } from './CatchBoundary';
+import { CatchBoundary } from './CatchBoundary';
 import { Match } from './Match';
 import { nearestMatchContext } from './matchContext';
 import { SafeFragment } from './SafeFragment';
@@ -54,7 +54,9 @@ function MatchesInner() {
   const router = useRouter();
   const routeId = () => router.stores.ids.get()[0];
   const match = () =>
-    routeId() ? router.stores.byRoute.get(routeId()!)?.get() : undefined;
+    Boolean(routeId())
+      ? router.stores.byRoute.get(routeId()!)?.get()
+      : undefined;
   const nearestMatch = [routeId, match] as const;
 
   const matchContent = () => (
@@ -63,7 +65,7 @@ function MatchesInner() {
     </Solid.Show>
   );
 
-  if (router.options.disableGlobalCatchBoundary) {
+  if (Boolean(router.options.disableGlobalCatchBoundary)) {
     // When disableGlobalCatchBoundary is true, render without any internal
     // error boundary so errors bubble up freely to an external Errored boundary.
     return (
@@ -78,8 +80,7 @@ function MatchesInner() {
       <CatchBoundary
         getResetKey={() => router.stores.matches.get()}
         render={matchContent}
-        errorComponent={ErrorComponent}
-        {...(process.env.NODE_ENV !== 'production'
+        {...(process.env['NODE_ENV'] !== 'production'
           ? {
               onCatch: (error: Error) => {
                 console.warn(
@@ -118,8 +119,8 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
     opts: UseMatchRouteOptions<TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
   ): Solid.Accessor<
     false | Expand<ResolveRoute<TRouter, TFrom, TTo>['types']['allParams']>
-  > => {
-    return Solid.createMemo(() => {
+  > =>
+    Solid.createMemo(() => {
       const { pending, caseSensitive, fuzzy, includeSearch, ...rest } = opts;
 
       router.stores.location.get();
@@ -132,7 +133,6 @@ export function useMatchRoute<TRouter extends AnyRouter = RegisteredRouter>() {
         ...(includeSearch !== undefined ? { includeSearch } : {}),
       });
     });
-  };
 }
 
 export type MakeMatchRouteOptions<
@@ -196,7 +196,7 @@ export function useMatches<
     const matches = router.stores.matches.get() as Array<
       MakeRouteMatchUnion<TRouter>
     >;
-    const res = opts?.select ? opts.select(matches) : matches;
+    const res = opts?.select != null ? opts.select(matches) : matches;
     if (prev === undefined) return res;
     return replaceEqualDeep(prev, res) as any;
   }) as Solid.Accessor<UseMatchesResult<TRouter, TSelected>>;
@@ -217,7 +217,7 @@ export function useParentMatches<
         0,
         matches.findIndex(d => d.routeId === contextRouteId()),
       );
-      return opts?.select ? opts.select(matches) : matches;
+      return opts?.select != null ? opts.select(matches) : matches;
     },
   } as any);
 }
@@ -236,7 +236,7 @@ export function useChildMatches<
       matches = matches.slice(
         matches.findIndex(d => d.routeId === contextRouteId()) + 1,
       );
-      return opts?.select ? opts.select(matches) : matches;
+      return opts?.select != null ? opts.select(matches) : matches;
     },
   } as any);
 }

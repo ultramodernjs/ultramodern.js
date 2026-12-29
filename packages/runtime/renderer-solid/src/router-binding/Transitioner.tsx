@@ -27,7 +27,7 @@ function describeNavigation(
   const to = router.latestLocation;
   const from = router.stores.resolvedLocation.get();
   // Nothing shown yet (the initial load), or a reload of what is shown.
-  if (!from || from.href === to.href) return;
+  if (from == null || from.href === to.href) return;
   const leaf = expected[expected.length - 1];
   const ref: NavigationRef = {
     kind: 'navigation',
@@ -35,7 +35,8 @@ function describeNavigation(
     to: to.pathname,
     from: from.pathname,
   };
-  if (leaf && Object.keys(leaf.params).length) ref.params = leaf.params;
+  if (leaf != null && Object.keys(leaf.params).length > 0)
+    ref.params = leaf.params;
   if (at !== undefined) ref.at = at;
   return ref;
 }
@@ -62,7 +63,7 @@ export function Transitioner() {
   let committed: Array<AnyRouteMatch> | undefined;
 
   const isCommitted = (expected: Array<AnyRouteMatch>) =>
-    !!committed &&
+    committed != null &&
     committed.length === expected.length &&
     expected.every((match, index) => committed![index] === match);
 
@@ -110,7 +111,7 @@ export function Transitioner() {
     () => router.stores.matches.get(),
     current => {
       committed = current;
-      if (acks.length) {
+      if (acks.length > 0) {
         for (const [expected, resolve] of acks.splice(0)) {
           resolve(isCommitted(expected));
         }
@@ -147,7 +148,7 @@ export function Transitioner() {
       return unsub;
     }
 
-    if (!getResolvedLocation(router) && !router._tx) {
+    if (getResolvedLocation(router) == null && !Boolean(router._tx)) {
       queueMicrotask(() => router.load().catch(console.error));
     }
 
@@ -161,7 +162,7 @@ export function Rendered() {
   const router = useRouter();
   Solid.onSettled(() => {
     const resolvedLocation = getResolvedLocation(router);
-    if (resolvedLocation) {
+    if (resolvedLocation != null) {
       const { fromLocation, ...changeInfo } = getLocationChangeInfo(
         resolvedLocation,
         resolvedLocation,

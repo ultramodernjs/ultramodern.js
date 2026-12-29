@@ -53,7 +53,7 @@ export function RouterContextProvider<
   // registry priming in the Router constructor plus Transitioner's
   // settled-time load.
   const ready = Solid.createMemo(() =>
-    (isServer ?? router.isServer) && !router._serverResult
+    (isServer ?? router.isServer) && !Boolean(router._serverResult)
       ? router.load().then(() => true)
       : true,
   );

@@ -153,7 +153,7 @@ export function pluginSolidRenderer(
         const originalEntry = config.entry;
         config.entry = async () => {
           const discovery = currentDiscovery;
-          if (!discovery) {
+          if (discovery === undefined) {
             throw new Error(
               'Solid lazy discovery requires an active Rspack compilation',
             );
@@ -163,7 +163,7 @@ export function pluginSolidRenderer(
               ? await originalEntry()
               : originalEntry;
           if (
-            !entries ||
+            entries === null ||
             typeof entries !== 'object' ||
             Array.isArray(entries)
           ) {
@@ -256,11 +256,12 @@ export function pluginSolidRenderer(
                       );
                       const files = entry?.getFiles() ?? [];
                       const chunk = entry?.getEntrypointChunk();
-                      const entryFiles = chunk ? [...chunk.files] : [];
+                      const entryFiles =
+                        chunk !== undefined ? [...chunk.files] : [];
                       const file = entryFiles.find(asset =>
                         /\.(?:m)?js$/u.test(asset),
                       );
-                      if (!file) {
+                      if (file === undefined || file === '') {
                         throw new Error(
                           `Solid lazy module ${module.key} has no native ESM entry asset`,
                         );
@@ -268,12 +269,12 @@ export function pluginSolidRenderer(
                       const css = files.filter(asset => /\.css$/u.test(asset));
                       assets[module.key] = {
                         file,
-                        ...(css.length ? { css } : {}),
+                        ...(Boolean(css.length) ? { css } : {}),
                       };
                     }
                     const identities = options.rendererIdentities();
                     if (
-                      !identities ||
+                      identities == null ||
                       typeof identities !== 'object' ||
                       Array.isArray(identities)
                     ) {
@@ -284,7 +285,7 @@ export function pluginSolidRenderer(
                     for (const entryName of discovery.applicationEntries) {
                       const rendererIdentity = identities[entryName];
                       if (
-                        !rendererIdentity ||
+                        rendererIdentity == null ||
                         rendererIdentity.renderer !== 'solid' ||
                         rendererIdentity.entryName !== entryName
                       ) {

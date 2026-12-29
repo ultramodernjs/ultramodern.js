@@ -94,7 +94,7 @@ function projectedHeaderFilter(
   for (const [name, value] of headers)
     if (name.toLowerCase() === 'connection')
       for (const field of value.split(','))
-        if (field.trim()) stripped.add(field.trim().toLowerCase());
+        if (Boolean(field.trim())) stripped.add(field.trim().toLowerCase());
   return name => !stripped.has(name.toLowerCase());
 }
 
@@ -131,9 +131,9 @@ export function deferData(
     // would silently drop a value the loader returned.
     for (const key of Reflect.ownKeys(record)) {
       const descriptor = Object.getOwnPropertyDescriptor(record, key)!;
-      if (descriptor.get || descriptor.set)
+      if (!('value' in descriptor))
         throw new DataProtocolError('Deferred data must not contain accessors');
-      if (typeof key === 'symbol' || !descriptor.enumerable)
+      if (typeof key === 'symbol' || descriptor.enumerable !== true)
         throw new DataProtocolError(
           'Deferred data keys must be enumerable strings',
         );
@@ -159,7 +159,7 @@ export function deferData(
 
 function cacheLifetime(cacheControl: string): number | undefined {
   const directives = parseCacheControl(cacheControl);
-  if (!directives) return undefined;
+  if (directives === undefined) return undefined;
   const names = new Set<string>();
   const ages: number[] = [];
   for (const { name, value: raw } of directives) {
@@ -218,7 +218,7 @@ export function mergeDataResponseMetadata(
     for (const field of vary.split(',')) {
       const name = field.trim();
       const key = name.toLowerCase();
-      if (name && !fields.has(key)) fields.set(key, name);
+      if (name !== '' && !fields.has(key)) fields.set(key, name);
     }
     headers.set('vary', [...fields.values()].join(', '));
   }
@@ -278,10 +278,10 @@ export function dataMetadataToDocumentPolicy(
     !directives.has('private') &&
     !directives.has('no-store') &&
     !directives.has('no-cache') &&
-    !headers
+    headers
       .get('vary')
       ?.split(',')
-      .some(value => value.trim() === '*')
+      .some(value => value.trim() === '*') !== true
   ) {
     const maxAgeSeconds = cacheLifetime(cacheControl);
     if (maxAgeSeconds !== undefined) cache = { mode: 'public', maxAgeSeconds };
@@ -324,11 +324,11 @@ function listFieldElements(value: string): string[] {
       bracketed = false;
       current += char;
     } else if (char === ',' && !bracketed) {
-      if (current.trim()) elements.push(current.trim());
+      if (Boolean(current.trim())) elements.push(current.trim());
       current = '';
     } else current += char;
   }
-  if (current.trim()) elements.push(current.trim());
+  if (Boolean(current.trim())) elements.push(current.trim());
   return elements;
 }
 
@@ -352,12 +352,12 @@ export function mergeDataResponseIntoResponse(
       const missing = listFieldElements(value).filter(
         item => !present.has(item),
       );
-      if (missing.length) headers.append(name, missing.join(', '));
+      if (missing.length > 0) headers.append(name, missing.join(', '));
     } else if (headerName === 'vary') {
       const fields = new Map<string, string>();
       for (const field of `${headers.get('vary') ?? ''},${value}`.split(',')) {
         const item = field.trim();
-        if (item && !fields.has(item.toLowerCase()))
+        if (item !== '' && !fields.has(item.toLowerCase()))
           fields.set(item.toLowerCase(), item);
       }
       headers.set('vary', [...fields.values()].join(', '));
@@ -394,7 +394,7 @@ export function mergeDataResponseIntoResponse(
 function cacheDirectiveNames(cacheControl: string): Set<string> {
   const directives = parseCacheControl(cacheControl);
   // A malformed field fails closed.
-  return directives
+  return directives !== undefined
     ? new Set(directives.map(({ name }) => name))
     : new Set(['no-store']);
 }
@@ -442,7 +442,7 @@ export function publicDataError(
       let object: object | null = error;
       for (let depth = 0; object !== null && depth < 100; depth++) {
         const descriptor = Object.getOwnPropertyDescriptor(object, key);
-        if (descriptor) {
+        if (descriptor !== undefined) {
           if (typeof descriptor.value === 'string') return descriptor.value;
           // DOMException keeps name and message behind its own intrinsic
           // getters, which read internal slots and run no application code.
@@ -450,7 +450,7 @@ export function publicDataError(
             object === DOMException.prototype && key !== 'stack'
               ? DOM_EXCEPTION_FIELDS[key]
               : undefined;
-          if (intrinsic && descriptor.get === intrinsic) {
+          if (intrinsic !== undefined && descriptor.get === intrinsic) {
             const value: unknown = intrinsic.call(error);
             return typeof value === 'string' ? value : undefined;
           }
@@ -464,7 +464,11 @@ export function publicDataError(
       const name = field('name') ?? fallback.name;
       const message = field('message') ?? fallback.message;
       const stack = field('stack');
-      return { name, message, ...(stack ? { stack } : {}) };
+      return {
+        name,
+        message,
+        ...(stack !== undefined && stack !== '' ? { stack } : {}),
+      };
     } catch {
       return fallback;
     }
@@ -508,7 +512,7 @@ export async function normalizeDataResult(
     const response = responseMetadata(value);
     if (REDIRECT_STATUSES.has(value.status)) {
       const location = value.headers.get('location');
-      if (!location)
+      if (location === null || location === '')
         throw new DataProtocolError(
           'A redirect data Response requires Location',
         );
@@ -529,7 +533,9 @@ export async function normalizeDataResult(
           message:
             value.status >= 500 && production
               ? 'Unexpected Server Error'
-              : value.statusText || `Data request failed (${value.status})`,
+              : value.statusText !== ''
+                ? value.statusText
+                : `Data request failed (${value.status})`,
         },
         ...(value.status >= 500 && production ? {} : { data }),
         thrown,
@@ -549,7 +555,7 @@ export async function normalizeDataResult(
       }),
     };
   }
-  if (value && typeof value === 'object' && DEFERRED in value) {
+  if (value !== null && typeof value === 'object' && DEFERRED in value) {
     const data = value as DeferredDataResult;
     const response = responseMetadata(data.init);
     if (
@@ -763,7 +769,7 @@ function createDeferredStream(
   ): Promise<void> => {
     const next = writes.then(async () => {
       if (!active) return;
-      if (encoded) {
+      if (encoded !== undefined) {
         await writer.write(encoded);
         return;
       }
@@ -789,7 +795,7 @@ function createDeferredStream(
     cancelResources(reason);
     cleanup();
   });
-  if (signal?.aborted) abort();
+  if (signal?.aborted === true) abort();
   else signal?.addEventListener('abort', abort, { once: true });
   void (async () => {
     await write({ type: 'initial', envelope }, initialBytes);
@@ -908,7 +914,7 @@ export async function handleDataRequest<Context>(options: {
   // Classify before cloning: cloning a non-data POST can transfer its body.
   const url = new URL(options.request.url);
   const routeId = url.searchParams.get(LOADER_ID_PARAM);
-  if (!routeId) return undefined;
+  if (routeId === null || routeId === '') return undefined;
   identityCacheKey(options.identity);
   const context = options.context;
   const cancellation = new AbortController();
@@ -940,7 +946,7 @@ export async function handleDataRequest<Context>(options: {
     options.selectRoute(request, routeId, operation),
     request.signal,
   );
-  if (!selected || selected.routeId !== routeId) {
+  if (selected?.routeId !== routeId) {
     return new Response('Data route is not authorized for this URL', {
       status: 403,
       headers: { 'cache-control': 'no-store' },

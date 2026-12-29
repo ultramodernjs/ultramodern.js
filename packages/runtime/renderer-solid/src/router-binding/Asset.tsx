@@ -18,9 +18,9 @@ export function Asset(asset: RouterManagedTag): JSX.Element | null {
       return <HeadElement tag="link" attrs={attrs} />;
     case 'style':
       if (
-        asset.inlineCss &&
-        (process.env.TSS_INLINE_CSS_ENABLED === 'true' ||
-          (process.env.TSS_INLINE_CSS_ENABLED === undefined && isServer))
+        asset.inlineCss === true &&
+        (process.env['TSS_INLINE_CSS_ENABLED'] === 'true' ||
+          (process.env['TSS_INLINE_CSS_ENABLED'] === undefined && isServer))
       ) {
         return <InlineCssStyle attrs={attrs}>{children}</InlineCssStyle>;
       }
@@ -45,14 +45,14 @@ export function Asset(asset: RouterManagedTag): JSX.Element | null {
 function useRelocateToHead(getEl: () => Node | undefined) {
   onSettled(() => {
     const el = getEl();
-    if (el && el.parentNode !== document.head) {
+    if (el !== undefined && el.parentNode !== document.head) {
       document.head.appendChild(el);
     }
   });
 
   onCleanup(() => {
     const el = getEl();
-    if (el?.parentNode) {
+    if (el?.parentNode != null) {
       el.parentNode.removeChild(el);
     }
   });
@@ -103,9 +103,9 @@ function HeadElement(props: {
     case 'style': {
       const attrs = { ...props.attrs };
       // The managed child text owns this field, including when it is absent.
-      delete attrs.innerHTML;
+      delete attrs['innerHTML'];
       if (typeof props.children === 'string') {
-        attrs.innerHTML = props.children;
+        attrs['innerHTML'] = props.children;
       }
       element = (<style {...attrs} />) as unknown as Element;
       break;
@@ -167,14 +167,14 @@ function Script(props: {
   const children = props.children;
 
   const dataScript =
-    typeof attrs?.type === 'string' &&
-    attrs.type !== '' &&
-    attrs.type !== 'text/javascript' &&
-    attrs.type !== 'module';
+    typeof attrs?.['type'] === 'string' &&
+    attrs['type'] !== '' &&
+    attrs['type'] !== 'text/javascript' &&
+    attrs['type'] !== 'module';
 
   // --- Server rendering ---
   if (isServer ?? router.isServer) {
-    if (attrs?.src) {
+    if (attrs !== undefined && Boolean(attrs['src'])) {
       return <script {...attrs} />;
     }
 
@@ -204,20 +204,20 @@ function Script(props: {
 
       let script: HTMLScriptElement | undefined;
 
-      if (attrs?.src) {
+      if (attrs !== undefined && Boolean(attrs['src'])) {
         const normSrc = (() => {
           try {
             const base = document.baseURI || window.location.href;
-            return new URL(attrs.src, base).href;
+            return new URL(attrs['src'], base).href;
           } catch {
-            return attrs.src;
+            return attrs['src'];
           }
         })();
         const existingScript = Array.from(
           document.querySelectorAll('script[src]'),
         ).find(el => (el as HTMLScriptElement).src === normSrc);
 
-        if (existingScript) {
+        if (existingScript !== undefined) {
           return;
         }
 
@@ -235,9 +235,11 @@ function Script(props: {
         document.head.appendChild(script);
       } else if (typeof children === 'string') {
         const typeAttr =
-          typeof attrs?.type === 'string' ? attrs.type : 'text/javascript';
+          typeof attrs?.['type'] === 'string'
+            ? attrs['type']
+            : 'text/javascript';
         const nonceAttr =
-          typeof attrs?.nonce === 'string' ? attrs.nonce : undefined;
+          typeof attrs?.['nonce'] === 'string' ? attrs['nonce'] : undefined;
         const existingScript = Array.from(
           document.querySelectorAll('script:not([src])'),
         ).find(el => {
@@ -251,14 +253,14 @@ function Script(props: {
           );
         });
 
-        if (existingScript) {
+        if (existingScript !== undefined) {
           return;
         }
 
         script = document.createElement('script');
         script.textContent = children;
 
-        if (attrs) {
+        if (attrs !== undefined) {
           for (const [key, value] of Object.entries(attrs)) {
             if (value !== undefined && value !== false) {
               script.setAttribute(
@@ -273,7 +275,7 @@ function Script(props: {
       }
 
       return () => {
-        if (script?.parentNode) {
+        if (script?.parentNode != null) {
           script.parentNode.removeChild(script);
         }
       };

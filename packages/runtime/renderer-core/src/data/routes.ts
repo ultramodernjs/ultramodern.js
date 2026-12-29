@@ -52,7 +52,7 @@ function routeField(
   location: string,
 ) {
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
-  if (descriptor && !('value' in descriptor)) {
+  if (descriptor !== undefined && !('value' in descriptor)) {
     throw new TypeError(`${location}.${key} must be a value, not an accessor`);
   }
   return descriptor?.value;
@@ -141,7 +141,7 @@ export function projectFileSystemRoutes(routes: unknown): FileSystemRouteIR[] {
     }
     if (
       index === true &&
-      ((children as unknown[] | undefined)?.length || isRoot === true)
+      Boolean((children as unknown[] | undefined)?.length || isRoot === true)
     ) {
       throw new TypeError(
         `${location} index routes cannot have children or be root routes`,
@@ -190,7 +190,7 @@ export function toTanstackPath(pathname: string): string {
       if (segment.startsWith(':')) {
         const optional = segment.endsWith('?');
         const name = segment.slice(1, optional ? -1 : undefined);
-        if (!name || /[:?*]/.test(name)) {
+        if (name === '' || /[:?*]/.test(name)) {
           throw new TypeError(`Invalid route parameter "${segment}"`);
         }
         return optional ? `{-$${name}}` : `$${name}`;

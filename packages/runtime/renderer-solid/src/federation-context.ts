@@ -36,7 +36,7 @@ export function provideFederation(
   scope: SolidFederationScope | undefined,
   view: () => JSX.Element,
 ): () => JSX.Element {
-  if (!scope) return view;
+  if (scope === undefined) return view;
   return () =>
     createComponent(FederationContext, {
       value: scope,

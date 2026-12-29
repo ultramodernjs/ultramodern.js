@@ -129,14 +129,14 @@ export const nativePromiseSerializationPlugin = createPlugin<
       });
       const settle = (result: unknown, fulfilled: boolean) => {
         const current = pending;
-        if (!current) return;
+        if (current === undefined) return;
         pending = undefined;
         try {
           if (!current.context.isAlive()) return;
           const settlement = current.context.parseWithError(
             new SettlementToken(current.resolver, result, fulfilled),
           );
-          if (settlement && current.context.isAlive()) {
+          if (settlement != null && current.context.isAlive()) {
             current.context.onParse(settlement);
           }
         } finally {

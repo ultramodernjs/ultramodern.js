@@ -39,7 +39,7 @@ export function CatchNotFound(props: {
       onCatch={error => {
         const notFoundError = getNotFound(error);
 
-        if (notFoundError) {
+        if (notFoundError !== undefined) {
           props.onCatch?.(notFoundError);
         } else {
           throw error;
@@ -48,7 +48,7 @@ export function CatchNotFound(props: {
       errorComponent={({ error }) => {
         const notFoundError = getNotFound(error);
 
-        if (notFoundError) {
+        if (notFoundError !== undefined) {
           return props.fallback?.(notFoundError);
         } else {
           throw error;
