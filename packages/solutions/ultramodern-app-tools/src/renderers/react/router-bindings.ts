@@ -120,7 +120,7 @@ export function resolveReactRouterBindings({
   entrypoints: readonly Entrypoint[];
   pluginNames: readonly string[];
   /** Records the routers this application installs, when present. */
-  appDirectory?: string;
+  appDirectory?: string | undefined;
 }): RendererRouterBindings {
   const owners = new Set(pluginNames);
   if (!owners.has(BUILT_IN_OWNER)) {

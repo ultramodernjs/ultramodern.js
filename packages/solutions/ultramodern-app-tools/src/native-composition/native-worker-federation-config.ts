@@ -114,18 +114,18 @@ function selfTopologyRemote(
     readFileSync(path.join(workspaceRoot, REFERENCE_TOPOLOGY_PATH), 'utf8'),
   );
   if (!record(topology)) throw configError('invalid reference topology.');
-  const { schemaVersion, shell, shells, verticals } = topology;
+  const { schemaVersion, shell, shells = [], verticals = [] } = topology;
   if (
     schemaVersion !== 1 ||
     (shell !== undefined && !record(shell)) ||
-    (shells !== undefined && !Array.isArray(shells)) ||
-    (verticals !== undefined && !Array.isArray(verticals))
+    !Array.isArray(shells) ||
+    !Array.isArray(verticals)
   )
     throw configError('invalid reference topology.');
   const apps: unknown[] = [
     ...(shell !== undefined ? [shell] : []),
-    ...(shells ?? []),
-    ...(verticals ?? []),
+    ...shells,
+    ...verticals,
   ];
   const ids = new Set<string>();
   const paths = new Set<string>();

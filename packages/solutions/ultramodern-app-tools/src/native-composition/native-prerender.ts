@@ -551,6 +551,7 @@ export function nativePrerenderPlugin(
         const pageRoutes = specification.routes.filter(
           route => Boolean(route.entryName) && route.isApi !== true,
         );
+        const baseUrl = config.server?.baseUrl;
         const entryOptions = resolveEntrySsgOptions({
           ssg: config.output.ssg as SSGConfig | undefined,
           ...(config.output.ssgByEntries === undefined
@@ -561,7 +562,7 @@ export function nativePrerenderPlugin(
               }),
           entryNames: appContext.entrypoints.map(entry => entry.entryName),
           pageRoutes,
-          baseUrl: config.server?.baseUrl,
+          ...(baseUrl === undefined ? {} : { baseUrl }),
         });
         if (entryOptions === undefined) return;
         const routes = localizePrerenderRoutes(

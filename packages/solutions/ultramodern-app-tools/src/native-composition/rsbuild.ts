@@ -58,12 +58,14 @@ export async function resolveUltramodernRsbuildConfig(
     });
 
   const { environments, tools: modernTools, ...config } = modernConfig;
-  const { swc, ...tools } = modernTools;
+  const { swc, ...tools } = modernTools ?? {};
   const { rsbuildConfig, rsbuildPlugins } = await parseRspackConfig(
     {
       ...config,
       ...(environments === undefined ? {} : { environments }),
-      tools: swc === undefined ? tools : { ...tools, swc },
+      ...(modernTools === undefined
+        ? {}
+        : { tools: swc === undefined ? tools : { ...tools, swc } }),
       plugins: modernConfig.builderPlugins,
     },
     { cwd },

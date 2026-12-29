@@ -25,11 +25,7 @@ export async function resolveEntrypointRouterBindings(
   if (renderer === 'react')
     return (
       await import('../renderers/react/router-bindings')
-    ).resolveReactRouterBindings({
-      entrypoints,
-      pluginNames,
-      ...(appDirectory !== undefined ? { appDirectory } : {}),
-    });
+    ).resolveReactRouterBindings({ entrypoints, pluginNames, appDirectory });
   const owner = nativeInfrastructurePluginName(renderer);
   if (!pluginNames.includes(owner))
     throw new Error(`The ${renderer} entry router owner is not registered`);

@@ -520,6 +520,19 @@ export function exposesNativeModules(authored: FederationOptions): boolean {
   return Boolean(exposes);
 }
 
+function readManifestAdditionalData(value: unknown) {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'function')
+    throw federationError('manifest additionalData must be callable.');
+  return value;
+}
+
+function readRuntimePlugins(value: unknown = []): readonly unknown[] {
+  if (!Array.isArray(value))
+    throw federationError('runtimePlugins must be an array.');
+  return value;
+}
+
 /**
  * Publish the server container beside the browser one, as the MF SSR snapshot
  * expects: the manifest's ssrRemoteEntry and ssrPublicPath name the Node
@@ -535,9 +548,7 @@ export function withNativeServerContainer(
       'renderer components require native manifest publication.',
     );
   const options = record(manifest) ? manifest : {};
-  const { additionalData: previous } = options;
-  if (previous !== undefined && typeof previous !== 'function')
-    throw federationError('manifest additionalData must be callable.');
+  const previous = readManifestAdditionalData(options['additionalData']);
   return {
     ...options,
     async additionalData(input: { stats: Record<string, unknown> }) {
@@ -572,16 +583,12 @@ export function createNativeClientFederationOptions(
 ): FederationOptions {
   const profile = nativeFederationProfile(renderer);
   const { remotes: _remotes, ...container } = authored;
-  if (
-    authored.runtimePlugins !== undefined &&
-    !Array.isArray(authored.runtimePlugins)
-  )
-    throw federationError('runtimePlugins must be an array.');
+  const authoredPlugins = readRuntimePlugins(authored.runtimePlugins);
   return {
     ...container,
     // Remotes register at runtime; see nativeFederationRuntimePluginSource.
     runtimePlugins: [
-      ...(authored.runtimePlugins ?? []),
+      ...authoredPlugins,
       ...(runtimePlugin !== undefined && runtimePlugin !== ''
         ? [runtimePlugin]
         : []),
@@ -635,15 +642,10 @@ export function createNativeServerFederationOptions(
   bindings?: NativeSharedBindings,
 ): FederationOptions {
   const { remotes: _remotes, ...container } = authored;
-  if (
-    authored.runtimePlugins !== undefined &&
-    !Array.isArray(authored.runtimePlugins)
-  )
-    throw federationError('runtimePlugins must be an array.');
+  const authoredPlugins = readRuntimePlugins(authored.runtimePlugins);
   const experiments = record(authored.experiments) ? authored.experiments : {};
   const { optimization } = experiments;
   const recovery = resolveManifestRecoveryRuntimePlugin(import.meta.url);
-  const authoredPlugins = authored.runtimePlugins ?? [];
   if (
     authoredPlugins.some(
       plugin => (Array.isArray(plugin) ? plugin[0] : plugin) === recovery,
