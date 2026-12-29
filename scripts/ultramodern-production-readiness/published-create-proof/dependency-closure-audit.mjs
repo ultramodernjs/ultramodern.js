@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mergePnpmLockfileDocuments } from '../../lib/pnpm-lockfile-documents.mjs';
+import { sleep } from '../../lib/process-kit.js';
 import { run } from './process.mjs';
 
 /**
@@ -766,9 +767,7 @@ async function fetchRegistryResponse(fetchImpl, url) {
         throw error;
       }
     }
-    await new Promise(resolve =>
-      setTimeout(resolve, registryFetchRetryDelayMs * 2 ** attempt),
-    );
+    await sleep(registryFetchRetryDelayMs * 2 ** attempt);
   }
   throw lastError;
 }

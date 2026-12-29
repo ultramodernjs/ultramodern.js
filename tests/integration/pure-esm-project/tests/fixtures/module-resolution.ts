@@ -1,4 +1,4 @@
-import { getUser } from '../service/user';
+import { getUser } from '../../api/service/user';
 
 export const get = async () => {
   const fromData = await import(

@@ -1,9 +1,6 @@
-export default async () => {
-  const data = new Promise((_resolve, reject) => {
-    setTimeout(() => {
-      reject(new Error('error occurs'));
-    }, 200);
-  });
+import { wait } from '@modern-js/utils/universal';
 
-  return data;
+export default async () => {
+  await wait(200);
+  throw new Error('error occurs');
 };
