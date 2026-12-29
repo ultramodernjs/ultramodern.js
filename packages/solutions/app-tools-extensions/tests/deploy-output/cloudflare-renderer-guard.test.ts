@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type {
@@ -6,6 +5,7 @@ import type {
   CloudflareWorkerRequestHandlerOptions,
 } from '@modern-js/app-tools-extensions/cloudflare/worker-options';
 import { createHandleAction } from '../../../../runtime/render/src/server/rsc/handle-action';
+import { bundleWorkerRuntime } from '../../src/cloudflare/worker-entry';
 
 type Renderer = 'react' | 'solid' | 'octane';
 type WorkerModule = Record<string, unknown>;
@@ -167,32 +167,23 @@ const unreadAssets = {
 
 let templateSource: string;
 beforeAll(async () => {
-  const templateDirectory = path.resolve(__dirname, '../../src/templates');
-  const filenames = (await fs.readdir(templateDirectory))
-    .filter(filename => /^cloudflare-entry\.\d{3}-.*\.mjs$/.test(filename))
-    .sort();
-  templateSource = (
-    await Promise.all(
-      filenames.map(filename =>
-        fs.readFile(path.join(templateDirectory, filename), 'utf8'),
-      ),
-    )
-  ).join('\n');
+  templateSource = await bundleWorkerRuntime();
 });
 
 function evaluateEntry(
   manifest: ReturnType<typeof createManifest>,
   loaders: Record<string, WorkerLoader>,
 ): TemplateRuntime {
-  // Execute every shipped fragment. Only replace ESM export syntax so the
-  // template parameters and loader counters can stay in this test's realm.
-  const source = templateSource
-    .replace('export const modernWorkerManifest', 'const modernWorkerManifest')
-    .replace('export default {', 'const worker = {');
   return new Function(
-    'p_workerManifest',
-    'p_workerModuleLoaders',
-    `${source}\nreturn { worker, dispatchRouteWorker, dispatchBffRequest };`,
+    'manifest',
+    'loaders',
+    `${templateSource}
+    const { worker, dispatch } = modernWorkerRuntime.createWorkerRuntime(manifest, loaders);
+    return {
+      worker,
+      dispatchRouteWorker: dispatch.dispatchRouteWorker,
+      dispatchBffRequest: dispatch.dispatchBffRequest,
+    };`,
   )(manifest, loaders) as TemplateRuntime;
 }
 

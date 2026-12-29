@@ -1,11 +1,19 @@
-function getRouteI18nEntry(route) {
-  if (!route || typeof route.entryName !== 'string') {
-    return undefined;
-  }
+import {
+  isAssetLikePathname,
+  matchesPrefix,
+  normalizeRoutePath,
+  routeMatches,
+} from './cloudflare-entry.002-assets-routes.mjs';
 
-  return MODERN_WORKER_MANIFEST.i18n?.entries?.[route.entryName];
-}
+/** @import { WorkerManifest, WorkerLocale as LocaleEntry } from './cloudflare-entry.001-bootstrap-security.mjs' */
+/** @import { AssetEnvironment } from './cloudflare-entry.002-assets-routes.mjs' */
 
+/**
+ * @typedef {{ entryName?: string, urlPath?: string, entryPath?: string }} LocaleRoute
+ * @typedef {Record<string, Record<string, string>>} LocaleUrls
+ */
+
+/** @param {LocaleRoute | undefined} route */
 function getRouteBasePath(route) {
   const routePath =
     typeof route?.urlPath === 'string'
@@ -15,6 +23,10 @@ function getRouteBasePath(route) {
   return routePath || '/';
 }
 
+/**
+ * @param {LocaleRoute | undefined} route
+ * @param {string} pathname
+ */
 function getRouteRemainingPathname(route, pathname) {
   const basePath = getRouteBasePath(route);
 
@@ -27,13 +39,25 @@ function getRouteRemainingPathname(route, pathname) {
   }
 
   const remaining = pathname.slice(basePath.length);
-  return remaining
+  return Boolean(remaining)
     ? remaining.startsWith('/')
       ? remaining
       : `/${remaining}`
     : '/';
 }
 
+/**
+ * @param {string | null | undefined} value
+ * @returns {value is string}
+ */
+function hasLocaleText(value) {
+  return Boolean(value);
+}
+
+/**
+ * @param {unknown} value
+ * @param {string[]} languages
+ */
 function normalizeLanguage(value, languages) {
   if (typeof value !== 'string' || value.trim() === '') {
     return null;
@@ -44,7 +68,7 @@ function normalizeLanguage(value, languages) {
     language => language.toLowerCase() === normalized,
   );
 
-  if (exact) {
+  if (hasLocaleText(exact)) {
     return exact;
   }
 
@@ -55,6 +79,11 @@ function normalizeLanguage(value, languages) {
   );
 }
 
+/**
+ * @param {LocaleRoute | undefined} route
+ * @param {string} pathname
+ * @param {string[]} languages
+ */
 function getLanguageFromPath(route, pathname, languages) {
   const remainingPathname = getRouteRemainingPathname(route, pathname);
   const firstSegment = remainingPathname.split('/').filter(Boolean)[0];
@@ -62,6 +91,7 @@ function getLanguageFromPath(route, pathname, languages) {
   return normalizeLanguage(firstSegment, languages);
 }
 
+/** @param {string} value */
 function safeDecodeURIComponent(value) {
   try {
     return decodeURIComponent(value);
@@ -70,8 +100,13 @@ function safeDecodeURIComponent(value) {
   }
 }
 
+/**
+ * @param {string | null} cookieHeader
+ * @param {string} lookupCookie
+ * @param {string[]} languages
+ */
 function detectLanguageFromCookie(cookieHeader, lookupCookie, languages) {
-  if (!cookieHeader) {
+  if (cookieHeader === null || cookieHeader === '') {
     return null;
   }
 
@@ -90,8 +125,12 @@ function detectLanguageFromCookie(cookieHeader, lookupCookie, languages) {
   return null;
 }
 
+/**
+ * @param {string | null} acceptLanguage
+ * @param {string[]} languages
+ */
 function detectLanguageFromAcceptLanguage(acceptLanguage, languages) {
-  if (!acceptLanguage) {
+  if (acceptLanguage === null || acceptLanguage === '') {
     return null;
   }
 
@@ -103,7 +142,7 @@ function detectLanguageFromAcceptLanguage(acceptLanguage, languages) {
         const qualityParameter = rawParameters.find(parameter =>
           parameter.trim().startsWith('q='),
         );
-        const quality = qualityParameter
+        const quality = hasLocaleText(qualityParameter)
           ? Number.parseFloat(qualityParameter.split('=')[1] || '')
           : 1;
 
@@ -113,7 +152,7 @@ function detectLanguageFromAcceptLanguage(acceptLanguage, languages) {
           quality: Number.isFinite(quality) ? quality : 1,
         };
       })
-      .filter(candidate => candidate.language && candidate.quality > 0)
+      .filter(candidate => Boolean(candidate.language) && candidate.quality > 0)
       .sort(
         (left, right) =>
           right.quality - left.quality || left.index - right.index,
@@ -121,6 +160,10 @@ function detectLanguageFromAcceptLanguage(acceptLanguage, languages) {
   );
 }
 
+/**
+ * @param {Request} request
+ * @param {LocaleEntry} entry
+ */
 function detectRedirectLanguage(request, entry) {
   if (!entry.i18nextDetector) {
     return null;
@@ -154,7 +197,7 @@ function detectRedirectLanguage(request, entry) {
               )
             : null;
 
-    if (language) {
+    if (hasLocaleText(language)) {
       return language;
     }
   }
@@ -162,6 +205,7 @@ function detectRedirectLanguage(request, entry) {
   return null;
 }
 
+/** @param {string} pathname */
 function normaliseSlashes(pathname) {
   const withoutDuplicateSlashes = pathname.replace(/\/+/g, '/');
   const withLeadingSlash = withoutDuplicateSlashes.startsWith('/')
@@ -173,30 +217,42 @@ function normaliseSlashes(pathname) {
     : withLeadingSlash;
 }
 
+/** @param {string} pathname */
 function normalisePathPattern(pathname) {
   return normaliseSlashes(pathname).replace(/\[(.+?)\]/g, ':$1');
 }
 
+/**
+ * @param {string} pathname
+ * @param {string[]} languages
+ */
 function stripLanguagePrefix(pathname, languages) {
   const segments = pathname.split('/').filter(Boolean);
   const firstSegment = segments[0];
 
-  if (firstSegment && normalizeLanguage(firstSegment, languages)) {
+  if (
+    Boolean(firstSegment) &&
+    Boolean(normalizeLanguage(firstSegment, languages))
+  ) {
     return `/${segments.slice(1).join('/')}` || '/';
   }
 
   return pathname || '/';
 }
 
+/** @param {string} value */
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** @param {string} segment */
 function getPatternParamName(segment) {
   return segment.slice(1).replace(/\?$/, '');
 }
 
+/** @param {string} pattern */
 function compilePathPattern(pattern) {
+  /** @type {string[]} */
   const names = [];
   const segments = normalisePathPattern(pattern).split('/').filter(Boolean);
   const source = segments
@@ -219,18 +275,23 @@ function compilePathPattern(pattern) {
   };
 }
 
+/**
+ * @param {string} pathname
+ * @param {string} pattern
+ */
 function matchPathPattern(pathname, pattern) {
   const { names, regexp } = compilePathPattern(pattern);
   const match = regexp.exec(normaliseSlashes(pathname));
 
-  if (!match) {
+  if (match === null) {
     return null;
   }
 
+  /** @type {Record<string, string>} */
   const params = {};
-  for (let index = 0; index < names.length; index++) {
+  for (const [index, name] of names.entries()) {
     try {
-      params[names[index]] = decodeURIComponent(match[index + 1] || '');
+      params[name] = decodeURIComponent(match[index + 1] || '');
     } catch {
       return null;
     }
@@ -239,6 +300,10 @@ function matchPathPattern(pathname, pattern) {
   return params;
 }
 
+/**
+ * @param {string} pattern
+ * @param {Record<string, string>} params
+ */
 function buildPathFromPattern(pattern, params) {
   const path = normalisePathPattern(pattern)
     .split('/')
@@ -246,7 +311,7 @@ function buildPathFromPattern(pattern, params) {
     .map(segment => {
       if (segment.startsWith(':')) {
         const param = params[getPatternParamName(segment)];
-        return param ? encodeURIComponent(param) : '';
+        return hasLocaleText(param) ? encodeURIComponent(param) : '';
       }
       if (segment === '*') {
         return params['*'] || '';
@@ -259,6 +324,7 @@ function buildPathFromPattern(pattern, params) {
   return `/${path}`;
 }
 
+/** @param {string} pattern */
 function patternSpecificity(pattern) {
   const segments = normalisePathPattern(pattern).split('/').filter(Boolean);
   let staticSegments = 0;
@@ -283,6 +349,10 @@ function patternSpecificity(pattern) {
   };
 }
 
+/**
+ * @param {string} left
+ * @param {string} right
+ */
 function comparePatternSpecificity(left, right) {
   const leftSpecificity = patternSpecificity(left);
   const rightSpecificity = patternSpecificity(right);
@@ -295,6 +365,10 @@ function comparePatternSpecificity(left, right) {
   );
 }
 
+/**
+ * @template {{ pattern: string }} T
+ * @param {T[]} patterns
+ */
 function sortLocalisedPatterns(patterns) {
   return patterns
     .map((pattern, index) => ({ pattern, index }))
@@ -308,6 +382,12 @@ function sortLocalisedPatterns(patterns) {
     .map(({ pattern }) => pattern);
 }
 
+/**
+ * @param {string} pathname
+ * @param {string} targetLanguage
+ * @param {string[]} languages
+ * @param {LocaleUrls | undefined} localisedUrls
+ */
 function resolveLocalisedPath(
   pathname,
   targetLanguage,
@@ -327,11 +407,12 @@ function resolveLocalisedPath(
 
   for (const { canonicalPattern, localisedUrlEntry } of canonicalCandidates) {
     const targetPattern = localisedUrlEntry[targetLanguage];
-    const params = targetPattern
-      ? matchPathPattern(normalizedPathname, canonicalPattern)
-      : null;
+    if (!hasLocaleText(targetPattern)) {
+      continue;
+    }
+    const params = matchPathPattern(normalizedPathname, canonicalPattern);
 
-    if (params) {
+    if (params !== null) {
       return buildPathFromPattern(targetPattern, params);
     }
   }
@@ -340,13 +421,13 @@ function resolveLocalisedPath(
     Object.values(localisedUrls || {}).flatMap(localisedUrlEntry => {
       const targetPattern = localisedUrlEntry[targetLanguage];
 
-      if (!targetPattern) {
+      if (!hasLocaleText(targetPattern)) {
         return [];
       }
 
       return languages
         .map(language => localisedUrlEntry[language])
-        .filter(Boolean)
+        .filter(hasLocaleText)
         .map(sourcePattern => ({
           pattern: sourcePattern,
           sourcePattern,
@@ -358,7 +439,7 @@ function resolveLocalisedPath(
   for (const { sourcePattern, targetPattern } of localisedCandidates) {
     const params = matchPathPattern(normalizedPathname, sourcePattern);
 
-    if (params) {
+    if (params !== null) {
       return buildPathFromPattern(targetPattern, params);
     }
   }
@@ -366,9 +447,15 @@ function resolveLocalisedPath(
   return normalizedPathname;
 }
 
+/**
+ * @param {string} pathname
+ * @param {string} language
+ * @param {string[]} languages
+ * @param {LocaleUrls | undefined} localisedUrls
+ */
 function localiseTargetPathname(pathname, language, languages, localisedUrls) {
   const pathWithoutLanguage = stripLanguagePrefix(pathname, languages);
-  const resolvedPath = localisedUrls
+  const resolvedPath = Boolean(localisedUrls)
     ? resolveLocalisedPath(
         pathWithoutLanguage,
         language,
@@ -381,6 +468,11 @@ function localiseTargetPathname(pathname, language, languages, localisedUrls) {
   return `/${[language, ...resolvedSegments].join('/')}`;
 }
 
+/**
+ * @param {string} pathname
+ * @param {LocaleRoute | undefined} route
+ * @param {LocaleEntry} entry
+ */
 function shouldIgnoreLocaleRedirect(pathname, route, entry) {
   const remainingPathname = getRouteRemainingPathname(route, pathname);
   const normalizedPathname = remainingPathname.startsWith('/')
@@ -402,6 +494,12 @@ function shouldIgnoreLocaleRedirect(pathname, route, entry) {
   });
 }
 
+/**
+ * @param {LocaleRoute | undefined} route
+ * @param {Request} request
+ * @param {string} language
+ * @param {LocaleEntry} entry
+ */
 function buildLocalizedUrl(route, request, language, entry) {
   const url = new URL(request.url);
   const basePath = getRouteBasePath(route);
@@ -420,15 +518,18 @@ function buildLocalizedUrl(route, request, language, entry) {
   return `${nextPathname}${url.search}`;
 }
 
+/**
+ * @param {string} location
+ * @param {LocaleEntry} entry
+ */
 function createLocaleRedirectResponse(location, entry) {
   const headers = new Headers({
     'cache-control': 'private, no-store',
     location,
   });
   const vary = [];
-  const detectionOrder = entry.i18nextDetector
-    ? entry.detection?.order || []
-    : [];
+  const detectionOrder =
+    (entry.i18nextDetector ? entry.detection?.order : undefined) || [];
 
   if (detectionOrder.includes('header')) {
     vary.push('Accept-Language');
@@ -448,67 +549,99 @@ function createLocaleRedirectResponse(location, entry) {
   });
 }
 
-function createLocaleRedirectResponseForRequest(route, request) {
-  const entry = getRouteI18nEntry(route);
+/**
+ * @param {WorkerManifest} manifest
+ * @param {ReturnType<typeof import('./cloudflare-entry.002-assets-routes.mjs').createWorkerAssets>} assets
+ */
+export function createWorkerLocales(manifest, assets) {
+  const { fetchAssetByPath } = assets;
 
-  if (
-    !entry ||
-    !Array.isArray(entry.languages) ||
-    entry.languages.length === 0
-  ) {
-    return null;
-  }
-
-  const { pathname, search } = new URL(request.url);
-
-  if (isAssetLikePathname(pathname)) {
-    return null;
-  }
-
-  if (shouldIgnoreLocaleRedirect(pathname, route, entry)) {
-    return null;
-  }
-
-  const language = getLanguageFromPath(route, pathname, entry.languages);
-
-  if (!language) {
-    const targetLanguage =
-      detectRedirectLanguage(request, entry) || entry.fallbackLanguage;
-    return createLocaleRedirectResponse(
-      buildLocalizedUrl(route, request, targetLanguage, entry),
-      entry,
-    );
-  }
-
-  if (entry.localisedUrls) {
-    const expectedUrl = buildLocalizedUrl(route, request, language, entry);
-
-    if (expectedUrl !== `${pathname}${search}`) {
-      return createLocaleRedirectResponse(expectedUrl, entry);
+  /**
+   * @param {LocaleRoute | undefined} route
+   * @returns {LocaleEntry | undefined}
+   */
+  function getRouteI18nEntry(route) {
+    if (typeof route?.entryName !== 'string') {
+      return undefined;
     }
+
+    return manifest.i18n?.entries?.[route.entryName];
   }
 
-  return null;
-}
+  /**
+   * @param {LocaleRoute | undefined} route
+   * @param {Request} request
+   */
+  function createLocaleRedirectResponseForRequest(route, request) {
+    const entry = getRouteI18nEntry(route);
 
-function findRoute(request) {
-  const { pathname } = new URL(request.url);
-  const routes = MODERN_WORKER_MANIFEST.routeSpec.routes;
+    if (
+      entry == null ||
+      !Array.isArray(entry.languages) ||
+      entry.languages.length === 0
+    ) {
+      return null;
+    }
 
-  return [...routes]
-    .sort((left, right) => {
-      const leftLength = left.urlPath?.length || 0;
-      const rightLength = right.urlPath?.length || 0;
+    const { pathname, search } = new URL(request.url);
 
-      return rightLength - leftLength;
-    })
-    .find(route => routeMatches(route, pathname));
-}
+    if (isAssetLikePathname(pathname)) {
+      return null;
+    }
 
-async function fetchRouteHtml(route, request, env) {
-  if (!route?.entryPath) {
+    if (shouldIgnoreLocaleRedirect(pathname, route, entry)) {
+      return null;
+    }
+
+    const language = getLanguageFromPath(route, pathname, entry.languages);
+
+    if (!hasLocaleText(language)) {
+      const targetLanguage =
+        detectRedirectLanguage(request, entry) || entry.fallbackLanguage;
+      return createLocaleRedirectResponse(
+        buildLocalizedUrl(route, request, targetLanguage, entry),
+        entry,
+      );
+    }
+
+    if (Boolean(entry.localisedUrls)) {
+      const expectedUrl = buildLocalizedUrl(route, request, language, entry);
+
+      if (expectedUrl !== `${pathname}${search}`) {
+        return createLocaleRedirectResponse(expectedUrl, entry);
+      }
+    }
+
     return null;
   }
 
-  return fetchAssetByPath(route.entryPath, request, env);
+  /** @param {Request} request */
+  function findRoute(request) {
+    const { pathname } = new URL(request.url);
+    const routes = manifest.routeSpec.routes;
+
+    return [...routes]
+      .sort((left, right) => {
+        const leftLength = left.urlPath?.length || 0;
+        const rightLength = right.urlPath?.length || 0;
+
+        return rightLength - leftLength;
+      })
+      .find(route => routeMatches(route, pathname));
+  }
+
+  /**
+   * @param {LocaleRoute | undefined} route
+   * @param {Request} request
+   * @param {AssetEnvironment | undefined} env
+   */
+  async function fetchRouteHtml(route, request, env) {
+    if (!hasLocaleText(route?.entryPath)) {
+      return null;
+    }
+
+    return fetchAssetByPath(route.entryPath, request, env);
+  }
+
+  return { createLocaleRedirectResponseForRequest, fetchRouteHtml, findRoute };
 }

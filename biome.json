@@ -150,10 +150,7 @@
       }
     },
     {
-      "includes": [
-        "packages/solutions/app-tools-extensions/src/templates/cloudflare-entry.*.mjs",
-        "tests/integration/**/type-tests/**"
-      ],
+      "includes": ["tests/integration/**/type-tests/**"],
       "linter": {
         "rules": {
           "correctness": {

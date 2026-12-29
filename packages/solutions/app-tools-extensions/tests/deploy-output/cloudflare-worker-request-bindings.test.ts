@@ -1,10 +1,9 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import {
   type CloudflareExecutionContext,
   type CloudflareWorkerRequestHandlerOptions,
   isCloudflareWorkerRequestHandlerOptions,
 } from '@modern-js/app-tools-extensions/cloudflare/worker-options';
+import { bundleWorkerRuntime } from '../../src/cloudflare/worker-entry';
 
 type Bindings = {
   token: string;
@@ -30,17 +29,7 @@ const route = {
 let templateSource: string;
 
 beforeAll(async () => {
-  const directory = path.resolve(__dirname, '../../src/templates');
-  const filenames = (await fs.readdir(directory))
-    .filter(filename => /^cloudflare-entry\.\d{3}-.*\.mjs$/.test(filename))
-    .sort();
-  templateSource = (
-    await Promise.all(
-      filenames.map(filename =>
-        fs.readFile(path.join(directory, filename), 'utf8'),
-      ),
-    )
-  ).join('\n');
+  templateSource = await bundleWorkerRuntime();
 });
 
 function emittedWorker(module: Record<string, unknown>): Worker {
@@ -63,13 +52,10 @@ function emittedWorker(module: Record<string, unknown>): Worker {
       },
     },
   };
-  const source = templateSource
-    .replace('export const modernWorkerManifest', 'const modernWorkerManifest')
-    .replace('export default {', 'const worker = {');
   return new Function(
-    'p_workerManifest',
-    'p_workerModuleLoaders',
-    `${source}\nreturn worker;`,
+    'manifest',
+    'loaders',
+    `${templateSource}\nreturn modernWorkerRuntime.createWorkerRuntime(manifest, loaders).worker;`,
   )(manifest, { [route.worker]: async () => module }) as Worker;
 }
 

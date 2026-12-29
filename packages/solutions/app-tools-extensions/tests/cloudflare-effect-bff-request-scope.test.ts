@@ -1,16 +1,13 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import {
   DEFAULT_COMPATIBILITY_DATE,
   REQUIRED_COMPATIBILITY_FLAGS,
 } from '../src/cloudflare/constants';
 
-const TEMPLATE_DIRECTORY = path.join(__dirname, '../src/templates');
-const TEMPLATE_FRAGMENTS = fs
-  .readdirSync(TEMPLATE_DIRECTORY)
-  .filter(name => /^cloudflare-entry\.\d{3}-.+\.mjs$/u.test(name))
-  .sort();
+import {
+  bundleWorkerRuntime,
+  renderWorkerEntry,
+} from '../src/cloudflare/worker-entry';
 
 const manifest = {
   bff: {
@@ -72,18 +69,7 @@ export const __modern_create_effect_bff_dispatcher = async () => {
 };
 `;
 
-const entrySource = () =>
-  TEMPLATE_FRAGMENTS.map(name =>
-    fs.readFileSync(path.join(TEMPLATE_DIRECTORY, name), 'utf8'),
-  )
-    .join('')
-    .replace('p_workerManifest', JSON.stringify(manifest))
-    .replace(
-      'p_workerModuleLoaders',
-      `{ ${JSON.stringify(manifest.bff.worker)}: () => import(${JSON.stringify(`../${manifest.bff.worker}`)}) }`,
-    );
-
-const createWorker = () =>
+const createWorker = (runtime: string) =>
   new Miniflare(
     convertV4MiniflareOptions({
       compatibilityDate: DEFAULT_COMPATIBILITY_DATE,
@@ -92,7 +78,7 @@ const createWorker = () =>
         {
           type: 'ESModule',
           path: '/output/server/index.mjs',
-          contents: entrySource(),
+          contents: renderWorkerEntry(runtime, manifest),
         },
         {
           type: 'ESModule',
@@ -106,7 +92,7 @@ const createWorker = () =>
 
 describe('Cloudflare Effect BFF request scope', () => {
   it('builds a dispatcher per request and disposes it after the response body', async () => {
-    const worker = createWorker();
+    const worker = createWorker(await bundleWorkerRuntime());
     try {
       const first = await (
         await worker.dispatchFetch('https://app.invalid/api/ping')
@@ -132,7 +118,7 @@ describe('Cloudflare Effect BFF request scope', () => {
   }, 120_000);
 
   it('releases the dispatcher of a HEAD request whose body is never sent', async () => {
-    const worker = createWorker();
+    const worker = createWorker(await bundleWorkerRuntime());
     try {
       const head = await worker.dispatchFetch('https://app.invalid/api/ping', {
         method: 'HEAD',

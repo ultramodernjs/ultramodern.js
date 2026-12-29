@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import path from 'node:path';
+import { build } from 'esbuild';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 
 /**
@@ -16,79 +16,41 @@ import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
  * requests on its module-level cache, and dedupes in-flight fetches with a
  * Map that is created fresh per request.
  *
- * This test extracts the real (shipped) cache declaration and
- * `fetchRemoteJson`/`createRemoteJsonFetchScope` functions from the
- * generated-worker source, runs them inside a genuine workerd instance via
- * Miniflare, and drives two requests whose remote-manifest fetches
- * deliberately overlap in time on the same worker isolate — the exact
- * production scenario the fix addresses.
- *
- * Note: this environment's local Miniflare/workerd build does not itself
- * reject the old (reverted-and-manually-verified) implementation for this
- * benign-looking overlap — the cross-request I/O guard is enforced more
- * strictly by the hosted Workers runtime than by local dev tooling, which is
- * exactly why the fix must hold structurally (never store a live I/O
- * Promise on a module-level map) rather than rely on a local test to trip
- * the production-only error. What this test does assert, and would catch a
- * regression in, is the intended contract: concurrent requests each resolve
- * correctly, a per-request scope dedupes a single request's own repeated
- * lookups, and the module-level cache is only ever populated with settled,
- * plain values that later requests can reuse without any further fetch.
+ * Bundle the shipped cache factory and run it inside workerd via Miniflare.
+ * Hold both outbound fetches open so each request must dedupe its own
+ * overlapping lookups without sharing pending I/O with the other request.
  */
-async function extractRemoteJsonCacheModule() {
-  const templatesDirectory = path.resolve(
-    __dirname,
-    '../../../solutions/app-tools-extensions/src/templates',
-  );
-  const bootstrapSource = await fs.readFile(
-    path.join(
-      templatesDirectory,
-      'cloudflare-entry.001-bootstrap-security.mjs',
-    ),
-    'utf8',
-  );
-  const renderingSource = (
-    await fs.readFile(
-      path.join(templatesDirectory, 'cloudflare-entry.004-rendering-css.mjs'),
-      'utf8',
-    )
-  ).replace(/\r\n/gu, '\n');
-
-  const cacheDeclaration = /const remoteJsonCache = new Map\(\);/u.exec(
-    bootstrapSource,
-  )?.[0];
-  assert(cacheDeclaration, 'remoteJsonCache declaration not found');
-
-  const remoteJsonFetchHelpers =
-    /function createRemoteJsonFetchScope\(\)[\s\S]*?\nasync function fetchRemoteJson\(jsonUrl, pendingFetches\)[\s\S]*?\n\}\n\nfunction findRemoteExpose\(/u.exec(
-      renderingSource,
-    )?.[0];
-  assert(
-    remoteJsonFetchHelpers,
-    'createRemoteJsonFetchScope/fetchRemoteJson not found',
-  );
-  const helpersSource = remoteJsonFetchHelpers
-    .slice(
-      0,
-      remoteJsonFetchHelpers.lastIndexOf('\nfunction findRemoteExpose('),
-    )
-    .concat('\n');
-
-  return [cacheDeclaration, helpersSource].join('\n');
-}
-
 test('two concurrent requests sharing a worker isolate both resolve the same remote manifest without cross-request I/O, and a later request reuses the cached value', async () => {
-  const remoteJsonModule = await extractRemoteJsonCacheModule();
+  const { outputFiles } = await build({
+    entryPoints: [
+      path.resolve(
+        __dirname,
+        '../../../solutions/app-tools-extensions/src/templates/cloudflare-entry.004-rendering-css.mjs',
+      ),
+    ],
+    bundle: true,
+    format: 'iife',
+    globalName: 'rendering',
+    platform: 'neutral',
+    target: 'es2022',
+    write: false,
+  });
+  const [bundle] = outputFiles;
+  assert(bundle);
   const manifestUrl = 'https://remote.example/catalog/mf-manifest.json';
 
-  const script = `${remoteJsonModule}
+  const script = `${bundle.text}
+const { createRemoteJsonFetchScope, fetchRemoteJson } = rendering.createRemoteJsonCache();
 export default {
   async fetch(request) {
     const url = new URL(request.url);
     const target = url.searchParams.get('target');
     const pendingFetches = createRemoteJsonFetchScope();
-    const value = await fetchRemoteJson(target, pendingFetches);
-    return Response.json(value);
+    const values = await Promise.all([
+      fetchRemoteJson(target, pendingFetches),
+      fetchRemoteJson(target, pendingFetches),
+    ]);
+    return Response.json(values);
   },
 };
 `;
@@ -138,6 +100,10 @@ export default {
     // genuinely in flight at once before releasing either — the overlap
     // that triggers "Cannot perform I/O on behalf of a different request"
     // against the old implementation's shared, cross-request fetch Promise.
+    const expected = [
+      { ok: true, from: 'remote' },
+      { ok: true, from: 'remote' },
+    ];
     const first = readManifest();
     await entered[0]!.promise;
     const second = readManifest();
@@ -146,8 +112,8 @@ export default {
     release[1]!.resolve();
 
     const [firstManifest, secondManifest] = await Promise.all([first, second]);
-    assert.deepEqual(firstManifest, { ok: true, from: 'remote' });
-    assert.deepEqual(secondManifest, { ok: true, from: 'remote' });
+    assert.deepEqual(firstManifest, expected);
+    assert.deepEqual(secondManifest, expected);
     assert.equal(
       outboundCount,
       2,
@@ -157,7 +123,7 @@ export default {
     // A later request reuses the settled module-level cache instead of
     // issuing another remote fetch.
     const third = await readManifest();
-    assert.deepEqual(third, { ok: true, from: 'remote' });
+    assert.deepEqual(third, expected);
     assert.equal(
       outboundCount,
       2,

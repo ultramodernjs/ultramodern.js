@@ -363,27 +363,36 @@ export const createWorkerManifest = async (
   };
 };
 
-export const createWorkerModuleLoaders = (manifest: any) => {
+type WorkerLoaderInventory = {
+  readonly routeSpec: {
+    readonly routes: readonly {
+      readonly worker?: string | undefined;
+      readonly workerExists?: boolean;
+      readonly routeDataWorker?: string | undefined;
+    }[];
+  };
+  readonly bff?: { readonly worker?: string } | undefined;
+};
+
+export const createWorkerModuleLoaders = (manifest: WorkerLoaderInventory) => {
   const imports = new Map<string, string>();
 
   for (const route of manifest.routeSpec.routes) {
     for (const worker of [
-      Boolean(route.workerExists) ? route.worker : undefined,
+      route.workerExists === true ? route.worker : undefined,
       route.routeDataWorker,
     ]) {
-      if (Boolean(worker)) {
-        const importPath = `../${String(worker).replace(/^\/+/u, '')}`;
+      if (worker !== undefined && worker !== '') {
+        const importPath = `../${worker.replace(/^\/+/u, '')}`;
         imports.set(worker, `() => import(${JSON.stringify(importPath)})`);
       }
     }
   }
 
-  if (Boolean(manifest.bff?.worker)) {
-    const importPath = `../${String(manifest.bff.worker).replace(/^\/+/u, '')}`;
-    imports.set(
-      manifest.bff.worker,
-      `() => import(${JSON.stringify(importPath)})`,
-    );
+  const bffWorker = manifest.bff?.worker;
+  if (bffWorker !== undefined && bffWorker !== '') {
+    const importPath = `../${bffWorker.replace(/^\/+/u, '')}`;
+    imports.set(bffWorker, `() => import(${JSON.stringify(importPath)})`);
   }
 
   if (imports.size === 0) {
