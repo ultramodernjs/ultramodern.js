@@ -153,13 +153,17 @@ function main() {
     pin,
   );
   if (violations.length > 0) {
-    console.error(
+    process.stderr.write(
       `check-react-cohort: ${violations.length} importer(s) resolve react off the cohort pin ${pin}:\n` +
-        violations.map(line => `  - ${line}`).join('\n'),
+        violations.map(line => `  - ${line}`).join('\n') +
+        '\n',
     );
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
-  console.log(`check-react-cohort: every importer resolves react@${pin}.`);
+  process.stdout.write(
+    `check-react-cohort: every importer resolves react@${pin}.\n`,
+  );
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

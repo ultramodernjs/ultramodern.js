@@ -60,19 +60,19 @@ const parseCliArgs = argv =>
 
 const printSelfTest = () => {
   const { ok, results } = runSelfTest();
-  results.forEach(result => {
-    console.log(
+  const lines = results.map(
+    result =>
       `[ultramodern-boundary:self-test] ${result.pass ? 'ok' : 'FAIL'} - ${
         result.name
       }${result.pass ? '' : ` :: ${result.detail}`}`,
-    );
-  });
+  );
   const passed = results.filter(result => result.pass).length;
-  console.log(
+  lines.push(
     `[ultramodern-boundary:self-test] ${String(passed)}/${String(
       results.length,
     )} checks passed`,
   );
+  process.stdout.write(`${lines.join('\n')}\n`);
   return ok;
 };
 
@@ -99,23 +99,24 @@ const assertNoVerificationOverrides = args => {
 /** @param {ReturnType<typeof evaluateDivergenceGovernance>} governance */
 const printGovernance = governance => {
   const { allowlist, ledgerChanged, rule5Changes } = governance;
+  const lines = [];
   if (allowlist.growth.length > 0) {
-    console.log(
+    lines.push(
       `[ultramodern-divergence-governance] ${
         ledgerChanged ? 'ledger-backed' : 'unledgered'
       } allowlist growth:`,
     );
-    allowlist.growth.forEach(entry => {
-      console.log(
+    for (const entry of allowlist.growth) {
+      lines.push(
         `[ultramodern-divergence-governance] ${formatDivergenceGrowth(entry)}`,
       );
-    });
+    }
   } else if (allowlist.transition) {
-    console.log(
+    lines.push(
       '[ultramodern-divergence-governance] reviewed initial/base/scope allowlist transition.',
     );
   } else {
-    console.log(
+    lines.push(
       '[ultramodern-divergence-governance] allowlist is shrink-only relative to the PR merge-base.',
     );
   }
@@ -126,15 +127,16 @@ const printGovernance = governance => {
       : `${String(change.changedLines)} PR lines${
           change.renamed ? ', rename-governed' : ''
         }`;
-    console.log(
+    lines.push(
       `[ultramodern-divergence-governance] Rule 5 ${change.file}: ${disposition}`,
     );
   }
+  process.stdout.write(`${lines.join('\n')}\n`);
 
   if (!governance.ok) {
-    governance.errors.forEach(error => {
-      console.error(`[ultramodern-divergence-governance] ${error}`);
-    });
+    for (const error of governance.errors) {
+      process.stderr.write(`[ultramodern-divergence-governance] ${error}\n`);
+    }
     process.exitCode = 1;
   }
 };
@@ -249,10 +251,10 @@ const main = () => {
       baseRef: args['base-ref'] ?? DEFAULT_BASE_REF,
       allowlistPath,
     });
-    console.log(
+    process.stdout.write(
       `[ultramodern-boundary] wrote ${allowlistPath} with ${String(
         report.violations.length,
-      )} current violations from ${String(report.scannedFiles)} files`,
+      )} current violations from ${String(report.scannedFiles)} files\n`,
     );
     if (!writingDivergence) {
       return;
@@ -273,23 +275,23 @@ const main = () => {
       expectedUpstreamRef,
     });
     if (report.growth.length > 0) {
-      console.warn(
+      process.stderr.write(
         `[ultramodern-divergence] reviewed growth is raising ${String(
           report.growth.length,
-        )} budget(s), each independently checked against its PR delta and ledger evidence:`,
+        )} budget(s), each independently checked against its PR delta and ledger evidence:\n`,
       );
-      report.growth.forEach(entry => {
-        console.warn(
-          `[ultramodern-divergence] GROWTH ${formatDivergenceGrowth(entry)}`,
+      for (const entry of report.growth) {
+        process.stderr.write(
+          `[ultramodern-divergence] GROWTH ${formatDivergenceGrowth(entry)}\n`,
         );
-      });
+      }
     }
-    console.log(
+    process.stdout.write(
       `[ultramodern-divergence] wrote ${divergenceAllowlistPath} with ${String(
         report.totalFiles,
       )} upstream-owned files / ${String(report.totalHunks)} hunks / ${String(
         report.totalChangedLines,
-      )} changed lines`,
+      )} changed lines\n`,
     );
     return;
   }
@@ -316,17 +318,16 @@ const main = () => {
     : null;
 
   if (args.json) {
-    console.log(
-      JSON.stringify(
-        {
-          mode: args.mode,
-          imports: importReport,
-          divergence: divergenceReport,
-        },
-        null,
-        2,
-      ),
+    const report = JSON.stringify(
+      {
+        mode: args.mode,
+        imports: importReport,
+        divergence: divergenceReport,
+      },
+      null,
+      2,
     );
+    process.stdout.write(`${report}\n`);
   } else {
     const sections = [];
     if (importReport !== null) {
@@ -335,7 +336,7 @@ const main = () => {
     if (divergenceReport !== null) {
       sections.push(formatDivergenceReport(divergenceReport));
     }
-    console.log(sections.join('\n\n'));
+    process.stdout.write(`${sections.join('\n\n')}\n`);
   }
 
   if (
@@ -351,6 +352,6 @@ try {
 } catch (cause) {
   const error =
     cause instanceof Error ? cause : new Error(String(cause), { cause });
-  console.error(`[ultramodern-boundary] ${error.message}`);
-  process.exit(1);
+  process.stderr.write(`[ultramodern-boundary] ${error.message}\n`);
+  process.exitCode = 1;
 }

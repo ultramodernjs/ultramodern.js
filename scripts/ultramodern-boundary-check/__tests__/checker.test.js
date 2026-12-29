@@ -257,6 +257,37 @@ test('inherited Git repository redirection cannot empty the import scan', () => 
   }
 });
 
+test('verification CLI drains the complete error to a pipe before exiting', () => {
+  const cli = path.join(__dirname, '../check-fork-import-boundary.js');
+  // Construct the argument in the child so the test exceeds the pipe buffer,
+  // not the OS command line limit.
+  const invalidMode = '診断🙂'.repeat(80_000);
+  const expected = `[ultramodern-boundary] Unknown --mode ${invalidMode}; expected one of all, imports, divergence, allowlist-governance\n`;
+  assert.throws(
+    () =>
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          `process.argv.push('--mode', '診断🙂'.repeat(80_000));
+           require(process.argv[1]);`,
+          cli,
+        ],
+        { cwd: repoRoot, stdio: 'pipe', maxBuffer: 2 * 1024 * 1024 },
+      ),
+    error => {
+      assert.ok(error instanceof Error);
+      assert.ok('status' in error && error.status === 1);
+      assert.ok('stdout' in error && Buffer.isBuffer(error.stdout));
+      assert.equal(error.stdout.length, 0);
+      assert.ok('stderr' in error && Buffer.isBuffer(error.stderr));
+      assert.equal(error.stderr.length, Buffer.byteLength(expected));
+      assert.equal(error.stderr.toString(), expected);
+      return true;
+    },
+  );
+});
+
 test('import verification CLI rejects caller-narrowed scope', () => {
   const cli = path.join(
     repoRoot,
