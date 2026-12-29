@@ -75,6 +75,33 @@ describe('createRequestHandler native request hooks', () => {
     },
   );
 
+  it('rejects static-only Flight output before rendering and still ends the request', async () => {
+    const terminal = rs.fn();
+    installRuntime(hooks =>
+      hooks.onRequestEnd.tap(info => terminal(info.terminal)),
+    );
+    const { createRequestHandler } = await import(
+      '../../../src/core/server/requestHandler'
+    );
+    const render = rs.fn(async () => new Response('Flight'));
+    const handler = await createRequestHandler(render, { enableRsc: true });
+    const options = requestOptions();
+    options.resource.route.hydrate = false;
+    await expect(
+      handler(new Request('http://localhost/'), {
+        ...options,
+        staticGenerate: true,
+      }),
+    ).rejects.toThrow(
+      'hydrate: false is not supported with React Server Components',
+    );
+    expect(render).not.toHaveBeenCalled();
+    expect(terminal).toHaveBeenCalledExactlyOnceWith({
+      status: 'error',
+      error: expect.any(Error),
+    });
+  });
+
   it('preserves native routerContext loader status and errors', async () => {
     const failure = new Error('loader failed');
     const errors: unknown[][] = [];

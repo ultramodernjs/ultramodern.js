@@ -5,7 +5,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import React from 'react';
 import { createTanstackNavigation } from '../../src/runtime/navigation';
 import { Link, NavLink } from '../../src/runtime/prefetchLink';
@@ -120,6 +120,26 @@ describe('tanstack prefetch link adapter - aria-current override', () => {
     });
     expect(ref.current).toBe(anchor);
   });
+});
+
+test('reloadDocument reaches native navigation and disables route preloading', async () => {
+  const router = buildRouter({
+    initialPath: '/',
+    linkProps: { reloadDocument: true, prefetch: 'render' },
+  });
+  const preload = rstest.spyOn(router, 'preloadRoute');
+  const view = render(<RouterProvider router={router} />);
+  const anchor = await view.findByRole('link', { name: 'Settings' });
+  expect(anchor.getAttribute('href')).toBe('/settings');
+  expect(preload).not.toHaveBeenCalled();
+  const navigate = rstest
+    .spyOn(router, 'navigate')
+    .mockResolvedValue(undefined);
+  fireEvent.click(anchor);
+  expect(navigate).toHaveBeenCalledWith(
+    expect.objectContaining({ to: '/settings', reloadDocument: true }),
+  );
+  view.unmount();
 });
 
 test('provider navigation observes native navigation and preserves history state', async () => {

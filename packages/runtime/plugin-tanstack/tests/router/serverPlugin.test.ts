@@ -759,6 +759,43 @@ describe('native TanStack response serialization', () => {
     return { context, router, request, release };
   }
 
+  test.each(['stream', 'string'] as const)(
+    'does not start TanStack serialization for a static-only %s document',
+    async mode => {
+      const { context } = createServerContext('/article');
+      context.ssrContext.mode = mode;
+      context.ssrContext.hydrate = false;
+      const { promise: late, resolve } = Promise.withResolvers<string>();
+      const beforeRender = collectBeforeRender(() => [
+        {
+          id: 'article',
+          path: '/article',
+          loader: () => ({ late }),
+          Component: () => null,
+        },
+      ]);
+      await beforeRender(context, value => value);
+      const router = serverRouter(context);
+      const ssr = required(router.serverSsr, 'server SSR hooks');
+      const cleanup = rstest.spyOn(ssr, 'cleanup');
+      expect(getRouterServerSnapshot(context)).toMatchObject({
+        statusCode: 200,
+        matchedRouteIds: ['article'],
+        hydrationScripts: [],
+      });
+      expect(ssr.takeInitialHydrationScriptTags()).toBeUndefined();
+      const extension = createTanstackSsrStreamExtender(
+        router,
+        required(context.ssrContext.request.raw, 'SSR request'),
+      );
+      expect(extension.completedBody).toBeUndefined();
+      expect(extension.processResponseStream).toBeUndefined();
+      resolve('rendered by React, not serialized for the client');
+      await getRouterRuntimeState(context)?.cleanup?.();
+      expect(cleanup).toHaveBeenCalledTimes(1);
+    },
+  );
+
   test('streams native promise settlements after the body boundary and complete renderer scripts', async () => {
     const { context, router, request, release } = await prepare();
     const extension = createTanstackSsrStreamExtender(router, request);

@@ -53,6 +53,7 @@ export type SSRServerContext = Pick<
     raw: Request;
   };
   htmlModifiers: BuildHtmlCb[];
+  hydrate?: boolean;
   loaderFailureMode?: 'clientRender' | 'errorBoundary';
   onError: OnError;
   onTiming: OnTiming;

@@ -37,6 +37,7 @@ import {
   type RenderString,
   replaceSSRTemplateChunk,
 } from '../shared';
+import { SHELL_PROGRESSIVE_CHUNK_SIZE } from '../stream/shared';
 import { SSRErrors, SSRTimings } from '../tracer';
 import { getSSRConfigByEntry, getStageContext, safeReplace } from '../utils';
 import { LoadableCollector } from './loadable';
@@ -51,6 +52,7 @@ export const renderString: RenderString = async (
   const { resource, runtimeContext, config } = options;
 
   const { routerContext } = runtimeContext;
+  const hydrate = runtimeContext.ssrContext?.hydrate !== false;
 
   const { htmlTemplate, entryName, loadableStats, routeManifest } = resource;
 
@@ -72,6 +74,7 @@ export const renderString: RenderString = async (
   const { enableAsyncEntry, ...assetConfig } = config;
   const loadableCollector = new LoadableCollector({
     stats: loadableStats,
+    hydrate,
     ...(config.nonce === undefined ? {} : { nonce: config.nonce }),
     routeManifest,
     template: htmlTemplate,
@@ -83,22 +86,24 @@ export const renderString: RenderString = async (
     },
     lifecycle,
   });
-  collectors.push(
-    loadableCollector,
-    new SSRDataCollector({
-      runtimeContext,
-      request,
-      ssrConfig,
-      ssrContext: runtimeContext.ssrContext! as SSRServerContext,
-      chunkSet,
-      ...(routerContext === undefined ? {} : { routerContext }),
-      ...(config.nonce === undefined ? {} : { nonce: config.nonce }),
-      ...(config.useJsonScript === undefined
-        ? {}
-        : { useJsonScript: config.useJsonScript }),
-      lifecycle,
-    }),
-  );
+  collectors.push(loadableCollector);
+  if (hydrate) {
+    collectors.push(
+      new SSRDataCollector({
+        runtimeContext,
+        request,
+        ssrConfig,
+        ssrContext: runtimeContext.ssrContext! as SSRServerContext,
+        chunkSet,
+        ...(routerContext === undefined ? {} : { routerContext }),
+        ...(config.nonce === undefined ? {} : { nonce: config.nonce }),
+        ...(config.useJsonScript === undefined
+          ? {}
+          : { useJsonScript: config.useJsonScript }),
+        lifecycle,
+      }),
+    );
+  }
 
   const internalRuntimeContext = getGlobalInternalRuntimeContext();
   const hooks = internalRuntimeContext.hooks;
@@ -170,12 +175,13 @@ async function generateHtml(
   chunkSet: ChunkSet,
   collectors: Collector[],
   htmlModifiers: BuildHtmlCb[],
-  { onError, onTiming, staticGenerate }: RenderOptions,
+  { onError, onTiming, staticGenerate, runtimeContext }: RenderOptions,
   signal: AbortSignal,
   lifecycle: ReturnType<typeof createSSRRenderLifecycle>,
   stylesheetInfo: LoadableCollector['stylesheetInfo'],
   afterCollect?: (template: string) => string,
 ): Promise<string> {
+  const hydrate = runtimeContext.ssrContext?.hydrate !== false;
   let html = '';
   let helmetData;
 
@@ -196,6 +202,10 @@ async function generateHtml(
         const renderSignal = AbortSignal.any([signal, failure.signal]);
         const { prelude, postponed } = await prerender(finalApp, {
           identifierPrefix: SSR_HYDRATION_ID_PREFIX,
+          // Even prerender outlines large nested boundaries with a reveal script.
+          ...(hydrate
+            ? {}
+            : { progressiveChunkSize: SHELL_PROGRESSIVE_CHUNK_SIZE }),
           signal: renderSignal,
           onError: fail,
           onBrowserBailout: fail,
@@ -230,7 +240,9 @@ async function generateHtml(
     if (afterCollect) htmlTemplate = afterCollect(htmlTemplate);
     signal.throwIfAborted();
 
-    const { ssrScripts, cssChunk, jsChunk } = chunkSet;
+    const { cssChunk } = chunkSet;
+    const jsChunk = hydrate ? chunkSet.jsChunk : '';
+    const ssrScripts = hydrate ? chunkSet.ssrScripts : '';
 
     const replaceChunks: BuildHtmlCb[] = [
       template =>
@@ -241,7 +253,7 @@ async function generateHtml(
             placeholder: CHUNK_JS_PLACEHOLDER,
             content: jsChunk,
           },
-          lifecycle,
+          hydrate ? lifecycle : undefined,
         ),
       template =>
         replaceSSRTemplateChunk(
@@ -263,7 +275,7 @@ async function generateHtml(
           placeholder: SSR_DATA_PLACEHOLDER,
           content: ssrScripts,
         },
-        lifecycle,
+        hydrate ? lifecycle : undefined,
       );
     const replaceHelmet = createReplaceHelemt(helmetData);
     const appHtmlMayHaveFirstTitle =

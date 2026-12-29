@@ -263,6 +263,37 @@ describe('tanstack router type generation', () => {
     }
   });
 
+  test('the public runtime Link accepts native reloadDocument navigation', async () => {
+    tempDir = await mkdtemp(path.join(tmpdir(), 'modern-tanstack-link-'));
+    const modules = path.join(tempDir, 'node_modules');
+    await mkdir(path.join(modules, '@modern-js'), { recursive: true });
+    await symlink(
+      path.resolve(__dirname, '../..'),
+      path.join(modules, '@modern-js', 'plugin-tanstack'),
+      'junction',
+    );
+    await symlink(
+      path.resolve(__dirname, '../../node_modules/@types'),
+      path.join(modules, '@types'),
+      'junction',
+    );
+    await mkdir(path.join(tempDir, 'src'));
+    await writeFile(
+      path.join(tempDir, 'src', 'link.tsx'),
+      [
+        "import { Link } from '@modern-js/plugin-tanstack/runtime';",
+        'export const article = <Link to="/en/blog/hello/" reloadDocument>Read</Link>;',
+        '// @ts-expect-error reloadDocument is a boolean, not an arbitrary anchor attribute',
+        'export const invalid = <Link to="/en/blog/hello/" reloadDocument="no" />;',
+      ].join('\n'),
+    );
+    await writeTsconfig(tempDir, {
+      module: 'Preserve',
+      moduleResolution: 'Bundler',
+    });
+    await runTsgo(tempDir);
+  });
+
   test('strictly compiles generated routes against installed router declarations', async () => {
     tempDir = await mkdtemp(path.join(tmpdir(), 'modern-tanstack-types-'));
     const routerGenTs = await generateComprehensiveRouterGen(

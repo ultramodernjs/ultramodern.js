@@ -418,6 +418,13 @@ const renderRequest = async (
 
   return handleRequest(request, Root, {
     ...options,
+    resource: {
+      ...options.resource,
+      htmlTemplate: options.resource.htmlTemplate.replace(
+        '</head>',
+        `${CHUNK_CSS_PLACEHOLDER}</head>`,
+      ),
+    },
     runtimeContext: context,
   });
 };
@@ -501,6 +508,7 @@ function createSSRContext(
     ...(useJsonScript === undefined ? {} : { useJsonScript }),
     loaderContext,
     htmlModifiers: [],
+    hydrate: !(options.staticGenerate === true && route.hydrate === false),
     baseUrl: route.urlPath,
     request: {
       url: request.url.replace(url.host, host).replace(url.protocol, protocol),
@@ -570,6 +578,14 @@ export const createRequestHandler: CreateRequestHandler = async (
         const runBeforeRender = async (
           context: TInternalRuntimeContext,
         ): Promise<Response | undefined> => {
+          if (
+            createRequestOptions?.enableRsc &&
+            context.ssrContext?.hydrate === false
+          ) {
+            throw new Error(
+              'SSG hydrate: false is not supported with React Server Components.',
+            );
+          }
           // when router is redirect, beforeRender will return a response
           const beforeRender = hooks['onBeforeRender'];
           if (beforeRender === undefined)
@@ -653,16 +669,6 @@ export const createRequestHandler: CreateRequestHandler = async (
             lifecycle.deferUntilBodyDone(response),
           );
         }
-
-        await runWithRequestLifecycleOnError(lifecycle, () => {
-          if (!createRequestOptions?.enableRsc) {
-            const { htmlTemplate } = options.resource;
-            options.resource.htmlTemplate = htmlTemplate.replace(
-              '</head>',
-              `${CHUNK_CSS_PLACEHOLDER}</head>`,
-            );
-          }
-        });
 
         const response = await runWithRequestLifecycleOnError(lifecycle, () =>
           renderRequest(

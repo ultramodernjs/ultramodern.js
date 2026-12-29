@@ -1140,6 +1140,12 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/runtime/plugin-runtime/src/core/context/runtime.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Propagate a trusted request-local prerender decision to server runtime plugins without relying on headers or mutating shared route state.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/src/core/server/stream/afterTemplate.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Leave client bootstrap and serialized application data out of the server-only template while retaining the closing document tags.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/src/core/server/string/loadable.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Keep the loadable collector's lazy styles but omit scripts and preload state when a React document will not hydrate.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/src/core/server/utils.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Do not schedule client resource stages for a script-free document; the renderer still applies styles for matched routes.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/src/core/types.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Make the trusted hydration policy available to router and renderer code through the existing SSR context contract.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/src/router/runtime/plugin.node.tsx","owner":"bleedingdev","reason":"2026-12-29 (#217): Avoid emitting React Router stream hydration state on static-only requests while preserving normal router rendering.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-ssg/src/libs/make.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Resolve the per-document hydration policy as each explicit or expanded route inherits its entry settings without changing its server mount.","dispositions":["inline-patch"]},
     {"path":"packages/server/core/src/adapters/node/helper/utils.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Carry the build-selected template and hydration policy on a request-local Node binding so public requests and concurrent sibling pages cannot override them.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/utils/src/cli/constants.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Give the HTML builder and prerender server one private template directory keyed by the original asset path.","dispositions":["inline-patch"]},
@@ -4593,6 +4599,12 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/runtime/plugin-runtime/src/core/context/runtime.ts` | bleedingdev | 2026-12-29 (#217): Propagate a trusted request-local prerender decision to server runtime plugins without relying on headers or mutating shared route state. | `inline-patch` |
+| `packages/runtime/plugin-runtime/src/core/server/stream/afterTemplate.ts` | bleedingdev | 2026-12-29 (#217): Leave client bootstrap and serialized application data out of the server-only template while retaining the closing document tags. | `inline-patch` |
+| `packages/runtime/plugin-runtime/src/core/server/string/loadable.ts` | bleedingdev | 2026-12-29 (#217): Keep the loadable collector's lazy styles but omit scripts and preload state when a React document will not hydrate. | `inline-patch` |
+| `packages/runtime/plugin-runtime/src/core/server/utils.ts` | bleedingdev | 2026-12-29 (#217): Do not schedule client resource stages for a script-free document; the renderer still applies styles for matched routes. | `inline-patch` |
+| `packages/runtime/plugin-runtime/src/core/types.ts` | bleedingdev | 2026-12-29 (#217): Make the trusted hydration policy available to router and renderer code through the existing SSR context contract. | `inline-patch` |
+| `packages/runtime/plugin-runtime/src/router/runtime/plugin.node.tsx` | bleedingdev | 2026-12-29 (#217): Avoid emitting React Router stream hydration state on static-only requests while preserving normal router rendering. | `inline-patch` |
 | `packages/cli/plugin-ssg/src/libs/make.ts` | bleedingdev | 2026-12-29 (#217): Resolve the per-document hydration policy as each explicit or expanded route inherits its entry settings without changing its server mount. | `inline-patch` |
 | `packages/server/core/src/adapters/node/helper/utils.ts` | bleedingdev | 2026-12-29 (#217): Carry the build-selected template and hydration policy on a request-local Node binding so public requests and concurrent sibling pages cannot override them. | `inline-patch` |
 | `packages/toolkit/utils/src/cli/constants.ts` | bleedingdev | 2026-12-29 (#217): Give the HTML builder and prerender server one private template directory keyed by the original asset path. | `inline-patch` |

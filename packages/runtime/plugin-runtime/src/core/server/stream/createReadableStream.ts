@@ -305,7 +305,10 @@ export const createReadableStreamFromElement: CreateReadableStreamFromElement =
             activeDeferreds instanceof Map
               ? Array.from(activeDeferreds.entries())
               : [];
-          if (hasDeferredResolvers(entries, deferredScriptKeys)) {
+          if (
+            runtimeContext.ssrContext?.hydrate !== false &&
+            hasDeferredResolvers(entries, deferredScriptKeys)
+          ) {
             deferredResolversComplete = enqueueFromEntries(
               entries,
               deferredScriptKeys,
