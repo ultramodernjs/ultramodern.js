@@ -1,64 +1,53 @@
+import path from 'node:path';
 import type { Rspack } from '@rsbuild/core';
 import loader from '../../../packages/cli/plugin-data-loader/src/cli/loader';
 
-function compilerContext(target: string | string[]) {
-  const reads: string[] = [];
-  const dependencies: string[] = [];
+const serverSource = 'export const loader = () => process.env.SECRET;';
+
+function compilerContext(target: string | string[], clientData = true) {
+  const resolved: string[] = [];
   const context = {
     _compiler: { options: { target } },
     resourcePath: '/app/routes/page.data.ts',
-    resourceQuery:
-      '?loaderId=item&routeId=item&inline=true&action=true&clientData=true',
+    resourceQuery: `?loaderId=item&routeId=item&inline=true&action=true${clientData ? '&clientData=true' : ''}`,
     cacheable() {},
-    addDependency(path: string) {
-      dependencies.push(path);
-    },
-    fs: {
-      readFile(path: string, callback: (error: null, content: Buffer) => void) {
-        reads.push(path);
-        callback(null, Buffer.from('export const loader = () => "browser";'));
+    getOptions: () => ({}),
+    getResolve:
+      ({ extensions = [] }: Rspack.ResolveOptions) =>
+      async (directory: string, request: string) => {
+        const file = `${path.posix.join(directory, request)}${extensions[0]}`;
+        resolved.push(file);
+        return file;
       },
-    },
   };
   return {
     context: context as unknown as Rspack.LoaderContext<any>,
-    reads,
-    dependencies,
+    resolved,
   };
 }
 
 test.each(['node', 'async-node', 'webworker', ['webworker', 'es2024']])(
-  'keeps .data server exports on target %s without reading clientData',
+  'keeps .data server exports on target %s without resolving clientData',
   async target => {
-    const fixture = compilerContext(target);
-    const serverSource = 'export const loader = () => process.env.SECRET;';
-    expect(await loader.call(fixture.context, serverSource)).toBe(serverSource);
-    expect(fixture.reads).toEqual([]);
-    expect(fixture.dependencies).toEqual([]);
+    const { context, resolved } = compilerContext(target);
+    expect(await loader.call(context, serverSource)).toBe(serverSource);
+    expect(resolved).toEqual([]);
   },
 );
 
-test('uses the browser .data.client module and registers its HMR dependency', async () => {
-  const fixture = compilerContext('web');
-  const result = await loader.call(
-    fixture.context,
-    'export const loader = () => process.env.SECRET;',
+test('replaces .data with its sibling .data.client module in the browser', async () => {
+  const { context, resolved } = compilerContext('web');
+  expect(await loader.call(context, serverSource)).toBe(
+    'export * from "/app/routes/page.data.client.ts";',
   );
-  expect(String(result)).toBe('export const loader = () => "browser";');
-  expect(fixture.reads).toEqual(['/app/routes/page.data.client.ts']);
-  expect(fixture.dependencies).toEqual(['/app/routes/page.data.client.ts']);
+  expect(resolved).toEqual(['/app/routes/page.data.client.ts']);
 });
 
 test('browser server-only .data emits loader/action request proxies without its original source', async () => {
-  const fixture = compilerContext('web');
-  fixture.context.resourceQuery =
-    '?loaderId=item&routeId=item&inline=true&action=true';
-  const result = await loader.call(
-    fixture.context,
-    'export const loader = () => process.env.SECRET;',
-  );
-  expect(String(result)).toContain("loader = createRequest('item')");
-  expect(String(result)).toContain("action = createActionRequest('item')");
-  expect(String(result)).not.toContain('process.env.SECRET');
-  expect(fixture.reads).toEqual([]);
+  const { context, resolved } = compilerContext('web', false);
+  const result = await loader.call(context, serverSource);
+  expect(result).toContain("loader = createRequest('item')");
+  expect(result).toContain("action = createActionRequest('item')");
+  expect(result).not.toContain('process.env.SECRET');
+  expect(resolved).toEqual([]);
 });
