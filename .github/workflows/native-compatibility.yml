@@ -121,6 +121,9 @@ jobs:
           trap 'rm -rf -- "$dispatch_work"' EXIT
           OWNED_TEMP_DIR="$dispatch_work" pnpm exec rstest run -c tests/native-renderer/rstest.config.mts
 
+      - name: Test React data transport and TanStack route actions
+        run: pnpm exec rstest run -c tests/ultramodern-renderers/characterization/rstest.config.mts
+
       - name: Resolve Playwright runtime
         id: browser-runtime
         run: node scripts/lib/browser-provisioning.js --resolve --runtime tests

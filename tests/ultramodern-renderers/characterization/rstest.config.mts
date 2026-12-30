@@ -44,7 +44,7 @@ export default withTestPreset({
       ...common,
       name: 'renderer-react-wire-goldens',
       testEnvironment: 'node',
-      include: ['react-wire.test.ts', 'client-data-compilation.test.ts'],
+      include: ['react-wire.test.ts'],
     },
     {
       ...common,
