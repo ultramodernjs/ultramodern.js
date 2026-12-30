@@ -37,7 +37,7 @@ export async function createBffServer(
             path: '*',
             method: 'all',
             order: 'post',
-            handler: async c => c.text('render'),
+            handler: async () => new Response('render'),
           });
         });
       },
