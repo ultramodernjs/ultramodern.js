@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path';
 import {
   type Count,
   countErrors,
+  debtOwner,
   increases,
   lostCoverage,
   type Scope,
@@ -241,7 +242,11 @@ try {
     const places = new Set<string>();
     for (const d of findings) {
       const place = `${d.file}:${d.line}:${d.column}`;
-      if (d.file !== row.file || d.code !== row.code || places.has(place))
+      if (
+        debtOwner(d.file) !== row.file ||
+        d.code !== row.code ||
+        places.has(place)
+      )
         continue;
       places.add(place);
       const text = `${place} ${d.message}\n`;

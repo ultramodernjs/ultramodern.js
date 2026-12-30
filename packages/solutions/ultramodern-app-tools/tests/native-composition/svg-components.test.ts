@@ -3,9 +3,19 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { createRsbuild, type Rspack } from '@rsbuild/core';
+import { setTimeout } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import {
+  createRsbuild,
+  type RsbuildDevServer,
+  type RsbuildPluginAPI,
+  type Rspack,
+} from '@rsbuild/core';
 import { resolveNativeRendererAdapter } from '../../src/native-composition/renderer-registration';
-import { applyNativeSvgComponents } from '../../src/native-composition/svg-components';
+import {
+  applyNativeSvgComponents,
+  svgComponentOutputDirectory,
+} from '../../src/native-composition/svg-components';
 
 const packageDirectory = path.resolve(__dirname, '../..');
 const requireFromPackage = createRequire(
@@ -167,10 +177,7 @@ describe('SVG component rules', () => {
       {
         loader,
         options: {
-          outputDirectory: path.join(
-            root,
-            'node_modules/.modern-js/solid/svg-components',
-          ),
+          outputDirectory: path.join(root, '.modern-js/solid/svg-components'),
           template: templates.solid,
         },
       },
@@ -190,6 +197,133 @@ describe('SVG component rules', () => {
       oneOf.findIndex(rule => rule.type === 'asset/resource'),
     ).toBeLessThan(oneOf.indexOf(defaultComponent));
   });
+});
+
+describe('SVG component refresh', () => {
+  it('applies a Solid SVG edit without replacing the importing component', async () => {
+    const root = fs.realpathSync(temporaryDirectory('um-svg-refresh-'));
+    let dev: RsbuildDevServer | undefined;
+    try {
+      const installed = path.join(
+        fs.realpathSync(
+          path.join(packageDirectory, 'node_modules/@modern-js/renderer-solid'),
+        ),
+        'node_modules',
+      );
+      const modules = path.join(root, 'node_modules');
+      fs.mkdirSync(modules);
+      for (const name of ['@solidjs', 'solid-js'])
+        fs.symlinkSync(
+          path.join(installed, name),
+          path.join(modules, name),
+          'dir',
+        );
+      const source = path.join(root, 'src');
+      const icon = path.join(source, 'icon.svg');
+      const svg = (title: string) => `<svg><title>${title}</title></svg>\n`;
+      fs.mkdirSync(source);
+      fs.writeFileSync(icon, svg('first'));
+      fs.writeFileSync(
+        path.join(source, 'App.tsx'),
+        "import Icon from './icon.svg?component';\nexport default function App() { return <main><Icon /></main>; }\n",
+      );
+      fs.writeFileSync(
+        path.join(source, 'main.ts'),
+        "import App from './App';\nexport const app = App;\nexport const hot = import.meta.webpackHot;\n",
+      );
+      const noClient = path.join(source, 'no-client.js');
+      fs.writeFileSync(noClient, 'export const init = () => {};\n');
+      const output = path.join(root, 'dist');
+      const compiled = Promise.withResolvers<void>();
+      const manifests = () =>
+        fs.readdirSync(output).filter(name => name.includes('.hot-update.json'))
+          .length;
+      let ready = 0;
+      const rsbuild = await createRsbuild({
+        cwd: root,
+        rsbuildConfig: {
+          mode: 'development',
+          source: { entry: { main: './src/main.ts' } },
+          server: { host: '127.0.0.1', port: 0, printUrls: false },
+          dev: {
+            writeToDisk: true,
+            assetPrefix: pathToFileURL(`${output}/`).href,
+            client: { overlay: false },
+          },
+          tools: { htmlPlugin: false },
+          plugins: [
+            resolveNativeRendererAdapter('solid').compiler({
+              rendererIdentities: () => ({
+                main: {
+                  renderer: 'solid',
+                  appId: 'svg-refresh',
+                  entryName: 'main',
+                  protocolVersion: 1,
+                  buildId: 'a'.repeat(64),
+                },
+              }),
+              workerEnvironmentName: 'worker',
+            }),
+            {
+              name: 'fixture:svg-refresh',
+              setup(api: RsbuildPluginAPI) {
+                applyNativeSvgComponents(api, {
+                  renderer: 'solid',
+                  template: templates.solid,
+                });
+                // This test applies the update itself, without a page.
+                api.modifyRspackConfig((config, { rspack }) => {
+                  // Modern.js apps watch their generated sources.
+                  config.watchOptions = { ignored: /[/\\]\.git[/\\]/u };
+                  config.plugins.push(
+                    new rspack.NormalModuleReplacementPlugin(
+                      /[/\\]client[/\\]hmr\.js$/u,
+                      noClient,
+                    ),
+                  );
+                });
+                api.onDevCompileDone(({ stats }) => {
+                  if (stats.hasErrors())
+                    compiled.reject(new Error(stats.toString({})));
+                  else {
+                    // A manifest can reach the disk before its chunk does.
+                    ready = manifests();
+                    compiled.resolve();
+                  }
+                });
+              },
+            },
+          ],
+        },
+      });
+      dev = await rsbuild.createDevServer();
+      await dev.listen();
+      await compiled.promise;
+      const bundle: {
+        hot: { check(apply: boolean): Promise<(string | number)[]> };
+      } = await import(
+        /* webpackIgnore: true */
+        pathToFileURL(path.join(output, 'static/js/main.js')).href
+      );
+      fs.writeFileSync(icon, svg('second'));
+      // The SVG and the component generated from it may rebuild separately;
+      // every changed build emits one update manifest to apply.
+      const replaced: string[] = [];
+      for (
+        let applied = 0;
+        !replaced.some(id => id.includes('svg-components'));
+      ) {
+        await setTimeout(50);
+        if (ready <= applied) continue;
+        replaced.push(...(await bundle.hot.check(true)).map(String));
+        applied++;
+      }
+      expect(replaced.filter(id => id.includes('App.tsx'))).toEqual([]);
+    } finally {
+      await dev?.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 describe('SVG component types', () => {
@@ -241,11 +375,9 @@ describe('SVG component types', () => {
         fs.symlinkSync(rsbuild, path.join(modules, '@rsbuild/core'), 'dir');
         for (const [name, target] of Object.entries(packages))
           fs.symlinkSync(target, path.join(modules, name), 'dir');
-        const outputDirectory = path.join(
-          modules,
-          '.modern-js',
+        const outputDirectory = svgComponentOutputDirectory(
+          directory,
           renderer,
-          'svg-components',
         );
         runLoader(renderer, outputDirectory);
         fs.writeFileSync(
@@ -266,7 +398,7 @@ describe('SVG component types', () => {
               skipLibCheck: true,
               types: [],
             },
-            include: ['app.tsx', 'node_modules/.modern-js'],
+            include: ['app.tsx', outputDirectory],
           }),
         );
         const result = spawnSync(

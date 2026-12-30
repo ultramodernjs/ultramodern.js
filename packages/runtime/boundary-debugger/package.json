@@ -46,7 +46,7 @@
   "devDependencies": {
     "@modern-js/plugin": "workspace:*",
     "@modern-js/rslib": "workspace:*",
-    "@rslib/core": "1.1.4",
+    "@rslib/core": "1.1.5",
     "@scripts/rstest-config": "workspace:*",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",

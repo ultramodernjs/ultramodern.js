@@ -1,0 +1,36 @@
+---
+title: css
+---
+
+# css
+
+- **类型：** `boolean | CSSConfig`
+- **默认值：** `false`
+
+将 `css` 设置为 `true` 后，样式文件会由 Rspack 内置的 CSS 能力（Rust 实现）处理，而不再使用 `css-loader`。样式文件较多的应用冷构建会更快：在包含 1,500 个样式文件的测试应用中，冷构建耗时约减少一半。缓存构建和热更新的耗时基本不变。
+
+```ts title="modern.config.ts"
+export default defineConfig({
+  css: true,
+});
+```
+
+PostCSS、Tailwind CSS、Sass、Less、CSS Modules 和 CSS 压缩仍可正常使用。
+
+:::warning
+请在顶层设置 `css`，确保客户端和服务端构建使用相同的值。两种模式生成的 CSS Modules 类名不同，混用会导致服务端渲染的样式失效。
+:::
+
+## 启用前请确认
+
+Rspack 的内置 CSS 仍是实验性能力，与 `css-loader` 存在以下差异：
+
+- CSS Modules 类名会改变，请不要在测试或选择器中依赖具体的类名。
+- `import url from './a.css?url'` 不会返回 URL。
+- `output.cssModules`、`output.injectStyles`、`tools.cssLoader` 和 `tools.styleLoader` 不生效。请使用 `css: { exportType: 'style' }` 代替 `output.injectStyles`。
+- `output.enableCssModuleTSDeclaration` 不会生成类型声明文件。
+- 当 `output.assetPrefix` 为 `'auto'` 时，Module Federation 的远程模块可能会复用宿主应用中同名的样式文件，导致远程模块没有样式。使用该配置的联邦应用请继续使用 `css-loader`。
+
+import RsbuildConfig from '@site-docs/components/rsbuild-config-tooltip';
+
+<RsbuildConfig configName="css" />

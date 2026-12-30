@@ -79,6 +79,7 @@ async function initializeRouterCli({
       builderPlugins: [],
       performance: {},
       environments: {},
+      css: false,
       splitChunks: {},
       plugins: [],
       ...config,

@@ -63,7 +63,7 @@
     "@modern-js/plugin-bff": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rslib/core": "1.1.4",
+    "@rslib/core": "1.1.5",
     "@scripts/rstest-config": "workspace:*",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

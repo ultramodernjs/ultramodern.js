@@ -1,32 +1,9 @@
-import { fileURLToPath } from 'node:url';
-import { defineConfig, type RslibConfig } from '@rslib/core';
+import { pluginSolid } from '@rsbuild/plugin-solid';
+import { defineConfig } from '@rslib/core';
 import { getDtsCompilerOptions } from '../../../scripts/tsrs-dts/rslib-options.mjs';
 
-function nativeBindingTools(
-  server: boolean,
-): NonNullable<RslibConfig['tools']> {
-  return {
-    rspack(config) {
-      config.module ??= { rules: [] };
-      config.module.rules ??= [];
-      config.module.rules.push({
-        enforce: 'pre',
-        test: /\.[cm]?[jt]sx?$/,
-        include: fileURLToPath(new URL('./src', import.meta.url)),
-        // The build-side adapter is plain Node TypeScript.
-        exclude: fileURLToPath(new URL('./src/plugin', import.meta.url)),
-        use: [
-          {
-            loader: fileURLToPath(
-              new URL('./native-loader.cjs', import.meta.url),
-            ),
-            options: { server },
-          },
-        ],
-      });
-    },
-  };
-}
+const solid = (generate: 'dom' | 'ssr') =>
+  pluginSolid({ dev: false, solid: { generate, hydratable: true } });
 
 const source = {
   entry: { index: ['./src/**/*.{ts,tsx}'] },
@@ -53,7 +30,7 @@ export default defineConfig({
       outBase: './src',
       autoExtension: true,
       source,
-      tools: nativeBindingTools(true),
+      plugins: [solid('ssr')],
       output: {
         target: 'node',
         distPath: { root: './dist/esm-node' },
@@ -84,7 +61,7 @@ export default defineConfig({
           ],
         },
       },
-      tools: nativeBindingTools(false),
+      plugins: [solid('dom')],
       output: {
         target: 'web',
         distPath: { root: './dist/esm' },

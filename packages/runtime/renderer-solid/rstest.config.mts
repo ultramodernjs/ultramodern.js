@@ -1,32 +1,8 @@
-import { fileURLToPath } from 'node:url';
+import { pluginSolid } from '@rsbuild/plugin-solid';
 import { defineConfig } from '@scripts/rstest-config';
 
-function nativeCompiler(server: boolean) {
-  return {
-    rspack: {
-      module: {
-        rules: [
-          {
-            enforce: 'pre' as const,
-            test: /\.[cm]?[jt]sx?$/,
-            include: [
-              fileURLToPath(new URL('./src', import.meta.url)),
-              fileURLToPath(new URL('./tests', import.meta.url)),
-            ],
-            use: [
-              {
-                loader: fileURLToPath(
-                  new URL('./native-loader.cjs', import.meta.url),
-                ),
-                options: { server },
-              },
-            ],
-          },
-        ],
-      },
-    },
-  };
-}
+const solid = (generate: 'dom' | 'ssr') =>
+  pluginSolid({ dev: false, solid: { generate, hydratable: true } });
 
 // The shared preset adds Node resolution conditions when arrays are merged.
 // Native browser primitives must resolve without the Node condition.
@@ -44,7 +20,7 @@ export default defineConfig({
       setupFiles: ['./tests/client/fetch-platform.ts'],
       globals: true,
       output: { bundleDependencies: true },
-      tools: nativeCompiler(false),
+      plugins: [solid('dom')],
       resolve: {
         conditionNames: ['modern:source', 'browser', 'import', 'default'],
       },
@@ -57,7 +33,7 @@ export default defineConfig({
       setupFiles: ['./tests/client/fetch-platform.ts'],
       globals: true,
       output: { bundleDependencies: true },
-      tools: nativeCompiler(false),
+      plugins: [solid('dom')],
       resolve: {
         // The public development export admits both native router lanes;
         // each router's isServer option owns SSR or client evaluation here.
@@ -71,13 +47,22 @@ export default defineConfig({
       },
     },
     {
+      // Real Rsbuild builds of the renderer's own compiler plugin.
+      name: 'plugin',
+      root: __dirname,
+      testTimeout: 30_000,
+      include: ['tests/plugin/**/*.test.ts'],
+      testEnvironment: 'node',
+      globals: true,
+    },
+    {
       name: 'server',
       root: __dirname,
       include: ['tests/server/**/*.test.ts'],
       exclude: ['tests/server/dev-diagnostics.test.ts'],
       testEnvironment: 'node',
       globals: true,
-      tools: nativeCompiler(true),
+      plugins: [solid('ssr')],
       resolve: {
         conditionNames: ['modern:source', 'node', 'import', 'default'],
       },
@@ -93,7 +78,7 @@ export default defineConfig({
       testEnvironment: 'node',
       globals: true,
       output: { bundleDependencies: true },
-      tools: nativeCompiler(true),
+      plugins: [solid('ssr')],
       resolve: {
         // `node` must precede `development`: solid-js/@solidjs/web's export
         // maps list a top-level `development` key (browser dev build) ahead

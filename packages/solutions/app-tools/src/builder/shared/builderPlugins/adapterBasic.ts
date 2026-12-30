@@ -15,7 +15,7 @@ export const builderPluginAdapterBasic = <
   name: 'builder-plugin-adapter-modern-basic',
 
   setup(api) {
-    api.modifyBundlerChain((chain, { target, environment }) => {
+    api.modifyBundlerChain((chain, { target, environment, isDev }) => {
       const isServiceWorker =
         environment.name === SERVICE_WORKER_ENVIRONMENT_NAME;
       const isWebTargetServiceWorker = isServiceWorker && target === 'web';
@@ -39,6 +39,14 @@ export const builderPluginAdapterBasic = <
           ),
         ],
       });
+
+      // Only Watchpack reads WATCHPACK_POLLING, so setting it selects Watchpack.
+      if (isDev && (process.env['WATCHPACK_POLLING'] ?? '') === '') {
+        chain.experiments({
+          ...chain.get('experiments'),
+          nativeWatcher: true,
+        });
+      }
     });
 
     // Use modifyRspackConfig to ensure extensionAlias has higher priority than rsbuild defaults

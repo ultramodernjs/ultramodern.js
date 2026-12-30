@@ -47,7 +47,7 @@
     "@modern-js/rslib": "workspace:*",
     "@modern-js/server-runtime-extensions": "workspace:*",
     "@modern-js/types": "workspace:*",
-    "@rslib/core": "1.1.4",
+    "@rslib/core": "1.1.5",
     "@scripts/rstest-config": "workspace:*",
     "@types/koa-compose": "^3.2.9",
     "@types/node": "^26.6.12",

@@ -23,6 +23,12 @@
   "engines": {
     "node": ">=20"
   },
+  "imports": {
+    "#stdio": {
+      "types": "./dist/types/cli/stdio.d.ts",
+      "default": "./dist/esm-node/stdio.mjs"
+    }
+  },
   "exports": {
     "./cli": {
       "types": "./dist/types/cli/index.d.ts",
@@ -55,7 +61,7 @@
     "typecheck": "node ../../../scripts/with-effect-tsrs.mjs --project tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@rsbuild/core": "2.3.10"
+    "@rsbuild/core": "2.4.0"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0",
@@ -75,7 +81,7 @@
   },
   "devDependencies": {
     "@module-federation/enhanced": "npm:@bleedingdev/mf-enhanced@2.9.5",
-    "@rslib/core": "1.1.4",
+    "@rslib/core": "1.1.5",
     "@scripts/rstest-config": "workspace:*",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

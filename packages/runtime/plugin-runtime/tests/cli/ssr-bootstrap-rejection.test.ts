@@ -123,6 +123,7 @@ describe('native RSC entry generation', () => {
         builderPlugins: [],
         performance: {},
         environments: {},
+        css: false,
         splitChunks: {},
         plugins: [],
         ...raw,

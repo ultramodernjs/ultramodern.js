@@ -10,14 +10,19 @@ export type SvgDefaultExport = 'component' | 'url';
 export const SVG_COMPONENT_QUERY = /^\?component$/u;
 const SCRIPT_ISSUER = /\.(?:[cm]?[jt]sx?|tsrx)$/u;
 
-/** Generated components live with the native entry sources the compiler owns. */
+/**
+ * Generated components live with the native entry sources the compiler owns.
+ * Solid's official refresh loader skips `node_modules`, so its components live
+ * in the application's own generated directory: an SVG edit then refreshes the
+ * icon alone instead of resetting the component that imports it.
+ */
 export function svgComponentOutputDirectory(
   rootPath: string,
   renderer: Renderer,
 ): string {
   return path.join(
     rootPath,
-    'node_modules',
+    ...(renderer === 'solid' ? [] : ['node_modules']),
     '.modern-js',
     renderer,
     'svg-components',

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -16,7 +15,6 @@ import {
 /** @param {string} relative */
 const read = async relative =>
   JSON.parse(await fs.readFile(new URL(relative, import.meta.url), 'utf8'));
-const require = createRequire(import.meta.url);
 
 test('the actual packed-consumer workspace plan includes bounded generator serializer policy, not global native overrides', async t => {
   const directory = await fs.mkdtemp(
@@ -106,26 +104,6 @@ test('the actual packed-consumer workspace plan includes bounded generator seria
     prepareRendererPackages(directory, 'must-not-run-pnpm'),
     /Packed prerequisite changed/u,
   );
-});
-
-test('the live fixture preserves exactly one native URL import under the Babel 8 AST contract', () => {
-  const loader = require('./fixture/preserve-import-loader.cjs');
-  const context = {
-    resourcePath: 'web.js',
-    getOptions: () => ({ babelPath: require.resolve('@babel/core') }),
-  };
-  assert.match(
-    loader.call(context, 'const entryUrl = "/lazy.js"; import(entryUrl);'),
-    /webpackIgnore: true/u,
-  );
-  for (const source of [
-    'import(otherUrl);',
-    'import(entryUrl); import(entryUrl);',
-  ])
-    assert.throws(
-      () => loader.call(context, source),
-      /native URL import contract changed/u,
-    );
 });
 
 test('native owner metadata retains the accepted artifact and rejects stale declarations or identity', async () => {

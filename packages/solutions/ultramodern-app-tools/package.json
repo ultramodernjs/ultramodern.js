@@ -177,7 +177,7 @@
     "@modern-js/surface-resolution": "workspace:*",
     "@modern-js/types": "workspace:*",
     "@modern-js/utils": "workspace:*",
-    "@rsbuild/core": "2.3.10",
+    "@rsbuild/core": "2.4.0",
     "@tanstack/redact": "npm:@bleedingdev/tanstack-redact@0.3.5",
     "react": "^19.3.1"
   },
@@ -190,7 +190,7 @@
     "@modern-js/rslib": "workspace:*",
     "@modern-js/server": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rslib/core": "1.1.4",
+    "@rslib/core": "1.1.5",
     "@scripts/rstest-config": "workspace:*",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",

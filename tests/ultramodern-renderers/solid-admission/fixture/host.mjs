@@ -12,7 +12,7 @@ if (entry === undefined)
   throw new Error('Missing compiled index JavaScript asset');
 const manifest = {
   _base: '/',
-  '__SOLID_LAZY_MODULE__:./Lazy': {
+  './Lazy': {
     file: 'static/js/' + lazy,
     css: [],
     imports: [],

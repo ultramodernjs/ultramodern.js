@@ -1,4 +1,5 @@
 import {
+  logger,
   mergeRsbuildConfig,
   type ResolveConfig,
   type RsbuildConfig,
@@ -66,6 +67,7 @@ export async function parseCommonConfig(
 
   const {
     plugins: [...plugins] = [],
+    css,
     splitChunks,
     performance: { ...performanceConfig } = {},
     output: {
@@ -120,6 +122,7 @@ export async function parseCommonConfig(
 
   const rsbuildConfig: RsbuildConfig = {
     plugins,
+    ...(css === undefined ? {} : { css }),
     ...(splitChunks === undefined ? {} : { splitChunks }),
     output: {
       polyfill: polyfill === 'ua' ? 'off' : (polyfill ?? 'entry'),
@@ -181,12 +184,6 @@ export async function parseCommonConfig(
   output.distPath = rsbuildDistPath;
   output.distPath.html ??= 'html';
 
-  if (Boolean(disableCssModuleExtension)) {
-    output.cssModules ||= {};
-    // priority: output.cssModules.auto -> disableCssModuleExtension
-    output.cssModules.auto ??= isLooseCssModules;
-  }
-
   const extraConfig: RsbuildConfig = {};
   extraConfig.html ||= {};
 
@@ -246,15 +243,68 @@ export async function parseCommonConfig(
 
   const rsbuildPlugins: RsbuildPlugin[] = [
     pluginGlobalVars(globalVars),
-    pluginDevtool({
-      sourceMap,
-    }),
+    pluginDevtool(),
     pluginEmitRouteFile(),
     pluginSass(normalizeSassOptions(sass)),
     pluginLess(normalizeLessOptions(less)),
     pluginEnvironmentDefaults(distPath),
     pluginHtmlMinifierTerser(),
   ];
+
+  rsbuildPlugins.push({
+    name: 'builder:builtin-css-options',
+    setup(api) {
+      api.modifyEnvironmentConfig(
+        ({ css, output: { target, injectStyles } }) => {
+          if (css === undefined || css === false || target !== 'web') {
+            return;
+          }
+          if (injectStyles) {
+            logger.warn(
+              "Built-in CSS ignores `output.injectStyles`. Use `css: { exportType: 'style' }` instead.",
+            );
+          }
+          if (Boolean(enableCssModuleTSDeclaration)) {
+            logger.warn(
+              'Built-in CSS does not generate the declaration files of `output.enableCssModuleTSDeclaration`, which needs css-loader.',
+            );
+          }
+        },
+      );
+    },
+  });
+
+  if (Boolean(disableCssModuleExtension)) {
+    // priority: output.cssModules.auto -> disableCssModuleExtension
+    const useLooseCssModules = output.cssModules?.auto === undefined;
+    rsbuildPlugins.push({
+      name: 'builder:loose-css-modules',
+      setup(api) {
+        // css-loader
+        api.modifyRsbuildConfig((config, { mergeRsbuildConfig }) =>
+          useLooseCssModules
+            ? mergeRsbuildConfig(config, {
+                output: { cssModules: { auto: isLooseCssModules } },
+              })
+            : config,
+        );
+        // built-in CSS, which ignores `output.cssModules`
+        api.modifyEnvironmentConfig((config, { mergeEnvironmentConfig }) => {
+          const { css } = config;
+          if (
+            css === undefined ||
+            css === false ||
+            (css !== true && css.modules === false)
+          ) {
+            return config;
+          }
+          return mergeEnvironmentConfig(config, {
+            css: { modules: { include: [isLooseCssModules] } },
+          });
+        });
+      },
+    });
+  }
 
   if (checkSyntax != null && checkSyntax !== false) {
     const { pluginCheckSyntax } = await import('@rsbuild/plugin-check-syntax');

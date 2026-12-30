@@ -71,11 +71,14 @@ allowBuilds:
 
 patchedDependencies:
   'rsbuild-plugin-dts@1.0.7': patches/rsbuild-plugin-dts@1.0.7.patch
-  'rsbuild-plugin-dts@1.1.4': patches/rsbuild-plugin-dts@1.1.4.patch
+  'rsbuild-plugin-dts@1.1.5': patches/rsbuild-plugin-dts@1.1.5.patch
   '@svgr/babel-plugin-transform-svg-component@8.0.0': patches/@svgr__babel-plugin-transform-svg-component@8.0.0.patch
   'braces@3.0.3': patches/braces@3.0.3.patch
   '@module-federation/sdk@2.9.3': patches/@module-federation__sdk@2.9.3.patch
 overrides:
+  # Generated workspaces ship the same two overrides, so both resolve one Rspack.
+  '@rspack/core@>=2.3.2 <2.4.0': 2.4.0
+  '@rsbuild/core@>=2.3.2 <2.4.0': 2.4.0
   # Minimum versions that contain the October 2026 advisory fixes.
   'source-map-js@>=1.0.0 <1.2.2': 1.2.2
   # Keep Miniflare and image plugins on one compatible Sharp native patch.

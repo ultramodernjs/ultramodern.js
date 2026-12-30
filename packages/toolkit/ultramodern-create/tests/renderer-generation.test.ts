@@ -230,6 +230,10 @@ for (const renderer of renderers) {
           assert.equal(manifest.dependencies[name], '2.0.6');
         assert.equal(manifest.devDependencies['@solidjs/compiler'], '2.0.5');
         assert.equal(rootManifest.devDependencies['solid-js'], undefined);
+        const workspace = yaml.load(files['pnpm-workspace.yaml']!) as {
+          overrides: Record<string, string>;
+        };
+        assert.equal(workspace.overrides['@solidjs/compiler'], '2.0.5');
       }
       if (renderer === 'octane') {
         assert.equal(manifest.dependencies['@tsrx/oxc'], '0.24.0');

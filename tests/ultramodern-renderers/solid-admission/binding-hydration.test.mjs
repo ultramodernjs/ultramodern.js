@@ -104,56 +104,21 @@ before(async () => {
   const { createRsbuild } = await import(
     pathToFileURL(resolve.resolve('@rsbuild/core')).href
   );
-  const compilerPath = resolve.resolve('@solidjs/compiler');
-  const loader = fileURLToPath(
-    new URL('./binding-fixture/solid-loader.cjs', import.meta.url),
+  /** @type {typeof import('@rsbuild/plugin-solid')} */
+  const { pluginSolid } = await import(
+    pathToFileURL(resolve.resolve('@rsbuild/plugin-solid')).href
   );
-  const preserveImports = fileURLToPath(
-    new URL('./fixture/preserve-import-loader.cjs', import.meta.url),
-  );
-  /** @type {import('@rsbuild/core').RsbuildPlugin} */
-  const plugin = {
-    name: 'solid-native-binding-registry-probe',
-    setup(api) {
-      api.modifyRspackConfig((config, { environment }) => {
-        const server = environment.config.output.target === 'node';
-        assert.ok(config.resolve);
-        assert.ok(config.module?.rules);
-        config.resolve.conditionNames = [
-          server ? 'node' : 'browser',
-          'import',
-          'default',
-        ];
-        config.resolve.modules = [
-          path.join(consumer, 'node_modules'),
-          'node_modules',
-        ];
-        config.module.rules.unshift({
-          test: /\.tsx$/u,
-          include: fixtureRoot,
-          enforce: 'pre',
-          use: [{ loader, options: { compilerPath, server } }],
-        });
-        if (!server) {
-          config.module.rules.unshift({
-            test: /[/]@solidjs[/]web[/]dist[/]web(?:\.dev)?\.js$/u,
-            enforce: 'pre',
-            use: [
-              {
-                loader: preserveImports,
-                options: { babelPath: resolve.resolve('@babel/core') },
-              },
-            ],
-          });
-        }
-        return config;
-      });
-    },
-  };
   const rsbuild = await createRsbuild({
     cwd: fixtureRoot,
     rsbuildConfig: {
-      plugins: [plugin],
+      plugins: [pluginSolid({ ssr: true })],
+      tools: {
+        rspack: {
+          resolve: {
+            modules: [path.join(consumer, 'node_modules'), 'node_modules'],
+          },
+        },
+      },
       performance: { buildCache: false },
       environments: {
         client: {

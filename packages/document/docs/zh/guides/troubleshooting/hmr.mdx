@@ -146,3 +146,19 @@ export default MyComponent;
 ![hmr-connect-error-1](https://lf3-static.bytednsdoc.com/obj/eden-cn/6221eh7uhbfvhn/modern/59b37606-52ad-4886-a423-af2edaa49245.png)
 
 > Tips: 当通过 Localhost 访问页面时，「您的连接不是私密连接」字样可能不会出现，可访问 Network 域名进行处理。
+
+---
+
+### 在 Docker 或网络磁盘中检测不到文件变更？
+
+Docker 挂载目录和 NFS 等网络磁盘通常收不到文件系统通知。可以让 Rspack 定时检查文件变更：
+
+```ts title="modern.config.ts"
+export default defineConfig({
+  tools: {
+    rspack: {
+      watchOptions: { poll: 1000 },
+    },
+  },
+});
+```

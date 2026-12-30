@@ -460,8 +460,8 @@ export function findUnscopedOverrides(overrides) {
  * installed package.json.
  *
  * @param {string} lockfileText pnpm-lock.yaml contents
- * @param {(name: string, version: string) => Manifest | undefined} readManifest
- *   installed package.json of a registry package
+ * @param {(name: string, version: string, key: string) => Manifest | undefined} readManifest
+ *   installed package.json of the package with that snapshot key
  * @returns {string[]} violations, one line each
  */
 export function findForcedMajors(lockfileText, readManifest) {
@@ -537,7 +537,7 @@ export function findForcedMajors(lockfileText, readManifest) {
     const overridden = Object.keys(edges).filter(name => targets.has(name));
     if (overridden.length === 0) continue;
     const { name, version } = parsePackageKey(key);
-    const manifest = readManifest(name, version);
+    const manifest = readManifest(name, version, key);
     if (manifest === undefined) {
       // Optional snapshots for other platforms are not installed.
       if (snapshot.optional !== true) {
@@ -564,20 +564,21 @@ export function findForcedMajors(lockfileText, readManifest) {
 // Reads packages from pnpm's virtual store, whose directory names are
 // `<name>@<version>` with path characters as `+` plus an optional
 // `_<peers>` suffix. pnpm cuts long names, such as tarball URLs, and ends them
-// with `_<hash>` derived from the complete escaped name. A warm store may
+// with `_<hash>` of the complete escaped name, or of the snapshot key itself
+// when the package has peers. A warm store may
 // retain several releases with the same cut prefix.
 export function readInstalledManifest(root = repoRoot) {
   const store = path.join(root, 'node_modules', '.pnpm');
   const entries = readdirSync(store);
-  /** @param {string} name @param {string} version */
-  return (name, version) => {
+  /** @param {string} name @param {string} version @param {string} [key] */
+  return (name, version, key = `${name}@${version}`) => {
     const prefix = `${name}@${version}`.replace(/[\\/:*?"<>|#]/gu, '+');
     let entry = entries.find(
       dir => dir === prefix || dir.startsWith(`${prefix}_`),
     );
     if (entry === undefined && version.includes('://')) {
       const hash = createHash('sha256')
-        .update(prefix)
+        .update(key.includes('(') ? key : prefix)
         .digest('hex')
         .slice(0, 32);
       const suffix = `_${hash}`;

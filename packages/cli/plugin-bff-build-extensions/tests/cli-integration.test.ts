@@ -202,6 +202,7 @@ test('fork hono composition passes the same codegen module through native lambda
       {
         resourcePath,
         cacheable: () => {},
+        addContextDependency: () => {},
         async: () => callback,
         getOptions: () => loaderOptions,
       } as never,

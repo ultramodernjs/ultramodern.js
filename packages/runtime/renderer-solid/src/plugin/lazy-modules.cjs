@@ -12,6 +12,9 @@ const extensions = ['.tsx', '.ts', '.jsx', '.js'];
  * @typedef {{ files: DependencyCollection, contexts: DependencyCollection, missing: DependencyCollection }} LazyDiscoveryDependencies
  */
 
+/** @param {string} code */
+const hasLazyMarker = code => code.includes(markerPrefix);
+
 /**
  * @param {string} filename
  * @param {string} specifier
@@ -132,6 +135,7 @@ function collectLazyModules(
             filename,
             sourceMap: false,
           });
+          if (!hasLazyMarker(lazy.code)) continue;
           const ast = babel.parseSync(lazy.code, {
             filename,
             babelrc: false,
@@ -170,4 +174,9 @@ function collectLazyModules(
   return [...found.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
-module.exports = { collectLazyModules, markerVisitor, resolveLazyModule };
+module.exports = {
+  collectLazyModules,
+  hasLazyMarker,
+  markerVisitor,
+  resolveLazyModule,
+};

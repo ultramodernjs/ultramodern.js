@@ -242,6 +242,7 @@ describe('builder rspack', () => {
         'rsbuild:less',
         'builder:environment-defaults-plugin',
         'builder:plugin-html-minifier-terser',
+        'builder:builtin-css-options',
         'rsbuild:type-check',
         'builder:runtime-chunk',
         'rsbuild:react',

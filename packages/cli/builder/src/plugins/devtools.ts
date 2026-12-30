@@ -1,34 +1,37 @@
-import type { RsbuildPlugin, SourceMap } from '@rsbuild/core';
+import type { RsbuildPlugin } from '@rsbuild/core';
 
-export const pluginDevtool = (options: {
-  sourceMap?: SourceMap | boolean | undefined;
-}): RsbuildPlugin => ({
+/**
+ * Modern.js defaults for `output.sourceMap.js`. Rsbuild builds the `devtool`
+ * value from `output.sourceMap`, separately for JS and built-in CSS.
+ */
+export const pluginDevtool = (): RsbuildPlugin => ({
   name: 'builder:devtool',
 
   setup(api) {
-    /**
-     * If `output.sourceMap` is a boolean(means user specify the value) or `output.sourceMap.js` is setting
-     * We won't apply this plugin and let Rsbuild handles JS sourceMap
-     */
-    const devtoolJs =
-      typeof options.sourceMap === 'boolean' ||
-      options.sourceMap?.js !== undefined;
-    if (devtoolJs) {
-      return;
-    }
+    api.modifyEnvironmentConfig(config => {
+      const { sourceMap, target } = config.output;
+      // A boolean applies to both JS and CSS.
+      if (typeof sourceMap === 'boolean' || sourceMap.js !== undefined) {
+        return config;
+      }
 
-    api.modifyBundlerChain((chain, { isProd, isServer }) => {
-      /**
-       * The default value in Rsbuild of `devtool` is 'cheap-module-source-map' in development and `false` in production.
-       * In Modern.js, we need to set it to 'cheap-module-source-map' in development and 'hidden-source-map' in production.
-       * And in SSR Bundle, we need to set it to 'source-map' in production.
-       */
-      const prodDevTool = isServer ? 'source-map' : 'hidden-source-map';
-      const devtool = isProd
-        ? // hide the source map URL in production to avoid Chrome warning
-          prodDevTool
-        : 'cheap-module-source-map';
-      chain.devtool(devtool);
+      // Hide the source map URL in production to avoid a Chrome warning. The
+      // server bundle keeps it for readable stack traces.
+      const prodDevtool =
+        target === 'node' ? 'source-map' : 'hidden-source-map';
+      return {
+        ...config,
+        output: {
+          ...config.output,
+          sourceMap: {
+            ...sourceMap,
+            js:
+              config.mode === 'production'
+                ? prodDevtool
+                : 'cheap-module-source-map',
+          },
+        },
+      };
     });
   },
 });

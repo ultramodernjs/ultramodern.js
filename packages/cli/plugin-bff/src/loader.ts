@@ -1,8 +1,9 @@
 // @effect-diagnostics asyncFunction:off nodeBuiltinImport:off strictBooleanExpressions:off
 import { type GenClientOptions, generateClient } from '@modern-js/bff-core';
 import type { HttpMethodDecider } from '@modern-js/types';
-import { logger } from '@modern-js/utils';
+import { fs, logger, SHARED_DIR } from '@modern-js/utils';
 import type { Rspack } from '@rsbuild/core';
+import path from 'path';
 
 const createErrorModule = (message: string) =>
   `throw new Error(${JSON.stringify(message)});`;
@@ -30,8 +31,6 @@ async function loader(
 
   const { resourcePath } = this;
 
-  delete require.cache[resourcePath];
-
   const callback = this.async();
 
   const draftOptions = this.getOptions();
@@ -58,6 +57,13 @@ async function loader(
     clientCodegenPlugin: draftOptions.clientCodegenPlugin,
     requestId: draftOptions.requestId,
   };
+
+  // The client lists the handlers of the executed module, which can re-export
+  // them from any API or shared file.
+  this.addContextDependency(draftOptions.apiDir);
+  const sharedDir = path.join(draftOptions.appDir, SHARED_DIR);
+  // Watching a missing directory costs a second compilation at startup.
+  if (fs.existsSync(sharedDir)) this.addContextDependency(sharedDir);
 
   const { lambdaDir } = draftOptions;
   if (!resourcePath.startsWith(lambdaDir)) {

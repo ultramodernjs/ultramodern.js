@@ -26,8 +26,9 @@ export const admissionTuple = Object.freeze({
   '@solidjs/web': '2.0.6',
   '@solidjs/signals': '2.0.6',
   '@solidjs/compiler': '2.0.5',
-  '@rsbuild/core': '2.3.10',
-  '@rspack/core': '2.3.7',
+  '@rsbuild/core': '2.4.0',
+  '@rsbuild/plugin-solid': '2.1.1',
+  '@rspack/core': '2.4.0',
   '@babel/core': '8.1.9',
   playwright: '1.66.1',
   typescript: '7.1.2',
@@ -152,6 +153,7 @@ export function assertNativeRendererManifest(manifest) {
     '@solidjs/web',
     '@solidjs/signals',
     '@solidjs/compiler',
+    '@rsbuild/plugin-solid',
   ];
   for (const name of nativeNames)
     assert.equal(
@@ -370,6 +372,7 @@ export async function assertNativePackageGraph(consumerDirectory) {
   for (const [name, expected] of Object.entries({
     '@solidjs/compiler': admissionTuple['@solidjs/compiler'],
     '@rsbuild/core': admissionTuple['@rsbuild/core'],
+    '@rsbuild/plugin-solid': admissionTuple['@rsbuild/plugin-solid'],
     '@babel/core': admissionTuple['@babel/core'],
     playwright: admissionTuple.playwright,
     typescript: admissionTuple.typescript,

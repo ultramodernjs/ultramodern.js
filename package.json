@@ -112,7 +112,7 @@
     "@modern-js/app-tools-extensions": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
     "@modern-js/ultramodern-create": "workspace:*",
-    "@rspack/core": "2.3.7",
+    "@rspack/core": "2.4.0",
     "@rstest/core": "1.0.0",
     "@scripts/build": "workspace:*",
     "@swc-next/core": "0.12.0",

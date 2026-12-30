@@ -4677,7 +4677,67 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/toolkit/sandpack-react/scripts/template.mts","owner":"bleedingdev","reason":"2026-12-28: Traverse both Sandpack template trees with Node recursive Dirents and preserve portable output keys without recursive-readdir.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/utils/rslib.config.mts","owner":"bleedingdev","reason":"2026-12-28: Stop externalizing the retired ora, signale and strip-ansi bundles from the published utility package.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/utils/tests/debug.test.ts","owner":"bleedingdev","reason":"2026-12-28: Verify debugger output with the Node 26 ANSI remover rather than an obsolete public utils export.","dispositions":["inline-patch"]},
-    {"path":"packages/toolkit/utils/tests/import.test.ts","owner":"bleedingdev","reason":"2026-12-28: Test first-use loading and subclass identity independently of the retired Signale logger.","dispositions":["inline-patch"]}
+    {"path":"packages/toolkit/utils/tests/import.test.ts","owner":"bleedingdev","reason":"2026-12-28: Test first-use loading and subclass identity independently of the retired Signale logger.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/adapter-rstest/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/src/createBuilder.ts","owner":"bleedingdev","reason":"2026-12-30: Cap Rspack's parallel loader pool at four threads; its default of one per core made cold builds slower and used more memory.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/src/plugins/devtools.ts","owner":"bleedingdev","reason":"2026-12-30: Set only the default JavaScript source map type and let Rsbuild 2.4 build the per-asset devtool value.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/src/plugins/postcss.ts","owner":"bleedingdev","reason":"2026-12-30: Minify injected styles when the built-in CSS option exports them as style elements.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/src/shared/parseCommonConfig.ts","owner":"bleedingdev","reason":"2026-12-30: Forward the Rsbuild 2.4 css option, keep loose CSS Modules working with it, and warn about options it ignores.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/src/types.ts","owner":"bleedingdev","reason":"2026-12-30: Expose the Rsbuild 2.4 css option.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/tests/default.test.ts","owner":"bleedingdev","reason":"2026-12-30: Cover the default build after the devtool change.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/tests/parseConfig.test.ts","owner":"bleedingdev","reason":"2026-12-30: Replace a matcher assertion with the real CSS Modules builds in builtinCss.test.ts.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-bff/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-bff/src/loader.ts","owner":"bleedingdev","reason":"2026-12-30: Rebuild the generated client when a file that an API module re-exports from changes.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-data-loader/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-ssg/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-styled-components/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to Rslib 1.1.5 and mark the package free of side effects so unused code is dropped.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/en/configure/_meta.json","owner":"bleedingdev","reason":"2026-12-30: List the css configuration page.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/en/guides/basic-features/debug/using-storybook.mdx","owner":"bleedingdev","reason":"2026-12-30: Name the current Rsbuild 2.4.0 in the install command.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/en/guides/troubleshooting/hmr.mdx","owner":"bleedingdev","reason":"2026-12-30: Document polling for Docker and network drives.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/zh/configure/_meta.json","owner":"bleedingdev","reason":"2026-12-30: List the css configuration page.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/zh/guides/basic-features/debug/using-storybook.mdx","owner":"bleedingdev","reason":"2026-12-30: Name the current Rsbuild 2.4.0 in the install command.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/zh/guides/troubleshooting/hmr.mdx","owner":"bleedingdev","reason":"2026-12-30: Document polling for Docker and network drives.","dispositions":["inline-patch"]},
+    {"path":"packages/document/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-i18n/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-image/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to Rslib 1.1.5 and mark the package free of side effects so unused code is dropped.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/render/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/server/bff-core/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/server/bff-runtime/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/server/core/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/server/create-request/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/server/plugin-polyfill/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/server/prod-server/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/server/server-runtime/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/server/server/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/server/utils/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterBasic.ts","owner":"bleedingdev","reason":"2026-12-30: Use Rspack 2.4's native file watcher in development.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/builder/shared/bundlerPlugins/RouterPlugin.ts","owner":"bleedingdev","reason":"2026-12-30: Name each route manifest after its own entry and accept the chunk id 0.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/create/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/i18n-utils/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/plugin/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/runtime-utils/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/sandpack-react/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/utils/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/src/shared/pluginOptions.ts","owner":"bleedingdev","reason":"2026-12-30: Run SVGR on the main thread when its options hold functions, which a worker cannot receive.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/tests/builtinCss.test.ts","owner":"bleedingdev","reason":"2026-12-30: Compare real builds with css-loader and with built-in CSS.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/tests/loaderWorkers.test.ts","owner":"bleedingdev","reason":"2026-12-30: Cover the loader worker limit and SVGR option functions with real builds.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-bff/tests/clientDependencies.test.ts","owner":"bleedingdev","reason":"2026-12-30: Cover client rebuilds after a re-exported API file changes, in warm builds and in watch mode.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-bff/tests/loader.test.ts","owner":"bleedingdev","reason":"2026-12-30: Give the loader context the directory dependency method the loader now calls.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/storybook-addon/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/en/configure/app/css.mdx","owner":"bleedingdev","reason":"2026-12-30: Document the css option.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/zh/configure/app/css.mdx","owner":"bleedingdev","reason":"2026-12-30: Document the css option.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/src/core/resources/scheduler.ts","owner":"bleedingdev","reason":"2026-12-30: Record a critical chunk with a numeric id once instead of twice.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts","owner":"bleedingdev","reason":"2026-12-30: Cover critical chunks with numeric ids.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/types/config/base.ts","owner":"bleedingdev","reason":"2026-12-30: Expose the Rsbuild 2.4 css option in the application config type.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/builder/nativeWatcher.test.ts","owner":"bleedingdev","reason":"2026-12-30: Run real watching compilers to cover the native file watcher.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/builder/routerPlugin.test.ts","owner":"bleedingdev","reason":"2026-12-30: Cover the route manifest of an entry whose chunk id is 0 and of several entries.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/builder/runtimeTreeShaking.test.ts","owner":"bleedingdev","reason":"2026-12-30: Build and run real production bundles to cover dropped TanStack Router code.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. Add the #stdio import so the bridge launcher uses the published declarations of its compiled module.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/bin/modern-mcp-stdio.js","owner":"bleedingdev","reason":"2026-12-30: Load the bridge through the typed #stdio import instead of the untyped compiled path.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/tests/cli/ssr-bootstrap-rejection.test.ts","owner":"bleedingdev","reason":"2026-12-30: Give the normalized fixture config the new css option.","dispositions":["inline-patch"]}
   ]
 }
 ```
@@ -8224,6 +8284,66 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/toolkit/utils/rslib.config.mts` | bleedingdev | 2026-12-28: Stop externalizing the retired ora, signale and strip-ansi bundles from the published utility package. | `inline-patch` |
 | `packages/toolkit/utils/tests/debug.test.ts` | bleedingdev | 2026-12-28: Verify debugger output with the Node 26 ANSI remover rather than an obsolete public utils export. | `inline-patch` |
 | `packages/toolkit/utils/tests/import.test.ts` | bleedingdev | 2026-12-28: Test first-use loading and subclass identity independently of the retired Signale logger. | `inline-patch` |
+| `packages/cli/adapter-rstest/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/cli/builder/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/cli/builder/src/createBuilder.ts` | bleedingdev | 2026-12-30: Cap Rspack's parallel loader pool at four threads; its default of one per core made cold builds slower and used more memory. | `inline-patch` |
+| `packages/cli/builder/src/plugins/devtools.ts` | bleedingdev | 2026-12-30: Set only the default JavaScript source map type and let Rsbuild 2.4 build the per-asset devtool value. | `inline-patch` |
+| `packages/cli/builder/src/plugins/postcss.ts` | bleedingdev | 2026-12-30: Minify injected styles when the built-in CSS option exports them as style elements. | `inline-patch` |
+| `packages/cli/builder/src/shared/parseCommonConfig.ts` | bleedingdev | 2026-12-30: Forward the Rsbuild 2.4 css option, keep loose CSS Modules working with it, and warn about options it ignores. | `inline-patch` |
+| `packages/cli/builder/src/types.ts` | bleedingdev | 2026-12-30: Expose the Rsbuild 2.4 css option. | `inline-patch` |
+| `packages/cli/builder/tests/default.test.ts` | bleedingdev | 2026-12-30: Cover the default build after the devtool change. | `inline-patch` |
+| `packages/cli/builder/tests/parseConfig.test.ts` | bleedingdev | 2026-12-30: Replace a matcher assertion with the real CSS Modules builds in builtinCss.test.ts. | `inline-patch` |
+| `packages/cli/plugin-bff/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/cli/plugin-bff/src/loader.ts` | bleedingdev | 2026-12-30: Rebuild the generated client when a file that an API module re-exports from changes. | `inline-patch` |
+| `packages/cli/plugin-data-loader/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/cli/plugin-ssg/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/cli/plugin-styled-components/package.json` | bleedingdev | 2026-12-30: Move to Rslib 1.1.5 and mark the package free of side effects so unused code is dropped. | `inline-patch` |
+| `packages/document/docs/en/configure/_meta.json` | bleedingdev | 2026-12-30: List the css configuration page. | `inline-patch` |
+| `packages/document/docs/en/guides/basic-features/debug/using-storybook.mdx` | bleedingdev | 2026-12-30: Name the current Rsbuild 2.4.0 in the install command. | `inline-patch` |
+| `packages/document/docs/en/guides/troubleshooting/hmr.mdx` | bleedingdev | 2026-12-30: Document polling for Docker and network drives. | `inline-patch` |
+| `packages/document/docs/zh/configure/_meta.json` | bleedingdev | 2026-12-30: List the css configuration page. | `inline-patch` |
+| `packages/document/docs/zh/guides/basic-features/debug/using-storybook.mdx` | bleedingdev | 2026-12-30: Name the current Rsbuild 2.4.0 in the install command. | `inline-patch` |
+| `packages/document/docs/zh/guides/troubleshooting/hmr.mdx` | bleedingdev | 2026-12-30: Document polling for Docker and network drives. | `inline-patch` |
+| `packages/document/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/runtime/plugin-i18n/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/runtime/plugin-image/package.json` | bleedingdev | 2026-12-30: Move to Rslib 1.1.5 and mark the package free of side effects so unused code is dropped. | `inline-patch` |
+| `packages/runtime/plugin-runtime/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/runtime/render/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/server/bff-core/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/server/bff-runtime/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/server/core/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/server/create-request/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/server/plugin-polyfill/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/server/prod-server/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/server/server-runtime/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/server/server/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/server/utils/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/solutions/app-tools/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/solutions/app-tools/src/builder/shared/builderPlugins/adapterBasic.ts` | bleedingdev | 2026-12-30: Use Rspack 2.4's native file watcher in development. | `inline-patch` |
+| `packages/solutions/app-tools/src/builder/shared/bundlerPlugins/RouterPlugin.ts` | bleedingdev | 2026-12-30: Name each route manifest after its own entry and accept the chunk id 0. | `inline-patch` |
+| `packages/toolkit/create/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/toolkit/i18n-utils/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/toolkit/plugin/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/toolkit/runtime-utils/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/toolkit/sandpack-react/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/toolkit/utils/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/cli/builder/src/shared/pluginOptions.ts` | bleedingdev | 2026-12-30: Run SVGR on the main thread when its options hold functions, which a worker cannot receive. | `inline-patch` |
+| `packages/cli/builder/tests/builtinCss.test.ts` | bleedingdev | 2026-12-30: Compare real builds with css-loader and with built-in CSS. | `inline-patch` |
+| `packages/cli/builder/tests/loaderWorkers.test.ts` | bleedingdev | 2026-12-30: Cover the loader worker limit and SVGR option functions with real builds. | `inline-patch` |
+| `packages/cli/plugin-bff/tests/clientDependencies.test.ts` | bleedingdev | 2026-12-30: Cover client rebuilds after a re-exported API file changes, in warm builds and in watch mode. | `inline-patch` |
+| `packages/cli/plugin-bff/tests/loader.test.ts` | bleedingdev | 2026-12-30: Give the loader context the directory dependency method the loader now calls. | `inline-patch` |
+| `packages/cli/storybook-addon/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/document/docs/en/configure/app/css.mdx` | bleedingdev | 2026-12-30: Document the css option. | `inline-patch` |
+| `packages/document/docs/zh/configure/app/css.mdx` | bleedingdev | 2026-12-30: Document the css option. | `inline-patch` |
+| `packages/runtime/plugin-runtime/src/core/resources/scheduler.ts` | bleedingdev | 2026-12-30: Record a critical chunk with a numeric id once instead of twice. | `inline-patch` |
+| `packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts` | bleedingdev | 2026-12-30: Cover critical chunks with numeric ids. | `inline-patch` |
+| `packages/solutions/app-tools/src/types/config/base.ts` | bleedingdev | 2026-12-30: Expose the Rsbuild 2.4 css option in the application config type. | `inline-patch` |
+| `packages/solutions/app-tools/tests/builder/nativeWatcher.test.ts` | bleedingdev | 2026-12-30: Run real watching compilers to cover the native file watcher. | `inline-patch` |
+| `packages/solutions/app-tools/tests/builder/routerPlugin.test.ts` | bleedingdev | 2026-12-30: Cover the route manifest of an entry whose chunk id is 0 and of several entries. | `inline-patch` |
+| `packages/solutions/app-tools/tests/builder/runtimeTreeShaking.test.ts` | bleedingdev | 2026-12-30: Build and run real production bundles to cover dropped TanStack Router code. | `inline-patch` |
+| `packages/toolkit/mcp-apps/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. Add the #stdio import so the bridge launcher uses the published declarations of its compiled module. | `inline-patch` |
+| `packages/toolkit/mcp-apps/bin/modern-mcp-stdio.js` | bleedingdev | 2026-12-30: Load the bridge through the typed #stdio import instead of the untyped compiled path. | `inline-patch` |
+| `packages/runtime/plugin-runtime/tests/cli/ssr-bootstrap-rejection.test.ts` | bleedingdev | 2026-12-30: Give the normalized fixture config the new css option. | `inline-patch` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration

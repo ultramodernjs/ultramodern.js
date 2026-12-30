@@ -375,6 +375,13 @@ export type RscConfig =
     };
 
 export type BuilderConfig = {
+  /**
+   * Set to `true` to process styles with Rspack's built-in CSS support instead
+   * of `css-loader`. Server and client environments must use the same value,
+   * because the two generate different CSS Modules class names.
+   * @default false
+   */
+  css?: RsbuildConfig['css'];
   dev?: Omit<DevConfig, 'setupMiddlewares'> & {
     server?: {
       compress?: ServerConfig['compress'];

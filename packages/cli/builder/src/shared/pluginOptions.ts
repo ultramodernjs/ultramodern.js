@@ -177,6 +177,16 @@ const mergeSvgrOptions = (
  * `output.svgDefaultExport`; the two legacy options keep working when
  * `tools.svgr` is not set.
  */
+/** Loader workers receive their options as a structured clone. */
+const canClone = (value: unknown): boolean => {
+  try {
+    structuredClone(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const resolveSvgrOptions = ({
   svgr,
   disableSvgr,
@@ -219,16 +229,17 @@ export const resolveSvgrOptions = ({
 
   const defaults: PluginSvgrOptions = {
     mixedImport: true,
-    parallel: true,
     svgrOptions: {
       exportType: svgDefaultExport === 'component' ? 'default' : 'named',
     },
   };
 
-  return applyOptionsChain(
+  const options = applyOptionsChain(
     defaults,
     svgr,
     undefined,
     mergeSvgrOptions as typeof Object.assign,
   );
+  options.parallel ??= canClone(options.svgrOptions);
+  return options;
 };

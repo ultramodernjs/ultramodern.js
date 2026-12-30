@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "@modern-js/ultramodern-app-tools": "workspace:*",
-    "@rsbuild/core": "2.3.10",
+    "@rsbuild/core": "2.4.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

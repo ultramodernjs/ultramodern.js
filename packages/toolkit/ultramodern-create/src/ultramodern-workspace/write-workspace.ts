@@ -263,7 +263,17 @@ async function generateUltramodernWorkspaceInPlace(
       nodeVersion: NODE_VERSION,
       pnpmVersion: PNPM_VERSION,
       dependencyOverridesYaml: yaml.dump({
-        overrides: ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides,
+        overrides: {
+          ...ULTRAMODERN_WORKSPACE_POLICY.pnpm.overrides,
+          // solid-loader accepts any 2.x compiler, but the renderer's module
+          // manifest is tied to this one.
+          ...(renderer === 'solid'
+            ? {
+                [generation.profile.compiler.name]:
+                  generation.profile.compiler.version,
+              }
+            : {}),
+        },
         ...(packageSource.supportArtifacts !== undefined
           ? {
               packageExtensions: workspaceSupportPackageExtensions(

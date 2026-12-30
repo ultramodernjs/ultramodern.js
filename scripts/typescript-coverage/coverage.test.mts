@@ -47,6 +47,34 @@ test('any added error fails, whatever its severity, file or wording', () => {
   ]);
 });
 
+test('updating a dependency renames its debt without hiding new errors', () => {
+  const installed = (directory: string, line = 9) => ({
+    ...sample,
+    line,
+    file: `node_modules/.pnpm/${directory}/node_modules/@scope/lib/index.d.ts`,
+  });
+  const before = countErrors([
+    installed('@scope+lib@1.0.0_peer@1.0.0'),
+    installed('@scope+lib@1.1.0', 30),
+  ]);
+  const updated = installed('@scope+lib@1.2.0_0123abcd');
+  assert.deepEqual(increases(before, countErrors([updated])), []);
+  assert.deepEqual(
+    increases(
+      before,
+      countErrors([updated, installed('@scope+lib@1.2.0_0123abcd', 40)]),
+    ),
+    [
+      {
+        file: 'node_modules/@scope/lib/index.d.ts',
+        code: 2322,
+        count: 2,
+        before: 1,
+      },
+    ],
+  );
+});
+
 test('an authored project cannot stop checking a file', () => {
   const lost = (authored: boolean) =>
     lostCoverage(
