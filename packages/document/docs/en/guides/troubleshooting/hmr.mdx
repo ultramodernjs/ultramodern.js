@@ -146,3 +146,19 @@ The solution to this problem is to click on "Advanced" -> "Proceed to xxx (unsaf
 ![hmr-connect-error-1](https://lf3-static.bytednsdoc.com/obj/eden-cn/6221eh7uhbfvhn/modern/3d2d4a38-acfe-4fe2-bdff-48b3366db481.png)
 
 > Tips: When accessing the page through Localhost, the words "Your connection is not private" may not appear and can be handled by visiting the Network domain.
+
+---
+
+### Changes are not detected in Docker or on a network drive?
+
+File system notifications often do not reach Docker bind mounts and network drives such as NFS. Let Rspack check for changes at an interval instead:
+
+```ts title="modern.config.ts"
+export default defineConfig({
+  tools: {
+    rspack: {
+      watchOptions: { poll: 1000 },
+    },
+  },
+});
+```
