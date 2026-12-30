@@ -2,7 +2,6 @@ import {
   configure,
   createRequest,
 } from '@modern-js/runtime-extensions/request-policy/client';
-import { Effect } from 'effect';
 
 describe('configure', () => {
   const path = '/api';
@@ -60,31 +59,22 @@ describe('configure', () => {
     }
   });
 
-  test('should not require process to exist in browser runtime', () =>
-    Effect.gen(function* () {
-      const previousProcess = globalThis.process;
-      const customRequest = rs.fn(() =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify({
-              code: 200,
-              data: {
-                message: 'ok',
-              },
-            }),
-          ),
+  test('should not require process to exist in browser runtime', async () => {
+    const previousProcess = globalThis.process;
+    const customRequest = rs.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            code: 200,
+            data: {
+              message: 'ok',
+            },
+          }),
         ),
-      );
+      ),
+    );
 
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          Object.defineProperty(globalThis, 'process', {
-            configurable: true,
-            value: previousProcess,
-          });
-        }),
-      );
-
+    try {
       Object.defineProperty(globalThis, 'process', {
         configurable: true,
         value: undefined,
@@ -98,8 +88,8 @@ describe('configure', () => {
         method,
         port: 8080,
       });
-      const response = yield* Effect.promise(() => request());
-      const data = yield* Effect.promise(() => response.json());
+      const response = await request();
+      const data = await response.json();
 
       expect(data).toStrictEqual({
         code: 200,
@@ -107,5 +97,11 @@ describe('configure', () => {
           message: 'ok',
         },
       });
-    }).pipe(Effect.scoped, Effect.runPromise));
+    } finally {
+      Object.defineProperty(globalThis, 'process', {
+        configurable: true,
+        value: previousProcess,
+      });
+    }
+  });
 });

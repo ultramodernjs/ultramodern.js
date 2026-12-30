@@ -155,7 +155,6 @@
     }
   },
   "devDependencies": {
-    "effect": "4.2.2",
     "@modern-js/rslib": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@rslib/core": "1.1.4",

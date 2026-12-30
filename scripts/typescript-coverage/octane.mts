@@ -11,10 +11,8 @@ import {
 import { dirname, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { OctaneTypecheckResult } from '../../packages/runtime/renderer-octane/dist/types/typecheck.js';
-import base from '../../packages/toolkit/ultramodern-create/templates/tsconfig.base.json' with {
-  type: 'json',
-};
 import { withEffectProbe } from './compiler.mts';
+import { effectPlugins } from './projects.mts';
 
 const renderer = 'packages/runtime/renderer-octane';
 const admission = 'tests/ultramodern-renderers/octane-admission';
@@ -78,7 +76,7 @@ export async function checkOctane(files: string[]) {
         ...config,
         compilerOptions: {
           ...config.compilerOptions,
-          plugins: base.compilerOptions.plugins,
+          plugins: effectPlugins([]),
         },
         files,
         include: [],

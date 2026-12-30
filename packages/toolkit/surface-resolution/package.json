@@ -37,7 +37,6 @@
     "@modern-js/backend-federation-contracts": "workspace:*"
   },
   "devDependencies": {
-    "effect": "4.2.2",
     "@modern-js/rslib": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
     "@rslib/core": "1.1.4",

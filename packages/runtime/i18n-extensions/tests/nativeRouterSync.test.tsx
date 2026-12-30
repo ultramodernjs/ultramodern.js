@@ -1,4 +1,3 @@
-import { Effect } from 'effect';
 import { createNativeI18n } from '../src/native';
 import {
   readI18nSsrHandoff,
@@ -68,38 +67,36 @@ describe('native router language synchronization', () => {
     rstest.restoreAllMocks();
   });
 
-  it('switches the instance to the language of the navigated URL', () =>
-    Effect.gen(function* () {
-      const router = fakeRouter();
-      const instance = fakeInstance(async language => {
-        instance.language = language;
-      });
-      sync(router, instance);
-      router.navigate('/cs/items');
-      yield* Effect.promise(() => Promise.resolve());
-      expect(instance.changeLanguage).toHaveBeenCalledExactlyOnceWith('cs');
-      expect(instance.language).toBe('cs');
-      router.navigate('/cs/other');
-      expect(instance.changeLanguage).toHaveBeenCalledTimes(1);
-    }).pipe(Effect.runPromise));
+  it('switches the instance to the language of the navigated URL', async () => {
+    const router = fakeRouter();
+    const instance = fakeInstance(async language => {
+      instance.language = language;
+    });
+    sync(router, instance);
+    router.navigate('/cs/items');
+    await Promise.resolve();
+    expect(instance.changeLanguage).toHaveBeenCalledExactlyOnceWith('cs');
+    expect(instance.language).toBe('cs');
+    router.navigate('/cs/other');
+    expect(instance.changeLanguage).toHaveBeenCalledTimes(1);
+  });
 
-  it('retries a rejected switch and reloads once retries are exhausted', () =>
-    Effect.gen(function* () {
-      rstest.useFakeTimers();
-      const reload = rstest
-        .spyOn(window.location, 'reload')
-        .mockImplementation(() => {});
-      const router = fakeRouter();
-      const instance = fakeInstance(() =>
-        Promise.reject(new Error('backend failed')),
-      );
-      sync(router, instance);
-      router.navigate('/cs/items');
-      yield* Effect.promise(() => rstest.runAllTimersAsync());
-      expect(instance.changeLanguage.mock.calls.length).toBeGreaterThan(1);
-      expect(instance.language).toBe('en');
-      expect(reload).toHaveBeenCalledTimes(1);
-    }).pipe(Effect.runPromise));
+  it('retries a rejected switch and reloads once retries are exhausted', async () => {
+    rstest.useFakeTimers();
+    const reload = rstest
+      .spyOn(window.location, 'reload')
+      .mockImplementation(() => {});
+    const router = fakeRouter();
+    const instance = fakeInstance(() =>
+      Promise.reject(new Error('backend failed')),
+    );
+    sync(router, instance);
+    router.navigate('/cs/items');
+    await rstest.runAllTimersAsync();
+    expect(instance.changeLanguage.mock.calls.length).toBeGreaterThan(1);
+    expect(instance.language).toBe('en');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 
   it('detaches the router listener and retries when stopped', () => {
     const unsubscribe = rstest.fn();

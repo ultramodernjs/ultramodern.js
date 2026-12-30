@@ -7,7 +7,6 @@ import {
 import type { RuntimeExtends } from '@modern-js/runtime';
 import { RuntimeComponentResolverContext } from '@modern-js/runtime/context';
 import { describe, expect, test } from '@rstest/core';
-import { Effect } from 'effect';
 import i18next, { type i18n } from 'i18next';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nextProvider, useTranslation } from 'react-i18next';
@@ -39,54 +38,51 @@ function InventoryCopy() {
 }
 
 describe('FederatedI18nBoundary', () => {
-  test('fails before mutation when cloneInstance does not isolate the host store', () =>
-    Effect.gen(function* () {
-      const hostI18n = i18next.createInstance();
-      yield* Effect.promise(() =>
-        hostI18n.init({
-          defaultNS: 'inventory',
-          initAsync: false,
-          lng: 'en',
-          resources: {
-            en: {
-              inventory: {
-                'inventory.widgetBody': C0_COPY,
-              },
-            },
+  test('fails before mutation when cloneInstance does not isolate the host store', async () => {
+    const hostI18n = i18next.createInstance();
+    await hostI18n.init({
+      defaultNS: 'inventory',
+      initAsync: false,
+      lng: 'en',
+      resources: {
+        en: {
+          inventory: {
+            'inventory.widgetBody': C0_COPY,
           },
-        }),
-      );
-      hostI18n.cloneInstance = () => hostI18n;
+        },
+      },
+    });
+    hostI18n.cloneInstance = () => hostI18n;
 
-      expect(() =>
-        renderToStaticMarkup(
-          <RuntimeComponentResolverContext.Provider
-            value={runtimeContext.hooks.resolveComponent.call}
+    expect(() =>
+      renderToStaticMarkup(
+        <RuntimeComponentResolverContext.Provider
+          value={runtimeContext.hooks.resolveComponent.call}
+        >
+          <ModernI18nProvider
+            i18nextProvider={I18nextProvider}
+            value={{
+              i18nInstance: hostI18n,
+              language: 'en',
+              languages: ['en'],
+            }}
           >
-            <ModernI18nProvider
-              i18nextProvider={I18nextProvider}
-              value={{
-                i18nInstance: hostI18n,
-                language: 'en',
-                languages: ['en'],
+            <FederatedI18nBoundary
+              defaultNamespace="inventory"
+              resources={{
+                en: {
+                  inventory: {
+                    'inventory.widgetBody': C1_COPY,
+                  },
+                },
               }}
             >
-              <FederatedI18nBoundary
-                defaultNamespace="inventory"
-                resources={{
-                  en: {
-                    inventory: {
-                      'inventory.widgetBody': C1_COPY,
-                    },
-                  },
-                }}
-              >
-                <InventoryCopy />
-              </FederatedI18nBoundary>
-            </ModernI18nProvider>
-          </RuntimeComponentResolverContext.Provider>,
-        ),
-      ).toThrow(/did not isolate the host resource store/u);
-      expect(hostI18n.t('inventory.widgetBody')).toBe(C0_COPY);
-    }).pipe(Effect.runPromise));
+              <InventoryCopy />
+            </FederatedI18nBoundary>
+          </ModernI18nProvider>
+        </RuntimeComponentResolverContext.Provider>,
+      ),
+    ).toThrow(/did not isolate the host resource store/u);
+    expect(hostI18n.t('inventory.widgetBody')).toBe(C0_COPY);
+  });
 });
