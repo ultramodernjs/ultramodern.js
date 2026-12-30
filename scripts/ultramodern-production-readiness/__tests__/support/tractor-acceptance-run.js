@@ -114,8 +114,7 @@ function nodeSsrEvidence() {
       'ssr-route',
       'ui-marker-html',
       'css-root-marker',
-      'mf-manifest',
-      'mf-manifest-json',
+      ...(shell ? [] : ['mf-manifest', 'mf-manifest-json']),
       'locale-json',
     ];
     const noJavaScriptAssertionTypes = [

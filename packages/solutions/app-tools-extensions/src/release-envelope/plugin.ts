@@ -37,6 +37,9 @@ export interface ReleaseEnvelopeAppContext extends DeployOutputContext {
   distDirectory: string;
   metaName: string;
   deployTarget?: ResolvedDeployTarget;
+  builder?: {
+    onAfterBuild(hook: { order: 'post'; handler: () => Promise<void> }): void;
+  } | null;
 }
 
 export interface ReleaseEnvelopePluginApi<
@@ -44,6 +47,7 @@ export interface ReleaseEnvelopePluginApi<
 > {
   getAppContext(): ReleaseEnvelopeAppContext;
   getNormalizedConfig(): Config;
+  onBeforeBuild(handler: () => Promise<void>): void;
   onAfterBuild(handler: () => Promise<void>): void;
   onBeforeDeploy(handler: () => Promise<void>): void;
   onAfterDeploy(handler: () => Promise<void>): void;
@@ -54,9 +58,55 @@ export interface ReleaseEnvelopePlugin<
 > {
   name: string;
   pre: string[];
-  post: string[];
+  post?: string[];
   setup(api: ReleaseEnvelopePluginApi<Config>): void;
 }
+
+/** Hash the finished build. App-tools writes the resolved configuration and
+ * environment files after every plugin's after-build hook, so the seal joins
+ * the compiler's own last hook group. Registering it once the build starts also
+ * keeps it out of parallel compile workers, which only see part of the output. */
+const sealFinishedBuild = <Config extends ReleaseEnvelopeConfig>(
+  api: ReleaseEnvelopePluginApi<Config>,
+  resolveRendererProfile?: (config: Config) => RendererProfile,
+) => {
+  const seal = (): Promise<void> => {
+    const { apiOnly, appDirectory, distDirectory, deployTarget } =
+      api.getAppContext();
+    const target = deployTarget?.target;
+    if (target !== 'node' && target !== 'cloudflare') return Promise.resolve();
+    const config = api.getNormalizedConfig();
+    const role = config.deploy?.releaseEnvelopeRole;
+    return emitFrameworkMicroVerticalReleaseEnvelope({
+      apiOnly,
+      appDirectory,
+      distDirectory,
+      ...(role !== undefined ? { role } : {}),
+      // A local compile may have a workspace identity but cannot be promoted.
+      requirePromotable: false,
+      target,
+      mode:
+        target === 'node'
+          ? 'node'
+          : resolveCloudflareMode(config.deploy?.worker),
+      ...(!apiOnly && resolveRendererProfile !== undefined
+        ? {
+            expectedRendererProfile: resolveRendererProfile(config),
+          }
+        : {}),
+    }).then(() => undefined);
+  };
+  const { apiOnly, builder } = api.getAppContext();
+  if (apiOnly) {
+    api.onAfterBuild(seal);
+    return;
+  }
+  if (builder === undefined || builder === null)
+    throw new Error(
+      '[ultramodern-release-envelope] A UI build requires its compiler before it can be sealed.',
+    );
+  builder.onAfterBuild({ order: 'post', handler: seal });
+};
 
 export const createUltramodernReleaseEnvelopePlugin = <
   Config extends ReleaseEnvelopeConfig,
@@ -75,31 +125,9 @@ export const createUltramodernReleaseEnvelopePlugin = <
   ],
   post: ['@modern-js/plugin-deploy'],
   setup(api) {
-    api.onAfterBuild(async () => {
-      const { apiOnly, appDirectory, distDirectory, deployTarget } =
-        api.getAppContext();
-      const target = deployTarget?.target;
-      if (target !== 'node' && target !== 'cloudflare') return;
-      const config = api.getNormalizedConfig();
-      const role = config.deploy?.releaseEnvelopeRole;
-      await emitFrameworkMicroVerticalReleaseEnvelope({
-        apiOnly,
-        appDirectory,
-        distDirectory,
-        ...(role !== undefined ? { role } : {}),
-        // A local compile may have a workspace identity but cannot be promoted.
-        requirePromotable: false,
-        target,
-        mode:
-          target === 'node'
-            ? 'node'
-            : resolveCloudflareMode(config.deploy?.worker),
-        ...(!apiOnly && resolveRendererProfile !== undefined
-          ? {
-              expectedRendererProfile: resolveRendererProfile(config),
-            }
-          : {}),
-      });
+    api.onBeforeBuild(() => {
+      sealFinishedBuild(api, resolveRendererProfile);
+      return Promise.resolve();
     });
 
     api.onBeforeDeploy(async () => {

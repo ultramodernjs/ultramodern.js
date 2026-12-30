@@ -247,6 +247,85 @@ it('uses the private route manifest for a live non-MF Worker and a consumer, nev
   ));
 
 it.each([
+  ['dist', 'renderer-assets.json', 'ultramodern-renderer-assets', ''],
+  ['node', 'renderer-assets.json', 'ultramodern-renderer-assets', ''],
+  [
+    'worker',
+    'server/worker/native-renderer.json',
+    'ultramodern-native-worker-resources',
+    'public/',
+  ],
+] as const)(
+  'binds the client assets a native renderer declares in %s output',
+  (layout, file, schema, web) => {
+    const manifest = (...hrefs: string[]) => ({
+      schema,
+      version: 1,
+      entries: {
+        main: {
+          assets: Array.from(hrefs, href => ({
+            kind: /\.css$/u.test(href) ? 'stylesheet' : 'script',
+            href,
+          })),
+        },
+      },
+    });
+    write(web + client);
+    write(web + other);
+    write(web + css, 'main {}');
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          expect(resolve(layout)).rejects.toThrow(/routes-manifest\.json/),
+        );
+        write(file, manifest(`/${client}`, `/${css}`));
+        const standalone = yield* Effect.promise(() => resolve(layout));
+        expect(standalone).toEqual({
+          producer: false,
+          consumer: false,
+          clientExecutionPaths: [web + client],
+          clientAssetPaths: [web + client, web + css],
+        });
+        // Solid and Octane containers are ES modules, also when nothing is
+        // exposed and the manifest names no container.
+        const federated = (remoteEntry: object) => ({
+          ...consumer,
+          metaData: { ...consumer.metaData, remoteEntry },
+        });
+        const manifestPath = `${layout === 'worker' ? 'server/' : ''}mf-manifest.json`;
+        write(manifestPath, federated({ name: '', path: '', type: 'module' }));
+        const host = yield* Effect.promise(() => resolve(layout));
+        expect(host).toMatchObject({
+          producer: false,
+          consumer: true,
+        });
+        for (const remoteEntry of [
+          { name: 'remoteEntry.js', path: '', type: 'module' },
+          { name: '', path: '', type: 'commonjs-module' },
+        ]) {
+          write(manifestPath, federated(remoteEntry));
+          yield* Effect.promise(() =>
+            expect(resolve(layout)).rejects.toThrow(/empty remoteEntry/),
+          );
+        }
+        files.delete(manifestPath);
+        for (const invalidManifest of [
+          { ...manifest(`/${client}`), schema: 'unknown' },
+          manifest(`/${css}`),
+          manifest('/static/js/missing.js'),
+          manifest('/server/index.js'),
+        ]) {
+          write(file, invalidManifest);
+          yield* Effect.promise(() =>
+            expect(resolve(layout)).rejects.toThrow(invalid),
+          );
+        }
+      }),
+    );
+  },
+);
+
+it.each([
   ['auto', `/${client}`],
   ['/', client],
   ['/app/', `/app/${client}`],

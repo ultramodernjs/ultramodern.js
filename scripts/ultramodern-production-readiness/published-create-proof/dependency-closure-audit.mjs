@@ -14,6 +14,7 @@ import { run } from './process.mjs';
  * @typedef {Identity & {peers:PackageKey[]}} PackageKey
  * @typedef {Identity & {integrity:string}} Pin
  * @typedef {Pin & {path:string[]}} Candidate
+ * @typedef {Pin & {url:string, path:string[]}} RuntimeBinary
  * @typedef {{package?:string, path:string[], reason:string}} Unresolved
  * @typedef {{parseYamlImpl?:((source:string)=>unknown)|undefined}} YamlOptions
  * @typedef {{packages:readonly {targetName:string, sourceName?:string}[], sidecars?:{packages:readonly {name:string}[]}|null, targetScope:string, manifestSha256:string}} Release
@@ -36,6 +37,12 @@ const exactVersionPattern =
 const exactPackageNamePattern =
   /^(?:@[a-z0-9][a-z0-9._~-]*\/[a-z0-9][a-z0-9._~-]*|[A-Za-z0-9][A-Za-z0-9._~-]*)$/u;
 const integrityPattern = /^sha512-[A-Za-z0-9+/]+={0,2}$/u;
+// pnpm records a `devEngines.runtime` Node.js as one binary per platform, each
+// pinned by the SHA-256 Node.js publishes beside it.
+const runtimeLocatorPattern = /^runtime:(\d+\.\d+\.\d+)$/u;
+const runtimeIntegrityPattern = /^sha256-([A-Za-z0-9+/]{43}=)$/u;
+const runtimeBinaryPattern =
+  /^https:\/\/(?:unofficial-builds\.)?nodejs\.org\/download\/release\/v([\d.]+)\/node-v\1-[^/]+$/u;
 
 /**
  * @param {boolean} condition
@@ -440,6 +447,46 @@ function dependencyEdges(value) {
 }
 
 /**
+ * @param {string} version
+ * @param {unknown} packageRecord
+ * @param {string[]} pathParts
+ * @returns {RuntimeBinary[]}
+ */
+function nodeRuntimeBinaries(version, packageRecord, pathParts) {
+  const label = `pnpm lock Node.js runtime ${version}`;
+  assertPlainObject(packageRecord, label);
+  const { resolution, version: recordedVersion } = packageRecord;
+  assertPlainObject(resolution, `${label} resolution`);
+  const { type, variants } = resolution;
+  assertCondition(
+    recordedVersion === version &&
+      type === 'variations' &&
+      Array.isArray(variants) &&
+      variants.length > 0,
+    `${label} must list its exact platform binaries`,
+  );
+  const urls = new Set();
+  /** @type {RuntimeBinary[]} */
+  const binaries = [];
+  for (const variant of variants) {
+    const binary = isPlainObject(variant) ? variant['resolution'] : undefined;
+    const { url, integrity } = isPlainObject(binary) ? binary : {};
+    assertCondition(
+      typeof url === 'string' &&
+        isHttpsTarballLocator(url) &&
+        runtimeBinaryPattern.exec(url)?.[1] === version &&
+        !urls.has(url) &&
+        typeof integrity === 'string' &&
+        runtimeIntegrityPattern.test(integrity),
+      `${label} has an unofficial, duplicate or unpinned binary: ${String(url)}`,
+    );
+    urls.add(url);
+    binaries.push({ name: 'node', version, url, integrity, path: pathParts });
+  }
+  return binaries;
+}
+
+/**
  * @param {unknown} lock
  */
 function buildDependencyClosure(lock) {
@@ -513,6 +560,8 @@ function buildDependencyClosure(lock) {
   const shortestNodePaths = new Map();
   /** @type {Unresolved[]} */
   const unresolved = [];
+  /** @type {Map<string,RuntimeBinary[]>} */
+  const runtimesByVersion = new Map();
 
   /**
    * @param {Identity|undefined} identity
@@ -551,6 +600,26 @@ function buildDependencyClosure(lock) {
 
   for (const [importerName, importer] of sortedEntries(importers)) {
     for (const edge of dependencyEdges(importer)) {
+      const { version: locator } = isPlainObject(edge.descriptor)
+        ? edge.descriptor
+        : {};
+      const runtimeVersion =
+        edge.dependencyName === 'node' && typeof locator === 'string'
+          ? runtimeLocatorPattern.exec(locator)?.[1]
+          : undefined;
+      if (runtimeVersion !== undefined) {
+        if (!runtimesByVersion.has(runtimeVersion)) {
+          const key = `node@runtime:${runtimeVersion}`;
+          runtimesByVersion.set(
+            runtimeVersion,
+            nodeRuntimeBinaries(runtimeVersion, packages[key], [
+              `importer:${importerName}`,
+              key,
+            ]),
+          );
+        }
+        continue;
+      }
       const identity = dependencyIdentity(edge.dependencyName, edge.descriptor);
       if (identity === undefined) {
         continue;
@@ -677,6 +746,7 @@ function buildDependencyClosure(lock) {
   return {
     closure,
     tarballs,
+    runtimes: [...runtimesByVersion.values()].flat(),
     importerCount: Object.keys(importers).length,
     lockfileVersion: String(lockfileVersion),
     unresolved,
@@ -687,16 +757,17 @@ function buildDependencyClosure(lock) {
 // installs. Dependency paths are left out on purpose: two lanes that resolve
 // the same packages yield the same digest however pnpm reached them.
 /**
- * @param {{closure:Pin[], tarballs:Pin[]}} result
+ * @param {{closure:Pin[], tarballs:Pin[], runtimes:Pin[]}} result
  */
-function closureResolution({ closure, tarballs }) {
-  const closureIdentities = [...closure, ...tarballs]
-    .map(({ name, version, integrity }) => ({ name, version, integrity }))
-    .sort(
-      (left, right) =>
-        compareCodeUnits(identityKey(left), identityKey(right)) ||
-        compareCodeUnits(left.integrity, right.integrity),
-    );
+function closureResolution({ closure, tarballs, runtimes }) {
+  const closureIdentities = Array.from(
+    [...closure, ...tarballs, ...runtimes],
+    ({ name, version, integrity }) => ({ name, version, integrity }),
+  ).sort(
+    (left, right) =>
+      compareCodeUnits(identityKey(left), identityKey(right)) ||
+      compareCodeUnits(left.integrity, right.integrity),
+  );
   return {
     closureIdentities,
     closureSha256: sha256(canonicalJson(closureIdentities)),
@@ -854,6 +925,44 @@ async function fetchRegistryMetadata(
 }
 
 /**
+ * Match every locked runtime binary against the checksums its publisher serves.
+ * @param {RuntimeBinary[]} runtimes
+ * @param {typeof fetch} fetchImpl
+ */
+function verifyRuntimeChecksums(runtimes, fetchImpl) {
+  const directories = Map.groupBy(
+    runtimes,
+    ({ url }) => new URL('SHASUMS256.txt', url).href,
+  );
+  return Promise.all(
+    Array.from(directories, ([checksumsUrl, binaries]) =>
+      fetchRegistryResponse(fetchImpl, new URL(checksumsUrl))
+        .then(response => {
+          assertCondition(
+            response.ok,
+            `Node.js checksums are unavailable at ${checksumsUrl}: HTTP ${response.status}`,
+          );
+          return response.text();
+        })
+        .then(checksums => {
+          for (const { url, integrity } of binaries) {
+            const [, encoded = ''] =
+              runtimeIntegrityPattern.exec(integrity) ?? [];
+            const digest = Buffer.from(encoded, 'base64').toString('hex');
+            const line = RegExp.escape(
+              `${digest}  ${path.posix.basename(url)}`,
+            );
+            assertCondition(
+              new RegExp(`^${line}$`, 'mu').test(checksums),
+              `Node.js runtime checksum mismatch for ${url}`,
+            );
+          }
+        }),
+    ),
+  );
+}
+
+/**
  * @param {string} filePath
  * @param {string} label
  */
@@ -997,6 +1106,7 @@ async function auditDependencyClosure({
     registryUrlFor,
     fetchImpl,
   });
+  await verifyRuntimeChecksums(closureResult.runtimes, fetchImpl);
   const metadataIdentity = metadata.map(item => ({
     name: item.name,
     version: item.version,

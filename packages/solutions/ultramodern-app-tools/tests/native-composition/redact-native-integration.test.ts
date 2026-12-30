@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -336,6 +338,34 @@ describe('native Redact integration without the external wrapper', () => {
         );
       }),
   );
+
+  // An unaliased entry pairs real React DOM with Redact's React, which fails
+  // on the version check and silently drops server rendering.
+  it('replaces every React entry that the framework runtime imports', () => {
+    const packages = path.resolve(import.meta.dirname, '../../../../runtime');
+    const imports =
+      /(?:from|import|import\()\s*['"]((?:react|react-dom|scheduler|use-sync-external-store)(?:\/[^'"]+)?)['"]/gu;
+    const requests = new Set<string>();
+    for (const name of readdirSync(packages)) {
+      const source = path.join(packages, name, 'src');
+      if (!existsSync(source)) continue;
+      for (const file of readdirSync(source, {
+        recursive: true,
+        encoding: 'utf8',
+      })) {
+        if (!/\.tsx?$/u.test(file)) continue;
+        const text = readFileSync(path.join(source, file), 'utf8');
+        for (;;) {
+          const found = imports.exec(text);
+          if (found === null) break;
+          requests.add(found[1]!);
+        }
+      }
+    }
+    expect(requests).toContain('react-dom/server');
+    for (const request of requests)
+      expect(REDACT_ALIASES).toHaveProperty([request]);
+  });
 
   it('rejects React 18 only for enabled Redact', async () => {
     const react18 = Object.assign(

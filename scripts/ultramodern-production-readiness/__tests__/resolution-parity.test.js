@@ -104,6 +104,70 @@ test('install closure includes pnpm 12 toolchain and configuration dependencies'
   ]);
 });
 
+test('a pinned Node.js runtime contributes every official platform binary to the closure', () => {
+  /** @param {string} file @param {string} [host] @param {string} [version] */
+  const binaryUrl = (file, host = 'nodejs.org', version = '26.15.1') =>
+    `https://${host}/download/release/v${version}/node-v${version}-${file}`;
+  /** @param {string} label */
+  const sha256 = label =>
+    `sha256-${createHash('sha256').update(label).digest('base64')}`;
+  /** @param {{url:string, integrity:string}[]} binaries */
+  const runtimeLock = binaries => ({
+    lockfileVersion: '9.0',
+    importers: {
+      '.': {
+        devDependencies: {
+          node: { specifier: 'runtime:26.15.1', version: 'runtime:26.15.1' },
+        },
+      },
+    },
+    packages: {
+      'node@runtime:26.15.1': {
+        version: '26.15.1',
+        resolution: {
+          type: 'variations',
+          variants: Array.from(binaries, resolution => ({ resolution })),
+        },
+      },
+    },
+    snapshots: { 'node@runtime:26.15.1': {} },
+  });
+  const linux = {
+    url: binaryUrl('linux-x64.tar.gz'),
+    integrity: sha256('linux'),
+  };
+  const windows = {
+    url: binaryUrl('win-x64.zip'),
+    integrity: sha256('windows'),
+  };
+  return audit.then(({ buildDependencyClosure }) => {
+    const result = buildDependencyClosure(runtimeLock([linux, windows]));
+    assert.deepEqual(result.unresolved, []);
+    const recorded = { name: 'node', version: '26.15.1' };
+    const path = ['importer:.', 'node@runtime:26.15.1'];
+    assert.deepEqual(result.runtimes, [
+      { ...recorded, ...linux, path },
+      { ...recorded, ...windows, path },
+    ]);
+    for (const binaries of [
+      [],
+      [linux, linux],
+      [{ ...linux, integrity: 'sha256-unpinned' }],
+      [{ ...linux, url: binaryUrl('linux-x64.tar.gz', 'nodejs.example') }],
+      [
+        {
+          ...linux,
+          url: binaryUrl('linux-x64.tar.gz', 'nodejs.org', '26.15.0'),
+        },
+      ],
+    ])
+      assert.throws(
+        () => buildDependencyClosure(runtimeLock(binaries)),
+        /Node\.js runtime 26\.15\.1/u,
+      );
+  });
+});
+
 test('unresolved lock locators report every dependency path', async () => {
   const { buildDependencyClosure } = await audit;
   const fixture = lock([]);

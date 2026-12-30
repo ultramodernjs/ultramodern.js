@@ -108,3 +108,8 @@ export function createBrowserResolver(
   }
   return resolve;
 }
+
+/** The manifest repeats the configured container library type, even for an app
+ * without a container: React uses `global`, Solid and Octane use `module`. */
+export const isBrowserContainerType = (type: unknown) =>
+  type === 'global' || type === 'module' || type === 'var';

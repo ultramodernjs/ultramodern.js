@@ -35,6 +35,30 @@ import { uiBuildArtifactOptions } from '../../../app-tools-extensions/tests/rend
 import { ultramodernReleaseEnvelopePlugin } from '../../src/native-composition/release-envelope-plugin';
 import { resolveRendererProfile } from '../../src/native-composition/renderer-profile';
 
+type LifecycleApi = Omit<ReleaseEnvelopePluginApi, 'onBeforeBuild'>;
+
+/** Start a build on one stubbed plugin API whose compiler shares its hooks. */
+const startedBuildApi = (api: LifecycleApi): ReleaseEnvelopePluginApi => ({
+  ...api,
+  getAppContext: () => ({
+    ...api.getAppContext(),
+    builder: {
+      onAfterBuild: ({ handler }) => {
+        api.onAfterBuild(handler);
+      },
+    },
+  }),
+  onBeforeBuild: handler => {
+    void handler();
+  },
+});
+
+const installReleaseEnvelope =
+  (options?: Parameters<typeof createUltramodernReleaseEnvelopePlugin>[0]) =>
+  (api: LifecycleApi) => {
+    createUltramodernReleaseEnvelopePlugin(options).setup(startedBuildApi(api));
+  };
+
 const temporaryDirectories: string[] = [];
 
 const identity = {
@@ -373,7 +397,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
       };
       if (target === 'node') {
         const afterBuild: Array<() => Promise<void>> = [];
-        createUltramodernReleaseEnvelopePlugin().setup({
+        installReleaseEnvelope()({
           getAppContext: () => ({
             ...options,
             metaName: 'ultramodern',
@@ -478,7 +502,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
     const afterBuild: Array<() => Promise<void>> = [];
     const beforeDeploy: Array<() => Promise<void>> = [];
     const afterDeploy: Array<() => Promise<void>> = [];
-    const api: ReleaseEnvelopePluginApi = {
+    const api: LifecycleApi = {
       getAppContext: () => ({
         apiOnly: false,
         appDirectory: fixture.root,
@@ -495,12 +519,12 @@ describe('framework target-specific MicroVertical release-envelope integration',
       onBeforeDeploy: handler => beforeDeploy.push(handler),
       onAfterDeploy: handler => afterDeploy.push(handler),
     };
-    createUltramodernReleaseEnvelopePlugin().setup(api);
+    installReleaseEnvelope()(api);
     await expect(afterBuild[0]!()).resolves.toBeUndefined();
     await expect(
       verifyBuildOutputReleaseEnvelope(fixture.distDirectory, 'node'),
     ).resolves.toBeUndefined();
-    createUltramodernReleaseEnvelopePlugin().setup(api);
+    installReleaseEnvelope()(api);
     await expect(beforeDeploy[1]!()).resolves.toBeUndefined();
     const outputDirectory = await stageNodeOutput(
       fixture,
@@ -539,7 +563,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
       }
       await fs.unlink(carrierPath);
       const afterBuild: Array<() => Promise<void>> = [];
-      createUltramodernReleaseEnvelopePlugin().setup({
+      installReleaseEnvelope()({
         getAppContext: () => ({
           apiOnly: false,
           appDirectory: fixture.root,
@@ -629,7 +653,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
             );
           }
           const beforeDeploy: Array<() => Promise<void>> = [];
-          createUltramodernReleaseEnvelopePlugin().setup({
+          installReleaseEnvelope()({
             getAppContext: () => ({
               apiOnly: false,
               appDirectory: root,
@@ -666,7 +690,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
     const afterBuild: Array<() => Promise<void>> = [];
     const beforeDeploy: Array<() => Promise<void>> = [];
     const afterDeploy: Array<() => Promise<void>> = [];
-    const api: ReleaseEnvelopePluginApi = {
+    const api: LifecycleApi = {
       getAppContext: () => ({
         apiOnly: false,
         appDirectory: fixture.root,
@@ -684,7 +708,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
       onAfterDeploy: handler => afterDeploy.push(handler),
     };
     const options = { resolveRendererProfile: () => ui.profile };
-    createUltramodernReleaseEnvelopePlugin(options).setup(api);
+    installReleaseEnvelope(options)(api);
     await expect(
       verifyBuildOutputReleaseEnvelope(fixture.distDirectory, 'node'),
     ).rejects.toThrow(/required envelope is missing/u);
@@ -714,7 +738,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
     expect(source?.artifacts.map(artifact => artifact.logicalPath)).toContain(
       'static/catalog.js',
     );
-    createUltramodernReleaseEnvelopePlugin(options).setup(api);
+    installReleaseEnvelope(options)(api);
     await beforeDeploy[1]!();
     const outputDirectory = await stageNodeOutput(
       fixture,
@@ -993,7 +1017,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
     const afterDeploy: Array<() => Promise<void>> = [];
     const plugin = ultramodernReleaseEnvelopePlugin();
 
-    const api: ReleaseEnvelopePluginApi = {
+    const api = startedBuildApi({
       getAppContext: () => ({
         apiOnly: false,
         appDirectory: fixture.root,
@@ -1009,7 +1033,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
       onAfterBuild: handler => afterBuild.push(handler),
       onBeforeDeploy: handler => beforeDeploy.push(handler),
       onAfterDeploy: handler => afterDeploy.push(handler),
-    };
+    });
     Reflect.apply(plugin.setup!, plugin, [api]);
 
     await afterBuild[0]!();
@@ -1156,7 +1180,7 @@ describe('framework target-specific MicroVertical release-envelope integration',
       getNormalizedConfig: () => config,
       onAfterDeploy: handler => afterDeploy.push(handler),
     });
-    createUltramodernReleaseEnvelopePlugin().setup({
+    installReleaseEnvelope()({
       getAppContext: () => appContext,
       getNormalizedConfig: () => config,
       onAfterBuild: handler => afterBuild.push(handler),

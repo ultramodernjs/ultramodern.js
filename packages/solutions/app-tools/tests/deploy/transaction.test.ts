@@ -166,7 +166,7 @@ const command = (target: Target, missingArtifact = false) => {
     }),
     isPluginExists: manager.isPluginExists,
     getHooks: () => hooks,
-    onAfterBuild: () => {},
+    onBeforeBuild: () => {},
     onBeforeDeploy: hooks.onBeforeDeploy.tap,
     deploy: hooks.deploy.tap,
     onAfterDeploy: hooks.onAfterDeploy.tap,

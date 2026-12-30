@@ -17,7 +17,7 @@ const requiredTractorCheckIds = Object.freeze([
   'format',
   'check',
   'promotable-application-source',
-  'build',
+  'node:build',
   'node:proof',
   'node-backend-federation-executed',
   'node-server-rendered-ssr-executed',
@@ -84,9 +84,13 @@ const requiredNodeHttpAssertionTypes = Object.freeze([
   'ssr-route',
   'ui-marker-html',
   'css-root-marker',
+  'locale-json',
+]);
+// Only a MicroVertical exposes modules. The shell's manifest stays private.
+const requiredProducerHttpAssertionTypes = Object.freeze([
+  ...requiredNodeHttpAssertionTypes,
   'mf-manifest',
   'mf-manifest-json',
-  'locale-json',
 ]);
 const requiredNodeNoJavaScriptAssertionTypes = Object.freeze([
   'no-js-ssr-css-root-marker',
@@ -254,7 +258,9 @@ function hasStrictNodeSsrEvidence(
         hasPassingAssertionTypes(
           result.httpAssertions,
           result.httpAssertionTypes,
-          requiredNodeHttpAssertionTypes,
+          result.appId === 'shell-super-app'
+            ? requiredNodeHttpAssertionTypes
+            : requiredProducerHttpAssertionTypes,
         ) &&
         hasPassingAssertionTypes(
           result.noJavaScriptAssertions,

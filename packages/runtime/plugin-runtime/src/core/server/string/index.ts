@@ -10,7 +10,6 @@ import { nanoid } from '@modern-js/utils';
 import { SSR_HYDRATION_ID_PREFIX } from '@modern-js/utils/universal/constants';
 import type React from 'react';
 import ReactDomServer from 'react-dom/server';
-import { prerender } from 'react-dom/static';
 import { RenderLevel } from '../../constants';
 import { getMonitors } from '../../context/monitors';
 import {
@@ -196,13 +195,13 @@ async function generateHtml(
       const end = time();
       if (staticGenerate) {
         // renderToString silently substitutes a Suspense fallback, including
-        // when the component throws. Prerender waits and exposes both cases.
+        // when the component throws. A complete stream exposes both cases.
         const failure = new AbortController();
         const fail = (error: unknown) => failure.abort(error);
         const renderSignal = AbortSignal.any([signal, failure.signal]);
-        const { prelude, postponed } = await prerender(finalApp, {
+        const stream = await ReactDomServer.renderToReadableStream(finalApp, {
           identifierPrefix: SSR_HYDRATION_ID_PREFIX,
-          // Even prerender outlines large nested boundaries with a reveal script.
+          // React outlines large nested boundaries with a reveal script.
           ...(hydrate
             ? {}
             : { progressiveChunkSize: SHELL_PROGRESSIVE_CHUNK_SIZE }),
@@ -210,12 +209,12 @@ async function generateHtml(
           onError: fail,
           onBrowserBailout: fail,
         });
-        if (renderSignal.aborted || postponed !== null) {
-          await prelude.cancel();
+        await stream.allReady;
+        if (renderSignal.aborted) {
+          await stream.cancel();
           renderSignal.throwIfAborted();
-          throw new Error('Static React render returned postponed content');
         }
-        html = await new Response(prelude).text();
+        html = await new Response(stream).text();
       } else {
         html = ReactDomServer.renderToString(finalApp, {
           identifierPrefix: SSR_HYDRATION_ID_PREFIX,

@@ -7,6 +7,7 @@ import {
 } from '../../../packages/solutions/app-tools-extensions/src/release-envelope/browser-documents.ts';
 import {
   createBrowserResolver,
+  isBrowserContainerType,
   isScript,
   publicBase,
 } from '../../../packages/solutions/app-tools-extensions/src/release-envelope/browser-references.ts';
@@ -488,7 +489,9 @@ export function verifyBrowserPublication(
   if (manifest !== undefined && !producer) {
     const entry = manifest.metaData?.remoteEntry;
     check(
-      entry?.name === '' && entry.path === '' && entry.type === 'global',
+      entry?.name === '' &&
+        entry.path === '' &&
+        isBrowserContainerType(entry.type),
       'private consumer manifest cannot declare a remoteEntry',
     );
   }
@@ -519,7 +522,7 @@ export function verifyBrowserPublication(
         ![entry.name, entry.path].some(
           item => item.startsWith('/') || item.includes(':'),
         ) &&
-        [undefined, 'global', 'module', 'var'].includes(entry.type),
+        (entry.type === undefined || isBrowserContainerType(entry.type)),
       'unbound producer mf-manifest.json or remoteEntry',
     );
     remoteEntry = resolve(
