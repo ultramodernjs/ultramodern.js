@@ -57,11 +57,12 @@ const inputs = [
   `${correctionDirectory}/octane-0.20.0/runtime-build-package.json`,
   `${correctionDirectory}/octane-0.20.0/runtime-build-pnpm-lock.yaml`,
   `${correctionDirectory}/octane-0.20.0/css-properties-source.patch`,
+  `${correctionDirectory}/octane-0.20.0/rspack-parallel-source.patch`,
 ];
 /** @type {[string, string]} */
 const patches = [
   'patches/octane@0.20.0.css-properties.patch',
-  'patches/@octanejs__rspack-plugin@0.2.12.patch',
+  'patches/@octanejs__rspack-plugin@0.2.12.parallel-loader.patch',
 ];
 const historicalPatches = [
   'patches/octane@0.20.0.patch',
@@ -75,7 +76,8 @@ const sourcePatchOrder = [
   inputs[3],
   inputs[1],
   inputs[2],
-  inputs.at(-1),
+  inputs[10],
+  inputs[11],
 ].map(file => {
   assert(file !== undefined);
   return file;
@@ -185,7 +187,7 @@ test('the Octane candidate is a fixed choice that reaches shell only through env
  */
 function runQualifyStep(
   t,
-  { selected = candidate, pluginChanged = false, pnpmVersion = '12.31.0' } = {},
+  { selected = candidate, changed = '', pnpmVersion = '12.31.0' } = {},
 ) {
   const baseEnv = { PATH: process.env['PATH'] };
   const cwd = fs.mkdtempSync(
@@ -204,10 +206,11 @@ function runQualifyStep(
       Buffer.from(`synthetic scratch input: ${file}\n`),
     ]),
   );
-  const generatedOctane = Buffer.from('synthetic scratch Octane output\n');
-  const generatedPlugin = pluginChanged
-    ? Buffer.from('synthetic changed plugin output\n')
-    : fixtureBytes(files, patches[1]);
+  /** @param {string} file */
+  const generated = file =>
+    file === changed
+      ? Buffer.from(`synthetic changed output: ${file}\n`)
+      : fixtureBytes(files, file);
   stageFiles(cwd, files);
   const runtimePair = Object.fromEntries(
     ['octane', '@octanejs/rspack-plugin'].map((name, index) => [
@@ -240,8 +243,8 @@ export async function qualifyRuntimePair(options) {
     ...options, pnpm: process.env.PNPM_BINARY,
   }));
   const patches = ${JSON.stringify({
-    [patches[0]]: generatedOctane.toString('base64'),
-    [patches[1]]: generatedPlugin.toString('base64'),
+    [patches[0]]: generated(patches[0]).toString('base64'),
+    [patches[1]]: generated(patches[1]).toString('base64'),
   })};
   for (const [file, bytes] of Object.entries(patches)) {
     const output = path.join(options.patchOutputDirectory, file);
@@ -273,9 +276,7 @@ export async function qualifyRuntimePair(options) {
   for (const [file, bytes] of Object.entries(files))
     assert.equal(
       sha256(fs.readFileSync(path.join(cwd, file))),
-      sha256(
-        result.status === 0 && file === patches[0] ? generatedOctane : bytes,
-      ),
+      sha256(bytes),
       file,
     );
   assert.deepEqual(
@@ -288,7 +289,6 @@ export async function qualifyRuntimePair(options) {
     baseEnv,
     cwd,
     files,
-    generatedOctane,
     owningInputs,
     pnpm,
     call: fs.existsSync(call)
@@ -297,9 +297,8 @@ export async function qualifyRuntimePair(options) {
   };
 }
 
-test('manual qualifier uses the owning CSS source exactly once and confines both generated patches', t => {
-  const { result, call, cwd, files, generatedOctane, owningInputs, pnpm } =
-    runQualifyStep(t);
+test('manual qualifier uses the owning inputs and confines both generated patches', t => {
+  const { result, call, cwd, owningInputs, pnpm } = runQualifyStep(t);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(call.inputs, owningInputs);
   assert.equal(call.writePatch, true);
@@ -311,31 +310,15 @@ test('manual qualifier uses the owning CSS source exactly once and confines both
   );
   assert.notEqual(call.work, call.patchOutputDirectory);
   assert.notEqual(call.patchOutputDirectory, cwd);
-  assert.deepEqual(
-    fs.readFileSync(path.join(cwd, patches[0])),
-    generatedOctane,
-  );
-  assert.notEqual(
-    sha256(generatedOctane),
-    sha256(fixtureBytes(files, patches[0])),
-  );
-  assert.deepEqual(fs.readdirSync(path.join(cwd, 'patches')).sort(), [
-    '@octanejs__rspack-plugin@0.2.12.patch',
-    'octane@0.20.0.css-properties.patch',
-  ]);
 });
 
-test('a changed generated plugin preserves the current Octane patch', t => {
-  const { result, cwd, call, files } = runQualifyStep(t, {
-    pluginChanged: true,
-  });
-  assert.notEqual(result.status, 0);
-  assert(call, 'The owning qualifier ran before the plugin equality gate');
-  assert.match(result.stderr, /must not change the Rspack plugin patch/u);
-  assert.deepEqual(
-    fs.readFileSync(path.join(cwd, patches[0])),
-    files[patches[0]],
-  );
+test('an owning build that differs from a reviewed patch fails', t => {
+  for (const changed of patches) {
+    const { result, call } = runQualifyStep(t, { changed });
+    assert.notEqual(result.status, 0, changed);
+    assert(call, 'The owning qualifier ran before the equality gate');
+    assert(result.stderr.includes(`must reproduce ${changed}`), result.stderr);
+  }
 });
 
 test('an unreviewed pnpm cannot start qualification or replace a patch', t => {
@@ -440,11 +423,7 @@ function runReceipt(t, selected = candidate, env = {}) {
   const qualification = runQualifyStep(t);
   assert.equal(qualification.result.status, 0, qualification.result.stderr);
   const { cwd } = qualification;
-  /** @type {Record<string, Buffer>} */
-  const files = {
-    ...qualification.files,
-    [patches[0]]: qualification.generatedOctane,
-  };
+  const { files } = qualification;
   const handoff = path.join(cwd, 'handoff');
   const result = runBash(scriptOf(stepNamed(names.receipt)), {
     cwd,
@@ -539,7 +518,7 @@ test('accepted handoff 44296887336 remains immutable data with its own original 
   );
   assert.deepEqual(
     expected.inputs.map(file => file.path),
-    inputs.slice(0, -1),
+    inputs.slice(0, -2),
   );
   for (const file of [...expected.inputs, ...expected.patches]) {
     const bytes = fs.readFileSync(new URL(file.path, root));

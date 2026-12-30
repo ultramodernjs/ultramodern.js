@@ -76,7 +76,7 @@ function octaneRecipeInputs(root) {
     runtimePaths: runtime.map(input =>
       input.name === 'octane'
         ? 'patches/octane@0.20.0.css-properties.patch'
-        : `patches/${patchName(input)}.patch`,
+        : `patches/${patchName(input)}.parallel-loader.patch`,
     ),
   };
 }
@@ -86,7 +86,7 @@ function verifyCandidateHandoff(root, runtimePaths) {
   const receiptPath = path.join(
     root,
     candidateDirectory,
-    'css-properties-runtime-handoff.json',
+    'parallel-loader-runtime-handoff.json',
   );
   assert(
     fs.existsSync(receiptPath),
@@ -100,8 +100,8 @@ function verifyCandidateHandoff(root, runtimePaths) {
   assert.match(receipt.run?.id, /^[1-9][0-9]*$/u);
   assert.match(receipt.run?.attempt, /^[1-9][0-9]*$/u);
   assert.deepEqual(receipt.toolchain, {
-    node: '26.13.1',
-    pnpm: '12.21.0',
+    node: '26.15.1',
+    pnpm: '12.31.0',
     mise: '2026.11.8',
   });
   const expectedInputs = [
@@ -116,6 +116,7 @@ function verifyCandidateHandoff(root, runtimePaths) {
     `${candidateDirectory}/runtime-build-package.json`,
     `${candidateDirectory}/runtime-build-pnpm-lock.yaml`,
     `${candidateDirectory}/css-properties-source.patch`,
+    `${candidateDirectory}/rspack-parallel-source.patch`,
   ];
   /** @param {Entry[]} entries @param {string[]} expected */
   const verify = (entries, expected) => {
@@ -310,7 +311,7 @@ export function composeRecipe({
   validateRecipe({ protocol: nativeProtocol, recipe });
   return recipe;
 }
-/** Active production inputs from authenticated runtime handoff 44543237408/1. */
+/** Active production inputs from authenticated runtime handoff 52806458629/1. */
 export function runtimeRecipes(
   { root = repo } = {},
   { pairQualifier = qualifyRuntimePairSource } = {},

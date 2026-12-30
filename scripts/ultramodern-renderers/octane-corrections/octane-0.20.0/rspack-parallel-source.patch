@@ -1,0 +1,144 @@
+diff --git a/packages/rspack-plugin-octane/src/parallel-loader.js b/packages/rspack-plugin-octane/src/parallel-loader.js
+index a13c6ad..88e6eab 100644
+--- a/packages/rspack-plugin-octane/src/parallel-loader.js
++++ b/packages/rspack-plugin-octane/src/parallel-loader.js
+@@ -14,7 +14,11 @@ export default function parallelOctaneLoader(source, sourceMap) {
+ 	const missingDependencies = [];
+ 	const module = this._module;
+ 	const finalizer = this.loaders[this.loaderIndex - 1];
+-	module.layer = finalizer?.loaderItem?.data?.octaneLayer ?? undefined;
++	// Rspack 2.4 workers expose `layer` through a getter that has no native module.
++	Object.defineProperty(module, 'layer', {
++		configurable: true,
++		value: finalizer?.loaderItem?.data?.octaneLayer ?? undefined,
++	});
+ 	this[CSS_MODULE_CONTEXT_KEY] = finalizer?.loaderItem?.data?.[CSS_MODULE_CONTEXT_KEY] ?? undefined;
+ 	this[VOID_COMPONENT_CONTEXT_KEY] =
+ 		finalizer?.loaderItem?.data?.[VOID_COMPONENT_CONTEXT_KEY] ?? undefined;
+diff --git a/packages/rspack-plugin-octane/src/plugin.js b/packages/rspack-plugin-octane/src/plugin.js
+index e6ea3c5..f8c92b0 100644
+--- a/packages/rspack-plugin-octane/src/plugin.js
++++ b/packages/rspack-plugin-octane/src/plugin.js
+@@ -52,8 +52,6 @@ const parallelLoaderPath = fileURLToPath(new URL('./parallel-loader.js', import.
+ 
+ const dataManifestPath = fileURLToPath(new URL('./data-manifest.js', import.meta.url));
+ 
+-const DEFAULT_MAX_WORKERS = 4;
+-
+ const OCTANE_RULE = /\.(?:tsrx|tsx|ts|js)$/i;
+ 
+ const TYPESCRIPT_RULE = /\.(?:tsrx|tsx|ts)$/i;
+@@ -723,12 +721,11 @@ export class OctaneRspackPlugin {
+ 							{
+ 								loader: parallelLoaderPath,
+ 								options: loaderOptions,
+-								parallel: {
+-									maxWorkers:
+-										typeof this.options.parallel === 'object'
+-											? (this.options.parallel.maxWorkers ?? DEFAULT_MAX_WORKERS)
+-											: DEFAULT_MAX_WORKERS,
+-								},
++								// The host owns the shared pool; Rspack 2.4 deprecates per-rule limits.
++								parallel:
++									this.options.parallel?.maxWorkers === undefined
++										? true
++										: { maxWorkers: this.options.parallel.maxWorkers },
+ 							},
+ 						],
+ 		});
+diff --git a/packages/rspack-plugin-octane/tests/loader.test.ts b/packages/rspack-plugin-octane/tests/loader.test.ts
+index 68fd848..0ed8d06 100644
+--- a/packages/rspack-plugin-octane/tests/loader.test.ts
++++ b/packages/rspack-plugin-octane/tests/loader.test.ts
+@@ -86,6 +86,17 @@ function runLoader({
+ 	};
+ }
+ 
++/** Rspack 2.4 worker modules inherit a native `layer` getter without a setter. */
++function createWorkerModule(): { buildInfo: Record<string, unknown>; layer?: string } {
++	const prototype = Object.defineProperty({}, 'layer', {
++		configurable: true,
++		get() {
++			throw new Error('Worker modules have no native binding');
++		},
++	});
++	return Object.assign(Object.create(prototype), { buildInfo: {} });
++}
++
+ function runParallelLoader({
+ 	options = {},
+ 	source = 'export function App() @{ <div /> }',
+@@ -135,7 +146,7 @@ function runParallelLoader({
+ 		hot: false,
+ 		mode: 'development',
+ 		sourceMap: true,
+-		_module: { buildInfo: {} as Record<string, unknown>, layer: undefined as string | undefined },
++		_module: createWorkerModule(),
+ 		loaders: [{ loaderItem: { data: finalizer.data } }, {}],
+ 		loaderIndex: 1,
+ 		cacheable: vi.fn(),
+diff --git a/packages/rspack-plugin-octane/tests/plugin.test.ts b/packages/rspack-plugin-octane/tests/plugin.test.ts
+index 705b0df..fa2cd08 100644
+--- a/packages/rspack-plugin-octane/tests/plugin.test.ts
++++ b/packages/rspack-plugin-octane/tests/plugin.test.ts
+@@ -104,7 +104,7 @@ describe('OctaneRspackPlugin', () => {
+ 				{ options: expect.objectContaining({ root: '/project', environment: 'server' }) },
+ 				{
+ 					options: expect.objectContaining({ root: '/project', environment: 'server' }),
+-					parallel: { maxWorkers: 4 },
++					parallel: true,
+ 				},
+ 			],
+ 		});
+@@ -135,11 +135,11 @@ describe('OctaneRspackPlugin', () => {
+ 	});
+ 
+ 	it.each([
+-		['default settings', undefined, 4],
+-		['explicit enablement', true, 4],
+-		['empty worker settings', {}, 4],
+-		['a custom worker limit', { maxWorkers: 2 }, 2],
+-	] as const)('compiles modules in parallel with %s', (_label, parallel, maxWorkers) => {
++		['default settings', undefined, true],
++		['explicit enablement', true, true],
++		['empty worker settings', {}, true],
++		['a custom worker limit', { maxWorkers: 2 }, { maxWorkers: 2 }],
++	] as const)('compiles modules in parallel with %s', (_label, parallel, expected) => {
+ 		const compiler = createCompiler('web');
+ 		applyPlugin(new OctaneRspackPlugin(parallel === undefined ? {} : { parallel }), compiler);
+ 
+@@ -151,7 +151,7 @@ describe('OctaneRspackPlugin', () => {
+ 		expect(use[0]).not.toHaveProperty('parallel');
+ 		expect(use[1]).toMatchObject({
+ 			options: expect.objectContaining({ root: '/project', environment: 'client' }),
+-			parallel: { maxWorkers },
++			parallel: expected,
+ 		});
+ 	});
+ 
+@@ -191,7 +191,7 @@ describe('OctaneRspackPlugin', () => {
+ 		(development.options as any).mode = 'development';
+ 		applyPlugin(new OctaneRspackPlugin({ textTypes: { tsconfig: 'tsconfig.json' } }), development);
+ 		expect(development.options.module.rules[0].use).toHaveLength(2);
+-		expect(development.options.module.rules[0].use[1].parallel).toEqual({ maxWorkers: 4 });
++		expect(development.options.module.rules[0].use[1].parallel).toBe(true);
+ 		expect(development.options.module.rules[0].use[1].options).not.toHaveProperty('textTypes');
+ 	});
+ 
+diff --git a/packages/rspack-plugin-octane/types/index.d.ts b/packages/rspack-plugin-octane/types/index.d.ts
+index 9e2edbb..97e7d29 100644
+--- a/packages/rspack-plugin-octane/types/index.d.ts
++++ b/packages/rspack-plugin-octane/types/index.d.ts
+@@ -233,9 +233,9 @@ export interface OctaneRspackPluginOptions extends OctaneRspackLoaderOptions {
+ 	 */
+ 	cssModuleConstants?: boolean | OctaneRspackCssModuleConstantsProvider;
+ 	/**
+-	 * Compile Octane modules in Rspack worker threads. Enabled by default with
+-	 * at most four workers; set `false` to keep compilation on the main thread.
+-	 * Provide `maxWorkers` to request a different shared worker-pool limit.
++	 * Compile Octane modules in Rspack's shared worker pool. Enabled by default;
++	 * set `false` to keep compilation on the main thread. Rspack 2.4 deprecates
++	 * `maxWorkers` in favour of `rspack.setGlobalOptions({ workerPool })`.
+ 	 * @default true
+ 	 */
+ 	parallel?: boolean | { maxWorkers?: number };
