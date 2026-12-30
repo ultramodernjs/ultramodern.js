@@ -22,6 +22,14 @@ const DEFAULT_CONCURRENCY = 4;
 /** A prefetch that reports neither load nor error stops holding its slot. */
 const PREFETCH_TIMEOUT_MS = 30000;
 
+/**
+ * Chunk id of an object key. Rspack uses a number when the id is written like
+ * one (`17`) and a string otherwise (`05`, `1c`); an object key is always a
+ * string, and the bundler runtime asks for the chunk by the original id.
+ */
+const toChunkId = (key: string): ChunkId =>
+  String(Number(key)) === key ? Number(key) : key;
+
 type QueueItem = { chunkId: ChunkId; stage: string };
 
 /** Owner of the chunks the entry level lists ask for. */
@@ -262,7 +270,8 @@ export class ResourceStageScheduler {
   private preloadCritical(
     files: NonNullable<NonNullable<StagePayload['r']>[string]['p']>,
   ) {
-    for (const [chunkId, items] of Object.entries(files)) {
+    for (const [key, items] of Object.entries(files)) {
+      const chunkId = toChunkId(key);
       if (this.request(chunkId, 'critical', items, 'preload')) {
         this.queued.set(chunkId, 'critical');
       }

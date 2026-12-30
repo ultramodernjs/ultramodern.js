@@ -296,16 +296,23 @@ export class RouterPlugin {
             routeAssets,
           };
 
-          const entryNames = Array.from(compilation.entrypoints.keys());
           const entryChunks = this.getEntryChunks(compilation, chunks);
-          for (const [i, chunk] of entryChunks.entries()) {
-            const entryName = entryNames[i];
+          for (const chunk of entryChunks) {
+            // Chunks are listed in the order of their ids, not of the entries.
+            const entryName = chunk.names?.find(name =>
+              compilation.entrypoints.has(name),
+            );
             const file = chunk.files?.find(fname => fname.includes('.js'));
             if (file === undefined) continue;
             const { names: chunkNames, id: chunkId } = chunk;
             const asset = compilation.assets[file];
-            // it may be removed by InlineChunkHtmlPlugin
-            if (asset === undefined || !Boolean(chunkId)) {
+            // The asset may be removed by InlineChunkHtmlPlugin; `0` is a valid
+            // chunk id.
+            if (
+              asset === undefined ||
+              chunkId === undefined ||
+              chunkId === null
+            ) {
               continue;
             }
 

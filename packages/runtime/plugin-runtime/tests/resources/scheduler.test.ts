@@ -689,6 +689,35 @@ describe('stagedImport scheduling', () => {
     ).toMatchObject({ stage: 'critical' });
   });
 
+  it('records a critical chunk under the id the bundler runtime asks for', async () => {
+    const scheduler = start([
+      {
+        c: manual,
+        r: {
+          detail: {
+            p: {
+              17: [['/p/js/17.js', 'script']],
+              '05': [['/p/js/05.js', 'script']],
+            },
+          },
+        },
+      },
+    ]);
+    scheduler.setRoutes(['detail']);
+    // `import()` calls the wrapped chunk loading with the original ids.
+    await g.__webpack_chunk_load_test__(17);
+    await g.__webpack_chunk_load_test__('05');
+    expect(loaded).toEqual([17, '05']);
+    const { records } = scheduler.getReport();
+    expect(records.map(record => record.chunkId)).toEqual([17, '05']);
+    for (const record of records) {
+      expect(record).toMatchObject({
+        stage: 'critical',
+        requested: expect.any(Number),
+      });
+    }
+  });
+
   it('prefixes CSS files with the public path at prefetch time', () => {
     const scheduler = start([
       {

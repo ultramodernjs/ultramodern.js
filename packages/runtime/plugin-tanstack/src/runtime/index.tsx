@@ -1,5 +1,3 @@
-import './register';
-
 export * from '@tanstack/react-router';
 export type {
   Fetcher,

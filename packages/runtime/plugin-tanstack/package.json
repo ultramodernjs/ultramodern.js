@@ -139,20 +139,7 @@
     "react-dom": "^19.3.1",
     "react-server-dom-rspack": "0.1.1"
   },
-  "sideEffects": [
-    "./src/runtime/register.ts",
-    "./src/runtime/index.tsx",
-    "./src/runtime/router.ts",
-    "./dist/esm/runtime/register.mjs",
-    "./dist/esm/runtime/index.mjs",
-    "./dist/esm/runtime/router.mjs",
-    "./dist/esm-node/runtime/register.mjs",
-    "./dist/esm-node/runtime/index.mjs",
-    "./dist/esm-node/runtime/router.mjs",
-    "./dist/cjs/runtime/register.js",
-    "./dist/cjs/runtime/index.js",
-    "./dist/cjs/runtime/router.js"
-  ],
+  "sideEffects": false,
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public",
