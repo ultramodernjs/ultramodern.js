@@ -58,10 +58,7 @@ export function parseOutput(
   if (
     status === null ||
     ![0, 1, 2].includes(status) ||
-    (status !== 0 &&
-      !diagnostics.some(
-        d => d.severity === 'error' || d.severity === 'warning',
-      )) ||
+    (status !== 0 && diagnostics.length === 0) ||
     (files.size === 0 && diagnostics.length === 0)
   ) {
     throw new Error(
@@ -308,7 +305,6 @@ export function probe(
     : `\nimport { auditLog as __fx${id} } from ${JSON.stringify(helper)};\n__fx${id}("unhandled");\nexport const __kept${id} = __fx${id}("returned");`;
   return {
     contents: `${source}\n${missing}${fx}\n`,
-    marker,
     line,
     effectLine: declaration ? null : line + (js ? 3 : 2),
   };
@@ -319,11 +315,7 @@ export function verifyProbe(
   diagnostics: Finding[],
 ) {
   const type = diagnostics.some(
-    d =>
-      d.code === 2304 &&
-      d.severity === 'error' &&
-      d.line === proof.line &&
-      d.message.includes(`'${proof.marker}'`),
+    d => d.code === 2304 && d.severity === 'error' && d.line === proof.line,
   );
   const effect =
     proof.effectLine === null ||

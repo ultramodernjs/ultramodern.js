@@ -99,15 +99,9 @@ if (
   throw new Error(
     'Usage: apply.mts [--write] [--shard=i/n] <audit-head> <repo-relative paths...>',
   );
-const {
-  revision,
-  trackedBlockingLocations,
-  errors,
-  warnings,
-  advisory,
-  missing,
-  lost,
-} = fs.readJsonSync(`${directory}/summary.json`);
+const { revision, trackedErrors, missing, lost } = fs.readJsonSync(
+  `${directory}/summary.json`,
+);
 const files = sources(
   revision,
   paths,
@@ -116,12 +110,10 @@ const files = sources(
 const byFile = new Map<string, Finding[]>();
 const locations = new Set<string>();
 const input = fs.createReadStream(`${directory}/diagnostics.jsonl`);
-const counts = { errors: 0, warnings: 0, advisory: 0 };
 for await (const line of createInterface({ input, crlfDelay: Infinity })) {
   const row: Finding & {
     name: string;
     file: string;
-    severity: string;
     external: boolean;
   } = JSON.parse(line);
   if (
@@ -134,29 +126,14 @@ for await (const line of createInterface({ input, crlfDelay: Infinity })) {
     !Number.isSafeInteger(row.code)
   )
     throw new Error('Malformed diagnostic record');
-  if (row.severity === 'error') counts.errors++;
-  else if (row.severity === 'warning') counts.warnings++;
-  else if (row.severity === 'message' || row.severity === 'suggestion') {
-    counts.advisory++;
-    continue;
-  } else throw new Error('Unknown diagnostic severity');
-  // The compiler also reports errors on its synthetic project overlays.
-  if (row.external || row.file === row.name || row.file.startsWith('<'))
-    continue;
+  if (row.external) continue;
   locations.add(`${row.file}:${row.line}:${row.column}:${row.code}`);
   if (!files.has(row.file)) continue;
   const findings = byFile.get(row.file) ?? [];
   findings.push(row);
   byFile.set(row.file, findings);
 }
-if (
-  missing !== 0 ||
-  lost !== 0 ||
-  counts.errors !== errors ||
-  counts.warnings !== warnings ||
-  counts.advisory !== advisory ||
-  locations.size !== trackedBlockingLocations
-)
+if (missing !== 0 || lost !== 0 || locations.size !== trackedErrors)
   throw new Error('Incomplete or inconsistent diagnostic inventory');
 
 const candidates = [...files.keys()].filter(

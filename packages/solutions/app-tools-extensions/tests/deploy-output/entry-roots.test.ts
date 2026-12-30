@@ -1,31 +1,43 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
+import { Effect, Layer } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 import { nodeDepEmit } from 'ndepe';
 import {
   createNodeDeployEntryFilter,
   traceDeployFiles,
 } from '../../src/deploy-output/trace-files';
 
+const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+const writeFile = (file: string, source: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+    yield* fileSystem.writeFileString(file, source);
+  });
+
 for (const entry of ['api/index.ts', 'api/custom.mjs']) {
-  it(`traces the bundled Effect entry ${entry} and its genuine imports, not unused source roots`, async () => {
-    const root = await realpath(
-      await mkdtemp(path.join(os.tmpdir(), 'effect-deploy-roots-')),
-    );
-    try {
+  it(`traces the bundled Effect entry ${entry} and its genuine imports, not unused source roots`, () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.realPath(
+        yield* fileSystem.makeTempDirectoryScoped({
+          prefix: 'effect-deploy-roots-',
+        }),
+      );
       const outputDirectory = path.join(root, '.output');
       const emitted = entry.replace(/\.ts$/u, '.js');
-      const write = async (relative: string, contents: string) => {
-        const file = path.join(root, relative);
-        await mkdir(path.dirname(file), { recursive: true });
-        await writeFile(file, contents);
-      };
-      await write(
+      const write = (relative: string, contents: string) =>
+        writeFile(path.join(root, relative), contents);
+      yield* write(
         'package.json',
         '{"name":"effect-root-proof","private":true}\n',
       );
-      await write(entry, 'export default {};\n');
-      await write('.output/package.json', '{"type":"module"}\n');
+      yield* write(entry, 'export default {};\n');
+      yield* write('.output/package.json', '{"type":"module"}\n');
       for (const relative of [
         'index.js',
         'server/config.js',
@@ -36,43 +48,48 @@ for (const entry of ['api/index.ts', 'api/custom.mjs']) {
         'static-other/keep.js',
         'server/config.js.map',
       ])
-        await write(`.output/${relative}`, 'export default {};\n');
-      await write(`.output/${emitted}`, "import '../shared/used.js';\n");
-      await write('.output/shared/used.js', "import '../src/reached.js';\n");
-      await write('.output/src/reached.js', 'export default 42;\n');
-      const entryFilter = await createNodeDeployEntryFilter({
-        appDirectory: root,
-        outputDirectory,
-        apiDirectory: path.join(root, 'api'),
-        sharedDirectory: path.join(root, 'shared'),
-        bff: {
-          runtimeFramework: 'effect',
-          effect: { entry },
-        },
-      });
+        yield* write(`.output/${relative}`, 'export default {};\n');
+      yield* write(`.output/${emitted}`, "import '../shared/used.js';\n");
+      yield* write('.output/shared/used.js', "import '../src/reached.js';\n");
+      yield* write('.output/src/reached.js', 'export default 42;\n');
+      const entryFilter = yield* Effect.promise(() =>
+        createNodeDeployEntryFilter({
+          appDirectory: root,
+          outputDirectory,
+          apiDirectory: path.join(root, 'api'),
+          sharedDirectory: path.join(root, 'shared'),
+          bff: {
+            runtimeFramework: 'effect',
+            effect: { entry },
+          },
+        }),
+      );
       let entries: string[] = [];
       let traced = new Set<string>();
-      await nodeDepEmit({
-        appDir: root,
-        sourceDir: outputDirectory,
-        entryFilter,
-        traceFiles: async options => {
-          entries = options.entryFiles;
-          const result = await traceDeployFiles(options);
-          traced = new Set(
-            [...result.fileList].map(file =>
-              path
-                .relative(
-                  outputDirectory,
-                  path.resolve(options.base ?? '/', file),
-                )
-                .split(path.sep)
-                .join('/'),
-            ),
-          );
-          return result;
-        },
-      });
+      yield* Effect.promise(() =>
+        nodeDepEmit({
+          appDir: root,
+          sourceDir: outputDirectory,
+          entryFilter,
+          traceFiles: options => {
+            entries = options.entryFiles;
+            return traceDeployFiles(options).then(result => {
+              traced = new Set(
+                [...result.fileList].map(file =>
+                  path
+                    .relative(
+                      outputDirectory,
+                      path.resolve(options.base ?? '/', file),
+                    )
+                    .split(path.sep)
+                    .join('/'),
+                ),
+              );
+              return result;
+            });
+          },
+        }),
+      );
       expect(
         entries
           .map(file =>
@@ -92,21 +109,21 @@ for (const entry of ['api/index.ts', 'api/custom.mjs']) {
       expect(traced).not.toContain('shared/unused.js');
       expect(traced).not.toContain('src/unused.js');
       expect(traced).not.toContain('api/unreachable.js');
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 }
 
-it('retains ordinary, server-only and external Effect SDK source roots', async () => {
-  const root = await realpath(
-    await mkdtemp(path.join(os.tmpdir(), 'ordinary-deploy-roots-')),
-  );
-  try {
+it('retains ordinary, server-only and external Effect SDK source roots', () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.realPath(
+      yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'ordinary-deploy-roots-',
+      }),
+    );
     const outputDirectory = path.join(root, '.output');
     const outside = path.join(root, 'node_modules/sdk/index.js');
-    await mkdir(path.dirname(outside), { recursive: true });
-    await writeFile(outside, 'export default {};\n');
+    yield* writeFile(outside, 'export default {};\n');
     for (const bff of [
       undefined,
       { runtimeFramework: 'hono' },
@@ -117,13 +134,15 @@ it('retains ordinary, server-only and external Effect SDK source roots', async (
       },
       { runtimeFramework: 'effect', isCrossProjectServer: true },
     ]) {
-      const filter = await createNodeDeployEntryFilter({
-        appDirectory: root,
-        outputDirectory,
-        apiDirectory: path.join(root, 'api'),
-        sharedDirectory: path.join(root, 'shared'),
-        bff,
-      });
+      const filter = yield* Effect.promise(() =>
+        createNodeDeployEntryFilter({
+          appDirectory: root,
+          outputDirectory,
+          apiDirectory: path.join(root, 'api'),
+          sharedDirectory: path.join(root, 'shared'),
+          bff,
+        }),
+      );
       for (const relative of ['api/index.js', 'shared/data.js', 'src/route.js'])
         expect(filter(path.join(outputDirectory, relative))).toBe(true);
       expect(filter(path.join(outputDirectory, 'static/asset.js'))).toBe(false);
@@ -131,7 +150,4 @@ it('retains ordinary, server-only and external Effect SDK source roots', async (
         false,
       );
     }
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));

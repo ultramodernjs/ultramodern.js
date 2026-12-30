@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import {
   type EffectViewSelection,
   mask,
@@ -61,50 +62,53 @@ const userPayload: UserPayload = {
 };
 
 describe('effect-client view helpers', () => {
-  test('mask recursively selects nested objects and arrays from a promised result', async () => {
-    const selected = await runEffectView(
-      Promise.resolve(userPayload),
-      view<UserPayload>()({
-        id: true,
-        profile: {
-          name: true,
-          social: {
-            github: true,
-          },
-        },
-        posts: {
-          id: true,
-          comments: {
-            body: true,
-          },
-        },
-      }),
-    );
-
-    expect(selected).toEqual({
-      id: '42',
-      profile: {
-        name: 'Ada',
-        social: {
-          github: 'ada',
-        },
-      },
-      posts: [
-        {
-          id: 'post-1',
-          comments: [
-            {
-              body: 'hi',
+  test('mask recursively selects nested objects and arrays from a promised result', () =>
+    Effect.gen(function* () {
+      const selected = yield* Effect.promise(() =>
+        runEffectView(
+          Promise.resolve(userPayload),
+          view<UserPayload>()({
+            id: true,
+            profile: {
+              name: true,
+              social: {
+                github: true,
+              },
             },
-          ],
+            posts: {
+              id: true,
+              comments: {
+                body: true,
+              },
+            },
+          }),
+        ),
+      );
+
+      expect(selected).toEqual({
+        id: '42',
+        profile: {
+          name: 'Ada',
+          social: {
+            github: 'ada',
+          },
         },
-        {
-          id: 'post-2',
-          comments: [],
-        },
-      ],
-    });
-  });
+        posts: [
+          {
+            id: 'post-1',
+            comments: [
+              {
+                body: 'hi',
+              },
+            ],
+          },
+          {
+            id: 'post-2',
+            comments: [],
+          },
+        ],
+      });
+    }).pipe(Effect.runPromise));
 
   test('mask preserves null fields and primitive arrays', () => {
     const selected = mask(

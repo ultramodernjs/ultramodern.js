@@ -1,10 +1,23 @@
 import { pathToFileURL } from 'node:url';
-import { fs, logger } from '@modern-js/utils';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
+import { logger } from '@modern-js/utils';
 import * as actualRslib from '@rslib/core' with { rstest: 'importActual' };
 import type { LibConfig } from '@rslib/core';
-import os from 'os';
-import path from 'path';
+import { Effect, Layer, Schema } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 import { compileServerSources as compile } from '../../src/server-compiler';
+
+const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const writeFile = (file: string, source: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+    yield* fileSystem.writeFileString(file, source);
+  });
 
 const builds: LibConfig[][] = [];
 let omittedOutput: string | undefined;
@@ -62,55 +75,59 @@ rstest.mock('@rslib/core', () => ({
   },
 }));
 
-const app = async (prefix: string) => {
-  const appDirectory = await fs.realpath(
-    await fs.mkdtemp(path.join(os.tmpdir(), prefix)),
-  );
-  return {
-    appDirectory,
-    distDir: path.join(appDirectory, 'dist'),
-    write: (file: string, source: string) =>
-      fs.outputFile(path.join(appDirectory, file), source),
-  };
-};
+const app = (prefix: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const appDirectory = yield* fileSystem.realPath(
+      yield* fileSystem.makeTempDirectoryScoped({ prefix }),
+    );
+    return {
+      appDirectory,
+      distDir: path.join(appDirectory, 'dist'),
+      write: (file: string, source: string) =>
+        writeFile(path.join(appDirectory, file), source),
+    };
+  });
 
 /**
  * `api/index.ts` reaches six app modules outside the source directory through
  * `source.alias`, tsconfig `paths`, relative, alias-array and cyclic imports.
  */
-const writeChain = async (
-  write: (file: string, source: string) => Promise<void>,
+const writeChain = (
+  write: (file: string, source: string) => ReturnType<typeof writeFile>,
   level5 = "export const l5 = (): string => '5';\n",
-) => {
-  await write('api/index.ts', "export { l1 } from '@lib/l1';\n");
-  await write(
-    'lib/l1.ts',
-    "import { l2 } from '@deep/l2';\nexport const l1 = (): string => '1' + l2();\n",
-  );
-  await write(
-    'deep/l2.ts',
-    "import { l3 } from './nested/l3';\nexport const l2 = (): string => '2' + l3();\n",
-  );
-  await write(
-    'deep/nested/l3.ts',
-    "import { l4 } from '~/l4';\nexport const l4Proxy = l4;\nexport const l3 = (): string => '3' + l4();\n",
-  );
-  await write(
-    'more/l4.ts',
-    "import { l5 } from '../other/l5';\nexport const l4 = (): string => '4' + l5();\n",
-  );
-  await write(
-    'other/l5.ts',
-    `import { l6 } from '@lib/l6';\n${level5.replace("'5'", "'5' + l6()")}`,
-  );
-  // l6 closes a cycle back to l1; only its value import is used lazily.
-  await write(
-    'lib/l6.ts',
-    "import * as one from './l1';\nexport const l6 = (): string => (typeof one.l1 === 'function' ? '6' : 'x');\n",
-  );
-};
+) =>
+  Effect.gen(function* () {
+    yield* write('api/index.ts', "export { l1 } from '@lib/l1';\n");
+    yield* write(
+      'lib/l1.ts',
+      "import { l2 } from '@deep/l2';\nexport const l1 = (): string => '1' + l2();\n",
+    );
+    yield* write(
+      'deep/l2.ts',
+      "import { l3 } from './nested/l3';\nexport const l2 = (): string => '2' + l3();\n",
+    );
+    yield* write(
+      'deep/nested/l3.ts',
+      "import { l4 } from '~/l4';\nexport const l4Proxy = l4;\nexport const l3 = (): string => '3' + l4();\n",
+    );
+    yield* write(
+      'more/l4.ts',
+      "import { l5 } from '../other/l5';\nexport const l4 = (): string => '4' + l5();\n",
+    );
+    yield* write(
+      'other/l5.ts',
+      `import { l6 } from '@lib/l6';\n${level5.replace("'5'", "'5' + l6()")}`,
+    );
+    // l6 closes a cycle back to l1; only its value import is used lazily.
+    yield* write(
+      'lib/l6.ts',
+      "import * as one from './l1';\nexport const l6 = (): string => (typeof one.l1 === 'function' ? '6' : 'x');\n",
+    );
+  });
 
-const chainConfig = (appDirectory: string) => ({
+const chainConfig = (appDirectory: string, path: Path.Path) => ({
   alias: { '@lib': './lib', '~': ['./missing', './more'] },
   tsconfig: {
     compilerOptions: {
@@ -135,89 +152,108 @@ describe('single server emit', () => {
     omittedOutput = undefined;
   });
 
-  it('keeps temporary resolved configs out of output when the config is under API sources', async () => {
-    const { appDirectory, distDir, write } = await app('server-config-asset-');
-    try {
+  it('keeps temporary resolved configs out of output when the config is under API sources', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { appDirectory, distDir, write } = yield* app(
+        'server-config-asset-',
+      );
       const tsconfigPath = path.join(appDirectory, 'api/tsconfig.json');
-      await fs.outputJSON(tsconfigPath, { compilerOptions: { types: [] } });
-      await write('api/index.ts', 'export const value = 42;\n');
+      yield* writeFile(
+        tsconfigPath,
+        yield* encodeJson({ compilerOptions: { types: [] } }),
+      );
+      yield* write('api/index.ts', 'export const value = 42;\n');
       // Another generation may own a resolved config in the same directory.
-      await write('api/.tsgo.123.456.resolved.json', '{}');
-      const result = await compile(
-        appDirectory,
-        { sourceMap: false },
-        {
-          sourceDirs: [path.join(appDirectory, 'api')],
-          distDir,
-          tsconfigPath,
-          throwErrorInsteadOfExit: true,
-        },
+      yield* write('api/.tsgo.123.456.resolved.json', '{}');
+      const result = yield* Effect.promise(() =>
+        compile(
+          appDirectory,
+          { sourceMap: false },
+          {
+            sourceDirs: [path.join(appDirectory, 'api')],
+            distDir,
+            tsconfigPath,
+            throwErrorInsteadOfExit: true,
+          },
+        ),
       );
       expect(result.emittedFiles).toEqual([path.join(distDir, 'api/index.js')]);
-      expect(await fs.readdir(path.join(distDir, 'api'))).toEqual(['index.js']);
-    } finally {
-      await fs.remove(appDirectory);
-    }
-  });
+      expect(
+        yield* fileSystem.readDirectory(path.join(distDir, 'api')),
+      ).toEqual(['index.js']);
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
   it.each(['api/index.js', 'lib/child.js'])(
     'rejects a missing emitted source %s and removes the other emitted files',
-    async missing => {
-      const { appDirectory, distDir, write } = await app(
-        'server-missing-output-',
-      );
-      try {
+    missing =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { appDirectory, distDir, write } = yield* app(
+          'server-missing-output-',
+        );
         const tsconfigPath = path.join(appDirectory, 'tsconfig.json');
-        await fs.outputJSON(tsconfigPath, {
-          compilerOptions: { types: [] },
-          include: ['api'],
-        });
-        await write('api/index.ts', "export { value } from '../lib/child';\n");
-        await write('lib/child.ts', 'export const value = 42;\n');
+        yield* writeFile(
+          tsconfigPath,
+          yield* encodeJson({
+            compilerOptions: { types: [] },
+            include: ['api'],
+          }),
+        );
+        yield* write('api/index.ts', "export { value } from '../lib/child';\n");
+        yield* write('lib/child.ts', 'export const value = 42;\n');
         omittedOutput = missing;
-        await expect(
-          compile(
-            appDirectory,
-            { sourceMap: false },
-            {
-              sourceDirs: [path.join(appDirectory, 'api')],
-              distDir,
-              tsconfigPath,
-              throwErrorInsteadOfExit: true,
-            },
-          ),
-        ).rejects.toThrow('did not emit');
+        yield* Effect.promise(() =>
+          expect(
+            compile(
+              appDirectory,
+              { sourceMap: false },
+              {
+                sourceDirs: [path.join(appDirectory, 'api')],
+                distDir,
+                tsconfigPath,
+                throwErrorInsteadOfExit: true,
+              },
+            ),
+          ).rejects.toThrow('did not emit'),
+        );
         for (const file of ['api/index.js', 'lib/child.js'])
-          expect(await fs.pathExists(path.join(distDir, file))).toBe(false);
-      } finally {
-        await fs.remove(appDirectory);
-      }
-    },
+          expect(yield* fileSystem.exists(path.join(distDir, file))).toBe(
+            false,
+          );
+      }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
   );
 
   // These are valid POSIX filenames, but Windows disallows pipes and uses
   // backslash as its path separator.
   (process.platform === 'win32' ? it.skip : it).each(['pipe', 'backslash'])(
     'never reports successful incomplete output for a literal %s filename',
-    async name => {
-      const { appDirectory, distDir, write } = await app(
-        'server-literal-glob-',
-      );
-      try {
+    name =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { appDirectory, distDir, write } = yield* app(
+          'server-literal-glob-',
+        );
         const tsconfigPath = path.join(appDirectory, 'tsconfig.json');
-        await fs.outputJSON(tsconfigPath, {
-          compilerOptions: { types: [] },
-          include: ['api'],
-        });
-        await write(
+        yield* writeFile(
+          tsconfigPath,
+          yield* encodeJson({
+            compilerOptions: { types: [] },
+            include: ['api'],
+          }),
+        );
+        yield* write(
           'api/index.ts',
           name === 'pipe'
             ? "export { value } from '../lib/a|b';\n"
             : 'export const value = 42;\n',
         );
         if (name === 'pipe')
-          await write('lib/a|b.ts', 'export const value = 42;\n');
-        else await write('api/a\\b.ts', 'export const other = 1;\n');
+          yield* write('lib/a|b.ts', 'export const value = 42;\n');
+        else yield* write('api/a\\b.ts', 'export const other = 1;\n');
         const result = compile(
           appDirectory,
           { sourceMap: false },
@@ -244,7 +280,7 @@ describe('single server emit', () => {
           },
         );
         if (name === 'pipe') {
-          expect((await result).emittedFiles).toEqual(
+          expect((yield* Effect.promise(() => result)).emittedFiles).toEqual(
             ['api/index.js', 'lib/a|b.js']
               .map(file => path.join(distDir, file))
               .sort(),
@@ -253,35 +289,40 @@ describe('single server emit', () => {
         } else {
           // Rslib normalizes literal backslashes as separators. That
           // unsupported mapping must fail and clean up, never report success.
-          await expect(result).rejects.toThrow('did not emit');
-          expect(await fs.pathExists(path.join(distDir, 'api/index.js'))).toBe(
-            false,
+          yield* Effect.promise(() =>
+            expect(result).rejects.toThrow('did not emit'),
           );
+          expect(
+            yield* fileSystem.exists(path.join(distDir, 'api/index.js')),
+          ).toBe(false);
         }
-      } finally {
-        await fs.remove(appDirectory);
-      }
-    },
+      }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
   );
 
-  it('discovers a deep aliased chain once, then emits and declares it once', async () => {
-    const { appDirectory, distDir, write } = await app('server-single-emit-');
-    try {
-      const { alias, tsconfig, tsconfigPath } = chainConfig(appDirectory);
-      await fs.outputJSON(tsconfigPath, tsconfig);
-      await writeChain(write);
+  it('discovers a deep aliased chain once, then emits and declares it once', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { appDirectory, distDir, write } = yield* app(
+        'server-single-emit-',
+      );
+      const { alias, tsconfig, tsconfigPath } = chainConfig(appDirectory, path);
+      yield* writeFile(tsconfigPath, yield* encodeJson(tsconfig));
+      yield* writeChain(write);
       // A previous build's file is not part of this compilation's inventory.
-      await fs.outputFile(path.join(distDir, 'api/stale.js'), 'stale');
+      yield* writeFile(path.join(distDir, 'api/stale.js'), 'stale');
 
-      const result = await compile(
-        appDirectory,
-        { alias, sourceMap: false },
-        {
-          sourceDirs: [path.join(appDirectory, 'api')],
-          distDir,
-          tsconfigPath,
-          throwErrorInsteadOfExit: true,
-        },
+      const result = yield* Effect.promise(() =>
+        compile(
+          appDirectory,
+          { alias, sourceMap: false },
+          {
+            sourceDirs: [path.join(appDirectory, 'api')],
+            distDir,
+            tsconfigPath,
+            throwErrorInsteadOfExit: true,
+          },
+        ),
       );
 
       expect(builds.map(libs => libs.map(lib => lib.bundle))).toEqual([
@@ -309,50 +350,55 @@ describe('single server emit', () => {
           .sort(),
       });
       expect(
-        await fs.readFile(path.join(distDir, 'other/l5.d.ts'), 'utf8'),
+        yield* fileSystem.readFileString(path.join(distDir, 'other/l5.d.ts')),
       ).toContain('export declare const l5: () => string;');
       expect(require(path.join(distDir, 'api/index.js')).l1()).toBe('123456');
-    } finally {
-      await fs.remove(appDirectory);
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  it('emits JSON, assets, bracketed routes and every module format', async () => {
-    const { appDirectory, distDir, write } = await app('server-single-mixed-');
-    try {
+  it('emits JSON, assets, bracketed routes and every module format', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { appDirectory, distDir, write } = yield* app(
+        'server-single-mixed-',
+      );
       const tsconfigPath = path.join(appDirectory, 'tsconfig.json');
-      await fs.outputJSON(tsconfigPath, {
-        compilerOptions: {
-          module: 'nodenext',
-          moduleResolution: 'nodenext',
-          resolveJsonModule: true,
-          target: 'ES2022',
-          types: [],
-        },
-        include: ['api'],
-      });
-      await write('package.json', '{"type":"commonjs"}\n');
-      await write('data/config.json', '{"value":7}\n');
-      await write('api/readme.md', '# routes\n');
-      await write(
+      yield* writeFile(
+        tsconfigPath,
+        yield* encodeJson({
+          compilerOptions: {
+            module: 'nodenext',
+            moduleResolution: 'nodenext',
+            resolveJsonModule: true,
+            target: 'ES2022',
+            types: [],
+          },
+          include: ['api'],
+        }),
+      );
+      yield* write('package.json', '{"type":"commonjs"}\n');
+      yield* write('data/config.json', '{"value":7}\n');
+      yield* write('api/readme.md', '# routes\n');
+      yield* write(
         'api/[id].ts',
         "import data = require('../data/config.json');\nexport const id: number = data.value;\n",
       );
-      await write('api/esm.mts', "export const format: string = 'esm';\n");
-      await write(
+      yield* write('api/esm.mts', "export const format: string = 'esm';\n");
+      yield* write(
         'api/legacy.cts',
         "import data = require('../data/config.json');\nexport const legacy: number = data.value + 1;\n",
       );
 
-      const result = await compile(
-        appDirectory,
-        { sourceMap: false },
-        {
-          sourceDirs: [path.join(appDirectory, 'api')],
-          distDir,
-          tsconfigPath,
-          throwErrorInsteadOfExit: true,
-        },
+      const result = yield* Effect.promise(() =>
+        compile(
+          appDirectory,
+          { sourceMap: false },
+          {
+            sourceDirs: [path.join(appDirectory, 'api')],
+            distDir,
+            tsconfigPath,
+            throwErrorInsteadOfExit: true,
+          },
+        ),
       );
 
       expect(builds.map(libs => libs.map(lib => lib.format))).toEqual([
@@ -371,28 +417,39 @@ describe('single server emit', () => {
       expect(require(path.join(distDir, 'api/[id].js')).id).toBe(7);
       expect(require(path.join(distDir, 'api/legacy.cjs')).legacy).toBe(8);
       expect(
-        (await import(pathToFileURL(path.join(distDir, 'api/esm.mjs')).href))
-          .format,
+        (yield* Effect.promise(
+          () => import(pathToFileURL(path.join(distDir, 'api/esm.mjs')).href),
+        )).format,
       ).toBe('esm');
-    } finally {
-      await fs.remove(appDirectory);
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
   it.each([true, false])(
     'checks a transitive alias before emitting with noEmitOnError=%s',
-    async noEmitOnError => {
-      const { appDirectory, distDir, write } = await app(
-        'server-single-blocking-',
-      );
-      const warn = rstest.spyOn(logger, 'warn').mockImplementation(() => {});
-      try {
-        const { alias, tsconfig, tsconfigPath } = chainConfig(appDirectory);
-        await fs.outputJSON(tsconfigPath, {
-          ...tsconfig,
-          compilerOptions: { ...tsconfig.compilerOptions, noEmitOnError },
-        });
-        await writeChain(
+    noEmitOnError =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { appDirectory, distDir, write } = yield* app(
+          'server-single-blocking-',
+        );
+        const warn = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            rstest.spyOn(logger, 'warn').mockImplementation(() => {}),
+          ),
+          spy => Effect.sync(() => spy.mockRestore()),
+        );
+        const { alias, tsconfig, tsconfigPath } = chainConfig(
+          appDirectory,
+          path,
+        );
+        yield* writeFile(
+          tsconfigPath,
+          yield* encodeJson({
+            ...tsconfig,
+            compilerOptions: { ...tsconfig.compilerOptions, noEmitOnError },
+          }),
+        );
+        yield* writeChain(
           write,
           "export const l5 = (): string => '5';\nexport const wrong: string = 5;\n",
         );
@@ -407,14 +464,18 @@ describe('single server emit', () => {
           },
         );
         if (noEmitOnError) {
-          await expect(result).rejects.toThrow(/other\/l5\.ts.*TS2322/u);
-          expect(await fs.pathExists(distDir)).toBe(false);
+          yield* Effect.promise(() =>
+            expect(result).rejects.toThrow(/other\/l5\.ts.*TS2322/u),
+          );
+          expect(yield* fileSystem.exists(distDir)).toBe(false);
           // Discovery ran; the emit never started.
           expect(builds).toHaveLength(1);
         } else {
-          await expect(result).resolves.toMatchObject({
-            rootFiles: [path.join(distDir, 'api/index.js')],
-          });
+          yield* Effect.promise(() =>
+            expect(result).resolves.toMatchObject({
+              rootFiles: [path.join(distDir, 'api/index.js')],
+            }),
+          );
           expect(warn).toHaveBeenCalledWith(
             expect.stringMatching(/other\/l5\.ts.*TS2322/u),
           );
@@ -423,14 +484,10 @@ describe('single server emit', () => {
           );
         }
         expect(
-          (await fs.readdir(appDirectory)).filter(file =>
+          (yield* fileSystem.readDirectory(appDirectory)).filter(file =>
             file.endsWith('.resolved.json'),
           ),
         ).toEqual([]);
-      } finally {
-        warn.mockRestore();
-        await fs.remove(appDirectory);
-      }
-    },
+      }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
   );
 });

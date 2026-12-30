@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { createRsbuild, type EnvironmentConfig } from '@rsbuild/core';
+import { Effect } from 'effect';
 import { getCloudflareBuilderEnvironments } from '../src/cloudflare-builder';
 import { CLOUDFLARE_WORKER_NODE_BUILTINS } from '../src/cloudflare-output-contract';
 import { getTemplatePath } from '../src/read-template';
@@ -221,12 +222,18 @@ describe('Cloudflare builder environments', () => {
     }
   });
 
-  it('leaves Node built-ins and @loadable/server to externals and the real package', async () => {
-    const appDirectory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'modern-cloudflare-builder-alias-'),
-    );
+  it('leaves Node built-ins and @loadable/server to externals and the real package', () =>
+    Effect.gen(function* () {
+      const appDirectory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'modern-cloudflare-builder-alias-'),
+      );
 
-    try {
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          fs.rmSync(appDirectory, { force: true, recursive: true });
+        }),
+      );
+
       fs.mkdirSync(path.join(appDirectory, 'src'));
       fs.writeFileSync(path.join(appDirectory, 'src/index.server.jsx'), '');
       const environments = getCloudflareBuilderEnvironments({
@@ -241,11 +248,13 @@ describe('Cloudflare builder environments', () => {
       const { workerSSR } = environments;
       if (workerSSR === undefined)
         throw new Error('Worker environment is missing');
-      const rsbuild = await createRsbuild({
-        cwd: appDirectory,
-        rsbuildConfig: { environments: { workerSSR } },
-      });
-      const [config] = await rsbuild.initConfigs();
+      const rsbuild = yield* Effect.promise(() =>
+        createRsbuild({
+          cwd: appDirectory,
+          rsbuildConfig: { environments: { workerSSR } },
+        }),
+      );
+      const [config] = yield* Effect.promise(() => rsbuild.initConfigs());
       if (config === undefined) throw new Error('Worker config is missing');
       const aliases = config.resolve?.alias;
       if (aliases === undefined) throw new Error('Worker aliases are missing');
@@ -290,8 +299,5 @@ describe('Cloudflare builder environments', () => {
         fs: 'module-import node:fs',
         'node:path': 'module-import node:path',
       });
-    } finally {
-      fs.rmSync(appDirectory, { force: true, recursive: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 });

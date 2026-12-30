@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import {
   type DataBatchRequestPayload,
   DEFAULT_DATA_BATCH_ENDPOINT,
@@ -47,20 +48,23 @@ describe('Effect batch telemetry isolation', () => {
     rs.restoreAllMocks();
   });
 
-  test('settles requests when the event callback throws', async () => {
-    const callbackError = new Error('event callback failed');
-    const onEvent = rs.fn(() => {
-      throw callbackError;
-    });
-    const { bucketRegistry, request } = createQueue(onEvent);
+  test('settles requests when the event callback throws', () =>
+    Effect.gen(function* () {
+      const callbackError = new Error('event callback failed');
+      const onEvent = rs.fn(() => {
+        throw callbackError;
+      });
+      const { bucketRegistry, request } = createQueue(onEvent);
 
-    await expect(
-      Promise.all([
-        request('http://localhost/first'),
-        request('http://localhost/second'),
-      ]),
-    ).resolves.toEqual([{ path: '/first' }, { path: '/second' }]);
-    expect(bucketRegistry.size).toBe(0);
-    expect(onEvent).toHaveBeenCalled();
-  });
+      yield* Effect.promise(() =>
+        expect(
+          Promise.all([
+            request('http://localhost/first'),
+            request('http://localhost/second'),
+          ]),
+        ).resolves.toEqual([{ path: '/first' }, { path: '/second' }]),
+      );
+      expect(bucketRegistry.size).toBe(0);
+      expect(onEvent).toHaveBeenCalled();
+    }).pipe(Effect.runPromise));
 });

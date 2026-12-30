@@ -1,4 +1,5 @@
 import { expect, it, rstest } from '@rstest/core';
+import { Effect } from 'effect';
 import {
   assertWorkerFederationBodySize,
   checkWorkerFederationDeadline,
@@ -47,95 +48,104 @@ it('accepts an exact-limit JSON body and rejects one extra byte', async () => {
   expect(rejected.locked).toBe(false);
 });
 
-it('cancels an oversized Content-Length before requesting any bytes', async () => {
-  const pull = rstest.fn(
-    (controller: ReadableStreamDefaultController<Uint8Array>) => {
-      controller.enqueue(encoder.encode('{}'));
-    },
-  );
-  const cancel = rstest.fn();
-  const body = new ReadableStream<Uint8Array>(
-    { pull, cancel },
-    { highWaterMark: 0 },
-  );
-  await expect(
-    readWorkerFederationJsonBody(
-      body,
-      new AbortController().signal,
-      String(WORKER_FEDERATION_MAX_BODY_BYTES + 1),
-    ),
-  ).rejects.toBeInstanceOf(WorkerFederationBodyTooLargeError);
-  expect(pull).not.toHaveBeenCalled();
-  expect(cancel).toHaveBeenCalledExactlyOnceWith(
-    expect.any(WorkerFederationBodyTooLargeError),
-  );
-  expect(body.locked).toBe(false);
-});
-
-it.each([undefined, null, '1'])(
-  'checks actual streamed bytes when Content-Length is %s',
-  async contentLength => {
-    let chunks = 0;
+it('cancels an oversized Content-Length before requesting any bytes', () =>
+  Effect.gen(function* () {
+    const pull = rstest.fn(
+      (controller: ReadableStreamDefaultController<Uint8Array>) => {
+        controller.enqueue(encoder.encode('{}'));
+      },
+    );
     const cancel = rstest.fn();
     const body = new ReadableStream<Uint8Array>(
-      {
-        pull(controller) {
-          chunks++;
-          controller.enqueue(
-            new Uint8Array(
-              chunks === 1 ? WORKER_FEDERATION_MAX_BODY_BYTES - 1 : 2,
-            ),
-          );
-        },
-        cancel,
-      },
+      { pull, cancel },
       { highWaterMark: 0 },
     );
-    await expect(
-      readWorkerFederationJsonBody(
-        body,
-        new AbortController().signal,
-        contentLength,
-      ),
-    ).rejects.toBeInstanceOf(WorkerFederationBodyTooLargeError);
-    expect(chunks).toBe(2);
+    yield* Effect.promise(() =>
+      expect(
+        readWorkerFederationJsonBody(
+          body,
+          new AbortController().signal,
+          String(WORKER_FEDERATION_MAX_BODY_BYTES + 1),
+        ),
+      ).rejects.toBeInstanceOf(WorkerFederationBodyTooLargeError),
+    );
+    expect(pull).not.toHaveBeenCalled();
     expect(cancel).toHaveBeenCalledExactlyOnceWith(
       expect.any(WorkerFederationBodyTooLargeError),
     );
     expect(body.locked).toBe(false);
-  },
+  }).pipe(Effect.runPromise));
+
+it.each([undefined, null, '1'])(
+  'checks actual streamed bytes when Content-Length is %s',
+  contentLength =>
+    Effect.gen(function* () {
+      let chunks = 0;
+      const cancel = rstest.fn();
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            chunks++;
+            controller.enqueue(
+              new Uint8Array(
+                chunks === 1 ? WORKER_FEDERATION_MAX_BODY_BYTES - 1 : 2,
+              ),
+            );
+          },
+          cancel,
+        },
+        { highWaterMark: 0 },
+      );
+      yield* Effect.promise(() =>
+        expect(
+          readWorkerFederationJsonBody(
+            body,
+            new AbortController().signal,
+            contentLength,
+          ),
+        ).rejects.toBeInstanceOf(WorkerFederationBodyTooLargeError),
+      );
+      expect(chunks).toBe(2);
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(
+        expect.any(WorkerFederationBodyTooLargeError),
+      );
+      expect(body.locked).toBe(false);
+    }).pipe(Effect.runPromise),
 );
 
 it.each(['Buffer', 'Uint8Array'])(
   'copies retained %s subviews before the producer reuses their backing buffer',
-  async kind => {
-    const backing =
-      kind === 'Buffer'
-        ? Buffer.alloc(1024 * 1024, 0x7f)
-        : new Uint8Array(1024 * 1024).fill(0x7f);
-    const view = backing.subarray(1024, 1029);
-    let pulls = 0;
-    const body = new ReadableStream<Uint8Array>(
-      {
-        pull(controller) {
-          const chunk = ['{"v":', 'true}'][pulls++];
-          if (chunk === undefined) {
-            controller.close();
-            return;
-          }
-          view.set(encoder.encode(chunk));
-          controller.enqueue(view);
+  kind =>
+    Effect.gen(function* () {
+      const backing =
+        kind === 'Buffer'
+          ? Buffer.alloc(1024 * 1024, 0x7f)
+          : new Uint8Array(1024 * 1024).fill(0x7f);
+      const view = backing.subarray(1024, 1029);
+      let pulls = 0;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            const chunk = ['{"v":', 'true}'][pulls++];
+            if (chunk === undefined) {
+              controller.close();
+              return;
+            }
+            view.set(encoder.encode(chunk));
+            controller.enqueue(view);
+          },
         },
-      },
-      { highWaterMark: 0 },
-    );
-    await expect(
-      readWorkerFederationJsonBody(body, new AbortController().signal),
-    ).resolves.toEqual({ v: true });
-    expect(pulls).toBe(3);
-    expect(new TextDecoder().decode(view)).toBe('true}');
-    expect(body.locked).toBe(false);
-  },
+        { highWaterMark: 0 },
+      );
+      yield* Effect.promise(() =>
+        expect(
+          readWorkerFederationJsonBody(body, new AbortController().signal),
+        ).resolves.toEqual({ v: true }),
+      );
+      expect(pulls).toBe(3);
+      expect(new TextDecoder().decode(view)).toBe('true}');
+      expect(body.locked).toBe(false);
+    }).pipe(Effect.runPromise),
 );
 
 it.each([
@@ -161,41 +171,46 @@ it.each([
   },
 );
 
-it('rejects overflow without awaiting a cancellation promise that never resolves', async () => {
-  const cancellation = Promise.withResolvers<void>();
-  const cancel = rstest.fn(() => cancellation.promise);
-  const body = new ReadableStream<Uint8Array>(
-    {
-      pull(controller) {
-        controller.enqueue(
-          new Uint8Array(WORKER_FEDERATION_MAX_BODY_BYTES + 1),
-        );
+it('rejects overflow without awaiting a cancellation promise that never resolves', () =>
+  Effect.gen(function* () {
+    const cancellation = Promise.withResolvers<void>();
+    const cancel = rstest.fn(() => cancellation.promise);
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          controller.enqueue(
+            new Uint8Array(WORKER_FEDERATION_MAX_BODY_BYTES + 1),
+          );
+        },
+        cancel,
       },
-      cancel,
-    },
-    { highWaterMark: 0 },
-  );
-  let watchdog: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const outcome = await Promise.race([
-      readWorkerFederationJsonBody(body, new AbortController().signal).then(
-        () => new Error('Overflow unexpectedly succeeded.'),
-        error => error,
-      ),
-      new Promise<Error>(resolve => {
-        watchdog = setTimeout(() => {
-          resolve(new Error('Body rejection waited for cancellation.'));
-        }, 250);
+      { highWaterMark: 0 },
+    );
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        cancellation.resolve();
+        if (watchdog !== undefined) clearTimeout(watchdog);
       }),
-    ]);
+    );
+
+    const outcome = yield* Effect.promise(() =>
+      Promise.race([
+        readWorkerFederationJsonBody(body, new AbortController().signal).then(
+          () => new Error('Overflow unexpectedly succeeded.'),
+          error => error,
+        ),
+        new Promise<Error>(resolve => {
+          watchdog = setTimeout(() => {
+            resolve(new Error('Body rejection waited for cancellation.'));
+          }, 250);
+        }),
+      ]),
+    );
     expect(outcome).toBeInstanceOf(WorkerFederationBodyTooLargeError);
     expect(cancel).toHaveBeenCalledExactlyOnceWith(outcome);
     expect(body.locked).toBe(false);
-  } finally {
-    cancellation.resolve();
-    if (watchdog !== undefined) clearTimeout(watchdog);
-  }
-});
+  }).pipe(Effect.scoped, Effect.runPromise));
 
 it('aborts a pending partial body at the same monotonic deadline', async () => {
   let now = 100;

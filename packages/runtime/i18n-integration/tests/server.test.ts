@@ -7,6 +7,7 @@ import {
 } from '@modern-js/server-core';
 import type { ServerRoute } from '@modern-js/types/server';
 import { describe, expect, test } from '@rstest/core';
+import { Effect } from 'effect';
 
 function middlewareHarness(
   options: Parameters<typeof i18nServerPlugin>[0],
@@ -132,79 +133,98 @@ describe('combined i18n server policy', () => {
     expect(nextCalls).toBe(1);
   });
 
-  test('skips ADR-0002 Module Federation and static endpoints on the server', async () => {
-    const middlewares = await middlewareHarness(options);
-    for (const pathname of skipped) {
-      for (const middleware of middlewares) {
-        const next = rstest
-          .fn<() => Promise<void>>()
-          .mockResolvedValue(undefined);
-        expect(await invoke(middleware, pathname, next)).toBeUndefined();
-        expect(next).toHaveBeenCalledTimes(1);
+  test('skips ADR-0002 Module Federation and static endpoints on the server', () =>
+    Effect.gen(function* () {
+      const middlewares = yield* Effect.promise(() =>
+        middlewareHarness(options),
+      );
+      for (const pathname of skipped) {
+        for (const middleware of middlewares) {
+          const next = rstest
+            .fn<() => Promise<void>>()
+            .mockResolvedValue(undefined);
+          const actual = yield* Effect.promise(() =>
+            invoke(middleware, pathname, next),
+          );
+          expect(actual).toBeUndefined();
+          expect(next).toHaveBeenCalledTimes(1);
+        }
       }
-    }
-  });
-  test('cannot override native API and configured static exclusions', async () => {
-    const permissive: I18nUrlStrategy = {
-      localizePathname: () => '/wrong',
-      canonicalPathname: path => path,
-      shouldSkipRedirect: () => false,
-    };
-    const middlewares = await middlewareHarness(
-      {
-        ...options,
-        staticRoutePrefixes: ['/assets'],
-        resolveUrlStrategy: () => permissive,
-      },
-      [
-        { entryName: 'main', entryPath: '', urlPath: '/' },
-        { isApi: true, entryPath: '', urlPath: '/api' },
-      ],
-    );
-    for (const pathname of [
-      '/api/data',
-      '/assets/app.js',
-      '/cs/assets/app.js',
-    ]) {
-      for (const middleware of middlewares) {
-        const next = rstest
-          .fn<() => Promise<void>>()
-          .mockResolvedValue(undefined);
-        expect(await invoke(middleware, pathname, next)).toBeUndefined();
-        expect(next).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.runPromise));
+  test('cannot override native API and configured static exclusions', () =>
+    Effect.gen(function* () {
+      const permissive: I18nUrlStrategy = {
+        localizePathname: () => '/wrong',
+        canonicalPathname: path => path,
+        shouldSkipRedirect: () => false,
+      };
+      const middlewares = yield* Effect.promise(() =>
+        middlewareHarness(
+          {
+            ...options,
+            staticRoutePrefixes: ['/assets'],
+            resolveUrlStrategy: () => permissive,
+          },
+          [
+            { entryName: 'main', entryPath: '', urlPath: '/' },
+            { isApi: true, entryPath: '', urlPath: '/api' },
+          ],
+        ),
+      );
+      for (const pathname of [
+        '/api/data',
+        '/assets/app.js',
+        '/cs/assets/app.js',
+      ]) {
+        for (const middleware of middlewares) {
+          const next = rstest
+            .fn<() => Promise<void>>()
+            .mockResolvedValue(undefined);
+          const actual = yield* Effect.promise(() =>
+            invoke(middleware, pathname, next),
+          );
+          expect(actual).toBeUndefined();
+          expect(next).toHaveBeenCalledTimes(1);
+        }
       }
-    }
-  });
-  test('selects an independent strategy per entry and keeps basename/query/fragment', async () => {
-    const middlewares = await middlewareHarness(
-      {
-        ...options,
-        localeDetection: {
-          ...options.localeDetection,
-          localisedUrls: { '/about': { en: '/about', cs: '/o-nas' } },
-          localeDetectionByEntry: {
-            admin: {
-              localisedUrls: { '/about': { en: '/about', cs: '/sprava' } },
+    }).pipe(Effect.runPromise));
+  test('selects an independent strategy per entry and keeps basename/query/fragment', () =>
+    Effect.gen(function* () {
+      const middlewares = yield* Effect.promise(() =>
+        middlewareHarness(
+          {
+            ...options,
+            localeDetection: {
+              ...options.localeDetection,
+              localisedUrls: { '/about': { en: '/about', cs: '/o-nas' } },
+              localeDetectionByEntry: {
+                admin: {
+                  localisedUrls: { '/about': { en: '/about', cs: '/sprava' } },
+                },
+              },
             },
           },
-        },
-      },
-      [
-        { entryName: 'main', entryPath: '', urlPath: '/' },
-        { entryName: 'admin', entryPath: 'admin', urlPath: '/admin' },
-      ],
-    );
-    const main = middlewares.find(
-      m => m.name === 'i18n-server-middleware' && m.path === '/*',
-    );
-    const admin = middlewares.find(
-      m => m.name === 'i18n-server-middleware' && m.path === '/admin/*',
-    );
-    expect(
-      (await invoke(main, '/cs/about?q=1#x'))?.headers.get('location'),
-    ).toBe('/cs/o-nas?q=1#x');
-    expect(
-      (await invoke(admin, '/admin/cs/about?q=1#x'))?.headers.get('location'),
-    ).toBe('/admin/cs/sprava?q=1#x');
-  });
+          [
+            { entryName: 'main', entryPath: '', urlPath: '/' },
+            { entryName: 'admin', entryPath: 'admin', urlPath: '/admin' },
+          ],
+        ),
+      );
+      const main = middlewares.find(
+        m => m.name === 'i18n-server-middleware' && m.path === '/*',
+      );
+      const admin = middlewares.find(
+        m => m.name === 'i18n-server-middleware' && m.path === '/admin/*',
+      );
+      expect(
+        (yield* Effect.promise(() =>
+          invoke(main, '/cs/about?q=1#x'),
+        ))?.headers.get('location'),
+      ).toBe('/cs/o-nas?q=1#x');
+      expect(
+        (yield* Effect.promise(() =>
+          invoke(admin, '/admin/cs/about?q=1#x'),
+        ))?.headers.get('location'),
+      ).toBe('/admin/cs/sprava?q=1#x');
+    }).pipe(Effect.runPromise));
 });

@@ -1,12 +1,27 @@
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
 import { createCloudflarePreset } from '@modern-js/app-tools-extensions/cloudflare';
 import { verifyCloudflareOutput } from '@modern-js/app-tools-extensions/cloudflare-output-verifier';
-import { Effect } from 'effect';
+import { Effect, Layer, Schema } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 
-const tempDirectories: string[] = [];
+const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const Rest = [Schema.Record(Schema.String, Schema.Unknown)] as const;
+const ServerManifest = Schema.fromJsonString(
+  Schema.StructWithRest(
+    Schema.Struct({
+      resources: Schema.StructWithRest(
+        Schema.Struct({ html: Schema.Record(Schema.String, Schema.String) }),
+        Rest,
+      ),
+    }),
+    Rest,
+  ),
+);
+const decodeManifest = Schema.decodeEffect(ServerManifest);
 
 // Replacement patterns and the template's own placeholders must stay literal.
 const mainHtml =
@@ -22,6 +37,7 @@ const asTemplate = (html: string) =>
 const routesManifest = {
   routeAssets: { main: { assets: ['static/main.css'] }, admin: {} },
 };
+const prettyRoutesManifest = JSON.stringify(routesManifest, null, 2);
 const remotes = [
   {
     alias: 'catalog',
@@ -44,281 +60,322 @@ const workerSource = `exports.requestHandler = async (request, { resource }) => 
 };
 `;
 
-const createOutput = async (extraDistFiles: Record<string, string> = {}) => {
-  const appDirectory = await fs.mkdtemp(
-    path.join(os.tmpdir(), 'modern-cloudflare-embedded-resources-'),
-  );
-  tempDirectories.push(appDirectory);
-  const distDirectory = path.join(appDirectory, 'dist');
-  const ssrRoute = (urlPath: string, entryName: string) => ({
-    urlPath,
-    entryName,
-    entryPath: `html/${entryName}/index.html`,
-    isSSR: true,
-    worker: `worker/${entryName}.js`,
-  });
-  const distFiles: Record<string, string> = {
-    'html/main/index.html': mainHtml,
-    'html/admin/index.html': adminHtml,
-    'html/plain/index.html': plainHtml,
-    'worker/main.js': workerSource,
-    'worker/admin.js': workerSource,
-    'routes-manifest.json': JSON.stringify(routesManifest, null, 2),
-    'mf-manifest.json': JSON.stringify({ name: 'shell', exposes: [], remotes }),
-    'route.json': JSON.stringify({
-      routes: [
-        ssrRoute('/', 'main'),
-        ssrRoute('/admin', 'admin'),
-        {
-          urlPath: '/plain',
-          entryName: 'plain',
-          entryPath: 'html/plain/index.html',
-          isSSR: false,
-        },
-      ],
-    }),
-    ...extraDistFiles,
-  };
-  for (const [filename, content] of Object.entries(distFiles)) {
-    const filePath = path.join(distDirectory, filename);
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    await fs.writeFile(filePath, content);
-  }
+const createOutput = (extraDistFiles: Record<string, string> = {}) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const appDirectory = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: 'modern-cloudflare-embedded-resources-',
+    });
+    const distDirectory = path.join(appDirectory, 'dist');
+    const ssrRoute = (urlPath: string, entryName: string) => ({
+      urlPath,
+      entryName,
+      entryPath: `html/${entryName}/index.html`,
+      isSSR: true,
+      worker: `worker/${entryName}.js`,
+    });
+    const distFiles: Record<string, string> = {
+      'html/main/index.html': mainHtml,
+      'html/admin/index.html': adminHtml,
+      'html/plain/index.html': plainHtml,
+      'worker/main.js': workerSource,
+      'worker/admin.js': workerSource,
+      'routes-manifest.json': prettyRoutesManifest,
+      'mf-manifest.json': yield* encodeJson({
+        name: 'shell',
+        exposes: [],
+        remotes,
+      }),
+      'route.json': yield* encodeJson({
+        routes: [
+          ssrRoute('/', 'main'),
+          ssrRoute('/admin', 'admin'),
+          {
+            urlPath: '/plain',
+            entryName: 'plain',
+            entryPath: 'html/plain/index.html',
+            isSSR: false,
+          },
+        ],
+      }),
+      ...extraDistFiles,
+    };
+    for (const [filename, content] of Object.entries(distFiles)) {
+      const filePath = path.join(distDirectory, filename);
+      yield* fileSystem.makeDirectory(path.dirname(filePath), {
+        recursive: true,
+      });
+      yield* fileSystem.writeFileString(filePath, content);
+    }
 
-  const outputDirectory = path.join(
-    appDirectory,
-    '.output',
-    '.cloudflare-test',
-  );
-  const preset = createCloudflarePreset({
-    appContext: {
-      deployOutput: { target: 'cloudflare', stagingDirectory: outputDirectory },
+    const outputDirectory = path.join(
       appDirectory,
-      distDirectory,
-      serverPlugins: [],
-    } as any,
-    modernConfig: { deploy: { worker: { name: 'embedded-resources' } } } as any,
-    api: { isPluginExists: () => false } as any,
+      '.output',
+      '.cloudflare-test',
+    );
+    const preset = createCloudflarePreset({
+      appContext: {
+        deployOutput: {
+          target: 'cloudflare',
+          stagingDirectory: outputDirectory,
+        },
+        appDirectory,
+        distDirectory,
+        serverPlugins: [],
+      } as any,
+      modernConfig: {
+        deploy: { worker: { name: 'embedded-resources' } },
+      } as any,
+      api: { isPluginExists: () => false } as any,
+    });
+    for (const step of [preset.prepare, preset.writeOutput, preset.genEntry]) {
+      if (step !== undefined) yield* Effect.promise(() => step());
+    }
+    return outputDirectory;
   });
-  await preset.prepare?.();
-  await preset.writeOutput?.();
-  await preset.genEntry?.();
-  return outputDirectory;
-};
-
-const readPublic = (outputDirectory: string, filename: string) =>
-  fs.readFile(path.join(outputDirectory, 'public', filename), 'utf8');
 
 const manifestPathOf = (outputDirectory: string) =>
-  path.join(outputDirectory, 'server/modern-worker-manifest.json');
-
-const readResources = async (outputDirectory: string) =>
-  JSON.parse(await fs.readFile(manifestPathOf(outputDirectory), 'utf8'))
-    .resources;
-
-const loadWorker = async (outputDirectory: string) => {
-  const { default: worker } = await import(
-    pathToFileURL(path.join(outputDirectory, 'server/index.mjs')).href
+  Effect.map(Path.Path, path =>
+    path.join(outputDirectory, 'server/modern-worker-manifest.json'),
   );
-  const assetReads: string[] = [];
-  const env = {
-    // Like Worker Static Assets, answers conditional requests with a 304.
-    ASSETS: {
-      fetch: async (request: Request) => {
-        const { pathname } = new URL(request.url);
-        assetReads.push(pathname);
-        if (request.headers.has('if-none-match')) {
-          return new Response(null, { status: 304 });
-        }
-        try {
-          return new Response(await readPublic(outputDirectory, pathname));
-        } catch {
-          return new Response('missing', { status: 404 });
-        }
+
+const readManifest = (outputDirectory: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    return yield* decodeManifest(
+      yield* fileSystem.readFileString(yield* manifestPathOf(outputDirectory)),
+    );
+  });
+
+const loadWorker = (outputDirectory: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const context = yield* Effect.context();
+    const { default: worker } = yield* Effect.promise(
+      () =>
+        import(
+          pathToFileURL(path.join(outputDirectory, 'server/index.mjs')).href
+        ),
+    );
+    const assetReads: string[] = [];
+    const env = {
+      // Like Worker Static Assets, answers conditional requests with a 304.
+      ASSETS: {
+        fetch: (request: Request) => {
+          const { pathname } = new URL(request.url);
+          assetReads.push(pathname);
+          return (
+            request.headers.has('if-none-match')
+              ? Effect.succeed(new Response(null, { status: 304 }))
+              : fileSystem
+                  .readFileString(
+                    path.join(outputDirectory, 'public', pathname),
+                  )
+                  .pipe(
+                    Effect.map(body => new Response(body)),
+                    Effect.orElseSucceed(
+                      () => new Response('missing', { status: 404 }),
+                    ),
+                  )
+          ).pipe(Effect.runPromiseWith(context));
+        },
       },
-    },
-  };
-  return {
-    assetReads,
-    get: (pathname: string, headers: Record<string, string> = {}) =>
-      worker.fetch(
-        new Request(`https://example.com${pathname}`, { headers }),
-        env,
-      ) as Promise<Response>,
-  };
-};
+    };
+    return {
+      assetReads,
+      get: (pathname: string, headers: Record<string, string> = {}) =>
+        Effect.promise(
+          () =>
+            worker.fetch(
+              new Request(`https://example.com${pathname}`, { headers }),
+              env,
+            ) as Promise<Response>,
+        ),
+    };
+  });
 
-afterEach(async () => {
-  await Promise.all(
-    tempDirectories
-      .splice(0)
-      .map(directory => fs.rm(directory, { recursive: true, force: true })),
-  );
-});
+const responseJson = (response: Response): Effect.Effect<unknown> =>
+  Effect.promise(() => response.json());
 
 const embeddedRouteManifest = JSON.stringify(routesManifest);
 const embeddedRemotes = JSON.stringify(remotes);
 
 it('embeds Worker inputs privately while keeping the plain document public', () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const outputDirectory = yield* Effect.promise(() =>
-        createOutput({
-          'loadable-stats.json': '{\n  "name": "stats"\n}',
-        }),
-      );
-      const resources = yield* Effect.promise(() =>
-        readResources(outputDirectory),
-      );
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const outputDirectory = yield* createOutput({
+      'loadable-stats.json': '{\n  "name": "stats"\n}',
+    });
+    const { resources } = yield* readManifest(outputDirectory);
 
-      expect(resources).toEqual({
-        html: {
-          'html/main/index.html': mainHtml,
-          'html/admin/index.html': adminHtml,
-        },
-        routeManifest: embeddedRouteManifest,
-        loadableStats: '{"name":"stats"}',
-        federationRemotes: embeddedRemotes,
-      });
-      const { get } = yield* Effect.promise(() => loadWorker(outputDirectory));
-      for (const file of [
-        'html/main/index.html',
-        'html/admin/index.html',
-        'routes-manifest.json',
-        'loadable-stats.json',
-        'mf-manifest.json',
-        'route.json',
-      ]) {
-        yield* Effect.promise(() =>
-          expect(
-            fs.stat(path.join(outputDirectory, 'server', file)),
-          ).resolves.toBeDefined(),
-        );
-        expect((yield* Effect.promise(() => get(`/${file}`))).status).toBe(404);
-        expect(
-          (yield* Effect.promise(() => get(`/server/${file}`))).status,
-        ).toBe(404);
-      }
+    expect(resources).toEqual({
+      html: {
+        'html/main/index.html': mainHtml,
+        'html/admin/index.html': adminHtml,
+      },
+      routeManifest: embeddedRouteManifest,
+      loadableStats: '{"name":"stats"}',
+      federationRemotes: embeddedRemotes,
+    });
+    const { get } = yield* loadWorker(outputDirectory);
+    for (const file of [
+      'html/main/index.html',
+      'html/admin/index.html',
+      'routes-manifest.json',
+      'loadable-stats.json',
+      'mf-manifest.json',
+      'route.json',
+    ]) {
       expect(
-        (yield* Effect.promise(() => get('/mf-route-css.json'))).status,
-      ).toBe(404);
-    }),
-  ));
+        yield* fileSystem.exists(path.join(outputDirectory, 'server', file)),
+      ).toBe(true);
+      expect((yield* get(`/${file}`)).status).toBe(404);
+      expect((yield* get(`/server/${file}`)).status).toBe(404);
+    }
+    expect((yield* get('/mf-route-css.json')).status).toBe(404);
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
 it('serves a producer’s route CSS with asset CORS, never the private route graph', () =>
-  createOutput({
-    'mf-manifest.json': JSON.stringify({
-      name: 'catalog',
-      exposes: [{ path: './Route' }, { path: './Widget' }],
-      remotes: [],
-      metaData: { remoteEntry: { name: 'remoteEntry.js' } },
-    }),
-    'remoteEntry.js': 'globalThis.catalog = {};',
-    'static/main.css': 'body {}',
-    'routes-manifest.json': JSON.stringify({
-      routeAssets: {
-        main: {
-          referenceCssAssets: ['static/main.css'],
-          assets: ['static/main.css', 'static/private.js'],
-          chunkIds: [81],
-        },
-      },
-    }),
-  })
-    .then(loadWorker)
-    .then(({ get }) =>
-      Promise.all([
+  Effect.gen(function* () {
+    const { get } = yield* loadWorker(
+      yield* createOutput({
+        'mf-manifest.json': yield* encodeJson({
+          name: 'catalog',
+          exposes: [{ path: './Route' }, { path: './Widget' }],
+          remotes: [],
+          metaData: { remoteEntry: { name: 'remoteEntry.js' } },
+        }),
+        'remoteEntry.js': 'globalThis.catalog = {};',
+        'static/main.css': 'body {}',
+        'routes-manifest.json': yield* encodeJson({
+          routeAssets: {
+            main: {
+              referenceCssAssets: ['static/main.css'],
+              assets: ['static/main.css', 'static/private.js'],
+              chunkIds: [81],
+            },
+          },
+        }),
+      }),
+    );
+    const [projection, graph, manifest, container, css] = yield* Effect.all(
+      [
         get('/mf-route-css.json', { origin: 'https://shell.example' }),
         get('/routes-manifest.json'),
         get('/mf-manifest.json'),
         get('/remoteEntry.js'),
         get('/static/main.css'),
-      ]),
-    )
-    .then(([projection, graph, manifest, container, css]) => {
-      expect(projection.status).toBe(200);
-      expect(projection.headers.get('access-control-allow-origin')).toBe('*');
-      expect(graph.status).toBe(404);
-      expect(manifest.status).toBe(200);
-      expect(container.status).toBe(200);
-      return Promise.all([projection.json(), css.text()]);
-    })
-    .then(([projection, css]) => {
-      expect(projection).toEqual({ css: ['static/main.css'] });
-      expect(css).toBe('body {}');
-    }));
-
-it('renders every entry without reading assets, keeping requests apart', async () => {
-  const worker = await loadWorker(
-    await createOutput({ 'loadable-stats.json': '{"name":"stats"}' }),
-  );
-
-  for (const [pathname, html] of [
-    ['/', mainHtml],
-    ['/admin', adminHtml],
-    ['/', mainHtml],
-  ] as const) {
-    await expect((await worker.get(pathname)).json()).resolves.toEqual({
-      htmlTemplate: asTemplate(html),
-      routeManifest: routesManifest,
-      loadableStats: { name: 'stats' },
+      ],
+      { concurrency: 'unbounded' },
+    );
+    expect(projection.status).toBe(200);
+    expect(projection.headers.get('access-control-allow-origin')).toBe('*');
+    expect(graph.status).toBe(404);
+    expect(manifest.status).toBe(200);
+    expect(container.status).toBe(200);
+    expect(yield* responseJson(projection)).toEqual({
+      css: ['static/main.css'],
     });
-  }
-  expect(worker.assetReads).toEqual([]);
-});
+    expect(yield* Effect.promise(() => css.text())).toBe('body {}');
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-it('omits loadable stats no build emitted', async () => {
-  const outputDirectory = await createOutput();
-  const worker = await loadWorker(outputDirectory);
+it('renders every entry without reading assets, keeping requests apart', () =>
+  Effect.gen(function* () {
+    const worker = yield* loadWorker(
+      yield* createOutput({ 'loadable-stats.json': '{"name":"stats"}' }),
+    );
 
-  expect(await readResources(outputDirectory)).not.toHaveProperty(
-    'loadableStats',
-  );
-  await expect((await worker.get('/')).json()).resolves.toMatchObject({
-    loadableStats: {},
-  });
-  expect(worker.assetReads).toEqual([]);
-});
+    for (const [pathname, html] of [
+      ['/', mainHtml],
+      ['/admin', adminHtml],
+      ['/', mainHtml],
+    ] as const) {
+      expect(yield* responseJson(yield* worker.get(pathname))).toEqual({
+        htmlTemplate: asTemplate(html),
+        routeManifest: routesManifest,
+        loadableStats: { name: 'stats' },
+      });
+    }
+    expect(worker.assetReads).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-it('serves the same page to a conditional request and to the next visitor', async () => {
-  const worker = await loadWorker(await createOutput());
-  const conditional = await worker.get('/', { 'if-none-match': '*' });
-  const next = await worker.get('/');
+it('omits loadable stats no build emitted', () =>
+  Effect.gen(function* () {
+    const outputDirectory = yield* createOutput();
+    const worker = yield* loadWorker(outputDirectory);
 
-  expect(conditional.status).toBe(200);
-  const page = await next.json();
-  expect(page).toMatchObject({
-    htmlTemplate: asTemplate(mainHtml),
-    routeManifest: routesManifest,
-  });
-  await expect(conditional.json()).resolves.toEqual(page);
-});
+    expect((yield* readManifest(outputDirectory)).resources).not.toHaveProperty(
+      'loadableStats',
+    );
+    expect(yield* responseJson(yield* worker.get('/'))).toMatchObject({
+      loadableStats: {},
+    });
+    expect(worker.assetReads).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-it('keeps serving static HTML routes from Worker Static Assets', async () => {
-  const worker = await loadWorker(await createOutput());
+it('serves the same page to a conditional request and to the next visitor', () =>
+  Effect.gen(function* () {
+    const worker = yield* loadWorker(yield* createOutput());
+    const conditional = yield* worker.get('/', { 'if-none-match': '*' });
+    const next = yield* worker.get('/');
 
-  await expect((await worker.get('/plain')).text()).resolves.toBe(plainHtml);
-  expect(worker.assetReads).toEqual(['/html/plain/index.html']);
-});
+    expect(conditional.status).toBe(200);
+    const page = yield* responseJson(next);
+    expect(page).toMatchObject({
+      htmlTemplate: asTemplate(mainHtml),
+      routeManifest: routesManifest,
+    });
+    expect(yield* responseJson(conditional)).toEqual(page);
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-it('verifies the embedded copies against the worker manifest file', async () => {
-  const outputDirectory = await createOutput();
-  await expect(verifyCloudflareOutput({ outputDirectory })).resolves.toEqual({
-    ok: true,
-    issues: [],
-  });
+it('keeps serving static HTML routes from Worker Static Assets', () =>
+  Effect.gen(function* () {
+    const worker = yield* loadWorker(yield* createOutput());
 
-  const manifestPath = manifestPathOf(outputDirectory);
-  const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
-  manifest.resources.html['html/main/index.html'] += '<!-- drifted -->';
-  await fs.writeFile(manifestPath, JSON.stringify(manifest));
+    const plain = yield* worker.get('/plain');
+    expect(yield* Effect.promise(() => plain.text())).toBe(plainHtml);
+    expect(worker.assetReads).toEqual(['/html/plain/index.html']);
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  const result = await verifyCloudflareOutput({ outputDirectory });
-  expect(result.issues).toEqual([
-    expect.objectContaining({
-      code: 'worker-import-failed',
-      message:
-        'Cloudflare server entry runtime manifest must exactly match modern-worker-manifest.json.',
-    }),
-  ]);
-});
+it('verifies the embedded copies against the worker manifest file', () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const outputDirectory = yield* createOutput();
+    yield* Effect.promise(() =>
+      expect(verifyCloudflareOutput({ outputDirectory })).resolves.toEqual({
+        ok: true,
+        issues: [],
+      }),
+    );
+
+    const manifest = yield* readManifest(outputDirectory);
+    const entry = 'html/main/index.html';
+    expect(manifest.resources.html[entry]).toBe(mainHtml);
+    yield* fileSystem.writeFileString(
+      yield* manifestPathOf(outputDirectory),
+      yield* encodeJson({
+        ...manifest,
+        resources: {
+          ...manifest.resources,
+          html: {
+            ...manifest.resources.html,
+            [entry]: `${mainHtml}<!-- drifted -->`,
+          },
+        },
+      }),
+    );
+
+    const result = yield* Effect.promise(() =>
+      verifyCloudflareOutput({ outputDirectory }),
+    );
+    expect(result.issues).toEqual([
+      expect.objectContaining({
+        code: 'worker-import-failed',
+        message:
+          'Cloudflare server entry runtime manifest must exactly match modern-worker-manifest.json.',
+      }),
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));

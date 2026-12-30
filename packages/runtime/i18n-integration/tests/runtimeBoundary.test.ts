@@ -1,5 +1,4 @@
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
 import { describe, test } from '@rstest/core';
 import { build } from 'esbuild';
 
@@ -8,7 +7,8 @@ const require = createRequire(import.meta.url);
 describe('combined runtime optional integration boundary', () => {
   test('no-react node bundle never reaches the default native entry or optional React integration', async () => {
     await build({
-      entryPoints: [resolve(__dirname, '../src/runtime-no-react-i18next.ts')],
+      absWorkingDir: __dirname,
+      entryPoints: ['../src/runtime-no-react-i18next.ts'],
       bundle: true,
       packages: 'external',
       platform: 'node',

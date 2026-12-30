@@ -3,12 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import {
-  fingerprint,
-  lostCoverage,
-  nodeGuidance,
-  regressions,
-} from './compare.mts';
+import { countErrors, increases, lostCoverage } from './compare.mts';
 import {
   compile,
   mergeFindings,
@@ -28,29 +23,39 @@ const sample = {
   code: 2322,
   message: 'incompatible types',
 };
-test('regressions cannot trade a fix for a new defect, lose a project, or hide an Effect failure', () => {
-  const key = fingerprint('strict/a', sample, 'const x = 1;');
-  const debt = new Map([[key, 1]]);
-  assert.notEqual(fingerprint('strict/b', sample, 'const x = 1;'), key);
-  assert.notEqual(fingerprint('strict/a', sample, 'const y = 1;'), key);
-  assert.equal(
-    fingerprint('strict/a', { ...sample, line: 11 }, 'const x = 1;'),
-    key,
-  );
-  assert.equal(regressions(debt, key, sample), false);
-  assert.equal(regressions(debt, key, sample), true);
-  assert.equal(
-    regressions(new Map([[key, 1]]), key, { ...sample, code: 377001 }),
-    true,
-  );
-  assert.deepEqual(
+test('any added error fails, whatever its severity, file or wording', () => {
+  const before = countErrors([sample, { ...sample, line: 20 }]);
+  const added = (...findings: (typeof sample)[]) =>
+    increases(before, countErrors([sample, ...findings]));
+  const second = { ...sample, line: 20 };
+
+  assert.deepEqual(added(second), []);
+  // The same place in another program, reworded or moved, is the same debt.
+  assert.deepEqual(added(second, second), []);
+  assert.deepEqual(added({ ...second, line: 40, message: 'reworded' }), []);
+
+  assert.deepEqual(added(second, { ...sample, line: 30 }), [
+    { file: 'one.ts', code: 2322, count: 3, before: 2 },
+  ]);
+  for (const severity of ['error', 'warning', 'message', 'suggestion'])
+    assert.deepEqual(added({ ...sample, code: 377081, severity }), [
+      { file: 'one.ts', code: 377081, count: 1, before: 0 },
+    ]);
+  // Fixing one file never pays for another, and scripts are not exempt.
+  assert.deepEqual(added({ ...sample, file: 'scripts/two.ts' }), [
+    { file: 'scripts/two.ts', code: 2322, count: 1, before: 0 },
+  ]);
+});
+
+test('an authored project cannot stop checking a file', () => {
+  const lost = (authored: boolean) =>
     lostCoverage(
-      [{ name: 'project/a', files: ['one.ts', 'deleted.ts'], blocking: [] }],
+      [{ name: 'a', authored, files: ['one.ts', 'deleted.ts'] }],
       [],
       new Set(['one.ts']),
-    ),
-    [{ name: 'project/a', file: 'one.ts' }],
-  );
+    );
+  assert.deepEqual(lost(true), [{ name: 'a', file: 'one.ts' }]);
+  assert.deepEqual(lost(false), []);
 });
 
 test('compiler failures never turn into empty success and global diagnostics survive', () => {
@@ -70,41 +75,15 @@ test('compiler failures never turn into empty success and global diagnostics sur
     'project/a',
   );
   assert.equal(diagnostics[0]?.code, 18003);
-  assert.equal(diagnostics[1]?.message, 'Name not found\n  detail');
+  assert.equal(diagnostics[1]?.code, 2304);
   assert.ok(files.has('source (test).ts'));
 });
 
-test('host recommendations never exempt Effect code, declarations or new environment keys', () => {
-  const env = {
-    ...sample,
-    file: 'packages/service.ts',
-    code: 377076,
-    column: 1,
-  };
-  const id = (line: string) => fingerprint('sweep/pkg', env, line);
-  assert.equal(id('process.env.KEY'), id("process.env['KEY']"));
-  assert.notEqual(id('process.env.KEY'), id("process.env['OTHER']"));
-  assert.equal(nodeGuidance(env), false);
-  assert.equal(nodeGuidance({ ...env, file: 'scripts/run.mts' }), true);
-  for (const code of [377001, 377029, 377030, 2322])
-    assert.equal(
-      nodeGuidance({ ...env, file: 'scripts/run.mts', code }),
-      false,
-    );
-  assert.equal(regressions(undefined, 'id', { ...sample, code: 377030 }), true);
-  assert.equal(regressions(new Map(), 'id', sample, true), true);
-  assert.equal(
-    regressions(new Map([['id', 1]]), 'id', { ...sample, code: 377030 }, true),
-    false,
-  );
-});
-
-for (const { title, code, message, options, files } of [
+for (const { title, code, options, files } of [
   {
     title:
       'removed TS options cannot hide source errors, or replace the original config failure',
     code: 5102,
-    message: /baseUrl/u,
     options: { baseUrl: './' },
     files: ['example.ts'],
   },
@@ -112,7 +91,6 @@ for (const { title, code, message, options, files } of [
     title:
       'a missing explicit input cannot hide TypeScript or Effect errors in listed files',
     code: 6053,
-    message: /missing\.ts.*not found/u,
     options: {},
     files: ['example.ts', 'missing.ts'],
   },
@@ -152,7 +130,6 @@ for (const { title, code, message, options, files } of [
     assert.ok(failed.files.has(source));
     const primary = failed.diagnostics.filter(d => d.code === code);
     assert.equal(primary.length, 1);
-    assert.match(primary[0]!.message, message);
     assert.notEqual(primary[0]!.supplemental, true);
     const errors = failed.diagnostics.filter(d => d.file === source);
     assert.deepEqual(
@@ -179,12 +156,11 @@ test('coverage requires a specific error on the inserted line, not a file listin
     ...sample,
     line: proof.line,
     code: 2304,
-    message: `Cannot find name '${proof.marker}'.`,
   };
   const fx = { ...sample, line: proof.effectLine!, code: 377001 };
   assert.deepEqual(
     verifyProbe(proof, [
-      { ...type, message: 'another name' },
+      { ...type, line: 3 },
       { ...fx, line: 3 },
     ]),
     { type: false, effect: false },

@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { afterEach, describe, expect, test } from '@rstest/core';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
+import { describe, expect, test } from '@rstest/core';
+import { Effect, Layer, Schema } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 import { verifyCloudflareOutputMutationPolicy } from '../../src/cloudflare-output-verifier/mutation-policy';
 
-const temporaryRoots: string[] = [];
 const serverOutputPath = ['.output', 'cloudflare', 'server', 'index.mjs'].join(
   '/',
 );
@@ -19,182 +20,222 @@ const drizzleMarker = ['', 'entityKind,entityKind', ''].join(';');
 const dispatchProperty = ['runtime', 'dispatchEffectBffRequest'].join('.');
 const historicalSource = `writeFileSync('${serverOutputPath}', ${handlerArity} ? patched : source)`;
 
-const fixture = (files: Record<string, string>): string => {
-  const root = mkdtempSync(path.join(tmpdir(), 'cloudflare-mutation-policy-'));
-  temporaryRoots.push(root);
-  for (const [relativePath, source] of Object.entries(files)) {
-    const filename = path.join(root, relativePath);
-    mkdirSync(path.dirname(filename), { recursive: true });
-    writeFileSync(filename, source);
-  }
-  return root;
-};
+const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-afterEach(() => {
-  for (const root of temporaryRoots.splice(0)) {
-    rmSync(root, { force: true, recursive: true });
-  }
-});
+const fixture = (files: Record<string, string>) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: 'cloudflare-mutation-policy-',
+    });
+    for (const [relativePath, source] of Object.entries(files)) {
+      const filename = path.join(root, relativePath);
+      yield* fileSystem.makeDirectory(path.dirname(filename), {
+        recursive: true,
+      });
+      yield* fileSystem.writeFileString(filename, source);
+    }
+    return root;
+  });
 
 describe('Cloudflare output mutation policy', () => {
-  test('skips generated output while checking adjacent source and lifecycle scripts', async () => {
-    const root = fixture({
-      [`apps/example/${serverOutputPath}`]: historicalSource,
-      'apps/example/.output/cloudflare/server/package.json': JSON.stringify({
-        scripts: { postbuild: historicalSource },
-      }),
-      'apps/example/package.json': JSON.stringify({
-        scripts: { postbuild: historicalSource },
-      }),
-      'apps/example/server/cleanup.mts': historicalSource,
-    });
-    const result = await verifyCloudflareOutputMutationPolicy({
-      scanRoots: [root],
-    });
-    expect(result.ok).toBe(false);
-    expect(result.issues).toHaveLength(4);
-    expect(new Set(result.issues.map(issue => issue.path))).toEqual(
-      new Set([
-        path.join(root, 'apps/example/server/cleanup.mts'),
-        path.join(root, 'apps/example/package.json'),
-      ]),
-    );
-  });
+  test('skips generated output while checking adjacent source and lifecycle scripts', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const root = yield* fixture({
+        [`apps/example/${serverOutputPath}`]: historicalSource,
+        'apps/example/.output/cloudflare/server/package.json':
+          yield* encodeJson({
+            scripts: { postbuild: historicalSource },
+          }),
+        'apps/example/package.json': yield* encodeJson({
+          scripts: { postbuild: historicalSource },
+        }),
+        'apps/example/server/cleanup.mts': historicalSource,
+      });
+      const result = yield* Effect.promise(() =>
+        verifyCloudflareOutputMutationPolicy({
+          scanRoots: [root],
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.issues).toHaveLength(4);
+      expect(new Set(result.issues.map(issue => issue.path))).toEqual(
+        new Set([
+          path.join(root, 'apps/example/server/cleanup.mts'),
+          path.join(root, 'apps/example/package.json'),
+        ]),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  test('allows historical source and provenance in archival JSON', async () => {
-    const root = fixture({
-      'artifacts/historical/provenance.json': JSON.stringify({
-        previousImplementation: historicalSource,
-      }),
-      'artifacts/historical/source.json': JSON.stringify({
-        source: historicalSource,
-      }),
-      'locales/en/history.json': JSON.stringify({
-        explanation: historicalSource,
-      }),
-    });
-    expect(
-      await verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
-    ).toEqual({ issues: [], ok: true });
-  });
+  test('allows historical source and provenance in archival JSON', () =>
+    Effect.gen(function* () {
+      const root = yield* fixture({
+        'artifacts/historical/provenance.json': yield* encodeJson({
+          previousImplementation: historicalSource,
+        }),
+        'artifacts/historical/source.json': yield* encodeJson({
+          source: historicalSource,
+        }),
+        'locales/en/history.json': yield* encodeJson({
+          explanation: historicalSource,
+        }),
+      });
+      expect(
+        yield* Effect.promise(() =>
+          verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
+        ),
+      ).toEqual({ issues: [], ok: true });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
   test.each(['d.ts', 'd.mts', 'd.cts'])(
     'allows historical path literals in .%s declarations',
-    async extension => {
-      const root = fixture({
-        [`types/historical.${extension}`]: `declare const historical: ${JSON.stringify(historicalSource)};`,
-      });
-      expect(
-        await verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
-      ).toEqual({ issues: [], ok: true });
-    },
+    extension =>
+      Effect.gen(function* () {
+        const root = yield* fixture({
+          [`types/historical.${extension}`]: `declare const historical: ${yield* encodeJson(historicalSource)};`,
+        });
+        expect(
+          yield* Effect.promise(() =>
+            verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
+          ),
+        ).toEqual({ issues: [], ok: true });
+      }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
   );
 
-  test('checks executable cleanup scripts inside artifact directories', async () => {
-    const root = fixture({ 'artifacts/cleanup.mts': historicalSource });
-    const result = await verifyCloudflareOutputMutationPolicy({
-      scanRoots: [root],
-    });
-    expect(result.ok).toBe(false);
-    expect(result.issues).toHaveLength(2);
-    expect(
-      result.issues.every(
-        issue => issue.path === path.join(root, 'artifacts/cleanup.mts'),
-      ),
-    ).toBe(true);
-  });
-
-  test('allows descriptive package metadata while checking its safe scripts', async () => {
-    const root = fixture({
-      'package.json': JSON.stringify({
-        description: historicalSource,
-        name: 'safe-package',
-        scripts: {
-          build: 'modern build',
-          postbuild: 'node scripts/verify.mjs',
-        },
-        ultramodern: { historicalImplementation: historicalSource },
-      }),
-    });
-    expect(
-      await verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
-    ).toEqual({ issues: [], ok: true });
-  });
-
-  test('checks each decoded package script independently', async () => {
-    const root = fixture({
-      'package.json': JSON.stringify({
-        scripts: { first: 'handler', second: '.length' },
-      }),
-    });
-    expect(
-      await verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
-    ).toEqual({ issues: [], ok: true });
-  });
-
-  test('allows descriptive package metadata without lifecycle scripts', async () => {
-    const root = fixture({
-      'package.json': JSON.stringify({
-        description: historicalSource,
-        name: 'safe-package',
-      }),
-    });
-    expect(
-      await verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
-    ).toEqual({ issues: [], ok: true });
-  });
-
-  test('rejects generated worker rewrites and handler probing in lifecycle scripts', async () => {
-    const root = fixture({
-      'apps/example/package.json': JSON.stringify({
-        scripts: { postbuild: `node -e "${historicalSource}"` },
-      }),
-    });
-    const result = await verifyCloudflareOutputMutationPolicy({
-      scanRoots: [root],
-    });
-    expect(result.ok).toBe(false);
-    expect(result.issues).toHaveLength(2);
-    expect(result.issues).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: 'forbidden-mutation-pattern',
-          path: path.join(root, 'apps/example/package.json'),
-        }),
-      ]),
-    );
-  });
-
-  test('decodes JSON escapes before checking executable package scripts', async () => {
-    const escapedManifest = JSON.stringify({
-      scripts: { postbuild: `node rewrite '${serverOutputPath}'` },
-    })
-      .replace('.output', '\\u002eoutput')
-      .replaceAll('/', '\\u002f');
-    const root = fixture({ 'package.json': escapedManifest });
-    const result = await verifyCloudflareOutputMutationPolicy({
-      scanRoots: [root],
-    });
-    expect(result.ok).toBe(false);
-    expect(result.issues).toHaveLength(1);
-  });
-
-  test.each(['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'mts', 'cts'])(
-    'checks executable .%s files',
-    async extension => {
-      const relativePath = `scripts/rewrite.${extension}`;
-      const root = fixture({ [relativePath]: historicalSource });
-      const result = await verifyCloudflareOutputMutationPolicy({
-        scanRoots: [root],
+  test('checks executable cleanup scripts inside artifact directories', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const root = yield* fixture({
+        'artifacts/cleanup.mts': historicalSource,
       });
+      const result = yield* Effect.promise(() =>
+        verifyCloudflareOutputMutationPolicy({
+          scanRoots: [root],
+        }),
+      );
       expect(result.ok).toBe(false);
       expect(result.issues).toHaveLength(2);
       expect(
         result.issues.every(
-          issue => issue.path === path.join(root, relativePath),
+          issue => issue.path === path.join(root, 'artifacts/cleanup.mts'),
         ),
       ).toBe(true);
-    },
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
+
+  test('allows descriptive package metadata while checking its safe scripts', () =>
+    Effect.gen(function* () {
+      const root = yield* fixture({
+        'package.json': yield* encodeJson({
+          description: historicalSource,
+          name: 'safe-package',
+          scripts: {
+            build: 'modern build',
+            postbuild: 'node scripts/verify.mjs',
+          },
+          ultramodern: { historicalImplementation: historicalSource },
+        }),
+      });
+      expect(
+        yield* Effect.promise(() =>
+          verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
+        ),
+      ).toEqual({ issues: [], ok: true });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
+
+  test('checks each decoded package script independently', () =>
+    Effect.gen(function* () {
+      const root = yield* fixture({
+        'package.json': yield* encodeJson({
+          scripts: { first: 'handler', second: '.length' },
+        }),
+      });
+      expect(
+        yield* Effect.promise(() =>
+          verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
+        ),
+      ).toEqual({ issues: [], ok: true });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
+
+  test('allows descriptive package metadata without lifecycle scripts', () =>
+    Effect.gen(function* () {
+      const root = yield* fixture({
+        'package.json': yield* encodeJson({
+          description: historicalSource,
+          name: 'safe-package',
+        }),
+      });
+      expect(
+        yield* Effect.promise(() =>
+          verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
+        ),
+      ).toEqual({ issues: [], ok: true });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
+
+  test('rejects generated worker rewrites and handler probing in lifecycle scripts', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const root = yield* fixture({
+        'apps/example/package.json': yield* encodeJson({
+          scripts: { postbuild: `node -e "${historicalSource}"` },
+        }),
+      });
+      const result = yield* Effect.promise(() =>
+        verifyCloudflareOutputMutationPolicy({
+          scanRoots: [root],
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.issues).toHaveLength(2);
+      expect(result.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: 'forbidden-mutation-pattern',
+            path: path.join(root, 'apps/example/package.json'),
+          }),
+        ]),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
+
+  test('decodes JSON escapes before checking executable package scripts', () =>
+    Effect.gen(function* () {
+      const escapedManifest = (yield* encodeJson({
+        scripts: { postbuild: `node rewrite '${serverOutputPath}'` },
+      }))
+        .replace('.output', '\\u002eoutput')
+        .replaceAll('/', '\\u002f');
+      const root = yield* fixture({ 'package.json': escapedManifest });
+      const result = yield* Effect.promise(() =>
+        verifyCloudflareOutputMutationPolicy({
+          scanRoots: [root],
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.issues).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
+
+  test.each(['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'mts', 'cts'])(
+    'checks executable .%s files',
+    extension =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const relativePath = `scripts/rewrite.${extension}`;
+        const root = yield* fixture({ [relativePath]: historicalSource });
+        const result = yield* Effect.promise(() =>
+          verifyCloudflareOutputMutationPolicy({
+            scanRoots: [root],
+          }),
+        );
+        expect(result.ok).toBe(false);
+        expect(result.issues).toHaveLength(2);
+        expect(
+          result.issues.every(
+            issue => issue.path === path.join(root, relativePath),
+          ),
+        ).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
   );
 
   test.each([
@@ -228,102 +269,129 @@ describe('Cloudflare output mutation policy', () => {
     ['Drizzle marker rewrite', `${sourceReplace}('${drizzleMarker}', '')`],
     ['dispatch helper probing', `typeof ${dispatchProperty} === 'function'`],
     ['handler arity probing', `if (${handlerArity} === 2) dispatch();`],
-  ])('retains detection of %s', async (_name, source) => {
-    const root = fixture({ 'scripts/unsafe.mjs': source });
-    const result = await verifyCloudflareOutputMutationPolicy({
-      scanRoots: [root],
-    });
-    expect(result.ok).toBe(false);
-    expect(result.issues).toHaveLength(1);
-  });
+  ])('retains detection of %s', (_name, source) =>
+    Effect.gen(function* () {
+      const root = yield* fixture({ 'scripts/unsafe.mjs': source });
+      const result = yield* Effect.promise(() =>
+        verifyCloudflareOutputMutationPolicy({
+          scanRoots: [root],
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.issues).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
+  );
 
-  test('does not treat other targets or unscoped paths as Cloudflare output', () => {
-    const root = fixture({
-      'scripts/other.mjs': [
-        `readFileSync('.output/node/server/index.mjs')`,
-        `${pathJoin}(root, '.output', 'node', 'worker', 'index.js')`,
-        `${pathResolve}(root, '.output', 'cloudflare', 'worker', 'package.json')`,
-        `readFileSync('${serverOutputPath}.map')`,
-        `${pathResolve}(root, '.output', 'server', 'index.mjs')`,
-        `readFileSync('.output/worker/api.js')`,
-        `const parts = ['.output', 'cloudflare', 'server', 'index.mjs'];`,
-      ].join('\n'),
-    });
-    return verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }).then(
-      value => {
-        expect(value).toEqual({ issues: [], ok: true });
-      },
-    );
-  });
+  test('does not treat other targets or unscoped paths as Cloudflare output', () =>
+    Effect.gen(function* () {
+      const root = yield* fixture({
+        'scripts/other.mjs': [
+          `readFileSync('.output/node/server/index.mjs')`,
+          `${pathJoin}(root, '.output', 'node', 'worker', 'index.js')`,
+          `${pathResolve}(root, '.output', 'cloudflare', 'worker', 'package.json')`,
+          `readFileSync('${serverOutputPath}.map')`,
+          `${pathResolve}(root, '.output', 'server', 'index.mjs')`,
+          `readFileSync('.output/worker/api.js')`,
+          `const parts = ['.output', 'cloudflare', 'server', 'index.mjs'];`,
+        ].join('\n'),
+      });
+      expect(
+        yield* Effect.promise(() =>
+          verifyCloudflareOutputMutationPolicy({ scanRoots: [root] }),
+        ),
+      ).toEqual({ issues: [], ok: true });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  test('honors an exact excluded path and still checks its sibling', async () => {
-    const root = fixture({
-      'scripts/application-rewrite.mjs': historicalSource,
-      'scripts/framework-proof.mjs': historicalSource,
-    });
-    const result = await verifyCloudflareOutputMutationPolicy({
-      excludePaths: [path.join(root, 'scripts/framework-proof.mjs')],
-      scanRoots: [root],
-    });
-    expect(result.ok).toBe(false);
-    expect(result.issues).toHaveLength(2);
-    expect(
-      result.issues.every(
-        issue =>
-          issue.path === path.join(root, 'scripts/application-rewrite.mjs'),
-      ),
-    ).toBe(true);
-  });
+  test('honors an exact excluded path and still checks its sibling', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const root = yield* fixture({
+        'scripts/application-rewrite.mjs': historicalSource,
+        'scripts/framework-proof.mjs': historicalSource,
+      });
+      const result = yield* Effect.promise(() =>
+        verifyCloudflareOutputMutationPolicy({
+          excludePaths: [path.join(root, 'scripts/framework-proof.mjs')],
+          scanRoots: [root],
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.issues).toHaveLength(2);
+      expect(
+        result.issues.every(
+          issue =>
+            issue.path === path.join(root, 'scripts/application-rewrite.mjs'),
+        ),
+      ).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  test('fails closed when a package manifest is malformed JSON', async () => {
-    const root = fixture({ 'package.json': '{"scripts":' });
-    const result = await verifyCloudflareOutputMutationPolicy({
-      scanRoots: [root],
-    });
-    expect(result.ok).toBe(false);
-    expect(result.issues).toContainEqual(
-      expect.objectContaining({
-        code: 'invalid-package',
-        path: path.join(root, 'package.json'),
-      }),
-    );
-  });
+  test('fails closed when a package manifest is malformed JSON', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const root = yield* fixture({ 'package.json': '{"scripts":' });
+      const result = yield* Effect.promise(() =>
+        verifyCloudflareOutputMutationPolicy({
+          scanRoots: [root],
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.issues).toContainEqual(
+        expect.objectContaining({
+          code: 'invalid-package',
+          path: path.join(root, 'package.json'),
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
   test.each([
     ['null', null],
     ['array', []],
     ['number', 42],
     ['string', 'package'],
-  ])('fails closed for %s package metadata', async (_name, manifest) => {
-    const root = fixture({ 'package.json': JSON.stringify(manifest) });
-    const result = await verifyCloudflareOutputMutationPolicy({
-      scanRoots: [root],
-    });
-    expect(result.ok).toBe(false);
-    expect(result.issues).toContainEqual(
-      expect.objectContaining({
-        code: 'invalid-package',
-        path: path.join(root, 'package.json'),
-      }),
-    );
-  });
+  ])('fails closed for %s package metadata', (_name, manifest) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const root = yield* fixture({
+        'package.json': yield* encodeJson(manifest),
+      });
+      const result = yield* Effect.promise(() =>
+        verifyCloudflareOutputMutationPolicy({
+          scanRoots: [root],
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.issues).toContainEqual(
+        expect.objectContaining({
+          code: 'invalid-package',
+          path: path.join(root, 'package.json'),
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
+  );
 
   test.each([
     ['array', [historicalSource]],
     ['scalar', historicalSource],
     ['null', null],
     ['nonstring command', { postbuild: { command: historicalSource } }],
-  ])('fails closed for %s package scripts', async (_name, scripts) => {
-    const root = fixture({ 'package.json': JSON.stringify({ scripts }) });
-    const result = await verifyCloudflareOutputMutationPolicy({
-      scanRoots: [root],
-    });
-    expect(result.ok).toBe(false);
-    expect(result.issues).toContainEqual(
-      expect.objectContaining({
-        code: 'invalid-package',
-        path: path.join(root, 'package.json'),
-      }),
-    );
-  });
+  ])('fails closed for %s package scripts', (_name, scripts) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const root = yield* fixture({
+        'package.json': yield* encodeJson({ scripts }),
+      });
+      const result = yield* Effect.promise(() =>
+        verifyCloudflareOutputMutationPolicy({
+          scanRoots: [root],
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.issues).toContainEqual(
+        expect.objectContaining({
+          code: 'invalid-package',
+          path: path.join(root, 'package.json'),
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
+  );
 });

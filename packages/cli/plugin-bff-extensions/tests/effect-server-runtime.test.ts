@@ -13,6 +13,12 @@ import * as Path from 'effect/Path';
 import effectServerPlugin from '../src/effect-server';
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+// `using` is skipped when a yielded Effect fails, so the scope restores NODE_ENV.
+const stubNodeEnv = (mode: 'development' | 'production') =>
+  Effect.acquireRelease(
+    Effect.sync(() => rs.stubEnv('NODE_ENV', mode)),
+    stub => Effect.sync(() => stub[Symbol.dispose]()),
+  );
 const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 
 function setupEffectServer(api: ServerPluginAPI) {
@@ -159,7 +165,7 @@ export { effectApi as api, effectLayer as layer };
         recursive: true,
       });
       yield* fileSystem.writeFileString(entryFile, entrySource);
-      using _mode = rs.stubEnv('NODE_ENV', 'production');
+      yield* stubNodeEnv('production');
       const api = {
         getServerContext: () => ({
           appDirectory,
@@ -287,7 +293,7 @@ export { effectApi as api, effectLayer as layer };
         path.join(producerDirectory, 'package.json'),
         yield* encodeJson({ name: 'producer', version: '7.2.0' }),
       );
-      using _mode = rs.stubEnv('NODE_ENV', 'production');
+      yield* stubNodeEnv('production');
 
       const createApi = (
         middlewares: Middleware[],
@@ -528,7 +534,7 @@ export { effectApi as api, effectLayer as layer };
         recursive: true,
       });
       yield* fileSystem.writeFileString(entryFile, entrySource);
-      using _mode = rs.stubEnv('NODE_ENV', 'development');
+      yield* stubNodeEnv('development');
       const api = {
         getServerContext: () => ({
           appDirectory,
@@ -627,7 +633,7 @@ export { effectApi as api, effectLayer as layer };
         recursive: true,
       });
       yield* fileSystem.writeFileString(entryFile, entrySource);
-      using _mode = rs.stubEnv('NODE_ENV', 'production');
+      yield* stubNodeEnv('production');
       const api = {
         getServerContext: () => ({
           appDirectory,
@@ -746,7 +752,7 @@ export { effectApi as api, effectLayer as layer };
         recursive: true,
       });
       yield* fileSystem.writeFileString(entryFile, entrySource);
-      using _mode = rs.stubEnv('NODE_ENV', 'production');
+      yield* stubNodeEnv('production');
       const adapter = createServerHarness({
         getServerContext: () => ({
           appDirectory,

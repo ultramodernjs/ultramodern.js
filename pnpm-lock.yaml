@@ -1318,6 +1318,9 @@ importers:
       '@effect/opentelemetry':
         specifier: 4.2.2
         version: 4.2.2(@opentelemetry/api@1.10.0)(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.2)
+      '@effect/platform-node-shared':
+        specifier: 4.2.2
+        version: 4.2.2(effect@4.2.2)
       '@modern-js/app-tools':
         specifier: workspace:*
         version: link:../../solutions/app-tools
@@ -1688,6 +1691,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.4)
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1783,6 +1789,9 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
       i18next:
         specifier: 27.2.17
         version: 27.2.17(typescript@7.1.2)
@@ -1847,6 +1856,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.4)
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -2255,6 +2267,9 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
 
   packages/runtime/renderer-extensions:
     dependencies:
@@ -2472,6 +2487,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.4)
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -3124,6 +3142,9 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
     devDependencies:
+      '@effect/platform-node-shared':
+        specifier: 4.2.2
+        version: 4.2.2(effect@4.2.2)
       '@effect/tsgo':
         specifier: 0.80.0
         version: 0.80.0
@@ -3660,6 +3681,9 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
 
   packages/toolkit/types:
     dependencies:

@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import {
   createDataBatchTransport,
   type DataBatchRequestItem,
@@ -64,27 +65,30 @@ describe('Effect batch queue behavior', () => {
     rs.restoreAllMocks();
   });
 
-  test('flushes a singleton only when its interval expires', async () => {
-    const fetchMock = rs.fn<BatchFetch>(async (input, init) => {
-      expect(String(input)).toBe('http://localhost/api/single');
-      expect(init?.method).toBe('GET');
-      return Response.json({ source: 'single' });
-    });
-    const request = createDataBatchTransport({
-      fetch: fetchMock,
-      flushIntervalMs: 25,
-    });
+  test('flushes a singleton only when its interval expires', () =>
+    Effect.gen(function* () {
+      const fetchMock = rs.fn<BatchFetch>(async (input, init) => {
+        expect(String(input)).toBe('http://localhost/api/single');
+        expect(init?.method).toBe('GET');
+        return Response.json({ source: 'single' });
+      });
+      const request = createDataBatchTransport({
+        fetch: fetchMock,
+        flushIntervalMs: 25,
+      });
 
-    const pending = request('http://localhost/api/single');
+      const pending = request('http://localhost/api/single');
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    await advance(24);
-    expect(fetchMock).not.toHaveBeenCalled();
-    await advance(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      yield* Effect.promise(() => advance(24));
+      expect(fetchMock).not.toHaveBeenCalled();
+      yield* Effect.promise(() => advance(1));
 
-    await expect(pending).resolves.toEqual({ source: 'single' });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
+      yield* Effect.promise(() =>
+        expect(pending).resolves.toEqual({ source: 'single' }),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.runPromise));
 
   test('keeps batches within the size limit while others are in flight', async () => {
     let executed = 0;
@@ -132,52 +136,55 @@ describe('Effect batch queue behavior', () => {
     expect(batches.map(batch => batch.length)).toEqual([16, 16, 8]);
   });
 
-  test('demultiplexes responses when time and randomness collide', async () => {
-    const timestamp = 1_725_000_000_000;
-    rs.spyOn(Date, 'now').mockReturnValue(timestamp);
-    rs.spyOn(Math, 'random').mockReturnValue(0.5);
+  test('demultiplexes responses when time and randomness collide', () =>
+    Effect.gen(function* () {
+      const timestamp = 1_725_000_000_000;
+      rs.spyOn(Date, 'now').mockReturnValue(timestamp);
+      rs.spyOn(Math, 'random').mockReturnValue(0.5);
 
-    const itemIds: string[] = [];
-    const fetchMock = rs.fn<BatchFetch>(async (_input, init) => {
-      const payload = parseBatchPayload(init);
-      itemIds.push(...payload.items.map(item => item.id));
-      return Response.json({
-        protocolVersion: 2,
-        batchId: payload.batchId,
-        receivedAt: timestamp,
-        items: payload.items.toReversed().map(
-          (item): DataBatchResponseItem => ({
-            id: item.id,
-            status: 200,
-            headers: [['content-type', 'application/json']],
-            body: {
-              encoding: 'base64',
-              data: btoa(JSON.stringify({ path: item.path })),
-            },
-          }),
-        ),
+      const itemIds: string[] = [];
+      const fetchMock = rs.fn<BatchFetch>(async (_input, init) => {
+        const payload = parseBatchPayload(init);
+        itemIds.push(...payload.items.map(item => item.id));
+        return Response.json({
+          protocolVersion: 2,
+          batchId: payload.batchId,
+          receivedAt: timestamp,
+          items: payload.items.toReversed().map(
+            (item): DataBatchResponseItem => ({
+              id: item.id,
+              status: 200,
+              headers: [['content-type', 'application/json']],
+              body: {
+                encoding: 'base64',
+                data: btoa(JSON.stringify({ path: item.path })),
+              },
+            }),
+          ),
+        });
       });
-    });
-    const request = createDataBatchTransport({
-      allowedMethods: ['POST'],
-      fetch: fetchMock,
-      flushIntervalMs: 100,
-      maxBatchSize: 2,
-    });
+      const request = createDataBatchTransport({
+        allowedMethods: ['POST'],
+        fetch: fetchMock,
+        flushIntervalMs: 100,
+        maxBatchSize: 2,
+      });
 
-    const pending = Promise.all([
-      request('http://localhost/api/first', { method: 'POST' }),
-      request('http://localhost/api/second', { method: 'POST' }),
-    ]);
+      const pending = Promise.all([
+        request('http://localhost/api/first', { method: 'POST' }),
+        request('http://localhost/api/second', { method: 'POST' }),
+      ]);
 
-    await expect(pending).resolves.toEqual([
-      { path: '/api/first' },
-      { path: '/api/second' },
-    ]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(itemIds).toHaveLength(2);
-    expect(new Set(itemIds).size).toBe(2);
-  });
+      yield* Effect.promise(() =>
+        expect(pending).resolves.toEqual([
+          { path: '/api/first' },
+          { path: '/api/second' },
+        ]),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(itemIds).toHaveLength(2);
+      expect(new Set(itemIds).size).toBe(2);
+    }).pipe(Effect.runPromise));
 
   const batchPath = '/internal/data-batch';
   type PartitionContext = {
@@ -314,68 +321,73 @@ describe('Effect batch queue behavior', () => {
     return { pending, outerRequests, trustedIdentity };
   };
 
-  test('partitions by endpoint, credentials, and outer auth', async () => {
-    const { pending, outerRequests, trustedIdentity } = runPartitionScenario();
+  test('partitions by endpoint, credentials, and outer auth', () =>
+    Effect.gen(function* () {
+      const { pending, outerRequests, trustedIdentity } =
+        runPartitionScenario();
 
-    await expect(pending).resolves.toEqual(
-      partitionContexts.flatMap(context =>
-        ['a', 'b'].map(suffix => ({
-          path: `/api/${context.name}-${suffix}`,
-          authorization: context.authorization,
-          cookie: context.cookie,
-          identity: trustedIdentity,
-        })),
-      ),
-    );
-    expect(outerRequests).toHaveLength(partitionContexts.length);
-    expect(
-      outerRequests.map(call => ({
-        endpoint: call.endpoint,
-        authorization: call.authorization,
-        cookie: call.cookie,
-        credentials: call.credentials,
-        paths: call.paths,
-      })),
-    ).toEqual(
-      expect.arrayContaining(
-        partitionContexts.map(context => ({
-          endpoint: `${context.origin}${batchPath}`,
-          authorization: context.authorization,
-          cookie: context.cookie,
-          credentials: context.credentials,
-          paths: [`/api/${context.name}-a`, `/api/${context.name}-b`],
-        })),
-      ),
-    );
-  });
-
-  test('does not promote spoofed identity headers to the outer request', async () => {
-    const { pending, outerRequests } = runPartitionScenario();
-    await pending;
-
-    expect(
-      outerRequests.every(call =>
-        call.outerIdentity.every(value => value === null),
-      ),
-    ).toBe(true);
-    expect(
-      outerRequests.every(call =>
-        call.itemCredentials.every(values =>
-          values.every(value => value === null),
+      yield* Effect.promise(() =>
+        expect(pending).resolves.toEqual(
+          partitionContexts.flatMap(context =>
+            ['a', 'b'].map(suffix => ({
+              path: `/api/${context.name}-${suffix}`,
+              authorization: context.authorization,
+              cookie: context.cookie,
+              identity: trustedIdentity,
+            })),
+          ),
         ),
-      ),
-    ).toBe(true);
-    expect(
-      outerRequests.every(call =>
-        call.itemIdentity.every(values =>
-          values.every(value => value?.startsWith('spoofed:')),
+      );
+      expect(outerRequests).toHaveLength(partitionContexts.length);
+      expect(
+        outerRequests.map(call => ({
+          endpoint: call.endpoint,
+          authorization: call.authorization,
+          cookie: call.cookie,
+          credentials: call.credentials,
+          paths: call.paths,
+        })),
+      ).toEqual(
+        expect.arrayContaining(
+          partitionContexts.map(context => ({
+            endpoint: `${context.origin}${batchPath}`,
+            authorization: context.authorization,
+            cookie: context.cookie,
+            credentials: context.credentials,
+            paths: [`/api/${context.name}-a`, `/api/${context.name}-b`],
+          })),
         ),
-      ),
-    ).toBe(true);
-    expect(
-      outerRequests.every(call => call.serializedCredentials === false),
-    ).toBe(true);
-  });
+      );
+    }).pipe(Effect.runPromise));
+
+  test('does not promote spoofed identity headers to the outer request', () =>
+    Effect.gen(function* () {
+      const { pending, outerRequests } = runPartitionScenario();
+      yield* Effect.promise(() => pending);
+
+      expect(
+        outerRequests.every(call =>
+          call.outerIdentity.every(value => value === null),
+        ),
+      ).toBe(true);
+      expect(
+        outerRequests.every(call =>
+          call.itemCredentials.every(values =>
+            values.every(value => value === null),
+          ),
+        ),
+      ).toBe(true);
+      expect(
+        outerRequests.every(call =>
+          call.itemIdentity.every(values =>
+            values.every(value => value?.startsWith('spoofed:')),
+          ),
+        ),
+      ).toBe(true);
+      expect(
+        outerRequests.every(call => call.serializedCredentials === false),
+      ).toBe(true);
+    }).pipe(Effect.runPromise));
 
   test('holds requests enqueued during a flush for the next interval', async () => {
     const firstFlush = Promise.withResolvers<void>();
@@ -430,53 +442,58 @@ describe('Effect batch queue behavior', () => {
     ]);
   });
 
-  test('deduplicates unsignaled reads but preserves identical mutations', async () => {
-    const calls: Array<{ url: string; paths?: string[] }> = [];
-    const fetchMock = rs.fn<BatchFetch>(async (input, init) => {
-      const url = String(input);
-      if (!url.endsWith(DEFAULT_DATA_BATCH_ENDPOINT)) {
-        calls.push({ url });
-        return Response.json({ value: 'deduped' });
-      }
-      const payload = parseBatchPayload(init);
-      calls.push({ url, paths: payload.items.map(item => item.path) });
-      return createBatchResponse(payload, (_item, index) => ({ index }));
-    });
-    const request = createDataBatchTransport({
-      allowedMethods: ['GET', 'POST'],
-      fetch: fetchMock,
-      flushIntervalMs: 10,
-      maxBatchSize: 2,
-    });
+  test('deduplicates unsignaled reads but preserves identical mutations', () =>
+    Effect.gen(function* () {
+      const calls: Array<{ url: string; paths?: string[] }> = [];
+      const fetchMock = rs.fn<BatchFetch>(async (input, init) => {
+        const url = String(input);
+        if (!url.endsWith(DEFAULT_DATA_BATCH_ENDPOINT)) {
+          calls.push({ url });
+          return Response.json({ value: 'deduped' });
+        }
+        const payload = parseBatchPayload(init);
+        calls.push({ url, paths: payload.items.map(item => item.path) });
+        return createBatchResponse(payload, (_item, index) => ({ index }));
+      });
+      const request = createDataBatchTransport({
+        allowedMethods: ['GET', 'POST'],
+        fetch: fetchMock,
+        flushIntervalMs: 10,
+        maxBatchSize: 2,
+      });
 
-    const firstRead = request('http://localhost/api/dedupe', {
-      headers: { 'x-stable': 'same' },
-    });
-    const secondRead = request('http://localhost/api/dedupe', {
-      headers: { 'x-stable': 'same' },
-    });
-    expect(secondRead).toBe(firstRead);
-    const reads = Promise.all([firstRead, secondRead]);
-    await advance(9);
-    expect(fetchMock).not.toHaveBeenCalled();
-    await advance(1);
-    expect(calls).toEqual([{ url: 'http://localhost/api/dedupe' }]);
-    await expect(reads).resolves.toEqual([
-      { value: 'deduped' },
-      { value: 'deduped' },
-    ]);
+      const firstRead = request('http://localhost/api/dedupe', {
+        headers: { 'x-stable': 'same' },
+      });
+      const secondRead = request('http://localhost/api/dedupe', {
+        headers: { 'x-stable': 'same' },
+      });
+      expect(secondRead).toBe(firstRead);
+      const reads = Promise.all([firstRead, secondRead]);
+      yield* Effect.promise(() => advance(9));
+      expect(fetchMock).not.toHaveBeenCalled();
+      yield* Effect.promise(() => advance(1));
+      expect(calls).toEqual([{ url: 'http://localhost/api/dedupe' }]);
+      yield* Effect.promise(() =>
+        expect(reads).resolves.toEqual([
+          { value: 'deduped' },
+          { value: 'deduped' },
+        ]),
+      );
 
-    const mutations = Promise.all([
-      request('http://localhost/api/mutation', { method: 'POST' }),
-      request('http://localhost/api/mutation', { method: 'POST' }),
-    ]);
-    await expect(mutations).resolves.toEqual([{ index: 0 }, { index: 1 }]);
-    expect(calls).toEqual([
-      { url: 'http://localhost/api/dedupe' },
-      {
-        url: `http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`,
-        paths: ['/api/mutation', '/api/mutation'],
-      },
-    ]);
-  });
+      const mutations = Promise.all([
+        request('http://localhost/api/mutation', { method: 'POST' }),
+        request('http://localhost/api/mutation', { method: 'POST' }),
+      ]);
+      yield* Effect.promise(() =>
+        expect(mutations).resolves.toEqual([{ index: 0 }, { index: 1 }]),
+      );
+      expect(calls).toEqual([
+        { url: 'http://localhost/api/dedupe' },
+        {
+          url: `http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`,
+          paths: ['/api/mutation', '/api/mutation'],
+        },
+      ]);
+    }).pipe(Effect.runPromise));
 });

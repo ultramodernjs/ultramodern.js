@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Effect } from 'effect';
 import {
   type FederationInstance,
   remoteBrowserAssets,
@@ -97,170 +98,199 @@ function fixture(
   };
 }
 
-test('admits publication before POST and returns the native codec string unchanged', async () => {
-  const { transport, counts } = fixture({
-    async render(request) {
-      expect(request.url).toBe(
-        'https://tractor.example/en/_mf/fragment/widget',
-      );
-      expect(request.method).toBe('POST');
-      expect(request.redirect).toBe('manual');
-      const envelope = (await request.json()) as Record<string, unknown>;
-      const { payload } = envelope;
-      expect(payload).toBe(nativePayload);
-      return responseFor(envelope);
-    },
-  });
-  const result = await transport.request({
-    ...coordinate,
-    payload: nativePayload,
-  });
-  expect(result.payload).toBe(nativePayload);
-  expect(result.admitted.identity.buildId).toBe('built-remote');
-  expect(counts()).toEqual([1, 1]);
-});
-
-test('supports Worker Request redirect modes without following manifest or snapshot redirects', async () => {
-  const NativeRequest = globalThis.Request;
-  const observed: { method: string; redirect: RequestRedirect }[] = [];
-  class WorkerRequest extends NativeRequest {
-    constructor(
-      input: ConstructorParameters<typeof NativeRequest>[0],
-      init?: RequestInit,
-    ) {
-      if (init?.redirect === 'error')
-        throw new TypeError(
-          'Invalid redirect value, must be follow or manual.',
+test('admits publication before POST and returns the native codec string unchanged', () =>
+  Effect.gen(function* () {
+    const { transport, counts } = fixture({
+      async render(request) {
+        expect(request.url).toBe(
+          'https://tractor.example/en/_mf/fragment/widget',
         );
-      super(input, init);
-      observed.push({ method: this.method, redirect: this.redirect });
+        expect(request.method).toBe('POST');
+        expect(request.redirect).toBe('manual');
+        const envelope = (await request.json()) as Record<string, unknown>;
+        const { payload } = envelope;
+        expect(payload).toBe(nativePayload);
+        return responseFor(envelope);
+      },
+    });
+    const result = yield* Effect.promise(() =>
+      transport.request({
+        ...coordinate,
+        payload: nativePayload,
+      }),
+    );
+    expect(result.payload).toBe(nativePayload);
+    expect(result.admitted.identity.buildId).toBe('built-remote');
+    expect(counts()).toEqual([1, 1]);
+  }).pipe(Effect.runPromise));
+
+test('supports Worker Request redirect modes without following manifest or snapshot redirects', () =>
+  Effect.gen(function* () {
+    const NativeRequest = globalThis.Request;
+    const observed: { method: string; redirect: RequestRedirect }[] = [];
+    class WorkerRequest extends NativeRequest {
+      constructor(
+        input: ConstructorParameters<typeof NativeRequest>[0],
+        init?: RequestInit,
+      ) {
+        if (init?.redirect === 'error')
+          throw new TypeError(
+            'Invalid redirect value, must be follow or manual.',
+          );
+        super(input, init);
+        observed.push({ method: this.method, redirect: this.redirect });
+      }
     }
-  }
-  globalThis.Request = WorkerRequest;
-  try {
+    globalThis.Request = WorkerRequest;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        globalThis.Request = NativeRequest;
+      }),
+    );
+
     const { transport, counts } = fixture();
     expect(
-      (await transport.request({ ...coordinate, payload: nativePayload }))
-        .payload,
+      (yield* Effect.promise(() =>
+        transport.request({ ...coordinate, payload: nativePayload }),
+      )).payload,
     ).toBe(nativePayload);
     expect(observed).toEqual([
       { method: 'GET', redirect: 'manual' },
       { method: 'POST', redirect: 'manual' },
     ]);
     expect(counts()).toEqual([1, 1]);
-  } finally {
-    globalThis.Request = NativeRequest;
-  }
-});
+  }).pipe(Effect.scoped, Effect.runPromise));
 
 test.each([
   ...[301, 302, 303, 307, 308].map(status => ({ phase: 'manifest', status })),
   ...[301, 302, 303, 307, 308].map(status => ({ phase: 'snapshot', status })),
 ])(
   'rejects $phase redirect $status and cancels its body without following Location',
-  async ({ phase, status }) => {
-    const cancellation = Promise.withResolvers<void>();
-    let canceled = false;
-    const redirect = (body: unknown) =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode(JSON.stringify(body)));
+  ({ phase, status }) =>
+    Effect.gen(function* () {
+      const cancellation = Promise.withResolvers<void>();
+      let canceled = false;
+      const redirect = (body: unknown) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                new TextEncoder().encode(JSON.stringify(body)),
+              );
+            },
+            cancel() {
+              canceled = true;
+              return cancellation.promise;
+            },
+          }),
+          {
+            status,
+            headers: { location: 'https://foreign.example/redirect-target' },
           },
-          cancel() {
-            canceled = true;
-            return cancellation.promise;
-          },
-        }),
-        {
-          status,
-          headers: { location: 'https://foreign.example/redirect-target' },
+        );
+      const { transport, counts } = fixture({
+        async fetchManifest(request) {
+          expect(request.url).toBe(requestCoordinate.manifestUrl);
+          expect(request.redirect).toBe('manual');
+          return phase === 'manifest'
+            ? redirect(manifestFixture())
+            : Response.json(manifestFixture());
         },
+        async render(request) {
+          expect(request.redirect).toBe('manual');
+          const envelope = await request.json();
+          return redirect({
+            ...envelope,
+            schema: 'ultramodern.worker-federation-response',
+            payload: nativePayload,
+          });
+        },
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          cancellation.resolve();
+        }),
       );
-    const { transport, counts } = fixture({
-      async fetchManifest(request) {
-        expect(request.url).toBe(requestCoordinate.manifestUrl);
-        expect(request.redirect).toBe('manual');
-        return phase === 'manifest'
-          ? redirect(manifestFixture())
-          : Response.json(manifestFixture());
-      },
-      async render(request) {
-        expect(request.redirect).toBe('manual');
-        const envelope = await request.json();
-        return redirect({
-          ...envelope,
-          schema: 'ultramodern.worker-federation-response',
-          payload: nativePayload,
-        });
-      },
-    });
-    try {
-      await expect(
-        transport.request({ ...coordinate, payload: nativePayload }),
-      ).rejects.toThrow(`publication request failed (${status})`);
+
+      yield* Effect.promise(() =>
+        expect(
+          transport.request({ ...coordinate, payload: nativePayload }),
+        ).rejects.toThrow(`publication request failed (${status})`),
+      );
       expect(canceled).toBe(true);
       expect(counts()).toEqual([1, phase === 'manifest' ? 0 : 1]);
-    } finally {
-      cancellation.resolve();
-    }
-  },
+    }).pipe(Effect.scoped, Effect.runPromise),
 );
 
 test.each(['admission', 'snapshot'] as const)(
   'a reused admission or repeated snapshot cannot return after its caller deadline (%s)',
-  async kind => {
-    useDeadlineClock();
-    const { transport, counts } = fixture({ requestTimeout: 100 });
-    await transport.request({ ...coordinate, payload: nativePayload });
-    const now = rstest
-      .spyOn(performance, 'now')
-      .mockImplementationOnce(() => 0)
-      .mockImplementation(() => 101);
-    if (kind === 'snapshot') now.mockImplementationOnce(() => 0);
-    try {
-      await expect(
-        kind === 'admission'
-          ? transport.admit(coordinate)
-          : transport.request({ ...coordinate, payload: nativePayload }),
-      ).rejects.toThrow('deadline');
+  kind =>
+    Effect.gen(function* () {
+      useDeadlineClock();
+      const { transport, counts } = fixture({ requestTimeout: 100 });
+      yield* Effect.promise(() =>
+        transport.request({ ...coordinate, payload: nativePayload }),
+      );
+      const now = rstest
+        .spyOn(performance, 'now')
+        .mockImplementationOnce(() => 0)
+        .mockImplementation(() => 101);
+      if (kind === 'snapshot') now.mockImplementationOnce(() => 0);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          now.mockRestore();
+        }),
+      );
+
+      yield* Effect.promise(() =>
+        expect(
+          kind === 'admission'
+            ? transport.admit(coordinate)
+            : transport.request({ ...coordinate, payload: nativePayload }),
+        ).rejects.toThrow('deadline'),
+      );
       expect(counts()).toEqual([1, 1]);
-    } finally {
-      now.mockRestore();
-    }
-  },
+    }).pipe(Effect.scoped, Effect.runPromise),
 );
 
-test('rejects foreign renderer admission and changed service paths before remote execution', async () => {
-  const foreign = manifestFixture();
-  foreign.metaData.ultramodernRenderer.runtime.version = 'incompatible';
-  const first = fixture({ manifest: foreign });
-  await expect(
-    first.transport.request({ ...coordinate, payload: {} }),
-  ).rejects.toThrow();
-  expect(first.counts()).toEqual([1, 0]);
-  const changed = manifestFixture();
-  changed.metaData.ultramodernWorkerFederation.exposes['./Widget'].paths.en =
-    '/en/arbitrary-import';
-  const second = fixture({ manifest: changed });
-  await expect(
-    second.transport.request({ ...coordinate, payload: {} }),
-  ).rejects.toThrow('service coordinate');
-  expect(second.counts()).toEqual([1, 0]);
-});
+test('rejects foreign renderer admission and changed service paths before remote execution', () =>
+  Effect.gen(function* () {
+    const foreign = manifestFixture();
+    foreign.metaData.ultramodernRenderer.runtime.version = 'incompatible';
+    const first = fixture({ manifest: foreign });
+    yield* Effect.promise(() =>
+      expect(
+        first.transport.request({ ...coordinate, payload: {} }),
+      ).rejects.toThrow(),
+    );
+    expect(first.counts()).toEqual([1, 0]);
+    const changed = manifestFixture();
+    changed.metaData.ultramodernWorkerFederation.exposes['./Widget'].paths.en =
+      '/en/arbitrary-import';
+    const second = fixture({ manifest: changed });
+    yield* Effect.promise(() =>
+      expect(
+        second.transport.request({ ...coordinate, payload: {} }),
+      ).rejects.toThrow('service coordinate'),
+    );
+    expect(second.counts()).toEqual([1, 0]);
+  }).pipe(Effect.runPromise));
 
-test('rejects absent binding/expose/locale before any network request', async () => {
-  const { transport, counts } = fixture();
-  for (const request of [
-    { remote: 'foreign' },
-    { expose: './Missing' },
-    { locale: 'de' },
-  ])
-    await expect(
-      transport.request({ ...coordinate, ...request, payload: {} }),
-    ).rejects.toThrow('configured service');
-  expect(counts()).toEqual([0, 0]);
-});
+test('rejects absent binding/expose/locale before any network request', () =>
+  Effect.gen(function* () {
+    const { transport, counts } = fixture();
+    for (const request of [
+      { remote: 'foreign' },
+      { expose: './Missing' },
+      { locale: 'de' },
+    ])
+      yield* Effect.promise(() =>
+        expect(
+          transport.request({ ...coordinate, ...request, payload: {} }),
+        ).rejects.toThrow('configured service'),
+      );
+    expect(counts()).toEqual([0, 0]);
+  }).pipe(Effect.runPromise));
 
 test.each(['x', 'é', '😀', '"', '\\'])(
   'caps the final request envelope with UTF8 and JSON escaping for %s',
@@ -298,16 +328,19 @@ test.each(['x', 'é', '😀', '"', '\\'])(
   },
 );
 
-test('rejects an oversized raw native payload before cache or manifest allocation', async () => {
-  const { transport, counts } = fixture();
-  await expect(
-    transport.request({
-      ...coordinate,
-      payload: 'x'.repeat(WORKER_FEDERATION_MAX_BODY_BYTES + 1),
-    }),
-  ).rejects.toThrow('8 MiB');
-  expect(counts()).toEqual([0, 0]);
-});
+test('rejects an oversized raw native payload before cache or manifest allocation', () =>
+  Effect.gen(function* () {
+    const { transport, counts } = fixture();
+    yield* Effect.promise(() =>
+      expect(
+        transport.request({
+          ...coordinate,
+          payload: 'x'.repeat(WORKER_FEDERATION_MAX_BODY_BYTES + 1),
+        }),
+      ).rejects.toThrow('8 MiB'),
+    );
+    expect(counts()).toEqual([0, 0]);
+  }).pipe(Effect.runPromise));
 
 test('hot manifest reads retain the request budget spent encoding its native payload', async () => {
   useDeadlineClock();
@@ -354,68 +387,78 @@ test('hot manifest reads retain the request budget spent encoding its native pay
   expect(counts()).toEqual([1, 0]);
 });
 
-test('response validation cannot commit success after the outer budget expires', async () => {
-  useDeadlineClock();
-  let clock = 0;
-  let expire = true;
-  rstest.spyOn(performance, 'now').mockImplementation(() => clock);
-  const readEnvelope = workerFederationContract.readWorkerFederationEnvelope;
-  rstest
-    .spyOn(workerFederationContract, 'readWorkerFederationEnvelope')
-    .mockImplementation((value, kind, admitted) => {
-      const payload = readEnvelope(value, kind, admitted);
-      if (kind === 'response' && expire) clock += 101;
-      return payload;
-    });
-  const { transport, counts } = fixture({ requestTimeout: 100 });
-  await expect(
-    transport.request({ ...coordinate, payload: {} }),
-  ).rejects.toThrow('deadline');
-  expect(counts()).toEqual([1, 1]);
-  expire = false;
-  expect(
-    (await transport.request({ ...coordinate, payload: {} })).payload,
-  ).toBe(nativePayload);
-  expect(counts()).toEqual([1, 2]);
-});
+test('response validation cannot commit success after the outer budget expires', () =>
+  Effect.gen(function* () {
+    useDeadlineClock();
+    let clock = 0;
+    let expire = true;
+    rstest.spyOn(performance, 'now').mockImplementation(() => clock);
+    const readEnvelope = workerFederationContract.readWorkerFederationEnvelope;
+    rstest
+      .spyOn(workerFederationContract, 'readWorkerFederationEnvelope')
+      .mockImplementation((value, kind, admitted) => {
+        const payload = readEnvelope(value, kind, admitted);
+        if (kind === 'response' && expire) clock += 101;
+        return payload;
+      });
+    const { transport, counts } = fixture({ requestTimeout: 100 });
+    yield* Effect.promise(() =>
+      expect(transport.request({ ...coordinate, payload: {} })).rejects.toThrow(
+        'deadline',
+      ),
+    );
+    expect(counts()).toEqual([1, 1]);
+    expire = false;
+    expect(
+      (yield* Effect.promise(() =>
+        transport.request({ ...coordinate, payload: {} }),
+      )).payload,
+    ).toBe(nativePayload);
+    expect(counts()).toEqual([1, 2]);
+  }).pipe(Effect.runPromise));
 
-test('rejects an oversized declared manifest without reading and admits a fresh retry', async () => {
-  let healthy = false;
-  let pulls = 0;
-  let canceled = false;
-  const { transport, counts } = fixture({
-    async fetchManifest() {
-      if (healthy) return Response.json(manifestFixture());
-      return new Response(
-        new ReadableStream<Uint8Array>(
+test('rejects an oversized declared manifest without reading and admits a fresh retry', () =>
+  Effect.gen(function* () {
+    let healthy = false;
+    let pulls = 0;
+    let canceled = false;
+    const { transport, counts } = fixture({
+      async fetchManifest() {
+        if (healthy) return Response.json(manifestFixture());
+        return new Response(
+          new ReadableStream<Uint8Array>(
+            {
+              pull() {
+                pulls++;
+              },
+              cancel() {
+                canceled = true;
+              },
+            },
+            { highWaterMark: 0 },
+          ),
           {
-            pull() {
-              pulls++;
-            },
-            cancel() {
-              canceled = true;
+            headers: {
+              'content-length': String(WORKER_FEDERATION_MAX_BODY_BYTES + 1),
             },
           },
-          { highWaterMark: 0 },
-        ),
-        {
-          headers: {
-            'content-length': String(WORKER_FEDERATION_MAX_BODY_BYTES + 1),
-          },
-        },
-      );
-    },
-  });
-  await expect(transport.admit(coordinate)).rejects.toThrow('8 MiB');
-  expect(counts()).toEqual([1, 0]);
-  expect(pulls).toBe(0);
-  expect(canceled).toBe(true);
-  healthy = true;
-  expect(
-    (await transport.request({ ...coordinate, payload: {} })).payload,
-  ).toBe(nativePayload);
-  expect(counts()).toEqual([2, 1]);
-});
+        );
+      },
+    });
+    yield* Effect.promise(() =>
+      expect(transport.admit(coordinate)).rejects.toThrow('8 MiB'),
+    );
+    expect(counts()).toEqual([1, 0]);
+    expect(pulls).toBe(0);
+    expect(canceled).toBe(true);
+    healthy = true;
+    expect(
+      (yield* Effect.promise(() =>
+        transport.request({ ...coordinate, payload: {} }),
+      )).payload,
+    ).toBe(nativePayload);
+    expect(counts()).toEqual([2, 1]);
+  }).pipe(Effect.runPromise));
 
 test.each([undefined, '1'])(
   'streamed response overflow with Content-Length %s cancels without awaiting it and retries',
@@ -467,95 +510,116 @@ test.each([undefined, '1'])(
   },
 );
 
-test('pins the configured service method even when its source object changes later', async () => {
-  const { transport, service, counts } = fixture();
-  service.fetch = async () => {
-    throw new Error('replacement binding must not run');
-  };
-  expect(
-    (await transport.request({ ...coordinate, payload: {} })).payload,
-  ).toBe(nativePayload);
-  expect(counts()).toEqual([1, 1]);
-});
+test('pins the configured service method even when its source object changes later', () =>
+  Effect.gen(function* () {
+    const { transport, service, counts } = fixture();
+    service.fetch = async () => {
+      throw new Error('replacement binding must not run');
+    };
+    expect(
+      (yield* Effect.promise(() =>
+        transport.request({ ...coordinate, payload: {} }),
+      )).payload,
+    ).toBe(nativePayload);
+    expect(counts()).toEqual([1, 1]);
+  }).pipe(Effect.runPromise));
 
-test('uses the same service binding for manifest admission and the native snapshot', async () => {
-  const methods: string[] = [];
-  const transport = createWorkerFederationTransport({
-    services: [
-      {
-        remote: coordinate.remote,
-        manifestUrl: requestCoordinate.manifestUrl,
-        fragments: [
-          {
-            expose: coordinate.expose,
-            boundaryId: 'tractorContainer',
-            paths: { en: '/en/_mf/fragment/widget' },
+test('uses the same service binding for manifest admission and the native snapshot', () =>
+  Effect.gen(function* () {
+    const methods: string[] = [];
+    const transport = createWorkerFederationTransport({
+      services: [
+        {
+          remote: coordinate.remote,
+          manifestUrl: requestCoordinate.manifestUrl,
+          fragments: [
+            {
+              expose: coordinate.expose,
+              boundaryId: 'tractorContainer',
+              paths: { en: '/en/_mf/fragment/widget' },
+            },
+          ],
+          async fetch(request) {
+            methods.push(request.method);
+            if (request.method === 'GET')
+              return Response.json(manifestFixture());
+            return responseFor(
+              (await request.json()) as Record<string, unknown>,
+            );
           },
-        ],
-        async fetch(request) {
-          methods.push(request.method);
-          if (request.method === 'GET') return Response.json(manifestFixture());
-          return responseFor((await request.json()) as Record<string, unknown>);
         },
+      ],
+      admitRendererContract,
+    });
+    expect(
+      (yield* Effect.promise(() =>
+        transport.request({ ...coordinate, payload: {} }),
+      )).payload,
+    ).toBe(nativePayload);
+    expect(methods).toEqual(['GET', 'POST']);
+  }).pipe(Effect.runPromise));
+
+test('keeps the admitted publication throughout one document when the publisher changes', () =>
+  Effect.gen(function* () {
+    const manifest = manifestFixture();
+    const { transport } = fixture({
+      manifest,
+      async render(request) {
+        const envelope = (await request.json()) as Record<string, unknown>;
+        manifest.metaData.ultramodernRenderer.identities.index.buildId =
+          'new-build';
+        return responseFor(envelope);
       },
-    ],
-    admitRendererContract,
-  });
-  expect(
-    (await transport.request({ ...coordinate, payload: {} })).payload,
-  ).toBe(nativePayload);
-  expect(methods).toEqual(['GET', 'POST']);
-});
+    });
+    const first = yield* Effect.promise(() =>
+      transport.request({
+        ...coordinate,
+        payload: { boundary: 'first' },
+      }),
+    );
+    const second = yield* Effect.promise(() =>
+      transport.request({
+        ...coordinate,
+        payload: { boundary: 'second' },
+      }),
+    );
+    expect(first.admitted.identity.buildId).toBe('built-remote');
+    expect(second.admitted.identity.buildId).toBe('built-remote');
+  }).pipe(Effect.runPromise));
 
-test('keeps the admitted publication throughout one document when the publisher changes', async () => {
-  const manifest = manifestFixture();
-  const { transport } = fixture({
-    manifest,
-    async render(request) {
-      const envelope = (await request.json()) as Record<string, unknown>;
-      manifest.metaData.ultramodernRenderer.identities.index.buildId =
-        'new-build';
-      return responseFor(envelope);
-    },
-  });
-  const first = await transport.request({
-    ...coordinate,
-    payload: { boundary: 'first' },
-  });
-  const second = await transport.request({
-    ...coordinate,
-    payload: { boundary: 'second' },
-  });
-  expect(first.admitted.identity.buildId).toBe('built-remote');
-  expect(second.admitted.identity.buildId).toBe('built-remote');
-});
-
-test('deduplicates equal native requests within one document and separates native authorities', async () => {
-  const { transport, counts } = fixture();
-  const [first, second] = await Promise.all([
-    transport.request({
-      ...coordinate,
-      payload: { document: 'one', boundary: 'same' },
-    }),
-    transport.request({
-      ...coordinate,
-      payload: { boundary: 'same', document: 'one' },
-    }),
-  ]);
-  expect(first).toBe(second);
-  expect(counts()).toEqual([1, 1]);
-  await transport.request({
-    ...coordinate,
-    payload: { document: 'two', boundary: 'same' },
-  });
-  expect(counts()).toEqual([1, 2]);
-  const otherDocument = fixture();
-  await otherDocument.transport.request({
-    ...coordinate,
-    payload: { document: 'one', boundary: 'same' },
-  });
-  expect(otherDocument.counts()).toEqual([1, 1]);
-});
+test('deduplicates equal native requests within one document and separates native authorities', () =>
+  Effect.gen(function* () {
+    const { transport, counts } = fixture();
+    const [first, second] = yield* Effect.promise(() =>
+      Promise.all([
+        transport.request({
+          ...coordinate,
+          payload: { document: 'one', boundary: 'same' },
+        }),
+        transport.request({
+          ...coordinate,
+          payload: { boundary: 'same', document: 'one' },
+        }),
+      ]),
+    );
+    expect(first).toBe(second);
+    expect(counts()).toEqual([1, 1]);
+    yield* Effect.promise(() =>
+      transport.request({
+        ...coordinate,
+        payload: { document: 'two', boundary: 'same' },
+      }),
+    );
+    expect(counts()).toEqual([1, 2]);
+    const otherDocument = fixture();
+    yield* Effect.promise(() =>
+      otherDocument.transport.request({
+        ...coordinate,
+        payload: { document: 'one', boundary: 'same' },
+      }),
+    );
+    expect(otherDocument.counts()).toEqual([1, 1]);
+  }).pipe(Effect.runPromise));
 
 test('one canceled consumer does not abort another consumer of the same native snapshot', async () => {
   const { promise: gate, resolve: finish } = Promise.withResolvers<void>();
@@ -619,33 +683,38 @@ test('canceling the final consumer aborts transport and allows an immediate fres
   expect(counts()).toEqual([1, 2]);
 });
 
-test('rejects changed response publication and retries without a failed snapshot cache', async () => {
-  let requests = 0;
-  const { transport } = fixture({
-    async render(request) {
-      const envelope = (await request.json()) as Record<string, unknown>;
-      if (++requests === 1) {
-        const { authority } = envelope;
-        if (
-          typeof authority !== 'object' ||
-          authority === null ||
-          !('origin' in authority)
-        ) {
-          throw new Error('Missing request authority origin');
+test('rejects changed response publication and retries without a failed snapshot cache', () =>
+  Effect.gen(function* () {
+    let requests = 0;
+    const { transport } = fixture({
+      async render(request) {
+        const envelope = (await request.json()) as Record<string, unknown>;
+        if (++requests === 1) {
+          const { authority } = envelope;
+          if (
+            typeof authority !== 'object' ||
+            authority === null ||
+            !('origin' in authority)
+          ) {
+            throw new Error('Missing request authority origin');
+          }
+          authority.origin = 'https://foreign.example';
         }
-        authority.origin = 'https://foreign.example';
-      }
-      return responseFor(envelope);
-    },
-  });
-  await expect(
-    transport.request({ ...coordinate, payload: {} }),
-  ).rejects.toThrow('admitted publication');
-  expect(
-    (await transport.request({ ...coordinate, payload: {} })).payload,
-  ).toBe(nativePayload);
-  expect(requests).toBe(2);
-});
+        return responseFor(envelope);
+      },
+    });
+    yield* Effect.promise(() =>
+      expect(transport.request({ ...coordinate, payload: {} })).rejects.toThrow(
+        'admitted publication',
+      ),
+    );
+    expect(
+      (yield* Effect.promise(() =>
+        transport.request({ ...coordinate, payload: {} }),
+      )).payload,
+    ).toBe(nativePayload);
+    expect(requests).toBe(2);
+  }).pipe(Effect.runPromise));
 
 const servers: http.Server[] = [];
 afterEach(async () => {
@@ -771,17 +840,20 @@ test.each(['http503', 'header-hang', 'body-hang', 'manifest-body-hang'])(
   },
 );
 
-test('lazy admission shares the document authority with the following snapshot', async () => {
-  const { transport, counts } = fixture();
-  const admitted = await transport.admit(coordinate);
-  expect(counts()).toEqual([1, 0]);
-  const result = await transport.request({
-    ...coordinate,
-    payload: nativePayload,
-  });
-  expect(result.admitted).toBe(admitted);
-  expect(counts()).toEqual([1, 1]);
-});
+test('lazy admission shares the document authority with the following snapshot', () =>
+  Effect.gen(function* () {
+    const { transport, counts } = fixture();
+    const admitted = yield* Effect.promise(() => transport.admit(coordinate));
+    expect(counts()).toEqual([1, 0]);
+    const result = yield* Effect.promise(() =>
+      transport.request({
+        ...coordinate,
+        payload: nativePayload,
+      }),
+    );
+    expect(result.admitted).toBe(admitted);
+    expect(counts()).toEqual([1, 1]);
+  }).pipe(Effect.runPromise));
 
 test('cancelling one lazy admission preserves another consumer and snapshot', async () => {
   const abort = new AbortController();
@@ -799,62 +871,69 @@ test('cancelling one lazy admission preserves another consumer and snapshot', as
   expect(counts()).toEqual([1, 1]);
 });
 
-test('resolves the authored import alias to its pinned topology publisher', async () => {
-  const methods: string[] = [];
-  const transport = createWorkerFederationTransport({
-    services: [
-      {
-        remote: 'tractor',
-        alias: 'tractorComponents',
-        manifestUrl: requestCoordinate.manifestUrl,
-        fragments: [
-          {
-            expose: './Widget',
-            boundaryId: 'tractorContainer',
-            paths: { en: '/en/_mf/fragment/widget' },
+test('resolves the authored import alias to its pinned topology publisher', () =>
+  Effect.gen(function* () {
+    const methods: string[] = [];
+    const transport = createWorkerFederationTransport({
+      services: [
+        {
+          remote: 'tractor',
+          alias: 'tractorComponents',
+          manifestUrl: requestCoordinate.manifestUrl,
+          fragments: [
+            {
+              expose: './Widget',
+              boundaryId: 'tractorContainer',
+              paths: { en: '/en/_mf/fragment/widget' },
+            },
+          ],
+          async fetch(request) {
+            methods.push(request.method);
+            return request.method === 'GET'
+              ? Response.json(manifestFixture())
+              : responseFor(await request.json());
           },
-        ],
-        async fetch(request) {
-          methods.push(request.method);
-          return request.method === 'GET'
-            ? Response.json(manifestFixture())
-            : responseFor(await request.json());
         },
-      },
-    ],
-    admitRendererContract,
-  });
-  const admitted = await transport.admit({
-    ...coordinate,
-    remote: 'tractorComponents',
-  });
-  const result = await transport.request({
-    ...coordinate,
-    payload: nativePayload,
-  });
-  expect(result.admitted).toBe(admitted);
-  expect(admitted.authority.worker.remote).toBe('tractor');
-  expect(methods).toEqual(['GET', 'POST']);
-});
+      ],
+      admitRendererContract,
+    });
+    const admitted = yield* Effect.promise(() =>
+      transport.admit({
+        ...coordinate,
+        remote: 'tractorComponents',
+      }),
+    );
+    const result = yield* Effect.promise(() =>
+      transport.request({
+        ...coordinate,
+        payload: nativePayload,
+      }),
+    );
+    expect(result.admitted).toBe(admitted);
+    expect(admitted.authority.worker.remote).toBe('tractor');
+    expect(methods).toEqual(['GET', 'POST']);
+  }).pipe(Effect.runPromise));
 
-test('settled snapshots stay with live boundaries rather than accumulating in the document transport', async () => {
-  const { transport, counts } = fixture();
-  const options = { ...coordinate, payload: { revision: 0 } };
-  const [first, concurrent] = await Promise.all([
-    transport.request(options),
-    transport.request(options),
-  ]);
-  expect(first).toBe(concurrent);
-  expect(counts()).toEqual([1, 1]);
-  const repeated = await transport.request(options);
-  expect(repeated).not.toBe(first);
-  expect(repeated.admitted).toBe(first.admitted);
-  expect(counts()).toEqual([1, 2]);
-  for (let revision = 1; revision <= 40; revision++)
-    await transport.request({ ...coordinate, payload: { revision } });
-  await transport.request(options);
-  expect(counts()).toEqual([1, 43]);
-});
+test('settled snapshots stay with live boundaries rather than accumulating in the document transport', () =>
+  Effect.gen(function* () {
+    const { transport, counts } = fixture();
+    const options = { ...coordinate, payload: { revision: 0 } };
+    const [first, concurrent] = yield* Effect.promise(() =>
+      Promise.all([transport.request(options), transport.request(options)]),
+    );
+    expect(first).toBe(concurrent);
+    expect(counts()).toEqual([1, 1]);
+    const repeated = yield* Effect.promise(() => transport.request(options));
+    expect(repeated).not.toBe(first);
+    expect(repeated.admitted).toBe(first.admitted);
+    expect(counts()).toEqual([1, 2]);
+    for (let revision = 1; revision <= 40; revision++)
+      yield* Effect.promise(() =>
+        transport.request({ ...coordinate, payload: { revision } }),
+      );
+    yield* Effect.promise(() => transport.request(options));
+    expect(counts()).toEqual([1, 43]);
+  }).pipe(Effect.runPromise));
 
 test('document retirement aborts all active snapshots and prevents reuse of accepted authority', async () => {
   const owner = new AbortController();
@@ -891,64 +970,76 @@ test('document retirement aborts all active snapshots and prevents reuse of acce
   release();
 });
 
-test('a late old-publisher failure cannot evict the replacement publication', async () => {
-  const oldManifest = manifestFixture();
-  const newManifest = manifestFixture();
-  newManifest.metaData.ultramodernRenderer.identities.index.buildId =
-    'replacement-build';
-  let replacement = false;
-  const { promise: started, resolve: oldEntered } =
-    Promise.withResolvers<void>();
-  const { promise: oldFailure, resolve: rejectOld } =
-    Promise.withResolvers<void>();
-  const { transport, counts } = fixture({
-    async fetchManifest() {
-      return Response.json(replacement ? newManifest : oldManifest);
-    },
-    async render(request) {
-      const envelope = await request.json();
-      if (envelope.payload === 'slow-old') {
-        oldEntered();
-        await oldFailure;
-        return new Response('old unavailable', { status: 503 });
-      }
-      if (envelope.payload === 'evict-old')
-        return new Response('old unavailable', { status: 503 });
-      return responseFor(envelope);
-    },
-  });
-  const stale = transport.request({ ...coordinate, payload: 'slow-old' });
-  await started;
-  await expect(
-    transport.request({ ...coordinate, payload: 'evict-old' }),
-  ).rejects.toThrow('503');
-  replacement = true;
-  const fresh = await transport.request({ ...coordinate, payload: 'fresh' });
-  expect(fresh.admitted.identity.buildId).toBe('replacement-build');
-  rejectOld();
-  await expect(stale).rejects.toThrow('503');
-  expect(await transport.admit(coordinate)).toBe(fresh.admitted);
-  expect(counts()).toEqual([2, 3]);
-});
+test('a late old-publisher failure cannot evict the replacement publication', () =>
+  Effect.gen(function* () {
+    const oldManifest = manifestFixture();
+    const newManifest = manifestFixture();
+    newManifest.metaData.ultramodernRenderer.identities.index.buildId =
+      'replacement-build';
+    let replacement = false;
+    const { promise: started, resolve: oldEntered } =
+      Promise.withResolvers<void>();
+    const { promise: oldFailure, resolve: rejectOld } =
+      Promise.withResolvers<void>();
+    const { transport, counts } = fixture({
+      async fetchManifest() {
+        return Response.json(replacement ? newManifest : oldManifest);
+      },
+      async render(request) {
+        const envelope = await request.json();
+        if (envelope.payload === 'slow-old') {
+          oldEntered();
+          await oldFailure;
+          return new Response('old unavailable', { status: 503 });
+        }
+        if (envelope.payload === 'evict-old')
+          return new Response('old unavailable', { status: 503 });
+        return responseFor(envelope);
+      },
+    });
+    const stale = transport.request({ ...coordinate, payload: 'slow-old' });
+    yield* Effect.promise(() => started);
+    yield* Effect.promise(() =>
+      expect(
+        transport.request({ ...coordinate, payload: 'evict-old' }),
+      ).rejects.toThrow('503'),
+    );
+    replacement = true;
+    const fresh = yield* Effect.promise(() =>
+      transport.request({ ...coordinate, payload: 'fresh' }),
+    );
+    expect(fresh.admitted.identity.buildId).toBe('replacement-build');
+    rejectOld();
+    yield* Effect.promise(() => expect(stale).rejects.toThrow('503'));
+    const actual = yield* Effect.promise(() => transport.admit(coordinate));
+    expect(actual).toBe(fresh.admitted);
+    expect(counts()).toEqual([2, 3]);
+  }).pipe(Effect.runPromise));
 
-test('captures and freezes only the exact completed expose CSS with its admitted build', async () => {
-  const manifest = manifestFixture();
-  const css = {
-    sync: ['widget.css', 'https://cdn.example/native.css'],
-    async: ['widget.css', '//cdn.example/lazy.css', '/nested.css'],
-  };
-  Object.assign(manifest.metaData, {
-    publicPath: 'https://tractor.example/client/',
-  });
-  Object.assign(manifest, {
-    exposes: [
-      { path: './Other', assets: { css: { sync: ['other.css'] } } },
-      { path: './Widget', assets: { css } },
-    ],
-  });
-  const { transport } = fixture({ manifest });
-  try {
-    const result = await transport.admit(coordinate);
+test('captures and freezes only the exact completed expose CSS with its admitted build', () =>
+  Effect.gen(function* () {
+    const manifest = manifestFixture();
+    const css = {
+      sync: ['widget.css', 'https://cdn.example/native.css'],
+      async: ['widget.css', '//cdn.example/lazy.css', '/nested.css'],
+    };
+    Object.assign(manifest.metaData, {
+      publicPath: 'https://tractor.example/client/',
+    });
+    Object.assign(manifest, {
+      exposes: [
+        { path: './Other', assets: { css: { sync: ['other.css'] } } },
+        { path: './Widget', assets: { css } },
+      ],
+    });
+    const { transport } = fixture({ manifest });
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        transport.dispose();
+      }),
+    );
+
+    const result = yield* Effect.promise(() => transport.admit(coordinate));
     expect(result.styles).toEqual([
       'https://tractor.example/client/widget.css',
       'https://cdn.example/native.css',
@@ -963,19 +1054,15 @@ test('captures and freezes only the exact completed expose CSS with its admitted
       'native-client-build',
     );
     expect(result.identity.buildId).toBe('built-remote');
-  } finally {
-    transport.dispose();
-  }
-});
+  }).pipe(Effect.scoped, Effect.runPromise));
 
 test.each([
   '/client/assets/',
   'client/assets/',
   '//CDN.Example/client/assets/',
   'HTTPS://CDN.Example/client/../assets/',
-])(
-  'preserves the browser stylesheet identity with publicPath %s',
-  async publicPath => {
+])('preserves the browser stylesheet identity with publicPath %s', publicPath =>
+  Effect.gen(function* () {
     const css = {
       sync: [
         'widget.css',
@@ -1017,55 +1104,66 @@ test.each([
       },
     };
     const { transport } = fixture({ manifest });
-    try {
-      const browserStyles = remoteBrowserAssets(
-        instance,
-        'tractor/Widget',
-      )?.css;
-      expect(browserStyles).toHaveLength(4);
-      expect((await transport.admit(coordinate)).styles).toEqual(browserStyles);
-    } finally {
-      transport.dispose();
-    }
-  },
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        transport.dispose();
+      }),
+    );
+
+    const browserStyles = remoteBrowserAssets(instance, 'tractor/Widget')?.css;
+    expect(browserStyles).toHaveLength(4);
+    expect(
+      (yield* Effect.promise(() => transport.admit(coordinate))).styles,
+    ).toEqual(browserStyles);
+  }).pipe(Effect.scoped, Effect.runPromise),
 );
 
 test.each(['auto', undefined])(
   'rejects dynamic-only publicPath %s for completed expose CSS',
-  async publicPath => {
-    const manifest = manifestFixture();
-    Object.assign(manifest.metaData, {
-      publicPath,
-      getPublicPath: 'function () { throw new Error("must not execute"); }',
-    });
-    Object.assign(widgetAssets(manifest).css, { sync: ['widget.css'] });
-    const { transport } = fixture({ manifest });
-    try {
-      await expect(transport.admit(coordinate)).rejects.toThrow(
-        'completed static publicPath',
+  publicPath =>
+    Effect.gen(function* () {
+      const manifest = manifestFixture();
+      Object.assign(manifest.metaData, {
+        publicPath,
+        getPublicPath: 'function () { throw new Error("must not execute"); }',
+      });
+      Object.assign(widgetAssets(manifest).css, { sync: ['widget.css'] });
+      const { transport } = fixture({ manifest });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          transport.dispose();
+        }),
       );
-    } finally {
-      transport.dispose();
-    }
-  },
+
+      yield* Effect.promise(() =>
+        expect(transport.admit(coordinate)).rejects.toThrow(
+          'completed static publicPath',
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.runPromise),
 );
 
 test.each(['auto', undefined])(
   'admits an expose without CSS without evaluating dynamic publicPath %s',
-  async publicPath => {
-    const manifest = manifestFixture();
-    Object.assign(manifest.metaData, {
-      publicPath,
-      getPublicPath: 'function () { throw new Error("must not execute"); }',
-    });
-    Object.assign(widgetAssets(manifest), { css: undefined });
-    const { transport } = fixture({ manifest });
-    try {
-      expect((await transport.admit(coordinate)).styles).toEqual([]);
-    } finally {
-      transport.dispose();
-    }
-  },
+  publicPath =>
+    Effect.gen(function* () {
+      const manifest = manifestFixture();
+      Object.assign(manifest.metaData, {
+        publicPath,
+        getPublicPath: 'function () { throw new Error("must not execute"); }',
+      });
+      Object.assign(widgetAssets(manifest), { css: undefined });
+      const { transport } = fixture({ manifest });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          transport.dispose();
+        }),
+      );
+
+      expect(
+        (yield* Effect.promise(() => transport.admit(coordinate))).styles,
+      ).toEqual([]);
+    }).pipe(Effect.scoped, Effect.runPromise),
 );
 
 test.each([
@@ -1114,21 +1212,24 @@ test.each([
       { path: './Widget', assets: { css: { sync: ['file:/tmp/a.css'] } } },
     ],
   },
-])(
-  'rejects missing, ambiguous or malformed completed expose CSS %j',
-  async assets => {
+])('rejects missing, ambiguous or malformed completed expose CSS %j', assets =>
+  Effect.gen(function* () {
     const manifest = manifestFixture();
     Object.assign(manifest.metaData, {
       publicPath: 'https://tractor.example/client/',
     });
     Object.assign(manifest, assets);
     const { transport } = fixture({ manifest });
-    try {
-      await expect(transport.admit(coordinate)).rejects.toThrow();
-    } finally {
-      transport.dispose();
-    }
-  },
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        transport.dispose();
+      }),
+    );
+
+    yield* Effect.promise(() =>
+      expect(transport.admit(coordinate)).rejects.toThrow(),
+    );
+  }).pipe(Effect.scoped, Effect.runPromise),
 );
 
 test.each([
@@ -1141,15 +1242,20 @@ test.each([
   'https://cdn.example/ass\nets/',
 ])(
   'rejects unsafe completed publicPath before CSS composition %s',
-  async publicPath => {
-    const manifest = manifestFixture();
-    Object.assign(manifest.metaData, { publicPath });
-    Object.assign(widgetAssets(manifest).css, { sync: ['widget.css'] });
-    const { transport } = fixture({ manifest });
-    try {
-      await expect(transport.admit(coordinate)).rejects.toThrow();
-    } finally {
-      transport.dispose();
-    }
-  },
+  publicPath =>
+    Effect.gen(function* () {
+      const manifest = manifestFixture();
+      Object.assign(manifest.metaData, { publicPath });
+      Object.assign(widgetAssets(manifest).css, { sync: ['widget.css'] });
+      const { transport } = fixture({ manifest });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          transport.dispose();
+        }),
+      );
+
+      yield* Effect.promise(() =>
+        expect(transport.admit(coordinate)).rejects.toThrow(),
+      );
+    }).pipe(Effect.scoped, Effect.runPromise),
 );

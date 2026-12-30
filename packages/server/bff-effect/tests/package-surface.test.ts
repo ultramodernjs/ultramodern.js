@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import { build } from 'esbuild';
 
 const packageRoot = path.resolve(__dirname, '..');
@@ -30,12 +30,18 @@ const publicSubpaths = [
 ] as const;
 
 describe('@modern-js/bff-effect package surface', () => {
-  test('loads public CJS and ESM entry points through package resolution', async () => {
-    const fixtureRoot = mkdtempSync(
-      path.join(tmpdir(), 'bff-effect-package-consumer-'),
-    );
+  test('loads public CJS and ESM entry points through package resolution', () =>
+    Effect.gen(function* () {
+      const fixtureRoot = mkdtempSync(
+        path.join(tmpdir(), 'bff-effect-package-consumer-'),
+      );
 
-    try {
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          rmSync(fixtureRoot, { force: true, recursive: true });
+        }),
+      );
+
       const packageLinkParent = path.join(
         fixtureRoot,
         'node_modules/@modern-js',
@@ -80,22 +86,27 @@ describe('@modern-js/bff-effect package surface', () => {
         esmConsumer,
         `${esmImports}\nexport default [${esmEntries}].map(entry => Object.keys(entry).length > 0);\n`,
       );
-      const loaded = await import(pathToFileURL(esmConsumer).href);
+      const loaded = yield* Effect.promise(
+        () => import(pathToFileURL(esmConsumer).href),
+      );
       expect(loaded.default).toEqual(publicSubpaths.map(() => true));
-    } finally {
-      rmSync(fixtureRoot, { force: true, recursive: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
   // A workerd bundle has no `node` condition. Every ESM entry that reaches
   // the request storage must reach the one ESM build of it through the
   // `@modern-js/bff-effect/context` request, never the CJS build.
-  test('bundles one ESM request storage for a workerd graph', async () => {
-    const fixtureRoot = realpathSync(
-      mkdtempSync(path.join(tmpdir(), 'bff-effect-workerd-consumer-')),
-    );
+  test('bundles one ESM request storage for a workerd graph', () =>
+    Effect.gen(function* () {
+      const fixtureRoot = realpathSync(
+        mkdtempSync(path.join(tmpdir(), 'bff-effect-workerd-consumer-')),
+      );
 
-    try {
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          rmSync(fixtureRoot, { force: true, recursive: true });
+        }),
+      );
+
       const packageLinkParent = path.join(
         fixtureRoot,
         'node_modules/@modern-js',
@@ -116,34 +127,36 @@ describe('@modern-js/bff-effect package surface', () => {
           "export * as Context from '@modern-js/bff-effect/context';",
         ].join('\n'),
       );
-      const { metafile } = await build({
-        absWorkingDir: fixtureRoot,
-        bundle: true,
-        conditions: ['workerd', 'worker'],
-        entryPoints: [entryPoint],
-        format: 'esm',
-        metafile: true,
-        platform: 'neutral',
-        plugins: [
-          {
-            name: 'only-bff-effect',
-            setup(pluginBuild) {
-              pluginBuild.onResolve(
-                { filter: /^[^./]/ },
-                ({ kind, path: request }) =>
-                  kind === 'entry-point' ||
-                  request === '@modern-js/bff-effect' ||
-                  request.startsWith('@modern-js/bff-effect/')
-                    ? undefined
-                    : { external: true, path: request },
-              );
+      const { metafile } = yield* Effect.promise(() =>
+        build({
+          absWorkingDir: fixtureRoot,
+          bundle: true,
+          conditions: ['workerd', 'worker'],
+          entryPoints: [entryPoint],
+          format: 'esm',
+          metafile: true,
+          platform: 'neutral',
+          plugins: [
+            {
+              name: 'only-bff-effect',
+              setup(pluginBuild) {
+                pluginBuild.onResolve(
+                  { filter: /^[^./]/ },
+                  ({ kind, path: request }) =>
+                    kind === 'entry-point' ||
+                    request === '@modern-js/bff-effect' ||
+                    request.startsWith('@modern-js/bff-effect/')
+                      ? undefined
+                      : { external: true, path: request },
+                );
+              },
             },
-          },
-        ],
-        preserveSymlinks: true,
-        tsconfigRaw: {},
-        write: false,
-      });
+          ],
+          preserveSymlinks: true,
+          tsconfigRaw: {},
+          write: false,
+        }),
+      );
 
       expect(
         Object.keys(metafile.inputs).filter(input =>
@@ -153,55 +166,61 @@ describe('@modern-js/bff-effect package surface', () => {
         // esbuild writes metafile paths with forward slashes on every platform.
         'node_modules/@modern-js/bff-effect/dist/esm/effect/context.mjs',
       ]);
-    } finally {
-      rmSync(fixtureRoot, { force: true, recursive: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
-  test('shares validator-aware factory identity across CJS and ESM builds', async () => {
-    const cjsEntryShape = requireCjs(
-      path.join(packageRoot, 'dist/cjs/effect/entry-shape.js'),
-    ) as {
-      registerValidatorAwareHandlerFactory: <TFactory extends Function>(
-        factory: TFactory,
-      ) => TFactory;
-    };
-    const esmEntryShape = (await import(
-      pathToFileURL(
-        path.join(packageRoot, 'dist/esm-node/effect/entry-shape.mjs'),
-      ).href
-    )) as {
-      isValidatorAwareHandlerFactory: (factory: unknown) => boolean;
-    };
-    const factory = () => undefined;
+  test('shares validator-aware factory identity across CJS and ESM builds', () =>
+    Effect.gen(function* () {
+      const cjsEntryShape = requireCjs(
+        path.join(packageRoot, 'dist/cjs/effect/entry-shape.js'),
+      ) as {
+        registerValidatorAwareHandlerFactory: <TFactory extends Function>(
+          factory: TFactory,
+        ) => TFactory;
+      };
+      const esmEntryShape = (yield* Effect.promise(
+        () =>
+          import(
+            pathToFileURL(
+              path.join(packageRoot, 'dist/esm-node/effect/entry-shape.mjs'),
+            ).href
+          ),
+      )) as {
+        isValidatorAwareHandlerFactory: (factory: unknown) => boolean;
+      };
+      const factory = () => undefined;
 
-    cjsEntryShape.registerValidatorAwareHandlerFactory(factory);
+      cjsEntryShape.registerValidatorAwareHandlerFactory(factory);
 
-    expect(esmEntryShape.isValidatorAwareHandlerFactory(factory)).toBe(true);
-  });
+      expect(esmEntryShape.isValidatorAwareHandlerFactory(factory)).toBe(true);
+    }).pipe(Effect.runPromise));
 
-  test('keeps browser factory registration isolated from the Node registry', async () => {
-    const browserEntryShape = await import(
-      pathToFileURL(path.join(packageRoot, 'dist/esm/effect/entry-shape.mjs'))
-        .href
-    );
-    const cjsEntryShape = requireCjs(
-      path.join(packageRoot, 'dist/cjs/effect/entry-shape.js'),
-    );
-    const nodeFactory = () => undefined;
-    cjsEntryShape.registerValidatorAwareHandlerFactory(nodeFactory);
-    expect(browserEntryShape.isValidatorAwareHandlerFactory(nodeFactory)).toBe(
-      false,
-    );
-    const browserFactory = () => undefined;
-    browserEntryShape.registerValidatorAwareHandlerFactory(browserFactory);
-    expect(
-      browserEntryShape.isValidatorAwareHandlerFactory(browserFactory),
-    ).toBe(true);
-    expect(cjsEntryShape.isValidatorAwareHandlerFactory(browserFactory)).toBe(
-      false,
-    );
-  });
+  test('keeps browser factory registration isolated from the Node registry', () =>
+    Effect.gen(function* () {
+      const browserEntryShape = yield* Effect.promise(
+        () =>
+          import(
+            pathToFileURL(
+              path.join(packageRoot, 'dist/esm/effect/entry-shape.mjs'),
+            ).href
+          ),
+      );
+      const cjsEntryShape = requireCjs(
+        path.join(packageRoot, 'dist/cjs/effect/entry-shape.js'),
+      );
+      const nodeFactory = () => undefined;
+      cjsEntryShape.registerValidatorAwareHandlerFactory(nodeFactory);
+      expect(
+        browserEntryShape.isValidatorAwareHandlerFactory(nodeFactory),
+      ).toBe(false);
+      const browserFactory = () => undefined;
+      browserEntryShape.registerValidatorAwareHandlerFactory(browserFactory);
+      expect(
+        browserEntryShape.isValidatorAwareHandlerFactory(browserFactory),
+      ).toBe(true);
+      expect(cjsEntryShape.isValidatorAwareHandlerFactory(browserFactory)).toBe(
+        false,
+      );
+    }).pipe(Effect.runPromise));
 
   test('decodes built micro-vertical schemas with the consumer Effect singleton', async () => {
     const cjsEntry = requireCjs('@modern-js/bff-effect/microvertical-api');

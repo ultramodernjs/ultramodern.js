@@ -292,6 +292,7 @@
     }
   },
   "devDependencies": {
+    "@effect/platform-node-shared": "4.2.2",
     "@modern-js/bff-effect": "workspace:*",
     "@modern-js/plugin-bff-extensions": "workspace:*",
     "@modern-js/plugin-data-loader": "workspace:*",
