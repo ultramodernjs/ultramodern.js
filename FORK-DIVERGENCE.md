@@ -4720,7 +4720,22 @@ five previously invalid advisory rows remain non-authorizing historical prose.
     {"path":"packages/toolkit/plugin/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/runtime-utils/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
     {"path":"packages/toolkit/sandpack-react/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
-    {"path":"packages/toolkit/utils/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]}
+    {"path":"packages/toolkit/utils/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/src/shared/pluginOptions.ts","owner":"bleedingdev","reason":"2026-12-30: Run SVGR on the main thread when its options hold functions, which a worker cannot receive.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/tests/builtinCss.test.ts","owner":"bleedingdev","reason":"2026-12-30: Compare real builds with css-loader and with built-in CSS.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/builder/tests/loaderWorkers.test.ts","owner":"bleedingdev","reason":"2026-12-30: Cover the loader worker limit and SVGR option functions with real builds.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-bff/tests/clientDependencies.test.ts","owner":"bleedingdev","reason":"2026-12-30: Cover client rebuilds after a re-exported API file changes, in warm builds and in watch mode.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-bff/tests/loader.test.ts","owner":"bleedingdev","reason":"2026-12-30: Give the loader context the directory dependency method the loader now calls.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/storybook-addon/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/en/configure/app/css.mdx","owner":"bleedingdev","reason":"2026-12-30: Document the css option.","dispositions":["inline-patch"]},
+    {"path":"packages/document/docs/zh/configure/app/css.mdx","owner":"bleedingdev","reason":"2026-12-30: Document the css option.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/src/core/resources/scheduler.ts","owner":"bleedingdev","reason":"2026-12-30: Record a critical chunk with a numeric id once instead of twice.","dispositions":["inline-patch"]},
+    {"path":"packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts","owner":"bleedingdev","reason":"2026-12-30: Cover critical chunks with numeric ids.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/src/types/config/base.ts","owner":"bleedingdev","reason":"2026-12-30: Expose the Rsbuild 2.4 css option in the application config type.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/builder/nativeWatcher.test.ts","owner":"bleedingdev","reason":"2026-12-30: Run real watching compilers to cover the native file watcher.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/builder/routerPlugin.test.ts","owner":"bleedingdev","reason":"2026-12-30: Cover the route manifest of an entry whose chunk id is 0 and of several entries.","dispositions":["inline-patch"]},
+    {"path":"packages/solutions/app-tools/tests/builder/runtimeTreeShaking.test.ts","owner":"bleedingdev","reason":"2026-12-30: Build and run real production bundles to cover dropped TanStack Router code.","dispositions":["inline-patch"]},
+    {"path":"packages/toolkit/mcp-apps/package.json","owner":"bleedingdev","reason":"2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5.","dispositions":["inline-patch"]}
   ]
 }
 ```
@@ -8310,6 +8325,21 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 | `packages/toolkit/runtime-utils/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
 | `packages/toolkit/sandpack-react/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
 | `packages/toolkit/utils/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/cli/builder/src/shared/pluginOptions.ts` | bleedingdev | 2026-12-30: Run SVGR on the main thread when its options hold functions, which a worker cannot receive. | `inline-patch` |
+| `packages/cli/builder/tests/builtinCss.test.ts` | bleedingdev | 2026-12-30: Compare real builds with css-loader and with built-in CSS. | `inline-patch` |
+| `packages/cli/builder/tests/loaderWorkers.test.ts` | bleedingdev | 2026-12-30: Cover the loader worker limit and SVGR option functions with real builds. | `inline-patch` |
+| `packages/cli/plugin-bff/tests/clientDependencies.test.ts` | bleedingdev | 2026-12-30: Cover client rebuilds after a re-exported API file changes, in warm builds and in watch mode. | `inline-patch` |
+| `packages/cli/plugin-bff/tests/loader.test.ts` | bleedingdev | 2026-12-30: Give the loader context the directory dependency method the loader now calls. | `inline-patch` |
+| `packages/cli/storybook-addon/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
+| `packages/document/docs/en/configure/app/css.mdx` | bleedingdev | 2026-12-30: Document the css option. | `inline-patch` |
+| `packages/document/docs/zh/configure/app/css.mdx` | bleedingdev | 2026-12-30: Document the css option. | `inline-patch` |
+| `packages/runtime/plugin-runtime/src/core/resources/scheduler.ts` | bleedingdev | 2026-12-30: Record a critical chunk with a numeric id once instead of twice. | `inline-patch` |
+| `packages/runtime/plugin-runtime/tests/resources/scheduler.test.ts` | bleedingdev | 2026-12-30: Cover critical chunks with numeric ids. | `inline-patch` |
+| `packages/solutions/app-tools/src/types/config/base.ts` | bleedingdev | 2026-12-30: Expose the Rsbuild 2.4 css option in the application config type. | `inline-patch` |
+| `packages/solutions/app-tools/tests/builder/nativeWatcher.test.ts` | bleedingdev | 2026-12-30: Run real watching compilers to cover the native file watcher. | `inline-patch` |
+| `packages/solutions/app-tools/tests/builder/routerPlugin.test.ts` | bleedingdev | 2026-12-30: Cover the route manifest of an entry whose chunk id is 0 and of several entries. | `inline-patch` |
+| `packages/solutions/app-tools/tests/builder/runtimeTreeShaking.test.ts` | bleedingdev | 2026-12-30: Build and run real production bundles to cover dropped TanStack Router code. | `inline-patch` |
+| `packages/toolkit/mcp-apps/package.json` | bleedingdev | 2026-12-30: Move to the Rspack 2.4 toolchain: Rsbuild 2.4.0 and Rslib 1.1.5. | `inline-patch` |
 <!-- /fork-evidence:table -->
 
 ### 2026-10-11 published stable Modern.js v3.9.3 integration
