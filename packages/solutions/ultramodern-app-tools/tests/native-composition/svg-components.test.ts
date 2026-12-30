@@ -280,8 +280,8 @@ describe('SVG component refresh', () => {
                 });
                 api.onDevCompileDone(({ stats }) => {
                   if (stats.hasErrors())
-                    compiled.reject(new Error(stats.toString()));
-                  else compiled.resolve(undefined);
+                    compiled.reject(new Error(stats.toString({})));
+                  else compiled.resolve();
                 });
               },
             },
