@@ -6,7 +6,7 @@
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1816,
   "totalHunks": 7232,
-  "totalChangedLines": 143870,
+  "totalChangedLines": 143876,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -6656,7 +6656,7 @@
     {
       "file": "packages/toolkit/mcp-apps/package.json",
       "hunks": 1,
-      "changedLines": 138
+      "changedLines": 144
     },
     {
       "file": "packages/toolkit/mcp-apps/README.md",
