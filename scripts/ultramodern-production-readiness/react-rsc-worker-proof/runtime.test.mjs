@@ -478,12 +478,13 @@ test('process group inspection filters the exact group and preserves zombie and 
         '91006 91002 501 X',
         '91007 91002 501 x',
         '92000 92000 502 R',
+        '91008 -1 501 X',
         '0 0 0 R',
       ),
   });
   assert.equal(snapshot.groupId, groupId);
   assert.equal(snapshot.effectiveUid, 501);
-  assert.equal(snapshot.processCount, 8);
+  assert.equal(snapshot.processCount, 9);
   assert(Number.isFinite(Date.parse(snapshot.inspectedAt)));
   assert.deepEqual(snapshot.members, [
     { pid: 91003, pgid: groupId, uid: 501, state: 'Z+', live: false },
@@ -505,6 +506,8 @@ test('process group inspection rejects incomplete, malformed, and observer-free 
     processSnapshot('91003 91002 -0 S'),
     processSnapshot('2147483648 91002 501 S'),
     processSnapshot('91003 2147483648 501 S'),
+    processSnapshot('91003 -2 501 S'),
+    processSnapshot('-1 91002 501 S'),
     processSnapshot('91003 91002 1.5 S'),
     processSnapshot('9007199254740992 91002 501 S'),
     processSnapshot('91003 91002 501 unknown'),
