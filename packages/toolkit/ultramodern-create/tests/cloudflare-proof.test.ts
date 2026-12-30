@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createShellHost } from '../src/ultramodern-workspace/descriptors';
+import { createCloudflareDeployContract } from '../src/ultramodern-workspace/policy';
 
 const packageRoot = path.resolve(__dirname, '..');
 
@@ -35,7 +37,6 @@ const apiOnlyApp = () => ({
   deploy: {
     cloudflare: {
       routes: {
-        mfManifest: '/mf-manifest.json',
         apiReadiness: '/readiness',
       } as Record<string, unknown>,
       serviceBindings: [
@@ -53,6 +54,44 @@ const apiOnlyApp = () => ({
   },
 });
 
+const uiApp = (moduleFederation: { role: string; exposes?: string[] }) => ({
+  id: 'party',
+  marker: { build: 'party-build' },
+  i18n: { namespace: 'party' },
+  styling: { federation: { rootSelector: '[data-app-id="party"]' } },
+  moduleFederation,
+  deploy: {
+    cloudflare: { routes: { ssr: '/en', locale: '/locales/en/party.json' } },
+  },
+});
+
+const cors = { 'access-control-allow-origin': '*' };
+const uiResponses: Record<string, () => Response> = {
+  '/en': () =>
+    new Response(
+      '<title>Party</title><meta name="description"><meta name="robots"><main data-app-id="party" data-build-marker="party-build"></main>',
+      {
+        headers: {
+          'content-type': 'text/html',
+          link: '</party.css>; rel=preload; as=style',
+        },
+      },
+    ),
+  '/__ultramodern-smoke-missing/nope': () =>
+    new Response('Not found', { status: 404 }),
+  '/robots.txt': () =>
+    new Response('Disallow: /', { headers: { 'content-type': 'text/plain' } }),
+  '/party.css': () =>
+    new Response('main{}', {
+      headers: {
+        'content-type': 'text/css',
+        'cache-control': 'public, max-age=31536000, immutable',
+      },
+    }),
+  '/locales/en/party.json': () =>
+    Response.json({ party: {} }, { headers: cors }),
+};
+
 async function withResponses(
   run: (requested: string[]) => Promise<void>,
   failedPath?: string,
@@ -64,11 +103,13 @@ async function withResponses(
     requested.push(route);
     if (route === failedPath)
       return new Response('unavailable', { status: 503 });
+    const uiResponse = uiResponses[route];
+    if (uiResponse !== undefined) return uiResponse();
     return Response.json(
       route === '/mf-manifest.json'
         ? { metaData: { publicPath: `${publicUrl}/` } }
         : { marker: { build: 'party-build' }, status: 'ready' },
-      { headers: { 'access-control-allow-origin': '*' } },
+      { headers: cors },
     );
   };
   try {
@@ -78,18 +119,12 @@ async function withResponses(
   }
 }
 
-test('API-only proof retains manifest, readiness, service-binding and JSON evidence without invented UI routes', async () => {
+test('API-only proof retains readiness, service-binding and JSON evidence without invented UI routes', async () => {
   const { validateApp } = await loadCloudflareProofModule();
   await withResponses(async requested => {
     const evidence = await validateApp(apiOnlyApp(), publicUrl);
-    assert.deepEqual(requested, [
-      '/mf-manifest.json',
-      '/readiness',
-      '/binding',
-      '/api',
-    ]);
+    assert.deepEqual(requested, ['/readiness', '/binding', '/api']);
     for (const type of [
-      'mf-manifest',
       'api-marker',
       'delivery-unit-api-marker',
       'service-binding-api-marker',
@@ -104,14 +139,38 @@ test('API-only proof retains manifest, readiness, service-binding and JSON evide
   });
 });
 
-test('API-only proof still fails closed for /mf-manifest.json', async () => {
+test('a shell that only consumes remotes passes without a browser manifest', async () => {
   const { validateApp } = await loadCloudflareProofModule();
+  await withResponses(async requested => {
+    await validateApp(uiApp({ role: 'host' }), publicUrl);
+    assert.ok(requested.includes('/en'));
+    assert.ok(!requested.includes('/mf-manifest.json'));
+  }, '/mf-manifest.json');
+});
+
+test('an app that exposes modules must publish its browser manifest', async () => {
+  const { validateApp } = await loadCloudflareProofModule();
+  const app = uiApp({ role: 'remote', exposes: ['./Page'] });
+  await withResponses(async () => {
+    const evidence = await validateApp(app, publicUrl);
+    assert.ok(evidence.assertions.some(({ type }) => type === 'mf-manifest'));
+  });
   await withResponses(async () => {
     await assert.rejects(
-      validateApp(apiOnlyApp(), publicUrl),
+      validateApp(app, publicUrl),
       /MF manifest returned HTTP 503/u,
     );
   }, '/mf-manifest.json');
+});
+
+test('a generated shell does not declare a browser manifest route', () => {
+  const { routes } = createCloudflareDeployContract(
+    'party',
+    createShellHost(),
+  ) as {
+    routes: Record<string, string>;
+  };
+  assert.deepEqual(Object.keys(routes), ['ssr', 'locale']);
 });
 
 for (const field of ['ssr', 'locale']) {
@@ -127,10 +186,7 @@ for (const field of ['ssr', 'locale']) {
           ? /SSR route returned HTTP 503/u
           : /locale JSON returned HTTP 503/u,
       );
-      assert.deepEqual(
-        requested,
-        field === 'ssr' ? [route] : ['/mf-manifest.json', route],
-      );
+      assert.deepEqual(requested, [route]);
     }, route);
   });
 
@@ -234,7 +290,7 @@ test('every probe sends the Cloudflare Access service token when it is set', asy
   } finally {
     globalThis.fetch = originalFetch;
   }
-  assert.equal(sent.length, 4);
+  assert.equal(sent.length, 3);
   for (const request of sent) {
     assert.equal(request.id, 'ci.access');
     assert.equal(request.secret, 'ci-secret');

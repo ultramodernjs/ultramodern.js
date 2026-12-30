@@ -22,7 +22,7 @@ test('Cloudflare proof consumes authored topology routes and JSON probes', () =>
   const cloudflare = {
     workerName: 'fixture-shell',
     publicUrlEnv: 'ULTRAMODERN_PUBLIC_URL_FIXTURE_SHELL',
-    routes: { ssr: '/cs', mfManifest: '/mf-manifest.json' },
+    routes: { ssr: '/cs' },
     jsonSmokeChecks: [{ route: '/health', expect: { ok: true } }],
   };
   fs.mkdirSync(path.dirname(topologyPath), { recursive: true });
@@ -42,7 +42,7 @@ test('Cloudflare proof consumes authored topology routes and JSON probes', () =>
         {
           id: 'catalog',
           kind: 'vertical',
-          surfaceProfile: 'api-only',
+          moduleFederation: { exposes: ['./Catalog'] },
           path: 'verticals/catalog',
           domain: 'catalog',
           api: { protocol: 'rest', bff: { prefix: '/catalog-api' } },
@@ -75,13 +75,24 @@ test('Cloudflare proof consumes authored topology routes and JSON probes', () =>
     public: true, indexable: true, localisedPaths: { en: '/', cs: '/' }
   } as const;`,
   );
-  fs.mkdirSync(path.join(root, 'verticals/catalog'), { recursive: true });
+  writeRoute(
+    'verticals/catalog',
+    `export default {
+    id: 'catalog-home', ownerAppId: 'catalog', canonicalPath: '/',
+    public: true, indexable: true, localisedPaths: { en: '/', cs: '/' }
+  } as const;`,
+  );
   try {
     execFileSync(process.execPath, [scriptPath, '--out', reportPath], {
       env: { ...process.env, ULTRAMODERN_WORKSPACE_ROOT: root },
     });
     const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
     assert.equal(report.contractPath, topologyPath);
+    // Decides which deployments must publish a browser manifest.
+    assert.deepEqual(
+      report.proofTargets.map(({ exposes }: { exposes: string[] }) => exposes),
+      [[], ['./Catalog']],
+    );
     assert.deepEqual(
       report.proofTargets[0].cloudflare.routes,
       cloudflare.routes,

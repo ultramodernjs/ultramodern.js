@@ -24,7 +24,7 @@ test('performance configuration validation never claims runtime performance', ()
         path: appPath,
         cloudflare: {
           compatibilityFlags: ['nodejs_compat'],
-          routes: { ssr: '/en', mfManifest: '/mf-manifest.json' },
+          routes: { ssr: '/en' },
           qualityGates: { assets: { cacheControlRequiredForCss: true } },
         },
       },
@@ -138,9 +138,10 @@ test('API-only performance validation requires readiness and Node compatibility 
     shell: {
       id: 'shell',
       path: 'apps/shell',
+      moduleFederation: { exposes: [] as string[] },
       cloudflare: {
         ...cloudflare,
-        routes: { ssr: '/en', mfManifest: '/mf-manifest.json' },
+        routes: { ssr: '/en' } as { ssr: string; mfManifest?: string },
       },
     },
     verticals: [
@@ -209,6 +210,17 @@ test('API-only performance validation requires readiness and Node compatibility 
       /save-data-behavior static configuration invariant failed/u,
     );
     writeConfig('apps/shell', 'tanstackRouterPlugin();\n');
+
+    // Only a unit that exposes modules has to declare its browser manifest.
+    topology.shell.moduleFederation.exposes.push('./Page');
+    writeTopology();
+    assert.throws(
+      run,
+      /cloudflare-ssr-cache-hints static configuration invariant failed/u,
+    );
+    topology.shell.cloudflare.routes.mfManifest = '/mf-manifest.json';
+    writeTopology();
+    run();
 
     delete cloudflare.routes.apiReadiness;
     writeTopology();

@@ -46,7 +46,6 @@ function createCloudflareProofRoute(app: WorkspaceApp): JsonValue {
   if (app.kind === 'shell') {
     return {
       ssr: '/en',
-      mfManifest: '/mf-manifest.json',
       locale: `/locales/en/${appI18nNamespace(app)}.json`,
     };
   }

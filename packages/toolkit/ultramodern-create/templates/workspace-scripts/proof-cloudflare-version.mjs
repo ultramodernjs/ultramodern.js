@@ -28,6 +28,7 @@ const defaultOut = path.join(
  * @typedef {{
  *   id: string, kind: 'shell' | 'vertical', domain?: string, path: string,
  *   api?: {stem: string}, surfaceProfile?: string, cloudflare: Cloudflare,
+ *   moduleFederation?: {exposes?: string[]},
  *   deliveryUnit?: {unitId: string, buildMarker: string}, backendFederation?: object
  * }} TopologyApp
  * @typedef {ReturnType<typeof releaseIdentityFor>} Identity
@@ -131,6 +132,7 @@ function createProofTarget(app) {
   return {
     appId: app.id,
     marker: app.marker,
+    exposes: app.moduleFederation.exposes,
     cloudflare: {
       workerName: cloudflare?.workerName,
       publicUrlEnv: cloudflare?.publicUrlEnv,
@@ -208,6 +210,7 @@ async function readGeneratedContractView() {
           },
         },
         i18n: { namespace: appNamespace(app) },
+        moduleFederation: { exposes: app.moduleFederation?.exposes ?? [] },
         marker: { appId: app.id, build: identity.buildMarker },
         deliveryUnit: createDeliveryUnit(
           {
