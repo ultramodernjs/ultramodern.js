@@ -1431,7 +1431,8 @@ async function validateApp(app, publicUrl) {
     const ssr = await validateSsrEvidence(evidence, app, publicUrl, routes);
     await validateRenderedAssetEvidence(evidence, app, publicUrl, ssr);
   }
-  if (Boolean(routes.mfManifest)) {
+  // Only an app that exposes modules publishes a browser manifest.
+  if (!noFrontendExposes) {
     await validateModuleFederationManifestEvidence(
       evidence,
       app,

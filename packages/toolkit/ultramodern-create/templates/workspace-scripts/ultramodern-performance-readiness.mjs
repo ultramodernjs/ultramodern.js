@@ -22,7 +22,7 @@ const signalIds = [
  *   id: string, path: string, renderer?: string, surfaceProfile?: string,
  *   api?: {protocol: string},
  *   routes?: {localisedUrls?: Record<string, Record<string, unknown>>},
- *   moduleFederation?: {remotes?: {id: string, manifestUrl: string}[]},
+ *   moduleFederation?: {exposes?: string[], remotes?: {id: string, manifestUrl: string}[]},
  *   cloudflare?: {
  *     routes?: {rpc?: string, apiReadiness?: string, ssr?: string, mfManifest?: string},
  *     qualityGates?: {assets?: {cacheControlRequiredForCss?: boolean}},
@@ -118,7 +118,10 @@ const readGeneratedContractView = () => {
         renderer: app.renderer,
         surfaceProfile: app.surfaceProfile,
         deploy: { cloudflare: app.cloudflare },
-        moduleFederation: { remotes: app.moduleFederation?.remotes ?? [] },
+        moduleFederation: {
+          exposes: app.moduleFederation?.exposes ?? [],
+          remotes: app.moduleFederation?.remotes ?? [],
+        },
         routes: {
           localisedUrls: app.routes?.localisedUrls ?? {},
           publicSurface: { artifactLifecycle: 'build-and-deploy-output' },
@@ -161,6 +164,8 @@ const evaluateApp = (app, contract, failOn) => {
   const apiOnly = app.surfaceProfile === 'api-only';
   // Headless units (renderer `none`) render no UI, so they have no router.
   const rendersUi = !apiOnly && app.renderer !== 'none';
+  // A shell that only consumes remotes publishes no browser manifest.
+  const exposesModules = app.moduleFederation.exposes.length > 0;
   const cloudflareRoutes = app.deploy?.cloudflare?.routes;
   const apiRouteKey = app.api?.protocol === 'rpc' ? 'rpc' : 'apiReadiness';
   const otherApiRouteKey = apiRouteKey === 'rpc' ? 'apiReadiness' : 'rpc';
@@ -171,7 +176,8 @@ const evaluateApp = (app, contract, failOn) => {
       cloudflareRoutes?.[otherApiRouteKey] === undefined &&
       cloudflareRoutes?.ssr === undefined &&
       cloudflareRoutes?.mfManifest === undefined
-    : Boolean(cloudflareRoutes?.ssr) && Boolean(cloudflareRoutes?.mfManifest);
+    : Boolean(cloudflareRoutes?.ssr) &&
+      (!exposesModules || Boolean(cloudflareRoutes?.mfManifest));
   const signals = [
     createSignal(
       'bfcache',
@@ -246,7 +252,10 @@ const evaluateApp = (app, contract, failOn) => {
                 : 'api-readiness-route-present',
               'ui-routes-absent',
             ]
-          : ['ssr-route-present', 'mf-manifest-route-present']),
+          : [
+              'ssr-route-present',
+              ...(exposesModules ? ['mf-manifest-route-present'] : []),
+            ]),
         'nodejs-compat',
       ],
     ),
