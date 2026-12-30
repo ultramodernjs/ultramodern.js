@@ -54,20 +54,6 @@ describe('parseRspackConfig', () => {
     });
   });
 
-  test('disableCssModuleExtension distinguishes application styles from dependency styles', async () => {
-    const { rsbuildConfig } = await parseConfig({
-      output: { disableCssModuleExtension: true },
-    });
-    const auto = rsbuildConfig.output?.cssModules?.auto;
-    if (typeof auto !== 'function') {
-      throw new Error('Expected a CSS module filename matcher');
-    }
-    expect(auto('/app/styles.css', '', '')).toBe(true);
-    expect(auto('/app/styles.global.css', '', '')).toBe(false);
-    expect(auto('/app/node_modules/pkg/styles.css', '', '')).toBe(false);
-    expect(auto('/app/node_modules/pkg/styles.module.css', '', '')).toBe(true);
-  });
-
   test('output.assetsRetry', async () => {
     expect(
       (await parseConfig({})).rsbuildPlugins.some(

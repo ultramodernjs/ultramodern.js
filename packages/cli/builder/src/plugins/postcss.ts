@@ -57,7 +57,11 @@ export const pluginPostcss = (
       // only web target provides CSS outputs, so we can ignore other target
       const browserslist = config.output.overrideBrowserslist!;
       const cssSupport = getCssSupport(browserslist);
-      const enableExtractCSS = !config.output?.injectStyles;
+      const { css } = config;
+      const enableExtractCSS =
+        css === undefined || css === false
+          ? !config.output.injectStyles
+          : css === true || css.exportType !== 'style';
 
       const enableCssMinify = !enableExtractCSS && isProd();
 

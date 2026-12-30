@@ -48,6 +48,7 @@
     "label": "output",
     "collapsed": true
   },
+  "app/css",
   "app/plugins",
   {
     "type": "dir",

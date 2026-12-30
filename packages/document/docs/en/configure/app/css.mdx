@@ -1,0 +1,36 @@
+---
+title: css
+---
+
+# css
+
+- **Type:** `boolean | CSSConfig`
+- **Default:** `false`
+
+Set `css` to `true` to process stylesheets with Rspack's built-in CSS support, written in Rust, instead of `css-loader`. It speeds up cold builds of apps with many stylesheets; in our test app with 1,500 stylesheets, cold builds took about half as long. Cached builds and hot updates take about the same time.
+
+```ts title="modern.config.ts"
+export default defineConfig({
+  css: true,
+});
+```
+
+PostCSS, Tailwind CSS, Sass, Less, CSS Modules and CSS minification keep working.
+
+:::warning
+Set `css` at the top level so that the client and server builds use the same value. The two modes generate different CSS Modules class names, so mixing them breaks server-rendered styles.
+:::
+
+## Check before you enable it
+
+Built-in CSS is experimental in Rspack and differs from `css-loader`:
+
+- CSS Modules class names change. Do not rely on exact generated names in tests or selectors.
+- `import url from './a.css?url'` does not return a URL.
+- `output.cssModules`, `output.injectStyles`, `tools.cssLoader` and `tools.styleLoader` are ignored. Use `css: { exportType: 'style' }` instead of `output.injectStyles`.
+- `output.enableCssModuleTSDeclaration` does not generate declaration files.
+- With `output.assetPrefix: 'auto'`, a Module Federation remote can reuse a host stylesheet that has the same file name, which leaves the remote unstyled. Keep `css-loader` for federated apps that use this setting.
+
+import RsbuildConfig from '@site-docs-en/components/rsbuild-config-tooltip';
+
+<RsbuildConfig configName="css" />

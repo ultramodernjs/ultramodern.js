@@ -44,6 +44,7 @@ export interface AppToolsUserConfigBase<Routes> {
   security?: SecurityUserConfig;
   builderPlugins?: AppToolsBuilderPlugins;
   performance?: PerformanceUserConfig;
+  css?: RsbuildConfig['css'];
   environments?: RsbuildConfig['environments'];
   splitChunks?: RsbuildConfig['splitChunks'];
   plugins?: CliPlugin<AppToolsBase<Routes>>[];
