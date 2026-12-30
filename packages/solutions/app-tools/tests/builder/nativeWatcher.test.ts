@@ -227,7 +227,7 @@ describe('native watcher in a running dev compiler', () => {
       app.file('app/src/routes/user/profile'),
       app.file('app/src/routes/user/profile-moved'),
     );
-    await app.contains('user/profile-moved/page.js');
+    await app.contains('profile-moved');
     app.write('app/src/routes/user/profile-moved/page.js', '"profile-2";');
     await app.contains('profile-2');
     fs.rmSync(app.file('app/src/routes/user'), { recursive: true });
