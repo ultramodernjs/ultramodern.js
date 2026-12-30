@@ -23,6 +23,7 @@ packages:
   - 'tests/e2e/*'
   - 'tests/e2e/*/*'
   - 'tests/e2e/*/*/*'
+  - 'tests/ultramodern-renderers/octane-admission'
   - 'website/*'
   - 'benchmark/*'
   - 'examples/*'

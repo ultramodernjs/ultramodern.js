@@ -7594,6 +7594,49 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
 
+  tests/ultramodern-renderers/octane-admission:
+    dependencies:
+      '@octanejs/rspack-plugin':
+        specifier: https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-rspack-plugin-0.2.12.tgz
+        version: https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-rspack-plugin-0.2.12.tgz(@rspack/core@2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(octane@https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz(@tsrx/oxc@0.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))
+      '@octanejs/tanstack-router':
+        specifier: https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-tanstack-router-0.3.6.tgz
+        version: https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-tanstack-router-0.3.6.tgz(@tanstack/router-core@https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz)(octane@https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz(@tsrx/oxc@0.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))
+      '@rspack/core':
+        specifier: 2.3.7
+        version: 2.3.7(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24)
+      '@tanstack/router-core':
+        specifier: https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz
+        version: https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz
+      octane:
+        specifier: https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz
+        version: https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz(@tsrx/oxc@0.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
+      seroval:
+        specifier: 1.9.11
+        version: 1.9.11
+      seroval-plugins:
+        specifier: 1.9.4
+        version: 1.9.4(seroval@1.9.11)
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+    devDependencies:
+      '@modern-js/renderer-octane':
+        specifier: workspace:*
+        version: link:../../../packages/runtime/renderer-octane
+      '@rsbuild/core':
+        specifier: 2.3.10
+        version: 2.3.10(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0)
+      '@tsrx/oxc':
+        specifier: 0.24.0
+        version: 0.24.0
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
+
 packages:
 
   '@alloc/quick-lru@5.3.0':
