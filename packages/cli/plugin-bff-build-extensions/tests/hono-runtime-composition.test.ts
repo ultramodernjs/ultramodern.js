@@ -1,3 +1,4 @@
+import { Effect, Schema } from 'effect';
 import 'reflect-metadata';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,6 +34,8 @@ import {
   type ParityHttpResponse,
 } from '../../plugin-bff-extensions/tests/helpers/bff-policy-parity/parity';
 import { bffPlugin } from '../src';
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 let appDirectory: string;
 let options: BffServerPluginOptions;
@@ -93,10 +96,12 @@ beforeAll(async () => {
   options = JSON.parse(JSON.stringify(descriptors[0]!.options));
 });
 
-afterAll(async () => {
-  if (typeof appDirectory === 'string' && appDirectory.length > 0)
-    await fs.remove(appDirectory);
-});
+afterAll(() =>
+  Effect.gen(function* () {
+    if (typeof appDirectory === 'string' && appDirectory.length > 0)
+      yield* Effect.promise(() => fs.remove(appDirectory));
+  }).pipe(Effect.runPromise),
+);
 
 async function createApp(
   handlerInfos: APIHandlerInfo[] | undefined,
@@ -191,86 +196,103 @@ describe('Hono parity through CLI options and the native server plugin', () => {
     });
   }
 
-  test('accepts policy-enabled startup before handlers are discovered', async () => {
-    const { routes } = await createApp(undefined, {
-      crossProjectPolicy: { enabled: true },
-      isCrossProjectServer: true,
-    });
-    expect(routes).toEqual([]);
-  });
+  test('accepts policy-enabled startup before handlers are discovered', () =>
+    Effect.gen(function* () {
+      const { routes } = yield* Effect.promise(() =>
+        createApp(undefined, {
+          crossProjectPolicy: { enabled: true },
+          isCrossProjectServer: true,
+        }),
+      );
+      expect(routes).toEqual([]);
+    }).pipe(Effect.runPromise));
 
-  test('returns safe failure when Retry-After value is invalid', async () => {
-    const maintenanceError = Object.assign(new Error('maintenance detail'), {
-      status: 503,
-      retryAfter: '120\r\nX-Injected: 1',
-    });
-    const { app, routes } = await createApp(
-      [
-        {
-          routePath: '/api/maintenance',
-          httpMethod: 'GET',
-          handler: async () => {
-            throw maintenanceError;
-          },
-        },
-      ] as APIHandlerInfo[],
-      {},
-      () => {},
-    );
-    expect(routes).toHaveLength(1);
-    const response = await app.request('/api/maintenance');
-    expect(response.status).toBe(503);
-    expect(response.headers.get('Retry-After')).toBeNull();
-    await expect(response.json()).resolves.toEqual({
-      success: false,
-      error: {
-        code: 'SERVICE_UNAVAILABLE',
-        message: 'Service Unavailable',
+  test('returns safe failure when Retry-After value is invalid', () =>
+    Effect.gen(function* () {
+      const maintenanceError = Object.assign(new Error('maintenance detail'), {
         status: 503,
-      },
-    });
-  });
+        retryAfter: '120\r\nX-Injected: 1',
+      });
+      const { app, routes } = yield* Effect.promise(() =>
+        createApp(
+          [
+            {
+              routePath: '/api/maintenance',
+              httpMethod: 'GET',
+              handler: async () => {
+                throw maintenanceError;
+              },
+            },
+          ] as APIHandlerInfo[],
+          {},
+          () => {},
+        ),
+      );
+      expect(routes).toHaveLength(1);
+      const response = yield* Effect.promise(() =>
+        Promise.resolve(app.request('/api/maintenance')),
+      );
+      expect(response.status).toBe(503);
+      expect(response.headers.get('Retry-After')).toBeNull();
+      yield* Effect.promise(() =>
+        expect(response.json()).resolves.toEqual({
+          success: false,
+          error: {
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'Service Unavailable',
+            status: 503,
+          },
+        }),
+      );
+    }).pipe(Effect.runPromise));
 
-  test('binds cross-project policy to the Hono route that actually matched', async () => {
-    const requestId = 'crm.producer-a';
-    const infos = [
-      {
-        handler: () => ({ id: 'foo' }),
-        routePath: '/api/foo',
-        httpMethod: 'GET',
-      },
-      {
-        handler: () => ({ id: 'bar' }),
-        routePath: '/api/bar',
-        httpMethod: 'POST',
-      },
-    ] as APIHandlerInfo[];
-    const forgedContract = buildOperationContractMap({
-      handlers: infos,
-      requestId,
-    })['POST:/api/bar']!;
-    const headers = {
-      'x-modernjs-bff-envelope': JSON.stringify({ requestId }),
-      'x-operation-id': forgedContract.operationId,
-      'x-modernjs-bff-operation-context': JSON.stringify({
+  test('binds cross-project policy to the Hono route that actually matched', () =>
+    Effect.gen(function* () {
+      const requestId = 'crm.producer-a';
+      const infos = [
+        {
+          handler: () => ({ id: 'foo' }),
+          routePath: '/api/foo',
+          httpMethod: 'GET',
+        },
+        {
+          handler: () => ({ id: 'bar' }),
+          routePath: '/api/bar',
+          httpMethod: 'POST',
+        },
+      ] as APIHandlerInfo[];
+      const forgedContract = buildOperationContractMap({
+        handlers: infos,
         requestId,
-        operationId: forgedContract.operationId,
-        method: forgedContract.method,
-        routePath: forgedContract.routePath,
-        schemaHash: forgedContract.schemaHash,
-        operationVersion: forgedContract.operationVersion,
-      }),
-    };
-    const { app, routes } = await createApp(infos, {
-      requestId,
-      crossProjectPolicy: { enabled: true },
-    });
-    expect(routes.find(route => route.path === '/api/foo')).toBeDefined();
-    const response = await app.request('/api/foo', { headers });
-    expect(response).toBeInstanceOf(Response);
-    expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({
-      reason: 'operation_context_mismatch',
-    });
-  });
+      })['POST:/api/bar']!;
+      const headers = {
+        'x-modernjs-bff-envelope': yield* encodeJson({ requestId }),
+        'x-operation-id': forgedContract.operationId,
+        'x-modernjs-bff-operation-context': yield* encodeJson({
+          requestId,
+          operationId: forgedContract.operationId,
+          method: forgedContract.method,
+          routePath: forgedContract.routePath,
+          schemaHash: forgedContract.schemaHash,
+          operationVersion: forgedContract.operationVersion,
+        }),
+      };
+      const { app, routes } = yield* Effect.promise(() =>
+        createApp(infos, {
+          requestId,
+          crossProjectPolicy: { enabled: true },
+        }),
+      );
+      expect(routes.find(route => route.path === '/api/foo')).toBeDefined();
+      const response = yield* Effect.promise(() =>
+        Promise.resolve(app.request('/api/foo', { headers })),
+      );
+      expect(response).toBeInstanceOf(Response);
+      expect(response.status).toBe(403);
+      yield* Effect.promise(() =>
+        expect(response.json()).resolves.toMatchObject({
+          reason: 'operation_context_mismatch',
+        }),
+      );
+    }).pipe(Effect.runPromise));
 });

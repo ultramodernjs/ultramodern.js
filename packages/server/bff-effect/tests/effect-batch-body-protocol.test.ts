@@ -1,4 +1,5 @@
 import { ok } from 'node:assert/strict';
+import { Effect } from 'effect';
 import {
   createDataBatchTransport,
   type DataBatchRequestPayload,
@@ -93,70 +94,78 @@ describe('Effect batch body protocol', () => {
     expect(echoedForm).toEqual({ value: 'alpha', unicode: '雪' });
   });
 
-  test('represents null-body statuses without constructing forbidden bodies', async () => {
-    const transport = createLoopbackTransport(async request => {
-      const pathname = new URL(request.url).pathname;
-      const status =
-        pathname === '/no-content'
-          ? 204
-          : pathname === '/reset-content'
-            ? 205
-            : 304;
-      return new Response(null, { status });
-    }, 3);
+  test('represents null-body statuses without constructing forbidden bodies', () =>
+    Effect.gen(function* () {
+      const transport = createLoopbackTransport(async request => {
+        const pathname = new URL(request.url).pathname;
+        const status =
+          pathname === '/no-content'
+            ? 204
+            : pathname === '/reset-content'
+              ? 205
+              : 304;
+        return new Response(null, { status });
+      }, 3);
 
-    const [noContent, resetContent, notModified] = await Promise.allSettled([
-      transport('http://localhost/no-content'),
-      transport('http://localhost/reset-content'),
-      transport('http://localhost/not-modified'),
-    ]);
-
-    expect(noContent).toEqual({ status: 'fulfilled', value: '' });
-    expect(resetContent).toEqual({ status: 'fulfilled', value: '' });
-    expect(notModified.status).toBe('rejected');
-    if (notModified.status === 'rejected') {
-      expect(notModified.reason).toBeInstanceOf(Response);
-      expect((notModified.reason as Response).status).toBe(304);
-      expect((notModified.reason as Response & { data?: unknown }).data).toBe(
-        '',
+      const [noContent, resetContent, notModified] = yield* Effect.promise(() =>
+        Promise.allSettled([
+          transport('http://localhost/no-content'),
+          transport('http://localhost/reset-content'),
+          transport('http://localhost/not-modified'),
+        ]),
       );
-    }
-  });
 
-  test('drops cookie and transport headers while preserving repeatable end-to-end headers', async () => {
-    const transport = createLoopbackTransport(async () => {
-      const headers = new Headers({
-        connection: 'x-private-hop',
-        'content-length': '999',
-        'content-type': 'image/png',
-        'x-private-hop': 'secret-hop',
-      });
-      headers.append('link', '</a>; rel=preload');
-      headers.append('link', '</b>; rel=preload');
-      headers.append('set-cookie', 'session=secret; HttpOnly');
-      return new Response(new Uint8Array([137, 80, 78, 71]), { headers });
-    }, 2);
+      expect(noContent).toEqual({ status: 'fulfilled', value: '' });
+      expect(resetContent).toEqual({ status: 'fulfilled', value: '' });
+      expect(notModified.status).toBe('rejected');
+      if (notModified.status === 'rejected') {
+        expect(notModified.reason).toBeInstanceOf(Response);
+        expect((notModified.reason as Response).status).toBe(304);
+        expect((notModified.reason as Response & { data?: unknown }).data).toBe(
+          '',
+        );
+      }
+    }).pipe(Effect.runPromise));
 
-    const [first, second] = await Promise.all([
-      transport('http://localhost/image-a'),
-      transport('http://localhost/image-b'),
-    ]);
+  test('drops cookie and transport headers while preserving repeatable end-to-end headers', () =>
+    Effect.gen(function* () {
+      const transport = createLoopbackTransport(async () => {
+        const headers = new Headers({
+          connection: 'x-private-hop',
+          'content-length': '999',
+          'content-type': 'image/png',
+          'x-private-hop': 'secret-hop',
+        });
+        headers.append('link', '</a>; rel=preload');
+        headers.append('link', '</b>; rel=preload');
+        headers.append('set-cookie', 'session=secret; HttpOnly');
+        return new Response(new Uint8Array([137, 80, 78, 71]), { headers });
+      }, 2);
 
-    for (const value of [first, second]) {
-      expect(value).toBeInstanceOf(Response);
-      const response = value as Response;
-      expect(response.headers.get('set-cookie')).toBeNull();
-      expect(response.headers.get('connection')).toBeNull();
-      expect(response.headers.get('content-length')).toBeNull();
-      expect(response.headers.get('x-private-hop')).toBeNull();
-      expect(response.headers.get('link')).toBe(
-        '</a>; rel=preload, </b>; rel=preload',
+      const [first, second] = yield* Effect.promise(() =>
+        Promise.all([
+          transport('http://localhost/image-a'),
+          transport('http://localhost/image-b'),
+        ]),
       );
-      expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([
-        137, 80, 78, 71,
-      ]);
-    }
-  });
+
+      for (const value of [first, second]) {
+        expect(value).toBeInstanceOf(Response);
+        const response = value as Response;
+        expect(response.headers.get('set-cookie')).toBeNull();
+        expect(response.headers.get('connection')).toBeNull();
+        expect(response.headers.get('content-length')).toBeNull();
+        expect(response.headers.get('x-private-hop')).toBeNull();
+        expect(response.headers.get('link')).toBe(
+          '</a>; rel=preload, </b>; rel=preload',
+        );
+        expect([
+          ...new Uint8Array(
+            yield* Effect.promise(() => response.arrayBuffer()),
+          ),
+        ]).toEqual([137, 80, 78, 71]);
+      }
+    }).pipe(Effect.runPromise));
 
   const createMalformedBodyFixture = () => {
     const handleItem = rs.fn(async () => Response.json({ unreachable: true }));
@@ -284,58 +293,61 @@ describe('Effect batch body protocol', () => {
     ).toBe(false);
   });
 
-  test('rejects a mismatched response batch id before mapping items', async () => {
-    const calls: string[] = [];
-    const transport = createDataBatchTransport({
-      allowedMethods: ['GET', 'POST'],
-      flushIntervalMs: 1_000,
-      maxBatchSize: 2,
-      fetch: async (input, init) => {
-        const url = String(input);
-        calls.push(`${init?.method || 'GET'} ${url}`);
-        if (url.endsWith(DEFAULT_DATA_BATCH_ENDPOINT)) {
-          const requestPayload = JSON.parse(
-            String(init?.body),
-          ) as DataBatchRequestPayload;
-          return Response.json({
-            protocolVersion: 2,
-            batchId: 'different-batch',
-            receivedAt: requestPayload.sentAt,
-            items: requestPayload.items.map(item => ({
-              id: item.id,
-              status: 200,
-              headers: [['content-type', 'application/json']],
-              body: {
-                encoding: 'base64',
-                data: btoa(JSON.stringify({ mapped: true })),
-              },
-            })),
-          });
-        }
-        return Response.json({ replayed: new URL(url).pathname });
-      },
-    });
+  test('rejects a mismatched response batch id before mapping items', () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const transport = createDataBatchTransport({
+        allowedMethods: ['GET', 'POST'],
+        flushIntervalMs: 1_000,
+        maxBatchSize: 2,
+        fetch: async (input, init) => {
+          const url = String(input);
+          calls.push(`${init?.method || 'GET'} ${url}`);
+          if (url.endsWith(DEFAULT_DATA_BATCH_ENDPOINT)) {
+            const requestPayload = JSON.parse(
+              String(init?.body),
+            ) as DataBatchRequestPayload;
+            return Response.json({
+              protocolVersion: 2,
+              batchId: 'different-batch',
+              receivedAt: requestPayload.sentAt,
+              items: requestPayload.items.map(item => ({
+                id: item.id,
+                status: 200,
+                headers: [['content-type', 'application/json']],
+                body: {
+                  encoding: 'base64',
+                  data: btoa(JSON.stringify({ mapped: true })),
+                },
+              })),
+            });
+          }
+          return Response.json({ replayed: new URL(url).pathname });
+        },
+      });
 
-    const outcomes = await Promise.allSettled([
-      transport('http://localhost/read'),
-      transport('http://localhost/mutate', { method: 'POST' }),
-    ]);
+      const outcomes = yield* Effect.promise(() =>
+        Promise.allSettled([
+          transport('http://localhost/read'),
+          transport('http://localhost/mutate', { method: 'POST' }),
+        ]),
+      );
 
-    expect(outcomes[0]).toEqual({
-      status: 'fulfilled',
-      value: { replayed: '/read' },
-    });
-    expect(outcomes[1]).toEqual({
-      status: 'rejected',
-      reason: expect.objectContaining({
-        message: expect.stringContaining('mismatched-batch-id'),
-      }),
-    });
-    expect(calls).toEqual([
-      `POST http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`,
-      'GET http://localhost/read',
-    ]);
-  });
+      expect(outcomes[0]).toEqual({
+        status: 'fulfilled',
+        value: { replayed: '/read' },
+      });
+      expect(outcomes[1]).toEqual({
+        status: 'rejected',
+        reason: expect.objectContaining({
+          message: expect.stringContaining('mismatched-batch-id'),
+        }),
+      });
+      expect(calls).toEqual([
+        `POST http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`,
+        'GET http://localhost/read',
+      ]);
+    }).pipe(Effect.runPromise));
 
   test('omits HEAD response bodies while preserving status and headers', async () => {
     const handler = createDataPlatformBatchRequestHandler({

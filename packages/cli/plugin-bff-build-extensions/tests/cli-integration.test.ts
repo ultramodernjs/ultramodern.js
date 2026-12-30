@@ -116,13 +116,12 @@ test('native composition owns each build, dev and watch compilation once', async
   }
 });
 
-test('missing native hooks reject setup instead of silently dropping taps', async () => {
-  await expect(
+test('missing native hooks reject setup instead of silently dropping taps', () =>
+  expect(
     Promise.resolve().then(() =>
       bffPlugin().setup!({ getHooks: () => ({}) } as never),
     ),
-  ).rejects.toThrow('Native BFF build hook onBeforeBffCompile is unavailable');
-});
+  ).rejects.toThrow('Native BFF build hook onBeforeBffCompile is unavailable'));
 
 test('selects direct Effect server plugin and native Hono server plugin', async () => {
   for (const runtimeFramework of ['effect', 'hono'] as const) {

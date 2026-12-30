@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { bundleWorkerRuntime } from '../../src/cloudflare/worker-entry';
 
 type Renderer = 'react' | 'solid' | 'octane';
@@ -30,9 +31,11 @@ const identity = (renderer: Renderer) => ({
   buildId: 'fixture-build',
 });
 let templateSource: string;
-beforeAll(async () => {
-  templateSource = await bundleWorkerRuntime();
-});
+beforeAll(() =>
+  Effect.gen(function* () {
+    templateSource = yield* Effect.promise(() => bundleWorkerRuntime());
+  }).pipe(Effect.runPromise),
+);
 
 function emittedWorker(
   manifest: Record<string, unknown>,
@@ -65,35 +68,40 @@ function assetBinding(served: string[] = []) {
   };
 }
 
-it('returns a controlled 500 when a worker route has no renderer identity', async () => {
-  let cancelled = false;
-  const worker = emittedWorker(
-    {
-      rendererIdentities: {
-        other: { ...identity('react'), entryName: 'other' },
+it('returns a controlled 500 when a worker route has no renderer identity', () =>
+  Effect.gen(function* () {
+    let cancelled = false;
+    const worker = emittedWorker(
+      {
+        rendererIdentities: {
+          other: { ...identity('react'), entryName: 'other' },
+        },
       },
-    },
-    {
-      [route.worker]: async () => ({
-        fetch: () =>
-          new Response(
-            new ReadableStream({
-              cancel() {
-                cancelled = true;
-              },
-            }),
-          ),
+      {
+        [route.worker]: async () => ({
+          fetch: () =>
+            new Response(
+              new ReadableStream({
+                cancel() {
+                  cancelled = true;
+                },
+              }),
+            ),
+        }),
+      },
+    );
+    const response = yield* Effect.promise(() =>
+      worker.fetch(new Request('https://example.com/'), {
+        ASSETS: assetBinding(),
       }),
-    },
-  );
-  const response = await worker.fetch(new Request('https://example.com/'), {
-    ASSETS: assetBinding(),
-  });
-  expect(response.status).toBe(500);
-  expect(response.headers.get('cache-control')).toBe('no-store');
-  await expect(response.json()).resolves.toEqual({
-    code: 'missing-renderer-identity',
-    entryName: 'main',
-  });
-  expect(cancelled).toBe(true);
-});
+    );
+    expect(response.status).toBe(500);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    yield* Effect.promise(() =>
+      expect(response.json()).resolves.toEqual({
+        code: 'missing-renderer-identity',
+        entryName: 'main',
+      }),
+    );
+    expect(cancelled).toBe(true);
+  }).pipe(Effect.runPromise));
