@@ -235,6 +235,10 @@ describe('SVG component refresh', () => {
       fs.writeFileSync(noClient, 'export const init = () => {};\n');
       const output = path.join(root, 'dist');
       const compiled = Promise.withResolvers<void>();
+      const manifests = () =>
+        fs.readdirSync(output).filter(name => name.includes('.hot-update.json'))
+          .length;
+      let ready = 0;
       const rsbuild = await createRsbuild({
         cwd: root,
         rsbuildConfig: {
@@ -281,7 +285,11 @@ describe('SVG component refresh', () => {
                 api.onDevCompileDone(({ stats }) => {
                   if (stats.hasErrors())
                     compiled.reject(new Error(stats.toString({})));
-                  else compiled.resolve();
+                  else {
+                    // A manifest can reach the disk before its chunk does.
+                    ready = manifests();
+                    compiled.resolve();
+                  }
                 });
               },
             },
@@ -300,17 +308,13 @@ describe('SVG component refresh', () => {
       fs.writeFileSync(icon, svg('second'));
       // The SVG and the component generated from it may rebuild separately;
       // every changed build emits one update manifest to apply.
-      const manifests = () =>
-        fs
-          .readdirSync(output)
-          .filter(name => name.includes('.hot-update.json'));
       const replaced: string[] = [];
       for (
         let applied = 0;
         !replaced.some(id => id.includes('svg-components'));
       ) {
         await setTimeout(50);
-        if (manifests().length <= applied) continue;
+        if (ready <= applied) continue;
         replaced.push(...(await bundle.hot.check(true)).map(String));
         applied++;
       }

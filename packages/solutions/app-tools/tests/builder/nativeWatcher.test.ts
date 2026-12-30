@@ -221,14 +221,16 @@ describe('native watcher in a running dev compiler', () => {
     await app.contains('profile-0');
     app.write('app/src/routes/user/profile/page.js', '"profile-1";');
     await app.contains('profile-1');
+    // Windows cannot rename a directory whose subdirectories are watched, with
+    // this watcher or Watchpack, so rename the innermost one.
     fs.renameSync(
-      app.file('app/src/routes/user'),
-      app.file('app/src/routes/member'),
+      app.file('app/src/routes/user/profile'),
+      app.file('app/src/routes/user/profile-moved'),
     );
-    await app.contains('member/profile/page.js');
-    app.write('app/src/routes/member/profile/page.js', '"profile-2";');
+    await app.contains('user/profile-moved/page.js');
+    app.write('app/src/routes/user/profile-moved/page.js', '"profile-2";');
     await app.contains('profile-2');
-    fs.rmSync(app.file('app/src/routes/member'), { recursive: true });
+    fs.rmSync(app.file('app/src/routes/user'), { recursive: true });
     await app.compiled(
       source => source !== 'failed' && !source.includes('profile'),
     );

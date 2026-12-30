@@ -3,6 +3,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -25,7 +26,10 @@ async function build(
   sources: Record<string, string>,
   config: BuilderConfig = {},
 ) {
-  const root = await mkdtemp(join(tmpdir(), 'modern-builtin-css-'));
+  // Class names hash the path from the app root, so the root must be real.
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), 'modern-builtin-css-')),
+  );
   roots.push(root);
   await Promise.all(
     Object.entries({ 'package.json': '{}', ...sources }).map(
