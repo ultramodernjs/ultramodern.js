@@ -6,7 +6,7 @@
   "migrationGoal": "Shrink-only budget of fork edits inside upstream-owned files. Every entry is debt: move it upstream or behind an extension point, then re-run --write-divergence-allowlist.",
   "totalFiles": 1816,
   "totalHunks": 7232,
-  "totalChangedLines": 143863,
+  "totalChangedLines": 143864,
   "files": [
     {
       "file": "packages/cli/adapter-rstest/CHANGELOG.md",
@@ -3761,7 +3761,7 @@
     {
       "file": "packages/runtime/plugin-runtime/tests/cli/ssr-bootstrap-rejection.test.ts",
       "hunks": 1,
-      "changedLines": 211
+      "changedLines": 212
     },
     {
       "file": "packages/runtime/plugin-runtime/tests/cli/ssr/loadable-bundler-plugin.test.ts",
