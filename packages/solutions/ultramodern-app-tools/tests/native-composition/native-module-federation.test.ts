@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { type Rspack, rspack } from '@rsbuild/core';
 import { afterEach, describe, expect, it, rstest } from '@rstest/core';
 import { resolveRendererFederationCompatibility } from '../../src/native-composition/module-federation-renderer-plugin';
@@ -755,7 +756,7 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
 
   it.each(nativeRenderers)(
     '%s emits the remotes a host registers at runtime in its browser manifest',
-    async renderer => {
+    renderer => {
       const root = app({ 'index.js': 'export default 1;' });
       const { ModuleFederationPlugin } = createRequire(
         createRequire(
@@ -787,34 +788,34 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
         output: { path: path.join(root, 'dist'), publicPath: '/' },
         plugins: [new ModuleFederationPlugin(options)],
       });
-      await new Promise<void>((resolve, reject) => {
-        compiler.run((error, stats) => {
-          compiler.close(() => {
-            if (error !== null) reject(error);
-            else if (stats?.hasErrors() === true)
-              reject(new Error(stats.toString('errors-only')));
-            else resolve();
-          });
-        });
-      });
-      const manifest = JSON.parse(
-        fs.readFileSync(path.join(root, 'dist/mf-manifest.json'), 'utf8'),
+      const run = promisify<Rspack.Stats | undefined>(done =>
+        compiler.run(done),
       );
-      expect(manifest.metaData.seen).toBe(2);
-      expect(manifest.remotes).toEqual([
-        {
-          federationContainerName: 'remote',
-          moduleName: '.',
-          alias: 'catalog',
-          entry: 'https://remote.example/mf-manifest.json',
-        },
-        {
-          federationContainerName: 'local',
-          moduleName: '.',
-          alias: 'local',
-          entry: '/mf.json',
-        },
-      ]);
+      return run()
+        .finally(() => promisify(compiler.close.bind(compiler))())
+        .then(stats => {
+          expect(stats?.toJson({ all: false, errors: true }).errors).toEqual(
+            [],
+          );
+          const manifest = JSON.parse(
+            fs.readFileSync(path.join(root, 'dist/mf-manifest.json'), 'utf8'),
+          );
+          expect(manifest.metaData.seen).toBe(2);
+          expect(manifest.remotes).toEqual([
+            {
+              federationContainerName: 'remote',
+              moduleName: '.',
+              alias: 'catalog',
+              entry: 'https://remote.example/mf-manifest.json',
+            },
+            {
+              federationContainerName: 'local',
+              moduleName: '.',
+              alias: 'local',
+              entry: '/mf.json',
+            },
+          ]);
+        });
     },
   );
 
