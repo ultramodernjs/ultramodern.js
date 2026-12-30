@@ -64,11 +64,6 @@ const patches = [
   'patches/octane@0.20.0.css-properties.patch',
   'patches/@octanejs__rspack-plugin@0.2.12.parallel-loader.patch',
 ];
-// The owning inputs until this handoff is accepted.
-const activePatches = [
-  'patches/octane@0.20.0.css-properties.patch',
-  'patches/@octanejs__rspack-plugin@0.2.12.patch',
-];
 const historicalPatches = [
   'patches/octane@0.20.0.patch',
   'patches/@octanejs__rspack-plugin@0.2.12.patch',
@@ -82,6 +77,7 @@ const sourcePatchOrder = [
   inputs[1],
   inputs[2],
   inputs[10],
+  inputs[11],
 ].map(file => {
   assert(file !== undefined);
   return file;
@@ -219,7 +215,7 @@ function runQualifyStep(
   const runtimePair = Object.fromEntries(
     ['octane', '@octanejs/rspack-plugin'].map((name, index) => [
       name,
-      { patchPath: activePatches[index], licenseSha256: 'fixture-license' },
+      { patchPath: patches[index], licenseSha256: 'fixture-license' },
     ]),
   );
   const owningInputs = {
@@ -301,23 +297,10 @@ export async function qualifyRuntimePair(options) {
   };
 }
 
-test('manual qualifier adds the parallel loader source and confines both generated patches', t => {
+test('manual qualifier uses the owning inputs and confines both generated patches', t => {
   const { result, call, cwd, owningInputs, pnpm } = runQualifyStep(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(call.inputs, {
-    ...owningInputs,
-    patches: [
-      ...owningInputs.patches,
-      path.join(fs.realpathSync(cwd), String(inputs.at(-1))),
-    ],
-    runtimePair: {
-      ...owningInputs.runtimePair,
-      '@octanejs/rspack-plugin': {
-        patchPath: patches[1],
-        licenseSha256: 'fixture-license',
-      },
-    },
-  });
+  assert.deepEqual(call.inputs, owningInputs);
   assert.equal(call.writePatch, true);
   assert.equal(call.pnpm, pnpm);
   assert(path.isAbsolute(call.patchOutputDirectory));

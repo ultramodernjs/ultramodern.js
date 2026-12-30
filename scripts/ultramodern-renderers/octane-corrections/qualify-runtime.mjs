@@ -19,6 +19,7 @@ const runtimePatchOrder = Object.freeze([
   'rspack-source.patch',
   'rspack-tests.patch',
   'css-properties-source.patch',
+  'rspack-parallel-source.patch',
 ]);
 export function octane20RuntimeInputs() {
   const directory = path.join(here, 'octane-0.20.0');
@@ -34,6 +35,7 @@ export function octane20RuntimeInputs() {
     'rspack-source.patch',
     'rspack-tests.patch',
     'css-properties-source.patch',
+    'rspack-parallel-source.patch',
   ]);
   return {
     source: { ...upstream.sourceArchive, commit: upstream.commit },
@@ -46,7 +48,7 @@ export function octane20RuntimeInputs() {
           patchPath:
             name === 'octane'
               ? 'patches/octane@0.20.0.css-properties.patch'
-              : `patches/${name.replace('/', '__')}@${version}.patch`,
+              : `patches/${name.replace('/', '__')}@${version}.parallel-loader.patch`,
           licenseSha256,
         },
       ]),

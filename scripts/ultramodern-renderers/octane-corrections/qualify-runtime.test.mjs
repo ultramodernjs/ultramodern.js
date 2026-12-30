@@ -351,7 +351,7 @@ test('qualified pair writes both generated patches only to the owned output dire
     fs.readdirSync(fixture.patchOutputDirectory, { recursive: true }).sort(),
     [
       'patches',
-      'patches/@octanejs__rspack-plugin@0.2.12.patch',
+      'patches/@octanejs__rspack-plugin@0.2.12.parallel-loader.patch',
       'patches/octane@0.20.0.css-properties.patch',
     ],
   );
@@ -760,7 +760,7 @@ test('the sole owning inputs bind the current runtime, dependencies and output i
   );
   assert.equal(
     inputs.runtimePair['@octanejs/rspack-plugin'].patchPath,
-    'patches/@octanejs__rspack-plugin@0.2.12.patch',
+    'patches/@octanejs__rspack-plugin@0.2.12.parallel-loader.patch',
   );
   assert.deepEqual(
     inputs.patches.map(patch => path.relative(import.meta.dirname, patch)),
@@ -773,6 +773,7 @@ test('the sole owning inputs bind the current runtime, dependencies and output i
       'octane-0.20.0/rspack-source.patch',
       'octane-0.20.0/rspack-tests.patch',
       'octane-0.20.0/css-properties-source.patch',
+      'octane-0.20.0/rspack-parallel-source.patch',
     ],
   );
   for (const patch of inputs.patches) assert.ok(fs.statSync(patch).isFile());

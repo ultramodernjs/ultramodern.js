@@ -813,7 +813,7 @@ test('adapter rejects a mixed release tuple before fetching or building', async 
 
 const corrections = 'scripts/ultramodern-renderers/octane-corrections';
 const candidateDirectory = `${corrections}/octane-0.20.0`;
-const handoffPath = `${candidateDirectory}/css-properties-runtime-handoff.json`;
+const handoffPath = `${candidateDirectory}/parallel-loader-runtime-handoff.json`;
 /** @typedef {{path:string,bytes:number,sha256:string}} Entry */
 /** @type {{run:{id:string,attempt:string},sourceSha:string,inputs:Entry[],patches:[Entry, Entry]}} */
 const handoff = JSON.parse(
@@ -889,9 +889,9 @@ test('the production recipe requires its handoff and keeps the adapter patch in 
   assert.throws(() => releaseRecipe(options), /Handoff digest/u);
 });
 
-test('production pair pins exactly CSS properties runtime handoff 44543237408/1', () => {
-  assert.deepEqual(handoff.run, { id: '44543237408', attempt: '1' });
-  assert.equal(handoff.sourceSha, 'd1a84f76efdb3768928c0a2b2d717d6ba95fb399');
+test('production pair pins exactly parallel loader runtime handoff 52806458629/1', () => {
+  assert.deepEqual(handoff.run, { id: '52806458629', attempt: '1' });
+  assert.equal(handoff.sourceSha, '004effcc4587a7bb3df3ccb7a9a6c48d7ba8374c');
   assert.deepEqual(handoff.patches, [
     {
       path: 'patches/octane@0.20.0.css-properties.patch',
@@ -900,10 +900,10 @@ test('production pair pins exactly CSS properties runtime handoff 44543237408/1'
         'b8130841d8fbda74f63395fce4b0f7a32d6b78bee600b4e8896f8f3152718512',
     },
     {
-      path: 'patches/@octanejs__rspack-plugin@0.2.12.patch',
-      bytes: 26393,
+      path: 'patches/@octanejs__rspack-plugin@0.2.12.parallel-loader.patch',
+      bytes: 28591,
       sha256:
-        'bd448e034c50f526e9a580e4595ab73417cf19273ddf9fc1254cdfe71b51fcfb',
+        'a2c774a987df921c72c082c83ce4a1ff17ec515008e873ee1069897cc8c93033',
     },
   ]);
   assert.deepEqual(
@@ -920,6 +920,7 @@ test('production pair pins exactly CSS properties runtime handoff 44543237408/1'
       `${candidateDirectory}/runtime-build-package.json`,
       `${candidateDirectory}/runtime-build-pnpm-lock.yaml`,
       `${candidateDirectory}/css-properties-source.patch`,
+      `${candidateDirectory}/rspack-parallel-source.patch`,
     ],
   );
   const pair = runtimeRecipes();
@@ -939,7 +940,7 @@ test('production pair pins exactly CSS properties runtime handoff 44543237408/1'
   );
   assert.equal(
     plugin.patchSha256,
-    'bd448e034c50f526e9a580e4595ab73417cf19273ddf9fc1254cdfe71b51fcfb',
+    'a2c774a987df921c72c082c83ce4a1ff17ec515008e873ee1069897cc8c93033',
   );
   assert.deepEqual(Object.keys(pair.packages).sort(), [...pairNames].sort());
   for (const name of pairNames) {

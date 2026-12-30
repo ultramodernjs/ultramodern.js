@@ -1,9 +1,16 @@
 {
   "schema": "runtime-patch-handoff/v1",
   "candidate": "octane-0.20.0",
-  "sourceSha": "d1a84f76efdb3768928c0a2b2d717d6ba95fb399",
-  "run": { "id": "44543237408", "attempt": "1" },
-  "toolchain": { "node": "26.13.1", "pnpm": "12.21.0", "mise": "2026.11.8" },
+  "sourceSha": "004effcc4587a7bb3df3ccb7a9a6c48d7ba8374c",
+  "run": {
+    "id": "52806458629",
+    "attempt": "1"
+  },
+  "toolchain": {
+    "node": "26.15.1",
+    "pnpm": "12.31.0",
+    "mise": "2026.11.8"
+  },
   "inputs": [
     {
       "path": "scripts/ultramodern-renderers/octane-corrections/octane-0.20.0/runtime-source.patch",
@@ -59,6 +66,11 @@
       "path": "scripts/ultramodern-renderers/octane-corrections/octane-0.20.0/css-properties-source.patch",
       "bytes": 914,
       "sha256": "edc8b1044b5af255537ea2068e53804a6da8992b96e5cba08d5e77d87d6e5f4d"
+    },
+    {
+      "path": "scripts/ultramodern-renderers/octane-corrections/octane-0.20.0/rspack-parallel-source.patch",
+      "bytes": 6458,
+      "sha256": "2207fee0fe3798fe1442a5b0b3697407c6b7148b1854d04ed9cadebcf0ed8a23"
     }
   ],
   "patches": [
@@ -68,9 +80,9 @@
       "sha256": "b8130841d8fbda74f63395fce4b0f7a32d6b78bee600b4e8896f8f3152718512"
     },
     {
-      "path": "patches/@octanejs__rspack-plugin@0.2.12.patch",
-      "bytes": 26393,
-      "sha256": "bd448e034c50f526e9a580e4595ab73417cf19273ddf9fc1254cdfe71b51fcfb"
+      "path": "patches/@octanejs__rspack-plugin@0.2.12.parallel-loader.patch",
+      "bytes": 28591,
+      "sha256": "a2c774a987df921c72c082c83ce4a1ff17ec515008e873ee1069897cc8c93033"
     }
   ]
 }
