@@ -11,12 +11,12 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
-  blocking,
-  fingerprint,
+  type Count,
+  countErrors,
+  increases,
   lostCoverage,
-  nodeGuidance,
-  regressions,
   type Scope,
+  total,
 } from './compare.mts';
 import {
   compile,
@@ -34,7 +34,7 @@ if (CI !== undefined && base === undefined)
   throw new Error('CI requires the protected comparison revision');
 if (base === undefined)
   process.stderr.write(
-    'Local audit: no comparison revision. Reporting every diagnostic and enforcing Effect contracts and coverage only.\n',
+    'Local audit: no comparison revision. Reporting every error without comparing it.\n',
   );
 const output = resolve(
   directory ?? '.modern/typescript-coverage',
@@ -55,7 +55,7 @@ const compiler = createRequire(resolve('package.json'))(
 );
 const tasks = plan(inputs, compiler.executable);
 const todo = [...tasks.projects, ...tasks.strict, ...tasks.sweeps];
-const prior: Scope[] = [];
+const prior: { scopes: Scope[]; errors: Count[] } = { scopes: [], errors: [] };
 if (base !== undefined && !reference) {
   const manifest = JSON.parse(
     readFileSync(join(output, '../base/manifest.json'), 'utf8'),
@@ -63,30 +63,16 @@ if (base !== undefined && !reference) {
   if (
     manifest.revision !== base ||
     !Array.isArray(manifest.scopes) ||
-    manifest.scopes.length === 0
+    manifest.scopes.length === 0 ||
+    manifest.errors === undefined
   )
     throw new Error('Missing or incorrect base revision');
-  prior.push(...manifest.scopes);
+  prior.scopes = manifest.scopes;
+  prior.errors = manifest.errors;
 }
 if (reference && base !== revision)
   throw new Error('Expected the exact base revision');
-const debt = new Map<string, number>();
-for (const scope of prior) {
-  for (const id of scope.blocking) debt.set(id, (debt.get(id) ?? 0) + 1);
-}
 const scopes: Scope[] = [];
-const totals = {
-  errors: 0,
-  warnings: 0,
-  advisory: 0,
-  external: 0,
-  supplemental: 0,
-  hostRecommendations: 0,
-  regressions: 0,
-};
-const lines = new Map<string, string[]>();
-const locations = new Set<string>();
-const regressionLocations = new Set<string>();
 const stats: {
   name: string;
   ms: number;
@@ -95,81 +81,36 @@ const stats: {
   diagnostics: number;
 }[] = [];
 const details = join(output, 'diagnostics.jsonl');
-const failures = join(output, 'regressions.jsonl');
+const failures = join(output, 'regressions.txt');
 mkdirSync(output, { recursive: true });
 for (const path of [details, failures]) writeFileSync(path, '');
+const findings: Finding[] = [];
 
 function record(
   name: string,
+  authored: boolean,
   diagnostics: Finding[],
   files: Set<string>,
   ms: number,
   status: number | null,
 ) {
-  const scope: Scope = {
-    name,
-    files: [...files].filter(f => tracked.has(f)),
-    blocking: [],
-  };
-  const data = [];
-  const fresh = [];
+  // A configuration error belongs to its project, not to a source file.
+  let report = '';
   for (const d of diagnostics) {
-    const owned = tracked.has(d.file);
-    const external = !owned && !d.file.startsWith('<') && d.file !== name;
-    const generated = external && /\/dist(?:-\d+)?\/.*\.[cm]?js$/u.test(d.file);
-    const host = owned && nodeGuidance(d);
-    const finding = JSON.stringify({
-      name,
-      ...d,
-      external,
-      ...(host ? { host: true } : {}),
-    });
-    data.push(finding);
-    if (!blocking(d)) {
-      totals.advisory++;
-      continue;
-    }
-    if (external) totals.external++;
-    if (d.supplemental === true) totals.supplemental++;
-    if (host) totals.hostRecommendations++;
-    if (d.severity === 'error') totals.errors++;
-    else totals.warnings++;
-    const location = `${d.file}:${d.line}:${d.column}:TS${d.code}`;
-    if (owned) locations.add(location);
-    if (owned && !lines.has(d.file))
-      lines.set(
-        d.file,
-        readFileSync(d.file, 'utf8').split(/\r\n?|\n|\u2028|\u2029/u),
-      );
-    const key = fingerprint(
-      name,
-      d,
-      lines.get(d.file)?.[d.line - 1],
-      generated,
-    );
-    scope.blocking.push(key);
-    if (
-      !reference &&
-      regressions(base === undefined ? undefined : debt, key, d, generated)
-    ) {
-      fresh.push(finding);
-      if (owned) regressionLocations.add(location);
-      if (++totals.regressions <= 25)
-        process.stderr.write(
-          `${name} ${location} ${d.message.slice(0, 200)}\n`,
-        );
-    }
+    const file = d.line === 0 ? name : d.file;
+    findings.push({ ...d, file });
+    report += `${JSON.stringify({ name, ...d, file, external: !tracked.has(file) })}\n`;
   }
-  if (data.length > 0) appendFileSync(details, `${data.join('\n')}\n`);
-  if (fresh.length > 0) appendFileSync(failures, `${fresh.join('\n')}\n`);
+  appendFileSync(details, report);
+  const listed = [...files].filter(f => tracked.has(f));
   stats.push({
     name,
     ms,
     status,
-    listed: scope.files.length,
+    listed: listed.length,
     diagnostics: diagnostics.length,
   });
-  scopes.push(scope);
+  scopes.push({ name, authored, files: listed });
 }
 
 const started = performance.now();
@@ -197,6 +138,7 @@ try {
     const result = await compile(task, compiler.executable, cache, index);
     record(
       result.name,
+      !tasks.sweeps.includes(task),
       result.diagnostics,
       result.files,
       result.ms,
@@ -212,10 +154,11 @@ try {
   const octane = await checkOctane(inputs.octane);
   record(
     'octane',
+    false,
     octane,
     new Set(inputs.octane),
     Math.round(performance.now() - octaneStart),
-    octane.some(blocking) ? 2 : 0,
+    octane.length > 0 ? 2 : 0,
   );
   const checkMs = Math.round(performance.now() - started);
   const checkMemory = sampling === undefined ? null : { ...sampling.memory };
@@ -242,7 +185,10 @@ try {
       throw new Error('Incomplete source proof inventory');
   }
   const missed = proofs.filter(p => !p.type || p.effect === false);
-  const lost = lostCoverage(prior, scopes, tracked);
+  const lost = lostCoverage(prior.scopes, scopes, tracked);
+  const errors = countErrors(findings);
+  const added =
+    base === undefined || reference ? [] : increases(prior.errors, errors);
   const summary = {
     revision,
     comparison: reference ? 'reference' : (base ?? 'local audit only'),
@@ -260,9 +206,9 @@ try {
     effect: proofs.filter(p => p.effect).length,
     octane: inputs.octane.length,
     octaneEffect: inputs.octane.length,
-    ...totals,
-    trackedBlockingLocations: locations.size,
-    trackedRegressionLocations: regressionLocations.size,
+    errors: total(errors),
+    trackedErrors: total(errors, tracked),
+    regressions: added.length,
     missing: missed.length,
     lost: lost.length,
     checkMs,
@@ -275,7 +221,7 @@ try {
     stats,
     proofs,
     lost,
-    manifest: { revision, scopes },
+    manifest: { revision, scopes, errors },
   })) {
     writeFileSync(join(output, `${file}.json`), `${JSON.stringify(data)}\n`);
   }
@@ -288,7 +234,22 @@ try {
     process.stderr.write(
       `Lost project inputs: ${JSON.stringify(lost.slice(0, 20))}\n`,
     );
-  if (totals.regressions > 0 || missed.length > 0 || lost.length > 0)
+  for (const row of added) {
+    process.stderr.write(
+      `${row.file}: TS${row.code} went from ${row.before} to ${row.count}\n`,
+    );
+    const places = new Set<string>();
+    for (const d of findings) {
+      const place = `${d.file}:${d.line}:${d.column}`;
+      if (d.file !== row.file || d.code !== row.code || places.has(place))
+        continue;
+      places.add(place);
+      const text = `${place} ${d.message}\n`;
+      appendFileSync(failures, text);
+      process.stderr.write(`  ${text}`);
+    }
+  }
+  if (added.length > 0 || missed.length > 0 || lost.length > 0)
     process.exitCode = 1;
 } finally {
   sampling?.stop();
