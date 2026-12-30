@@ -3,15 +3,13 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { createRsbuild, type EnvironmentConfig } from '@rsbuild/core';
-import { Effect, Schema } from 'effect';
+
 import {
   createWorkerManifest,
   createWorkerModuleLoaders,
 } from '../src/cloudflare/worker-manifest';
 import { getCloudflareBuilderEnvironments } from '../src/cloudflare-builder';
 import { getWorkerBundleReferences } from '../src/cloudflare-output-verifier/worker-bundles';
-
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 // The loader module the SSR adapter registers for the client data transform.
 const DATA_LOADER = createRequire(import.meta.url).resolve(
@@ -102,131 +100,117 @@ describe('Cloudflare worker route data', () => {
     }
   });
 
-  it('keeps route loaders in-process in the worker while clients still fetch them', () =>
-    Effect.gen(function* () {
-      const app = createTempApp();
+  it('keeps route loaders in-process in the worker while clients still fetch them', async () => {
+    const app = createTempApp();
 
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          app.dispose();
-        }),
-      );
+    onTestFinished(() => {
+      app.dispose();
+    });
 
-      const rsbuild = yield* Effect.promise(() =>
-        createRsbuild({
-          cwd: app.appContext.appDirectory,
-          config: { environments: getCloudflareEnvironments(app.appContext) },
-        }),
-      );
-      // Mirrors the SSR adapter, which registers the client data loader
-      // transform for every environment before environment bundler chains run.
-      // The rule is found by its loader module, so a renamed rule is removed
-      // too, while unrelated rules stay.
-      rsbuild.addPlugins([
-        {
-          name: 'fixture-ssr-data-loader',
-          setup(api) {
-            api.modifyBundlerChain(chain => {
-              for (const rule of ['ssr-data-loader', 'renamed-data-loader']) {
-                chain.module
-                  .rule(rule)
-                  .test(/\.data\.[jt]sx?$/u)
-                  .use('data-loader')
-                  .loader(DATA_LOADER);
-              }
+    const rsbuild = await createRsbuild({
+      cwd: app.appContext.appDirectory,
+      config: { environments: getCloudflareEnvironments(app.appContext) },
+    });
+    // Mirrors the SSR adapter, which registers the client data loader
+    // transform for every environment before environment bundler chains run.
+    // The rule is found by its loader module, so a renamed rule is removed
+    // too, while unrelated rules stay.
+    rsbuild.addPlugins([
+      {
+        name: 'fixture-ssr-data-loader',
+        setup(api) {
+          api.modifyBundlerChain(chain => {
+            for (const rule of ['ssr-data-loader', 'renamed-data-loader']) {
               chain.module
-                .rule('other')
-                .test(/\.other$/u)
-                .use('other')
-                .loader(OTHER_LOADER);
-            });
-          },
+                .rule(rule)
+                .test(/\.data\.[jt]sx?$/u)
+                .use('data-loader')
+                .loader(DATA_LOADER);
+            }
+            chain.module
+              .rule('other')
+              .test(/\.other$/u)
+              .use('other')
+              .loader(OTHER_LOADER);
+          });
         },
-      ]);
-      const rspackConfigs = yield* Effect.promise(() => rsbuild.initConfigs());
-      const rules = (name: string) =>
-        JSON.stringify(
-          rspackConfigs.find(config => config.name === name)?.module?.rules,
-        );
-      const dataLoaderUses = (name: string) =>
-        rules(name).split(JSON.stringify(DATA_LOADER)).length - 1;
-
-      expect(dataLoaderUses('client')).toBe(2);
-      expect(dataLoaderUses('workerSSR')).toBe(0);
-      expect(rules('workerSSR')).toContain(OTHER_LOADER);
-    }).pipe(Effect.scoped, Effect.runPromise));
-
-  it('publishes the route data worker in the manifest and module loaders', () =>
-    Effect.gen(function* () {
-      const outputDirectory = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'modern-cloudflare-route-data-output-'),
+      },
+    ]);
+    const rspackConfigs = await rsbuild.initConfigs();
+    const rules = (name: string) =>
+      JSON.stringify(
+        rspackConfigs.find(config => config.name === name)?.module?.rules,
       );
+    const dataLoaderUses = (name: string) =>
+      rules(name).split(JSON.stringify(DATA_LOADER)).length - 1;
 
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          fs.rmSync(outputDirectory, { force: true, recursive: true });
-        }),
-      );
+    expect(dataLoaderUses('client')).toBe(2);
+    expect(dataLoaderUses('workerSSR')).toBe(0);
+    expect(rules('workerSSR')).toContain(OTHER_LOADER);
+  });
 
-      fs.mkdirSync(path.join(outputDirectory, 'server'), { recursive: true });
-      fs.mkdirSync(path.join(outputDirectory, 'worker'), { recursive: true });
-      fs.writeFileSync(
-        path.join(outputDirectory, 'server/route.json'),
-        yield* encodeJson({
-          routes: [
-            {
-              urlPath: '/',
-              entryName: 'index',
-              entryPath: 'index.html',
-              isSSR: true,
-              worker: 'worker/index.js',
-            },
-            {
-              urlPath: '/static',
-              entryName: 'static',
-              entryPath: 'static.html',
-              isSSR: true,
-              worker: 'worker/static.js',
-            },
-          ],
-        }),
-      );
-      for (const worker of [
-        'index.js',
-        'index-server-loaders.js',
-        'static.js',
-      ]) {
-        fs.writeFileSync(path.join(outputDirectory, 'worker', worker), '');
-      }
+  it('publishes the route data worker in the manifest and module loaders', async () => {
+    const outputDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'modern-cloudflare-route-data-output-'),
+    );
 
-      const manifest = yield* Effect.promise(() =>
-        createWorkerManifest(
-          outputDirectory,
-          {},
+    onTestFinished(() => {
+      fs.rmSync(outputDirectory, { force: true, recursive: true });
+    });
+
+    fs.mkdirSync(path.join(outputDirectory, 'server'), { recursive: true });
+    fs.mkdirSync(path.join(outputDirectory, 'worker'), { recursive: true });
+    fs.writeFileSync(
+      path.join(outputDirectory, 'server/route.json'),
+      JSON.stringify({
+        routes: [
           {
-            apiOnly: false,
-            appDirectory: outputDirectory,
-            distDirectory: outputDirectory,
-            serverPlugins: [],
+            urlPath: '/',
+            entryName: 'index',
+            entryPath: 'index.html',
+            isSSR: true,
+            worker: 'worker/index.js',
           },
-          undefined,
-        ),
-      );
+          {
+            urlPath: '/static',
+            entryName: 'static',
+            entryPath: 'static.html',
+            isSSR: true,
+            worker: 'worker/static.js',
+          },
+        ],
+      }),
+    );
+    for (const worker of ['index.js', 'index-server-loaders.js', 'static.js']) {
+      fs.writeFileSync(path.join(outputDirectory, 'worker', worker), '');
+    }
 
-      expect(manifest.routeSpec.routes).toEqual([
-        expect.objectContaining({
-          entryName: 'index',
-          routeDataWorker: 'worker/index-server-loaders.js',
-        }),
-        expect.not.objectContaining({ routeDataWorker: expect.anything() }),
-      ]);
-      expect(createWorkerModuleLoaders(manifest)).toContain(
-        '"worker/index-server-loaders.js": () => import("../worker/index-server-loaders.js")',
-      );
-      expect(getWorkerBundleReferences(manifest)).toContainEqual({
-        dispatcherExport: 'handleRouteDataRequest',
-        kind: 'route-data',
-        reference: 'worker/index-server-loaders.js',
-      });
-    }).pipe(Effect.scoped, Effect.runPromise));
+    const manifest = await createWorkerManifest(
+      outputDirectory,
+      {},
+      {
+        apiOnly: false,
+        appDirectory: outputDirectory,
+        distDirectory: outputDirectory,
+        serverPlugins: [],
+      },
+      undefined,
+    );
+
+    expect(manifest.routeSpec.routes).toEqual([
+      expect.objectContaining({
+        entryName: 'index',
+        routeDataWorker: 'worker/index-server-loaders.js',
+      }),
+      expect.not.objectContaining({ routeDataWorker: expect.anything() }),
+    ]);
+    expect(createWorkerModuleLoaders(manifest)).toContain(
+      '"worker/index-server-loaders.js": () => import("../worker/index-server-loaders.js")',
+    );
+    expect(getWorkerBundleReferences(manifest)).toContainEqual({
+      dispatcherExport: 'handleRouteDataRequest',
+      kind: 'route-data',
+      reference: 'worker/index-server-loaders.js',
+    });
+  });
 });

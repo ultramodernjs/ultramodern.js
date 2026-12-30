@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { fs, upath } from '@modern-js/utils';
-import { Effect } from 'effect';
+
 import { createCloudflareOutputPlan } from '../../src/cloudflare-output-plan';
 import {
   assertCloudflareOutput,
@@ -65,32 +65,21 @@ it('plans a Worker by default and omits Worker paths and packages for assets-onl
   expect(site.requiredFiles).toEqual(['wrangler.json', 'server/route.json']);
 });
 
-it('requires an explicit assets-only choice and a real private route.json.ssg record', () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const options = standalone();
-      yield* Effect.promise(() =>
-        expect(assertCloudflareOutput(options)).resolves.toBeUndefined(),
-      );
-      yield* Effect.promise(() =>
-        expect(
-          assertCloudflareOutput({ outputDirectory: root }),
-        ).rejects.toThrow('server/index.mjs'),
-      );
-      fs.unlinkSync(path.join(root, 'server/route.json'));
-      yield* Effect.promise(() =>
-        expect(assertCloudflareOutput(options)).rejects.toThrow(
-          'server/route.json',
-        ),
-      );
-      write(root, 'server/route.json', { routes: spec.routes });
-      yield* Effect.promise(() =>
-        expect(assertCloudflareOutput(options)).rejects.toThrow(
-          'route.json.ssg',
-        ),
-      );
-    }),
-  ));
+it('requires an explicit assets-only choice and a real private route.json.ssg record', async () => {
+  const options = standalone();
+  await expect(assertCloudflareOutput(options)).resolves.toBeUndefined();
+  await expect(
+    assertCloudflareOutput({ outputDirectory: root }),
+  ).rejects.toThrow('server/index.mjs');
+  fs.unlinkSync(path.join(root, 'server/route.json'));
+  await expect(assertCloudflareOutput(options)).rejects.toThrow(
+    'server/route.json',
+  );
+  write(root, 'server/route.json', { routes: spec.routes });
+  await expect(assertCloudflareOutput(options)).rejects.toThrow(
+    'route.json.ssg',
+  );
+});
 
 it('rejects a sibling HTML file that Wrangler serves instead of the slashless document', () => {
   const options = standalone();
@@ -225,34 +214,25 @@ it.each([
 
 it.each(['root', 'preview'])(
   'requires a real 404.html only for an explicit %s 404-page policy',
-  level =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const options = standalone();
-        const override = {
-          assets: { ...assets, not_found_handling: '404-page' },
-        };
-        write(root, 'wrangler.json', {
-          ...config,
-          ...(level === 'root' ? override : { env: { preview: override } }),
-        });
-        yield* Effect.promise(() =>
-          expect(assertCloudflareOutput(options)).rejects.toThrow(
-            'public/404.html',
-          ),
-        );
-        write(root, 'public/404.html', '');
-        yield* Effect.promise(() =>
-          expect(assertCloudflareOutput(options)).rejects.toThrow(
-            'public/404.html',
-          ),
-        );
-        write(root, 'public/404.html', '<h1>Not found</h1>');
-        yield* Effect.promise(() =>
-          expect(assertCloudflareOutput(options)).resolves.toBeUndefined(),
-        );
-      }),
-    ),
+  async level => {
+    const options = standalone();
+    const override = {
+      assets: { ...assets, not_found_handling: '404-page' },
+    };
+    write(root, 'wrangler.json', {
+      ...config,
+      ...(level === 'root' ? override : { env: { preview: override } }),
+    });
+    await expect(assertCloudflareOutput(options)).rejects.toThrow(
+      'public/404.html',
+    );
+    write(root, 'public/404.html', '');
+    await expect(assertCloudflareOutput(options)).rejects.toThrow(
+      'public/404.html',
+    );
+    write(root, 'public/404.html', '<h1>Not found</h1>');
+    await expect(assertCloudflareOutput(options)).resolves.toBeUndefined();
+  },
 );
 
 it('does not accept an unsealed declared deployment or ignore a damaged standalone release', () => {
@@ -267,51 +247,40 @@ it('does not accept an unsealed declared deployment or ignore a damaged standalo
     });
 });
 
-it('binds a UI-only browser producer to its staged identity and actual document bytes', () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const fixture = releaseFixture(root, mode, { producer: true });
-      const { outputDirectory } = fixture;
-      yield* Effect.promise(() => fixture.emit());
-      const stage = yield* Effect.promise(() => fixture.stage());
-      yield* Effect.promise(() => stage.emit());
-      const ui = {
-        ...unit,
-        surface: 'ui' as const,
-        ...reactReleaseUi(unit.buildMarker, unit.appId),
-      };
-      const deliveryUnit = { ...unit, surfaces: { ui } };
-      yield* Effect.promise(() =>
-        expect(
-          assertCloudflareOutput({ outputDirectory, mode, deliveryUnit }),
-        ).resolves.toBeUndefined(),
-      );
-      yield* Effect.promise(() =>
-        expect(
-          assertCloudflareOutput({
-            outputDirectory,
-            mode,
-            deliveryUnit: { ...deliveryUnit, buildMarker: 'stale' },
-          }),
-        ).rejects.toThrow('delivery-unit-drift'),
-      );
-      yield* Effect.promise(() =>
-        expect(
-          assertCloudflareOutput({
-            outputDirectory,
-            mode,
-            deliveryUnit: {
-              ...unit,
-              surfaces: { ui, api: { ...unit, surface: 'api' } },
-            },
-          }),
-        ).rejects.toThrow('UI-only'),
-      );
-      write(outputDirectory, document, '<h1>Other release</h1>');
-      yield* Effect.promise(() =>
-        expect(
-          assertCloudflareOutput({ outputDirectory, mode }),
-        ).rejects.toThrow('invalid-release'),
-      );
+it('binds a UI-only browser producer to its staged identity and actual document bytes', async () => {
+  const fixture = releaseFixture(root, mode, { producer: true });
+  const { outputDirectory } = fixture;
+  await fixture.emit();
+  const stage = await fixture.stage();
+  await stage.emit();
+  const ui = {
+    ...unit,
+    surface: 'ui' as const,
+    ...reactReleaseUi(unit.buildMarker, unit.appId),
+  };
+  const deliveryUnit = { ...unit, surfaces: { ui } };
+  await expect(
+    assertCloudflareOutput({ outputDirectory, mode, deliveryUnit }),
+  ).resolves.toBeUndefined();
+  await expect(
+    assertCloudflareOutput({
+      outputDirectory,
+      mode,
+      deliveryUnit: { ...deliveryUnit, buildMarker: 'stale' },
     }),
-  ));
+  ).rejects.toThrow('delivery-unit-drift');
+  await expect(
+    assertCloudflareOutput({
+      outputDirectory,
+      mode,
+      deliveryUnit: {
+        ...unit,
+        surfaces: { ui, api: { ...unit, surface: 'api' } },
+      },
+    }),
+  ).rejects.toThrow('UI-only');
+  write(outputDirectory, document, '<h1>Other release</h1>');
+  await expect(
+    assertCloudflareOutput({ outputDirectory, mode }),
+  ).rejects.toThrow('invalid-release');
+});

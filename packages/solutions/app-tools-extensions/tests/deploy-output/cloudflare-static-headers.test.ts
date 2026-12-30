@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { fs, upath } from '@modern-js/utils';
-import { Effect } from 'effect';
+
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { DEFAULT_COMPATIBILITY_DATE } from '../../src/cloudflare/constants';
 import type {
@@ -51,117 +51,99 @@ const publication: CloudflarePublication = {
 const render = (security: CloudflareWorkerSecurityConfig) =>
   createStaticHeaders({ deploy: { worker: { security } } }, publication);
 
-it('serves preview noindex and producer CORS, not production noindex or document CORS', () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const directory = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'modern-headers-'),
-      );
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() =>
-          fs.rmSync(directory, { recursive: true, force: true }),
-        ),
-      );
-      for (const { kind, sourcePath } of publication.files) {
-        if (kind === 'private') continue;
-        const target = path.join(directory, sourcePath);
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, sourcePath);
-      }
-      fs.writeFileSync(
-        path.join(directory, '_headers'),
-        render({
-          noindex: {
-            previewHostnames: ['Review.Example.com', 'site.team.workers.dev'],
-          },
-        })!,
-      );
-      const mf = new Miniflare(
-        convertV4MiniflareOptions({
-          compatibilityDate: DEFAULT_COMPATIBILITY_DATE,
-          cf: false,
-          host: '127.0.0.1',
-          port: 0,
-          modules: true,
-          // Miniflare requires a module even when only the asset router runs.
-          script: `export default { fetch() { throw new Error('unexpected Worker dispatch') } }`,
-          assets: {
-            directory,
-            routerConfig: { has_user_worker: false },
-            assetConfig: {
-              html_handling: 'auto-trailing-slash',
-              not_found_handling: 'none',
-            },
-          },
-        }),
-      );
-      yield* Effect.addFinalizer(() => Effect.promise(() => mf.dispose()));
-      for (const host of [
-        'http://127.0.0.1:8787',
-        'http://localhost:9000',
-        'http://[::1]:8000',
-        'https://site.workers.dev',
-        'https://site.team.workers.dev',
-        'https://rev-1-site.team.workers.dev',
-        'https://review.example.com',
-      ]) {
-        const r = yield* Effect.promise(() =>
-          mf.dispatchFetch(`${host}/en/blog/?from=preview`),
-        );
-        expect(yield* Effect.promise(() => r.text())).toBe(
-          'en/blog/index.html',
-        );
-        expect(r.headers.get('x-robots-tag')).toBe('noindex, nofollow');
-      }
-      const origin = 'https://www.example.com';
-      const home = yield* Effect.promise(() => mf.dispatchFetch(`${origin}/`));
-      expect(yield* Effect.promise(() => home.text())).toBe('index.html');
-      expect(home.headers.get('referrer-policy')).toBe(
-        'strict-origin-when-cross-origin',
-      );
-      expect(home.headers.get('x-content-type-options')).toBe('nosniff');
-      expect(home.headers.get('permissions-policy')).toContain('camera=()');
-      expect(home.headers.get('content-security-policy-report-only')).toContain(
-        "default-src 'self'",
-      );
-      expect(home.headers.has('content-security-policy')).toBe(false);
-      expect(home.headers.has('x-robots-tag')).toBe(false);
-      expect(home.headers.has('access-control-allow-origin')).toBe(false);
-      for (const resource of [
-        '/en/blog/',
-        '/static/js/docs/',
-        '/help.js',
-        '/data.json',
-      ]) {
-        const r = yield* Effect.promise(() =>
-          mf.dispatchFetch(origin + resource, { method: 'HEAD' }),
-        );
-        expect(r.status).toBe(200);
-        expect(r.headers.has('x-robots-tag')).toBe(false);
-        expect(r.headers.has('access-control-allow-origin')).toBe(false);
-      }
-      for (const { sourcePath } of producer) {
-        const r = yield* Effect.promise(() =>
-          mf.dispatchFetch(`${origin}/${sourcePath}?v=42`),
-        );
-        expect(yield* Effect.promise(() => r.text())).toBe(sourcePath);
-        expect(r.headers.get('access-control-allow-origin')).toBe('*');
-        expect(r.headers.get('access-control-allow-methods')).toBe(
-          'GET, HEAD, OPTIONS',
-        );
-        expect(r.headers.get('access-control-allow-headers')).toBe('*');
-        expect(r.headers.has('content-security-policy-report-only')).toBe(
-          false,
-        );
-      }
-      const missing = yield* Effect.promise(() =>
-        mf.dispatchFetch(`${origin}/missing`),
-      );
-      expect(missing.status).toBe(404);
-      const { body } = missing;
-      if (body !== null) yield* Effect.promise(() => body.cancel());
-    }).pipe(Effect.scoped),
-  ));
+it('serves preview noindex and producer CORS, not production noindex or document CORS', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'modern-headers-'));
+  let mf: Miniflare | undefined;
+  onTestFinished(async () => {
+    await mf?.dispose();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  for (const { kind, sourcePath } of publication.files) {
+    if (kind === 'private') continue;
+    const target = path.join(directory, sourcePath);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, sourcePath);
+  }
+  fs.writeFileSync(
+    path.join(directory, '_headers'),
+    render({
+      noindex: {
+        previewHostnames: ['Review.Example.com', 'site.team.workers.dev'],
+      },
+    })!,
+  );
+  mf = new Miniflare(
+    convertV4MiniflareOptions({
+      compatibilityDate: DEFAULT_COMPATIBILITY_DATE,
+      cf: false,
+      host: '127.0.0.1',
+      port: 0,
+      modules: true,
+      // Miniflare requires a module even when only the asset router runs.
+      script: `export default { fetch() { throw new Error('unexpected Worker dispatch') } }`,
+      assets: {
+        directory,
+        routerConfig: { has_user_worker: false },
+        assetConfig: {
+          html_handling: 'auto-trailing-slash',
+          not_found_handling: 'none',
+        },
+      },
+    }),
+  );
+  for (const host of [
+    'http://127.0.0.1:8787',
+    'http://localhost:9000',
+    'http://[::1]:8000',
+    'https://site.workers.dev',
+    'https://site.team.workers.dev',
+    'https://rev-1-site.team.workers.dev',
+    'https://review.example.com',
+  ]) {
+    const r = await mf.dispatchFetch(`${host}/en/blog/?from=preview`);
+    expect(await r.text()).toBe('en/blog/index.html');
+    expect(r.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+  }
+  const origin = 'https://www.example.com';
+  const home = await mf.dispatchFetch(`${origin}/`);
+  expect(await home.text()).toBe('index.html');
+  expect(home.headers.get('referrer-policy')).toBe(
+    'strict-origin-when-cross-origin',
+  );
+  expect(home.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(home.headers.get('permissions-policy')).toContain('camera=()');
+  expect(home.headers.get('content-security-policy-report-only')).toContain(
+    "default-src 'self'",
+  );
+  expect(home.headers.has('content-security-policy')).toBe(false);
+  expect(home.headers.has('x-robots-tag')).toBe(false);
+  expect(home.headers.has('access-control-allow-origin')).toBe(false);
+  for (const resource of [
+    '/en/blog/',
+    '/static/js/docs/',
+    '/help.js',
+    '/data.json',
+  ]) {
+    const r = await mf.dispatchFetch(origin + resource, { method: 'HEAD' });
+    expect(r.status).toBe(200);
+    expect(r.headers.has('x-robots-tag')).toBe(false);
+    expect(r.headers.has('access-control-allow-origin')).toBe(false);
+  }
+  for (const { sourcePath } of producer) {
+    const r = await mf.dispatchFetch(`${origin}/${sourcePath}?v=42`);
+    expect(await r.text()).toBe(sourcePath);
+    expect(r.headers.get('access-control-allow-origin')).toBe('*');
+    expect(r.headers.get('access-control-allow-methods')).toBe(
+      'GET, HEAD, OPTIONS',
+    );
+    expect(r.headers.get('access-control-allow-headers')).toBe('*');
+    expect(r.headers.has('content-security-policy-report-only')).toBe(false);
+  }
+  const missing = await mf.dispatchFetch(`${origin}/missing`);
+  expect(missing.status).toBe(404);
+  const { body } = missing;
+  if (body !== null) await body.cancel();
+});
 
 it('renders the Worker’s configured CSP and only the requested preview host', () => {
   const text = render({
