@@ -1,3 +1,3 @@
 import { getUser } from '@service/user';
 
-export const get = () => (getUser().name === 'modern.js' ? 'hello' : '');
+export const get = async () => (getUser().name === 'modern.js' ? 'hello' : '');

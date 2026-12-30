@@ -1,8 +1,8 @@
 import path from 'node:path';
 import {
-  type Context,
   compatPlugin,
   createServerBase,
+  type ServerBase,
 } from '@modern-js/server-core';
 import bffPlugin from '../src/server';
 
@@ -11,7 +11,7 @@ export const functionFixture = path.join(__dirname, 'fixtures/function');
 export async function createBffServer(
   prefix = '/api',
   framework: 'hono' = 'hono',
-) {
+): Promise<ServerBase> {
   const server = createServerBase({
     pwd: functionFixture,
     config: {
@@ -37,7 +37,7 @@ export async function createBffServer(
             path: '*',
             method: 'all',
             order: 'post',
-            handler: async (c: Context) => c.text('render'),
+            handler: async () => new Response('render'),
           });
         });
       },

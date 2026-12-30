@@ -7,7 +7,7 @@
       "@/*": ["./src/*"],
       "@common/*": ["./src/common/*"]
     },
-    "types": ["@modern-js/image/types", "@rstest/core/globals"]
+    "types": ["@rstest/core/globals"]
   },
   "include": ["src", "shared", "config", "modern.config.ts"]
 }

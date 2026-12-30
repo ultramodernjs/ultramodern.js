@@ -16,6 +16,7 @@ const resolveExecutablePath = () => {
   return executablePath;
 };
 
+/** @type {import('puppeteer').LaunchOptions & { args: string[] }} */
 const launchOptions = {
   // Resolved on launch so suites that only import the test utils do not need
   // a browser.

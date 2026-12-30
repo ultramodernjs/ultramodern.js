@@ -57,12 +57,13 @@ const Page = () => {
     }
   };
   const click = () => {
-    if (file === null) {
+    const image = file?.item(0) ?? null;
+    if (image === null) {
       return;
     }
     upload({
       files: {
-        images: file,
+        images: image,
       },
     }).then(setFileNameFromUploadResponse);
   };
