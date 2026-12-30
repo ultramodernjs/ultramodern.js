@@ -155,10 +155,14 @@ function nativeRouteGraph(manifest: unknown) {
     'invalid native client assets',
   );
   const routeAssets: Record<string, { assets: unknown[] }> = {};
-  for (const [name, entry] of Object.entries(manifest['entries'])) {
+  const { entries } = manifest;
+  for (const name in entries) {
+    const entry = entries[name];
     check(isRecord(entry), `invalid native client entry ${name}`);
     const assets = modules(entry['assets'], `native assets for ${name}`);
-    routeAssets[name] = { assets: assets.map(asset => asset['href']) };
+    routeAssets[name] = {
+      assets: Array.from(assets, asset => asset['href']),
+    };
   }
   return { routeAssets };
 }
@@ -336,17 +340,18 @@ export function readBrowserExecution({
       });
     };
     const readRoutes = () => {
-      if (inventory.has(routesPath))
-        return read(routesPath).then(text => registerRoutes(JSON.parse(text)));
-      if (inventory.has(nativePath))
-        return read(nativePath).then(text =>
-          registerRoutes(nativeRouteGraph(JSON.parse(text))),
+      const native = !inventory.has(routesPath) && inventory.has(nativePath);
+      if (!native && !inventory.has(routesPath)) {
+        check(
+          staticOnly && !consumer,
+          `ENOENT: missing browser input ${routesPath}`,
         );
-      check(
-        staticOnly && !consumer,
-        `ENOENT: missing browser input ${routesPath}`,
-      );
-      return Promise.resolve();
+        return Promise.resolve();
+      }
+      return read(native ? nativePath : routesPath).then(text => {
+        const manifest: unknown = JSON.parse(text);
+        registerRoutes(native ? nativeRouteGraph(manifest) : manifest);
+      });
     };
     const routes = readRoutes();
     // The live Set iterator also visits transitive CSS dependencies once.

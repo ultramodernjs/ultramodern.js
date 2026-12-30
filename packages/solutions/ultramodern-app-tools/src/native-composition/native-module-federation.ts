@@ -578,7 +578,7 @@ export function withNativeServerContainer(
  * to learn what an application consumes. The records match those the bundler
  * writes for a configured remote whose modules it cannot name.
  */
-export function withNativeRuntimeRemotes(
+function withNativeRuntimeRemotes(
   manifest: unknown,
   consumer: string,
   remotes: ReturnType<typeof createNativeRuntimeRemotes>,
@@ -589,14 +589,17 @@ export function withNativeRuntimeRemotes(
   return {
     ...options,
     additionalData(input: { stats: Record<string, unknown> }): unknown {
-      input.stats['remotes'] = remotes.map(({ name, alias, entry }) => ({
-        alias,
-        consumingFederationContainerName: consumer,
-        federationContainerName: name,
-        moduleName: '.',
-        entry,
-        usedIn: ['UNKNOWN'],
-      }));
+      input.stats['remotes'] = Array.from(
+        remotes,
+        ({ name, alias, entry }) => ({
+          alias,
+          consumingFederationContainerName: consumer,
+          federationContainerName: name,
+          moduleName: '.',
+          entry,
+          usedIn: ['UNKNOWN'],
+        }),
+      );
       return previous?.(input);
     },
   };

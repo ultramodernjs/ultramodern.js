@@ -797,8 +797,8 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
           expect(stats?.toJson({ all: false, errors: true }).errors).toEqual(
             [],
           );
-          const manifest = JSON.parse(
-            fs.readFileSync(path.join(root, 'dist/mf-manifest.json'), 'utf8'),
+          const manifest = createRequire(path.join(root, 'package.json'))(
+            './dist/mf-manifest.json',
           );
           expect(manifest.metaData.seen).toBe(2);
           expect(manifest.remotes).toEqual([

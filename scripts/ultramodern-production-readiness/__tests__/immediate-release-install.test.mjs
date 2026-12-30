@@ -9,6 +9,15 @@ import {
 } from '../published-create-proof/dependency-closure-audit.mjs';
 
 const integrity = `sha512-${Buffer.alloc(64, 1).toString('base64')}`;
+const release = {
+  packages: [],
+  targetScope: 'bleedingdev',
+  manifestSha256: 'a'.repeat(64),
+};
+
+/** @param {string} projectDir @param {string} file @param {object} value */
+const writeInput = (projectDir, file, value) =>
+  fs.writeFileSync(path.join(projectDir, file), JSON.stringify(value));
 
 test('frozen install accepts a fresh release only with audited integrity and policy', async t => {
   const projectDir = fs.mkdtempSync(
@@ -32,19 +41,8 @@ test('frozen install accepts a fresh release only with audited integrity and pol
     trustPolicy: 'no-downgrade',
     trustPolicyIgnoreAfter: 1440,
   };
-  fs.writeFileSync(
-    path.join(projectDir, 'pnpm-lock.yaml'),
-    JSON.stringify(lock),
-  );
-  fs.writeFileSync(
-    path.join(projectDir, 'pnpm-workspace.yaml'),
-    JSON.stringify(policy),
-  );
-  const release = {
-    packages: [],
-    targetScope: 'bleedingdev',
-    manifestSha256: 'a'.repeat(64),
-  };
+  writeInput(projectDir, 'pnpm-lock.yaml', lock);
+  writeInput(projectDir, 'pnpm-workspace.yaml', policy);
   let registryIntegrity = integrity;
   const options = {
     projectDir,
@@ -67,16 +65,13 @@ test('frozen install accepts a fresh release only with audited integrity and pol
   );
   registryIntegrity = `sha512-${Buffer.alloc(64, 2).toString('base64')}`;
   await assert.rejects(auditDependencyClosure(options), /integrity mismatch/);
-  fs.writeFileSync(
-    path.join(projectDir, 'pnpm-workspace.yaml'),
-    JSON.stringify({ ...policy, trustPolicy: 'off' }),
-  );
+  writeInput(projectDir, 'pnpm-workspace.yaml', {
+    ...policy,
+    trustPolicy: 'off',
+  });
   registryIntegrity = integrity;
   await assert.rejects(auditDependencyClosure(options), /no-downgrade/);
-  fs.writeFileSync(
-    path.join(projectDir, 'pnpm-workspace.yaml'),
-    JSON.stringify(policy),
-  );
+  writeInput(projectDir, 'pnpm-workspace.yaml', policy);
   fs.appendFileSync(path.join(projectDir, 'pnpm-lock.yaml'), ' ');
   assert.throws(
     () =>
@@ -87,7 +82,7 @@ test('frozen install accepts a fresh release only with audited integrity and pol
   );
 });
 
-test('the pinned Node.js runtime must match the checksums Node.js publishes', async t => {
+test('the pinned Node.js runtime must match the checksums Node.js publishes', t => {
   const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-release-'));
   t.after(() => fs.rmSync(projectDir, { recursive: true, force: true }));
   const directory = 'https://nodejs.org/download/release/v26.15.1/';
@@ -120,45 +115,39 @@ test('the pinned Node.js runtime must match the checksums Node.js publishes', as
     },
     snapshots: { 'node@runtime:26.15.1': {} },
   };
-  fs.writeFileSync(
-    path.join(projectDir, 'pnpm-lock.yaml'),
-    JSON.stringify(lock),
-  );
-  fs.writeFileSync(
-    path.join(projectDir, 'pnpm-workspace.yaml'),
-    JSON.stringify({
-      trustPolicy: 'no-downgrade',
-      trustPolicyIgnoreAfter: 1440,
-    }),
-  );
+  writeInput(projectDir, 'pnpm-lock.yaml', lock);
+  writeInput(projectDir, 'pnpm-workspace.yaml', {
+    trustPolicy: 'no-downgrade',
+    trustPolicyIgnoreAfter: 1440,
+  });
   let published = digest.toString('hex');
   /** @type {string[]} */
   const requests = [];
   const options = {
     projectDir,
-    release: {
-      packages: [],
-      targetScope: 'bleedingdev',
-      manifestSha256: 'a'.repeat(64),
-    },
+    release,
     registryUrl: 'https://registry.npmjs.org/',
     parseYamlImpl: JSON.parse,
     verifyYamlTool: false,
     /** @param {string|URL|Request} url */
-    fetchImpl: async url => {
+    fetchImpl: url => {
       requests.push(String(url));
-      return new Response(`${published}  ${file}\n`);
+      return Promise.resolve(new Response(`${published}  ${file}\n`));
     },
   };
-  const { closureIdentities } = await auditDependencyClosure(options);
-  assert.deepEqual(requests, [`${directory}SHASUMS256.txt`]);
-  assert.deepEqual(closureIdentities, [
-    {
-      name: 'node',
-      version: '26.15.1',
-      integrity: `sha256-${digest.toString('base64')}`,
-    },
-  ]);
-  published = '0'.repeat(64);
-  await assert.rejects(auditDependencyClosure(options), /checksum mismatch/u);
+  return auditDependencyClosure(options).then(({ closureIdentities }) => {
+    assert.deepEqual(requests, [`${directory}SHASUMS256.txt`]);
+    assert.deepEqual(closureIdentities, [
+      {
+        name: 'node',
+        version: '26.15.1',
+        integrity: `sha256-${digest.toString('base64')}`,
+      },
+    ]);
+    published = Buffer.alloc(32).toString('hex');
+    return assert.rejects(
+      auditDependencyClosure(options),
+      /checksum mismatch/u,
+    );
+  });
 });

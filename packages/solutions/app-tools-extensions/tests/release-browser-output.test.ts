@@ -263,8 +263,8 @@ it.each([
       version: 1,
       entries: {
         main: {
-          assets: hrefs.map(href => ({
-            kind: href.endsWith('.css') ? 'stylesheet' : 'script',
+          assets: Array.from(hrefs, href => ({
+            kind: /\.css$/u.test(href) ? 'stylesheet' : 'script',
             href,
           })),
         },
@@ -279,7 +279,8 @@ it.each([
           expect(resolve(layout)).rejects.toThrow(/routes-manifest\.json/),
         );
         write(file, manifest(`/${client}`, `/${css}`));
-        expect(yield* Effect.promise(() => resolve(layout))).toEqual({
+        const standalone = yield* Effect.promise(() => resolve(layout));
+        expect(standalone).toEqual({
           producer: false,
           consumer: false,
           clientExecutionPaths: [web + client],
@@ -293,7 +294,8 @@ it.each([
         });
         const manifestPath = `${layout === 'worker' ? 'server/' : ''}mf-manifest.json`;
         write(manifestPath, federated({ name: '', path: '', type: 'module' }));
-        expect(yield* Effect.promise(() => resolve(layout))).toMatchObject({
+        const host = yield* Effect.promise(() => resolve(layout));
+        expect(host).toMatchObject({
           producer: false,
           consumer: true,
         });

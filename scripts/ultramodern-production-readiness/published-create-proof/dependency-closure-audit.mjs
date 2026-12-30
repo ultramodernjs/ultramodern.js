@@ -40,11 +40,9 @@ const integrityPattern = /^sha512-[A-Za-z0-9+/]+={0,2}$/u;
 // pnpm records a `devEngines.runtime` Node.js as one binary per platform, each
 // pinned by the SHA-256 Node.js publishes beside it.
 const runtimeLocatorPattern = /^runtime:(\d+\.\d+\.\d+)$/u;
-const runtimeIntegrityPattern = /^sha256-[A-Za-z0-9+/]{43}=$/u;
-const nodeDistributionOrigins = Object.freeze([
-  'https://nodejs.org',
-  'https://unofficial-builds.nodejs.org',
-]);
+const runtimeIntegrityPattern = /^sha256-([A-Za-z0-9+/]{43}=)$/u;
+const runtimeBinaryPattern =
+  /^https:\/\/(?:unofficial-builds\.)?nodejs\.org\/download\/release\/v([\d.]+)\/node-v\1-[^/]+$/u;
 
 /**
  * @param {boolean} condition
@@ -467,27 +465,25 @@ function nodeRuntimeBinaries(version, packageRecord, pathParts) {
       variants.length > 0,
     `${label} must list its exact platform binaries`,
   );
-  const directories = nodeDistributionOrigins.map(
-    origin => `${origin}/download/release/v${version}/`,
-  );
   const urls = new Set();
-  return variants.map(variant => {
+  /** @type {RuntimeBinary[]} */
+  const binaries = [];
+  for (const variant of variants) {
     const binary = isPlainObject(variant) ? variant['resolution'] : undefined;
     const { url, integrity } = isPlainObject(binary) ? binary : {};
     assertCondition(
       typeof url === 'string' &&
         isHttpsTarballLocator(url) &&
-        directories.some(directory =>
-          url.startsWith(`${directory}node-v${version}-`),
-        ) &&
+        runtimeBinaryPattern.exec(url)?.[1] === version &&
         !urls.has(url) &&
         typeof integrity === 'string' &&
         runtimeIntegrityPattern.test(integrity),
       `${label} has an unofficial, duplicate or unpinned binary: ${String(url)}`,
     );
     urls.add(url);
-    return { name: 'node', version, url, integrity, path: pathParts };
-  });
+    binaries.push({ name: 'node', version, url, integrity, path: pathParts });
+  }
+  return binaries;
 }
 
 /**
@@ -764,13 +760,14 @@ function buildDependencyClosure(lock) {
  * @param {{closure:Pin[], tarballs:Pin[], runtimes:Pin[]}} result
  */
 function closureResolution({ closure, tarballs, runtimes }) {
-  const closureIdentities = [...closure, ...tarballs, ...runtimes]
-    .map(({ name, version, integrity }) => ({ name, version, integrity }))
-    .sort(
-      (left, right) =>
-        compareCodeUnits(identityKey(left), identityKey(right)) ||
-        compareCodeUnits(left.integrity, right.integrity),
-    );
+  const closureIdentities = Array.from(
+    [...closure, ...tarballs, ...runtimes],
+    ({ name, version, integrity }) => ({ name, version, integrity }),
+  ).sort(
+    (left, right) =>
+      compareCodeUnits(identityKey(left), identityKey(right)) ||
+      compareCodeUnits(left.integrity, right.integrity),
+  );
   return {
     closureIdentities,
     closureSha256: sha256(canonicalJson(closureIdentities)),
@@ -932,32 +929,37 @@ async function fetchRegistryMetadata(
  * @param {RuntimeBinary[]} runtimes
  * @param {typeof fetch} fetchImpl
  */
-async function verifyRuntimeChecksums(runtimes, fetchImpl) {
+function verifyRuntimeChecksums(runtimes, fetchImpl) {
   const directories = Map.groupBy(
     runtimes,
     ({ url }) => new URL('SHASUMS256.txt', url).href,
   );
-  for (const [checksumsUrl, binaries] of directories) {
-    const response = await fetchRegistryResponse(
-      fetchImpl,
-      new URL(checksumsUrl),
-    );
-    assertCondition(
-      response.ok,
-      `Node.js checksums are unavailable at ${checksumsUrl}: HTTP ${response.status}`,
-    );
-    const checksums = new Set((await response.text()).split(/\r?\n/u));
-    for (const { url, integrity } of binaries) {
-      const digest = Buffer.from(
-        integrity.slice('sha256-'.length),
-        'base64',
-      ).toString('hex');
-      assertCondition(
-        checksums.has(`${digest}  ${path.posix.basename(url)}`),
-        `Node.js runtime checksum mismatch for ${url}`,
-      );
-    }
-  }
+  return Promise.all(
+    Array.from(directories, ([checksumsUrl, binaries]) =>
+      fetchRegistryResponse(fetchImpl, new URL(checksumsUrl))
+        .then(response => {
+          assertCondition(
+            response.ok,
+            `Node.js checksums are unavailable at ${checksumsUrl}: HTTP ${response.status}`,
+          );
+          return response.text();
+        })
+        .then(checksums => {
+          for (const { url, integrity } of binaries) {
+            const [, encoded = ''] =
+              runtimeIntegrityPattern.exec(integrity) ?? [];
+            const digest = Buffer.from(encoded, 'base64').toString('hex');
+            const line = RegExp.escape(
+              `${digest}  ${path.posix.basename(url)}`,
+            );
+            assertCondition(
+              new RegExp(`^${line}$`, 'mu').test(checksums),
+              `Node.js runtime checksum mismatch for ${url}`,
+            );
+          }
+        }),
+    ),
+  );
 }
 
 /**

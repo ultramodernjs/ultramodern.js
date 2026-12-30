@@ -343,6 +343,8 @@ describe('native Redact integration without the external wrapper', () => {
   // on the version check and silently drops server rendering.
   it('replaces every React entry that the framework runtime imports', () => {
     const packages = path.resolve(import.meta.dirname, '../../../../runtime');
+    const imports =
+      /(?:from|import|import\()\s*['"]((?:react|react-dom|scheduler|use-sync-external-store)(?:\/[^'"]+)?)['"]/gu;
     const requests = new Set<string>();
     for (const name of readdirSync(packages)) {
       const source = path.join(packages, name, 'src');
@@ -352,19 +354,17 @@ describe('native Redact integration without the external wrapper', () => {
         encoding: 'utf8',
       })) {
         if (!/\.tsx?$/u.test(file)) continue;
-        for (const [, request] of readFileSync(
-          path.join(source, file),
-          'utf8',
-        ).matchAll(
-          /(?:from|import|import\()\s*['"]((?:react|react-dom|scheduler|use-sync-external-store)(?:\/[^'"]+)?)['"]/gu,
-        ))
-          requests.add(request!);
+        const text = readFileSync(path.join(source, file), 'utf8');
+        for (;;) {
+          const found = imports.exec(text);
+          if (found === null) break;
+          requests.add(found[1]!);
+        }
       }
     }
     expect(requests).toContain('react-dom/server');
-    expect(
-      [...requests].filter(request => !Object.hasOwn(REDACT_ALIASES, request)),
-    ).toEqual([]);
+    for (const request of requests)
+      expect(REDACT_ALIASES).toHaveProperty([request]);
   });
 
   it('rejects React 18 only for enabled Redact', async () => {
