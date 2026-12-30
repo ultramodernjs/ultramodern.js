@@ -168,6 +168,7 @@
     }
   },
   "devDependencies": {
+    "effect": "4.2.2",
     "@modern-js/rslib": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
     "@rsbuild/core": "2.3.10",

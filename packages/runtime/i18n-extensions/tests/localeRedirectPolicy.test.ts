@@ -1,4 +1,5 @@
 import { describe, expect, test } from '@rstest/core';
+import { Effect } from 'effect';
 import {
   buildLocalizedUrl,
   createLocaleRedirectResponse,
@@ -169,17 +170,19 @@ describe('locale redirect URL policy', () => {
     ).toBe('/store/cs');
   });
 
-  test('returns a non-cacheable temporary redirect with language negotiation headers', async () => {
-    const response = createLocaleRedirectResponse(
-      '/cs/produkty?sort=price#details',
-    );
+  test('returns a non-cacheable temporary redirect with language negotiation headers', () =>
+    Effect.gen(function* () {
+      const response = createLocaleRedirectResponse(
+        '/cs/produkty?sort=price#details',
+      );
 
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe(
-      '/cs/produkty?sort=price#details',
-    );
-    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
-    expect(response.headers.get('Vary')).toBe('Accept-Language, Cookie');
-    expect(await response.text()).toBe('');
-  });
+      expect(response.status).toBe(302);
+      expect(response.headers.get('Location')).toBe(
+        '/cs/produkty?sort=price#details',
+      );
+      expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+      expect(response.headers.get('Vary')).toBe('Accept-Language, Cookie');
+      const actual = yield* Effect.promise(() => response.text());
+      expect(actual).toBe('');
+    }).pipe(Effect.runPromise));
 });

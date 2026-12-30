@@ -1,4 +1,5 @@
 import { PassThrough, Readable } from 'node:stream';
+import { Effect } from 'effect';
 import {
   abortHeadRender,
   beginHeadRender,
@@ -133,31 +134,32 @@ describe('renderer head transactions', () => {
     expect(published).toEqual(['previous']);
   });
 
-  it('strips split markers from a Node stream', async () => {
-    const context = {};
-    let published: string[] = [];
-    beginHeadRender(context, () => {});
-    const props = collectHeadRecord(
-      context,
-      () => 'node',
-      records => {
-        published = records;
-      },
-    )!;
-    const html = `č${marker(props)}尾`;
-    const encoded = Buffer.from(html);
-    const stripper = createNodeHeadMarkerStripper(context);
-    const output = stripper
-      .setEncoding('utf8')
-      .toArray()
-      .then(chunks => chunks.join(''));
-    stripper.write(encoded.subarray(0, 1));
-    stripper.write(encoded.subarray(1, 17));
-    stripper.end(encoded.subarray(17));
+  it('strips split markers from a Node stream', () =>
+    Effect.gen(function* () {
+      const context = {};
+      let published: string[] = [];
+      beginHeadRender(context, () => {});
+      const props = collectHeadRecord(
+        context,
+        () => 'node',
+        records => {
+          published = records;
+        },
+      )!;
+      const html = `č${marker(props)}尾`;
+      const encoded = Buffer.from(html);
+      const stripper = createNodeHeadMarkerStripper(context);
+      const output = stripper
+        .setEncoding('utf8')
+        .toArray()
+        .then(chunks => chunks.join(''));
+      stripper.write(encoded.subarray(0, 1));
+      stripper.write(encoded.subarray(1, 17));
+      stripper.end(encoded.subarray(17));
 
-    await expect(output).resolves.toBe('č尾');
-    expect(published).toEqual(['node']);
-  });
+      yield* Effect.promise(() => expect(output).resolves.toBe('č尾'));
+      expect(published).toEqual(['node']);
+    }).pipe(Effect.runPromise));
 
   it('injects one missing terminal marker without truncating multichunk UTF-8', () => {
     const context = {};
@@ -198,18 +200,21 @@ describe('renderer head transactions', () => {
     return expect(output).resolves.toBe(input.toString('utf8'));
   });
 
-  it('rejects the destination and reports a source error exactly once', async () => {
-    const source = new PassThrough();
-    const destination = new PassThrough();
-    const output = new Response(
-      Readable.toWeb(destination) as ReadableStream<Uint8Array>,
-    ).text();
-    const onError = rstest.fn();
-    pipeNodeHeadStream({ source, destination, context: {}, onError });
+  it('rejects the destination and reports a source error exactly once', () =>
+    Effect.gen(function* () {
+      const source = new PassThrough();
+      const destination = new PassThrough();
+      const output = new Response(
+        Readable.toWeb(destination) as ReadableStream<Uint8Array>,
+      ).text();
+      const onError = rstest.fn();
+      pipeNodeHeadStream({ source, destination, context: {}, onError });
 
-    source.destroy(new Error('source failed'));
+      source.destroy(new Error('source failed'));
 
-    await expect(output).rejects.toThrow('source failed');
-    expect(onError).toHaveBeenCalledTimes(1);
-  });
+      yield* Effect.promise(() =>
+        expect(output).rejects.toThrow('source failed'),
+      );
+      expect(onError).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.runPromise));
 });

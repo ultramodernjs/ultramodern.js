@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { Effect } from 'effect';
 import React, { act } from 'react';
 import ultramodernBoundaryDebuggerPlugin from '../../src/boundary-debugger';
 
@@ -90,47 +91,52 @@ describe('ultramodern boundary debugger browser overlay', () => {
     window.localStorage?.clear();
   });
 
-  test('keeps controls usable when localStorage reads and writes are blocked', async () => {
-    const getItem = rstest
-      .spyOn(Storage.prototype, 'getItem')
-      .mockImplementation(() => {
-        throw new Error('Storage is blocked');
-      });
-    const setItem = rstest
-      .spyOn(Storage.prototype, 'setItem')
-      .mockImplementation(() => {
-        throw new Error('Storage is blocked');
-      });
-    let WrappedApp: React.ComponentType | undefined;
-    ultramodernBoundaryDebuggerPlugin({
-      enabledByDefault: true,
-      metadata: { appId: 'shell', boundaries: [], schemaVersion: 1 },
-    }).setup?.({
-      wrapRoot(factory: (App: React.ComponentType) => React.ComponentType) {
-        WrappedApp = factory(() => <main>app</main>);
-      },
-    } as any);
-    const App = WrappedApp!;
-    render(<App />);
+  test('keeps controls usable when localStorage reads and writes are blocked', () =>
+    Effect.gen(function* () {
+      const getItem = rstest
+        .spyOn(Storage.prototype, 'getItem')
+        .mockImplementation(() => {
+          throw new Error('Storage is blocked');
+        });
+      const setItem = rstest
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(() => {
+          throw new Error('Storage is blocked');
+        });
+      let WrappedApp: React.ComponentType | undefined;
+      ultramodernBoundaryDebuggerPlugin({
+        enabledByDefault: true,
+        metadata: { appId: 'shell', boundaries: [], schemaVersion: 1 },
+      }).setup?.({
+        wrapRoot(factory: (App: React.ComponentType) => React.ComponentType) {
+          WrappedApp = factory(() => <main>app</main>);
+        },
+      } as any);
+      const App = WrappedApp!;
+      render(<App />);
 
-    const toggle = (await screen.findByLabelText(
-      'show team boundaries',
-    )) as HTMLInputElement;
-    await waitFor(() => expect(toggle.checked).toBe(true));
-    expect(getItem).toHaveBeenCalled();
-    expect(setItem).toHaveBeenCalledWith(
-      'modernjs:boundary-debugger:enabled',
-      'true',
-    );
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle.checked).toBe(false));
-    expect(setItem).toHaveBeenLastCalledWith(
-      'modernjs:boundary-debugger:enabled',
-      'false',
-    );
-    getItem.mockRestore();
-    setItem.mockRestore();
-  });
+      const toggle = (yield* Effect.promise(() =>
+        screen.findByLabelText('show team boundaries'),
+      )) as HTMLInputElement;
+      yield* Effect.promise(() =>
+        waitFor(() => expect(toggle.checked).toBe(true)),
+      );
+      expect(getItem).toHaveBeenCalled();
+      expect(setItem).toHaveBeenCalledWith(
+        'modernjs:boundary-debugger:enabled',
+        'true',
+      );
+      fireEvent.click(toggle);
+      yield* Effect.promise(() =>
+        waitFor(() => expect(toggle.checked).toBe(false)),
+      );
+      expect(setItem).toHaveBeenLastCalledWith(
+        'modernjs:boundary-debugger:enabled',
+        'false',
+      );
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }).pipe(Effect.runPromise));
 
   test.each([
     ['visible', '0', true, true, false],
@@ -139,21 +145,63 @@ describe('ultramodern boundary debugger browser overlay', () => {
     ['hidden', '1', false, false, true],
   ] as const)(
     'preserves %s control visibility with query override %s',
-    async (controlMode, query, stored, visible, enabled) => {
-      window.localStorage.setItem(
-        'modernjs:boundary-debugger:enabled',
-        String(stored),
+    (controlMode, query, stored, visible, enabled) =>
+      Effect.gen(function* () {
+        window.localStorage.setItem(
+          'modernjs:boundary-debugger:enabled',
+          String(stored),
+        );
+        window.history.replaceState(null, '', `/?modern-boundaries=${query}`);
+        document.documentElement.lang = 'cs-CZ';
+        let WrappedApp: React.ComponentType | undefined;
+        ultramodernBoundaryDebuggerPlugin({
+          controlMode,
+          metadata: {
+            appId: 'shell',
+            boundaries: [{ appId: 'checkout', mfName: 'verticalCheckout' }],
+            schemaVersion: 1,
+          },
+        }).setup?.({
+          wrapRoot(factory: (App: React.ComponentType) => React.ComponentType) {
+            WrappedApp = factory(() => (
+              <main
+                data-modern-boundary-id="verticalCheckout"
+                data-testid="checkout-control"
+              />
+            ));
+          },
+        } as any);
+        const App = WrappedApp!;
+        render(<App />);
+
+        yield* Effect.promise(() =>
+          waitFor(() => {
+            expect(
+              window.localStorage.getItem('modernjs:boundary-debugger:enabled'),
+            ).toBe(String(enabled));
+            expect(
+              screen.queryByLabelText('zobrazit hranice týmů') !== null,
+            ).toBe(visible);
+            expect(
+              document.querySelectorAll('[data-modern-boundary-overlay]'),
+            ).toHaveLength(enabled ? 1 : 0);
+          }),
+        );
+      }).pipe(Effect.runPromise),
+  );
+
+  test('disconnects observers and removes the original resize and scroll listeners on unmount', () =>
+    Effect.gen(function* () {
+      const addListener = rstest.spyOn(window, 'addEventListener');
+      const removeListener = rstest.spyOn(window, 'removeEventListener');
+      const disconnectMutation = rstest.spyOn(
+        MutationObserver.prototype,
+        'disconnect',
       );
-      window.history.replaceState(null, '', `/?modern-boundaries=${query}`);
-      document.documentElement.lang = 'cs-CZ';
       let WrappedApp: React.ComponentType | undefined;
       ultramodernBoundaryDebuggerPlugin({
-        controlMode,
-        metadata: {
-          appId: 'shell',
-          boundaries: [{ appId: 'checkout', mfName: 'verticalCheckout' }],
-          schemaVersion: 1,
-        },
+        enabledByDefault: true,
+        metadata: { appId: 'shell', boundaries: [], schemaVersion: 1 },
       }).setup?.({
         wrapRoot(factory: (App: React.ComponentType) => React.ComponentType) {
           WrappedApp = factory(() => (
@@ -165,171 +213,151 @@ describe('ultramodern boundary debugger browser overlay', () => {
         },
       } as any);
       const App = WrappedApp!;
+      const view = render(<App />);
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          expect(
+            document.querySelectorAll('[data-modern-boundary-overlay]'),
+          ).toHaveLength(1);
+        }),
+      );
+      const resizeListener = addListener.mock.calls.find(
+        ([event]) => event === 'resize',
+      )?.[1];
+      const scrollListener = addListener.mock.calls.find(
+        ([event]) => event === 'scroll',
+      )?.[1];
+      expect(resizeListener).toBeDefined();
+      expect(scrollListener).toBeDefined();
+      expect(resizeObservers.some(observer => observer.elements.size > 0)).toBe(
+        true,
+      );
+      view.unmount();
+
+      expect(disconnectMutation).toHaveBeenCalled();
+      expect(
+        resizeObservers.every(observer => observer.elements.size === 0),
+      ).toBe(true);
+      expect(removeListener).toHaveBeenCalledWith('resize', resizeListener);
+      expect(removeListener).toHaveBeenCalledWith(
+        'scroll',
+        scrollListener,
+        true,
+      );
+    }).pipe(Effect.runPromise));
+
+  test('updates overlays when a boundary added after mount resizes', () =>
+    Effect.gen(function* () {
+      let WrappedApp: React.ComponentType | undefined;
+      const plugin = ultramodernBoundaryDebuggerPlugin({
+        enabledByDefault: true,
+        metadata: {
+          appId: 'shell',
+          boundaries: [
+            {
+              appId: 'Checkout',
+              mfName: 'verticalCheckout',
+            },
+          ],
+          schemaVersion: 1,
+        },
+      });
+
+      plugin.setup?.({
+        wrapRoot(factory: (App: React.ComponentType) => React.ComponentType) {
+          WrappedApp = factory(() => (
+            <main>
+              <div data-testid="dynamic-root" />
+            </main>
+          ));
+        },
+      } as any);
+
+      expect(WrappedApp).toBeDefined();
+      const App = WrappedApp!;
       render(<App />);
 
-      await waitFor(() => {
-        expect(
-          window.localStorage.getItem('modernjs:boundary-debugger:enabled'),
-        ).toBe(String(enabled));
-        expect(screen.queryByLabelText('zobrazit hranice týmů') !== null).toBe(
-          visible,
-        );
-        expect(
-          document.querySelectorAll('[data-modern-boundary-overlay]'),
-        ).toHaveLength(enabled ? 1 : 0);
+      const boundary = document.createElement('section');
+      boundary.dataset['modernBoundaryId'] = 'verticalCheckout';
+      boundary.dataset['modernMfExpose'] = './LateCheckout';
+      boundary.setAttribute('data-testid', 'late-checkout');
+      rects.set('late-checkout', new DOMRect(24, 48, 160, 40));
+
+      act(() => {
+        screen.getByTestId('dynamic-root').appendChild(boundary);
       });
-    },
-  );
 
-  test('disconnects observers and removes the original resize and scroll listeners on unmount', async () => {
-    const addListener = rstest.spyOn(window, 'addEventListener');
-    const removeListener = rstest.spyOn(window, 'removeEventListener');
-    const disconnectMutation = rstest.spyOn(
-      MutationObserver.prototype,
-      'disconnect',
-    );
-    let WrappedApp: React.ComponentType | undefined;
-    ultramodernBoundaryDebuggerPlugin({
-      enabledByDefault: true,
-      metadata: { appId: 'shell', boundaries: [], schemaVersion: 1 },
-    }).setup?.({
-      wrapRoot(factory: (App: React.ComponentType) => React.ComponentType) {
-        WrappedApp = factory(() => (
-          <main
-            data-modern-boundary-id="verticalCheckout"
-            data-testid="checkout-control"
-          />
-        ));
-      },
-    } as any);
-    const App = WrappedApp!;
-    const view = render(<App />);
-    await waitFor(() => {
-      expect(
-        document.querySelectorAll('[data-modern-boundary-overlay]'),
-      ).toHaveLength(1);
-    });
-    const resizeListener = addListener.mock.calls.find(
-      ([event]) => event === 'resize',
-    )?.[1];
-    const scrollListener = addListener.mock.calls.find(
-      ([event]) => event === 'scroll',
-    )?.[1];
-    expect(resizeListener).toBeDefined();
-    expect(scrollListener).toBeDefined();
-    expect(resizeObservers.some(observer => observer.elements.size > 0)).toBe(
-      true,
-    );
-    view.unmount();
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          expect(
+            document.querySelector(
+              '[data-modern-boundary-overlay-label="Checkout"]',
+            ),
+          ).not.toBeNull();
+        }),
+      );
 
-    expect(disconnectMutation).toHaveBeenCalled();
-    expect(
-      resizeObservers.every(observer => observer.elements.size === 0),
-    ).toBe(true);
-    expect(removeListener).toHaveBeenCalledWith('resize', resizeListener);
-    expect(removeListener).toHaveBeenCalledWith('scroll', scrollListener, true);
-  });
+      rects.set('late-checkout', new DOMRect(24, 48, 220, 56));
+      const boundaryObserver = resizeObservers.find(observer =>
+        observer.elements.has(boundary),
+      );
+      expect(boundaryObserver).toBeDefined();
+      act(() => {
+        boundaryObserver?.trigger();
+      });
 
-  test('updates overlays when a boundary added after mount resizes', async () => {
-    let WrappedApp: React.ComponentType | undefined;
-    const plugin = ultramodernBoundaryDebuggerPlugin({
-      enabledByDefault: true,
-      metadata: {
-        appId: 'shell',
-        boundaries: [
-          {
-            appId: 'Checkout',
-            mfName: 'verticalCheckout',
-          },
-        ],
-        schemaVersion: 1,
-      },
-    });
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          const resizedOverlay = document.querySelector(
+            '[data-modern-boundary-overlay-label="Checkout"]',
+          ) as HTMLElement | null;
+          expect(resizedOverlay?.style.width).toBe('220px');
+          expect(resizedOverlay?.style.height).toBe('56px');
+        }),
+      );
+    }).pipe(Effect.runPromise));
+  test('renders non-intrusive overlays naming the boundary owner and exposed module', () =>
+    Effect.gen(function* () {
+      let WrappedApp: React.ComponentType | undefined;
+      ultramodernBoundaryDebuggerPlugin({
+        enabledByDefault: true,
+        metadata: {
+          appId: 'shell',
+          boundaries: [
+            {
+              appId: 'checkout',
+              label: 'Checkout',
+              mfName: 'verticalCheckout',
+            },
+          ],
+          schemaVersion: 1,
+        },
+      }).setup?.({
+        wrapRoot(factory: (App: React.ComponentType) => React.ComponentType) {
+          WrappedApp = factory(() => (
+            <main>
+              <section
+                data-modern-boundary-id="verticalCheckout"
+                data-modern-mf-expose="./Controls"
+                data-testid="checkout-control"
+              />
+            </main>
+          ));
+        },
+      } as any);
+      const App = WrappedApp!;
+      render(<App />);
 
-    plugin.setup?.({
-      wrapRoot(factory: (App: React.ComponentType) => React.ComponentType) {
-        WrappedApp = factory(() => (
-          <main>
-            <div data-testid="dynamic-root" />
-          </main>
-        ));
-      },
-    } as any);
-
-    expect(WrappedApp).toBeDefined();
-    const App = WrappedApp!;
-    render(<App />);
-
-    const boundary = document.createElement('section');
-    boundary.dataset['modernBoundaryId'] = 'verticalCheckout';
-    boundary.dataset['modernMfExpose'] = './LateCheckout';
-    boundary.setAttribute('data-testid', 'late-checkout');
-    rects.set('late-checkout', new DOMRect(24, 48, 160, 40));
-
-    act(() => {
-      screen.getByTestId('dynamic-root').appendChild(boundary);
-    });
-
-    await waitFor(() => {
-      expect(
-        document.querySelector(
-          '[data-modern-boundary-overlay-label="Checkout"]',
-        ),
-      ).not.toBeNull();
-    });
-
-    rects.set('late-checkout', new DOMRect(24, 48, 220, 56));
-    const boundaryObserver = resizeObservers.find(observer =>
-      observer.elements.has(boundary),
-    );
-    expect(boundaryObserver).toBeDefined();
-    act(() => {
-      boundaryObserver?.trigger();
-    });
-
-    await waitFor(() => {
-      const resizedOverlay = document.querySelector(
-        '[data-modern-boundary-overlay-label="Checkout"]',
-      ) as HTMLElement | null;
-      expect(resizedOverlay?.style.width).toBe('220px');
-      expect(resizedOverlay?.style.height).toBe('56px');
-    });
-  });
-  test('renders non-intrusive overlays naming the boundary owner and exposed module', async () => {
-    let WrappedApp: React.ComponentType | undefined;
-    ultramodernBoundaryDebuggerPlugin({
-      enabledByDefault: true,
-      metadata: {
-        appId: 'shell',
-        boundaries: [
-          { appId: 'checkout', label: 'Checkout', mfName: 'verticalCheckout' },
-        ],
-        schemaVersion: 1,
-      },
-    }).setup?.({
-      wrapRoot(factory: (App: React.ComponentType) => React.ComponentType) {
-        WrappedApp = factory(() => (
-          <main>
-            <section
-              data-modern-boundary-id="verticalCheckout"
-              data-modern-mf-expose="./Controls"
-              data-testid="checkout-control"
-            />
-          </main>
-        ));
-      },
-    } as any);
-    const App = WrappedApp!;
-    render(<App />);
-
-    await waitFor(() => {
-      const overlay = document.querySelector(
-        '[data-modern-boundary-overlay-label="Checkout"]',
-      ) as HTMLElement | null;
-      expect(overlay?.style.position).toBe('fixed');
-      expect(overlay?.style.pointerEvents).toBe('none');
-      expect(overlay?.textContent).toContain('Checkout');
-      expect(overlay?.textContent).toContain('./Controls');
-    });
-  });
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          const overlay = document.querySelector(
+            '[data-modern-boundary-overlay-label="Checkout"]',
+          ) as HTMLElement | null;
+          expect(overlay?.style.position).toBe('fixed');
+          expect(overlay?.style.pointerEvents).toBe('none');
+          expect(overlay?.textContent).toContain('Checkout');
+          expect(overlay?.textContent).toContain('./Controls');
+        }),
+      );
+    }).pipe(Effect.runPromise));
 });

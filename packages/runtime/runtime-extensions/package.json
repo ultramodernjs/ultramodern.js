@@ -286,6 +286,7 @@
     "test": "rstest"
   },
   "devDependencies": {
+    "effect": "4.2.2",
     "@loadable/component": "5.16.7",
     "@modern-js/rslib": "workspace:*",
     "@modern-js/utils": "workspace:*",

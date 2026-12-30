@@ -1,4 +1,5 @@
 import { expect, test } from '@rstest/core';
+import { Effect } from 'effect';
 import i18next from 'i18next';
 import {
   createNativeI18n,
@@ -70,25 +71,26 @@ test('ordinary translation, warmed caches, resource loading and settled language
   });
   await instance.changeLanguage('en');
   await new Promise<void>((resolve, reject) => {
-    instance.loadResources(error =>
-      Boolean(error) ? reject(error) : resolve(),
+    instance.loadResources((error: unknown) =>
+      error == null ? resolve() : reject(error),
     );
   });
   instance.addResourceBundle('de', 'translation', { extra: 'Zusatz' });
   expect(getNativeI18nSnapshotSeed(instance).fallbackLng).toBe('en');
 });
 
-test('unenrolled genuine instances and clones require an explicit profile', async () => {
-  const raw = i18next.createInstance();
-  await raw.init({ ...bundled, initAsync: false });
-  expect(() => getNativeI18nSnapshotSeed(raw)).toThrow(
-    'explicit Worker profile',
-  );
-  const instance = createNativeI18nInstance(bundled);
-  expect(() => getNativeI18nSnapshotSeed(instance.cloneInstance())).toThrow(
-    'explicit Worker profile',
-  );
-});
+test('unenrolled genuine instances and clones require an explicit profile', () =>
+  Effect.gen(function* () {
+    const raw = i18next.createInstance();
+    yield* Effect.promise(() => raw.init({ ...bundled, initAsync: false }));
+    expect(() => getNativeI18nSnapshotSeed(raw)).toThrow(
+      'explicit Worker profile',
+    );
+    const instance = createNativeI18nInstance(bundled);
+    expect(() => getNativeI18nSnapshotSeed(instance.cloneInstance())).toThrow(
+      'explicit Worker profile',
+    );
+  }).pipe(Effect.runPromise));
 
 test.each([
   [
@@ -156,51 +158,53 @@ test.each([
   );
 });
 
-test('native async loader instances capture effective fallback, namespaces and supported languages', async () => {
-  const native = createNativeI18n(
-    { languages: ['en', 'cs'], fallbackLanguage: 'en' },
-    {
-      en: { common: async () => ({ fallback: 'English' }) },
-      cs: { common: async () => ({ hello: 'Ahoj' }) },
-    },
-  );
-  const instance = await native.create('cs');
-  const seed = getNativeI18nSnapshotSeed(instance);
-  expect(seed.fallbackLng).toBe('en');
-  expect(seed.supportedLngs).toEqual(['en', 'cs']);
-  expect(seed.ns).toEqual(['common']);
-  expect(seed.defaultNS).toBe('common');
-});
+test('native async loader instances capture effective fallback, namespaces and supported languages', () =>
+  Effect.gen(function* () {
+    const native = createNativeI18n(
+      { languages: ['en', 'cs'], fallbackLanguage: 'en' },
+      {
+        en: { common: async () => ({ fallback: 'English' }) },
+        cs: { common: async () => ({ hello: 'Ahoj' }) },
+      },
+    );
+    const instance = yield* Effect.promise(() => native.create('cs'));
+    const seed = getNativeI18nSnapshotSeed(instance);
+    expect(seed.fallbackLng).toBe('en');
+    expect(seed.supportedLngs).toEqual(['en', 'cs']);
+    expect(seed.ns).toEqual(['common']);
+    expect(seed.defaultNS).toBe('common');
+  }).pipe(Effect.runPromise));
 
-test('a background native resource reload must settle before capture', async () => {
-  let finish: (() => void) | undefined;
-  let reloading = false;
-  const native = createNativeI18n(
-    { languages: ['en'], fallbackLanguage: 'en' },
-    {
-      en: {
-        translation: async () => {
-          if (reloading)
-            await new Promise<void>(resolve => {
-              finish = resolve;
-            });
-          return { greeting: 'Hello' };
+test('a background native resource reload must settle before capture', () =>
+  Effect.gen(function* () {
+    let finish: (() => void) | undefined;
+    let reloading = false;
+    const native = createNativeI18n(
+      { languages: ['en'], fallbackLanguage: 'en' },
+      {
+        en: {
+          translation: async () => {
+            if (reloading)
+              await new Promise<void>(resolve => {
+                finish = resolve;
+              });
+            return { greeting: 'Hello' };
+          },
         },
       },
-    },
-  );
-  const instance = await native.create('en');
-  reloading = true;
-  const pending = instance.reloadResources(['en'], ['translation']);
-  expect(() => getNativeI18nSnapshotSeed(instance)).toThrow(
-    'explicit Worker profile',
-  );
-  if (finish === undefined)
-    throw new Error('The native backend was not invoked');
-  finish();
-  await pending;
-  expect(getNativeI18nSnapshotSeed(instance).fallbackLng).toBe('en');
-});
+    );
+    const instance = yield* Effect.promise(() => native.create('en'));
+    reloading = true;
+    const pending = instance.reloadResources(['en'], ['translation']);
+    expect(() => getNativeI18nSnapshotSeed(instance)).toThrow(
+      'explicit Worker profile',
+    );
+    if (finish === undefined)
+      throw new Error('The native backend was not invoked');
+    finish();
+    yield* Effect.promise(() => pending);
+    expect(getNativeI18nSnapshotSeed(instance).fallbackLng).toBe('en');
+  }).pipe(Effect.runPromise));
 
 test('only intact native rewrites expose their detached routing configuration', () => {
   const languages = ['en', 'cs'];
