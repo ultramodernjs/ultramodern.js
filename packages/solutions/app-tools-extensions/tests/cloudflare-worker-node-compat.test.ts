@@ -1,9 +1,12 @@
-import fs from 'node:fs';
 import { builtinModules, createRequire } from 'node:module';
-import os from 'node:os';
-import path from 'node:path';
+import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
+import * as NodePath from '@effect/platform-node-shared/NodePath';
 import { SERVICE_WORKER_ENVIRONMENT_NAME } from '@modern-js/builder';
+import { fs } from '@modern-js/utils';
 import { createRsbuild } from '@rsbuild/core';
+import { Effect, Layer, Schema } from 'effect';
+import * as FileSystem from 'effect/FileSystem';
+import * as Path from 'effect/Path';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import {
   DEFAULT_COMPATIBILITY_DATE,
@@ -26,100 +29,119 @@ import {
 const require = createRequire(import.meta.url);
 const WORKER_TIMEOUT = 120_000;
 
+const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeNames = Schema.decodeUnknownEffect(Schema.Array(Schema.String));
+const decodeStrings = Schema.decodeUnknownEffect(
+  Schema.Record(Schema.String, Schema.String),
+);
+
 const createMiniflare = (
   options: Parameters<typeof convertV4MiniflareOptions>[0],
 ) =>
-  new Miniflare(
-    convertV4MiniflareOptions({
-      compatibilityDate: DEFAULT_COMPATIBILITY_DATE,
-      compatibilityFlags: [...CLOUDFLARE_REQUIRED_COMPATIBILITY_FLAGS],
-      ...options,
-    }),
+  Effect.acquireRelease(
+    Effect.sync(
+      () =>
+        new Miniflare(
+          convertV4MiniflareOptions({
+            compatibilityDate: DEFAULT_COMPATIBILITY_DATE,
+            compatibilityFlags: [...CLOUDFLARE_REQUIRED_COMPATIBILITY_FLAGS],
+            ...options,
+          }),
+        ),
+    ),
+    worker => Effect.promise(() => worker.dispose()),
   );
 
-const writeFile = (root: string, file: string, contents: string) => {
-  const target = path.join(root, file);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, contents);
-};
+const writeFile = (root: string, file: string, contents: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const target = path.join(root, file);
+    yield* fileSystem.makeDirectory(path.dirname(target), { recursive: true });
+    yield* fileSystem.writeFileString(target, contents);
+  });
 
 const writePackage = (
   root: string,
   name: string,
   manifest: Record<string, unknown>,
   source: string,
-) => {
-  writeFile(
-    root,
-    `node_modules/${name}/package.json`,
-    JSON.stringify({
-      name,
-      type: 'module',
-      exports: './index.js',
-      ...manifest,
-    }),
-  );
-  writeFile(root, `node_modules/${name}/index.js`, source);
-};
+) =>
+  Effect.gen(function* () {
+    yield* writeFile(
+      root,
+      `node_modules/${name}/package.json`,
+      yield* encodeJson({
+        name,
+        type: 'module',
+        exports: './index.js',
+        ...manifest,
+      }),
+    );
+    yield* writeFile(root, `node_modules/${name}/index.js`, source);
+  });
 
 describe('Cloudflare worker Node.js compatibility', () => {
   it(
     'lists exactly the Node.js built-ins that workerd provides under nodejs_compat',
-    async () => {
-      const candidates = [
-        ...new Set(builtinModules.map(name => name.replace(/^node:/u, ''))),
-      ];
-      const worker = createMiniflare({
-        modules: true,
-        script: `export default { async fetch(request) {
+    () =>
+      Effect.gen(function* () {
+        const candidates = [
+          ...new Set(builtinModules.map(name => name.replace(/^node:/u, ''))),
+        ];
+        const worker = yield* createMiniflare({
+          modules: true,
+          script: `export default { async fetch(request) {
           const available = [];
           for (const name of await request.json()) {
             try { await import('node:' + name); available.push(name); } catch {}
           }
           return Response.json(available);
         } };`,
-      });
-      try {
-        const response = await worker.dispatchFetch('http://worker/', {
-          body: JSON.stringify(candidates),
-          method: 'POST',
         });
-        const available = (await response.json()) as string[];
+        const body = yield* encodeJson(candidates);
+        const response = yield* Effect.promise(() =>
+          worker.dispatchFetch('http://worker/', {
+            body,
+            method: 'POST',
+          }),
+        );
+        const available = yield* decodeNames(
+          yield* Effect.promise(() => response.json()),
+        );
         expect([...available].sort()).toEqual(
           [...CLOUDFLARE_WORKER_NODE_BUILTINS].sort(),
         );
-      } finally {
-        await worker.dispose();
-      }
-    },
+      }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
     WORKER_TIMEOUT,
   );
 
   it(
     'lists only platform modules that workerd provides',
-    async () => {
-      const worker = createMiniflare({
-        modules: true,
-        script: `export default { async fetch(request) {
+    () =>
+      Effect.gen(function* () {
+        const worker = yield* createMiniflare({
+          modules: true,
+          script: `export default { async fetch(request) {
           const available = [];
           for (const name of await request.json()) {
             try { await import(name); available.push(name); } catch {}
           }
           return Response.json(available);
         } };`,
-      });
-      try {
-        const response = await worker.dispatchFetch('http://worker/', {
-          body: JSON.stringify(CLOUDFLARE_WORKER_PLATFORM_MODULES),
-          method: 'POST',
         });
-        expect(await response.json()).toEqual([
+        const body = yield* encodeJson(CLOUDFLARE_WORKER_PLATFORM_MODULES);
+        const response = yield* Effect.promise(() =>
+          worker.dispatchFetch('http://worker/', {
+            body,
+            method: 'POST',
+          }),
+        );
+        expect(yield* Effect.promise(() => response.json())).toEqual([
           ...CLOUDFLARE_WORKER_PLATFORM_MODULES,
         ]);
-      } finally {
-        await worker.dispose();
-      }
-    },
+      }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
     WORKER_TIMEOUT,
   );
 
@@ -209,10 +231,14 @@ describe('Cloudflare worker Node.js compatibility', () => {
     );
   });
 
-  it('leaves only absent optional dependencies missing at runtime', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-optional-'));
-    try {
-      writePackage(
+  it('leaves only absent optional dependencies missing at runtime', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'cf-optional-',
+      });
+      yield* writePackage(
         root,
         'consumer',
         {
@@ -229,7 +255,7 @@ describe('Cloudflare worker Node.js compatibility', () => {
         },
         '',
       );
-      writePackage(root, 'installed-peer', {}, '');
+      yield* writePackage(root, 'installed-peer', {}, '');
       const isIgnored = createAbsentOptionalDependencyFilter();
       const context = path.join(root, 'node_modules/consumer');
 
@@ -241,23 +267,28 @@ describe('Cloudflare worker Node.js compatibility', () => {
       expect(isIgnored('./absent-peer', context)).toBe(false);
       expect(isIgnored('absent-peer', root)).toBe(false);
 
-      writeFile(root, 'vendor/absent-peer/package.json', '{}');
-      writeFile(root, 'custom_modules/absent-optional/package.json', '{}');
+      yield* writeFile(root, 'vendor/absent-peer/package.json', '{}');
+      yield* writeFile(
+        root,
+        'custom_modules/absent-optional/package.json',
+        '{}',
+      );
       const isIgnoredWithModules = createAbsentOptionalDependencyFilter(
         undefined,
         [path.join(root, 'vendor'), 'custom_modules', 'node_modules'],
       );
       expect(isIgnoredWithModules('absent-peer', context)).toBe(false);
       expect(isIgnoredWithModules('absent-optional', context)).toBe(false);
-    } finally {
-      fs.rmSync(root, { force: true, recursive: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  it('keeps package alias-field redirects ahead of the absent fallback', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-alias-field-'));
-    try {
-      writePackage(
+  it('keeps package alias-field redirects ahead of the absent fallback', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'cf-alias-field-',
+      });
+      yield* writePackage(
         root,
         'consumer',
         {
@@ -292,44 +323,57 @@ describe('Cloudflare worker Node.js compatibility', () => {
       expect(isIgnored('empty-peer', context)).toBe(false);
       expect(isIgnored('nested-peer', context)).toBe(false);
       expect(isIgnored('absent-peer', context)).toBe(true);
-    } finally {
-      fs.rmSync(root, { force: true, recursive: true });
-    }
-  });
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
-  it('lets function externals claim a request before the absent fallback', async () => {
-    const claims = (
-      externals: Parameters<typeof claimsByFunctionExternal>[0],
-    ) => claimsByFunctionExternal(externals, { request: 'optional-peer' });
+  it('lets function externals claim a request before the absent fallback', () =>
+    Effect.gen(function* () {
+      const claims = (
+        externals: Parameters<typeof claimsByFunctionExternal>[0],
+      ) => claimsByFunctionExternal(externals, { request: 'optional-peer' });
 
-    expect(await claims([])).toBe(false);
-    expect(await claims([(_data, callback) => callback(null, undefined)])).toBe(
-      false,
-    );
-    expect(await claims([(_data, callback) => callback(null, false)])).toBe(
-      false,
-    );
-    expect(
-      await claims([
-        (_data, callback) => callback(null, undefined),
-        ({ request }, callback) => callback(null, `module-import ${request}`),
-      ]),
-    ).toBe(true);
-    expect(await claims([async () => 'module-import optional-peer'])).toBe(
-      true,
-    );
-    expect(await claims([async () => undefined])).toBe(false);
-    const synchronous = ((data: { request?: string }) =>
-      data.request === 'optional-peer'
-        ? 'module-import optional-peer'
-        : undefined) as Parameters<typeof claimsByFunctionExternal>[0][number];
-    expect(await claims([synchronous])).toBe(true);
-    expect(
-      await claims([
-        (_data, callback) => callback(new Error('external lookup failed')),
-      ]),
-    ).toBe(true);
-  });
+      expect(yield* Effect.promise(() => claims([]))).toBe(false);
+      expect(
+        yield* Effect.promise(() =>
+          claims([(_data, callback) => callback(null, undefined)]),
+        ),
+      ).toBe(false);
+      expect(
+        yield* Effect.promise(() =>
+          claims([(_data, callback) => callback(null, false)]),
+        ),
+      ).toBe(false);
+      expect(
+        yield* Effect.promise(() =>
+          claims([
+            (_data, callback) => callback(null, undefined),
+            ({ request }, callback) =>
+              callback(null, `module-import ${request}`),
+          ]),
+        ),
+      ).toBe(true);
+      expect(
+        yield* Effect.promise(() =>
+          claims([() => Promise.resolve('module-import optional-peer')]),
+        ),
+      ).toBe(true);
+      expect(
+        yield* Effect.promise(() => claims([() => Promise.resolve(undefined)])),
+      ).toBe(false);
+      const synchronous = ((data: { request?: string }) =>
+        data.request === 'optional-peer'
+          ? 'module-import optional-peer'
+          : undefined) as Parameters<
+        typeof claimsByFunctionExternal
+      >[0][number];
+      expect(yield* Effect.promise(() => claims([synchronous]))).toBe(true);
+      expect(
+        yield* Effect.promise(() =>
+          claims([
+            (_data, callback) => callback(new Error('external lookup failed')),
+          ]),
+        ),
+      ).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
 
   it('keeps app aliases and object externals ahead of the absent fallback', () => {
     const isRedirected = createRequestRedirectMatcher({
@@ -376,11 +420,16 @@ describe('Cloudflare worker Node.js compatibility', () => {
 
   it(
     'bundles pg, the added built-ins, and an absent optional peer into a worker that loads in workerd',
-    async () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pg-worker-'));
-      let worker: Miniflare | undefined;
-      try {
-        fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true });
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: 'cf-pg-worker-',
+        });
+        yield* fileSystem.makeDirectory(path.join(root, 'node_modules'), {
+          recursive: true,
+        });
         fs.symlinkSync(
           path.dirname(require.resolve('pg/package.json')),
           path.join(root, 'node_modules/pg'),
@@ -388,7 +437,7 @@ describe('Cloudflare worker Node.js compatibility', () => {
         );
         // Mirrors `@redis/client`, which guards an import of its optional
         // `@node-rs/xxhash` peer.
-        writePackage(
+        yield* writePackage(
           root,
           'optional-peer-consumer',
           {
@@ -415,16 +464,20 @@ describe('Cloudflare worker Node.js compatibility', () => {
               error => error.code,
             );`,
         );
-        writeFile(root, 'aliased-peer.js', "export const value = 'aliased';\n");
+        yield* writeFile(
+          root,
+          'aliased-peer.js',
+          "export const value = 'aliased';\n",
+        );
         // A CommonJS dependency that reads its own location, as `pg`'s
         // connection-string parser and many CLI-shaped packages do.
-        writePackage(
+        yield* writePackage(
           root,
           'cjs-dirname-consumer',
           { type: 'commonjs' },
           "module.exports = __dirname + '|' + __filename;\n",
         );
-        writeFile(
+        yield* writeFile(
           root,
           'worker.ts',
           `import { env } from 'cloudflare:workers';
@@ -484,63 +537,63 @@ export default {
           },
           normalizedConfig: {},
         });
-        const rsbuild = await createRsbuild({
-          cwd: root,
-          rsbuildConfig: {
-            environments: Object.fromEntries(
-              Object.entries(environments).map(([name, environment]) => [
-                name,
-                {
-                  ...environment,
-                  resolve: {
-                    alias: {
-                      'aliased-optional-peer': path.join(
-                        root,
-                        'aliased-peer.js',
-                      ),
+        const rsbuild = yield* Effect.promise(() =>
+          createRsbuild({
+            cwd: root,
+            rsbuildConfig: {
+              environments: Object.fromEntries(
+                Object.entries(environments).map(([name, environment]) => [
+                  name,
+                  {
+                    ...environment,
+                    resolve: {
+                      alias: {
+                        'aliased-optional-peer': path.join(
+                          root,
+                          'aliased-peer.js',
+                        ),
+                      },
+                    },
+                    tools: {
+                      ...environment.tools,
+                      rspack: (config: { externals?: unknown }) => {
+                        config.externals = [
+                          config.externals,
+                          (
+                            { request }: { request?: string },
+                            callback: (error?: null, result?: string) => void,
+                          ) =>
+                            callback(
+                              null,
+                              request === 'function-external-peer'
+                                ? 'module-import node:util'
+                                : undefined,
+                            ),
+                        ];
+                      },
+                    },
+                    output: {
+                      ...environment.output,
+                      distPath: { root: 'dist', js: 'worker' },
+                      filenameHash: false,
+                      minify: false,
                     },
                   },
-                  tools: {
-                    ...environment.tools,
-                    rspack: (config: { externals?: unknown }) => {
-                      config.externals = [
-                        config.externals,
-                        (
-                          { request }: { request?: string },
-                          callback: (error?: null, result?: string) => void,
-                        ) =>
-                          callback(
-                            null,
-                            request === 'function-external-peer'
-                              ? 'module-import node:util'
-                              : undefined,
-                          ),
-                      ];
-                    },
-                  },
-                  output: {
-                    ...environment.output,
-                    distPath: { root: 'dist', js: 'worker' },
-                    filenameHash: false,
-                    minify: false,
-                  },
-                },
-              ]),
-            ),
-            mode: 'production',
-          },
-        });
-        await rsbuild.build();
+                ]),
+              ),
+              mode: 'production',
+            },
+          }),
+        );
+        yield* Effect.promise(() => rsbuild.build());
 
         const outputDirectory = path.join(root, 'dist/worker');
-        const chunks = fs
-          .readdirSync(outputDirectory)
-          .filter(file => file.endsWith('.js'));
-        const bundle = chunks
-          .map(file =>
-            fs.readFileSync(path.join(outputDirectory, file), 'utf8'),
-          )
-          .join('\n');
+        const chunks = (yield* fileSystem.readDirectory(
+          outputDirectory,
+        )).filter(file => file.endsWith('.js'));
+        const bundle = (yield* Effect.forEach(chunks, file =>
+          fileSystem.readFileString(path.join(outputDirectory, file)),
+        )).join('\n');
         expect(bundle).toContain('from "node:perf_hooks"');
         expect(bundle).toContain('"cloudflare:sockets"');
         expect(bundle).toContain('"cloudflare:workers"');
@@ -548,12 +601,12 @@ export default {
         // Rspack replaces `__dirname` / `__filename` at compile time, so the
         // worker needs no runtime globals for them.
         expect(bundle).not.toMatch(/\b__(?:dirname|filename)\b/u);
-        writeFile(
+        yield* writeFile(
           outputDirectory,
           'main.mjs',
           "import handler from './worker.js';\nexport default handler;\n",
         );
-        worker = createMiniflare({
+        const worker = yield* createMiniflare({
           modules: ['main.mjs', ...chunks].map(file => ({
             path: path.join(outputDirectory, file),
             type: 'ESModule' as const,
@@ -561,9 +614,13 @@ export default {
           modulesRoot: outputDirectory,
           bindings: { PLATFORM_PROBE: 'bound' },
         });
-        const response = await worker.dispatchFetch('http://worker/');
+        const response = yield* Effect.promise(() =>
+          worker.dispatchFetch('http://worker/'),
+        );
         expect(response.status).toBe(200);
-        const result = (await response.json()) as Record<string, string>;
+        const result = yield* decodeStrings(
+          yield* Effect.promise(() => response.json()),
+        );
         expect(result).toMatchObject({
           channel: 'function',
           cjsLocation: '/|/index.js',
@@ -582,11 +639,7 @@ export default {
           /not a constructor|require is not defined|No such module/u,
         );
         expect(result['query']).not.toBe('connected');
-      } finally {
-        await worker?.dispose();
-        fs.rmSync(root, { force: true, recursive: true });
-      }
-    },
+      }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise),
     WORKER_TIMEOUT,
   );
 });
