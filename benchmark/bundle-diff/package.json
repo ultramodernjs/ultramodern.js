@@ -23,7 +23,7 @@
     "@modern-js/app-tools": "workspace:*",
     "@modern-js/builder": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rsbuild/core": "2.3.10",
+    "@rsbuild/core": "2.4.0",
     "@rsdoctor/rspack-plugin": "^1.6.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

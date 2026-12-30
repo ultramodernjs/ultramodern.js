@@ -14,8 +14,8 @@ export const MODULE_FEDERATION_RUNTIME_FORK_VERSION = '2.9.5';
 // versions advance independently because earlier published bytes are immutable.
 export const MODULE_FEDERATION_MODERN_JS_V3_FORK_VERSION = '2.9.6';
 // Keep the Module Federation cache-restart fix introduced in Rspack 2.3.6.
-export const RSPACK_VERSION = '2.3.7';
-export const RSBUILD_VERSION = '2.3.10';
+export const RSPACK_VERSION = '2.4.0';
+export const RSBUILD_VERSION = '2.4.0';
 export const ZEPHYR_RSPACK_PLUGIN_VERSION = '1.11.1';
 export const ZEPHYR_AGENT_VERSION = '1.11.1';
 export const WRANGLER_VERSION = '4.177.0';

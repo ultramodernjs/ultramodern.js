@@ -12,7 +12,7 @@
     "@modern-js/renderer-solid": "3.8.3"
   },
   "devDependencies": {
-    "@rsbuild/core": "2.3.10",
+    "@rsbuild/core": "2.4.0",
     "@babel/core": "8.1.9",
     "playwright": "1.66.1",
     "typescript": "7.1.2"

@@ -155,7 +155,7 @@
     "@modern-js/server-utils": "workspace:*",
     "@modern-js/types": "workspace:*",
     "@modern-js/utils": "workspace:*",
-    "@rsbuild/core": "2.3.10",
+    "@rsbuild/core": "2.4.0",
     "@swc/core": "1.16.32",
     "@swc/helpers": "^0.5.24",
     "es-module-lexer": "^3.0.6",
@@ -169,7 +169,7 @@
   },
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
-    "@rslib/core": "1.1.4",
+    "@rslib/core": "1.1.5",
     "@scripts/rstest-config": "workspace:*",
     "@types/node": "^26.6.12",
     "react": "^19.3.1",

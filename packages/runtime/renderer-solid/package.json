@@ -92,7 +92,7 @@
   "peerDependencies": {
     "solid-js": "2.0.6",
     "@modern-js/i18n-runtime-extensions": "workspace:^3.8.3",
-    "@rsbuild/core": "2.3.10",
+    "@rsbuild/core": "2.4.0",
     "@solidjs/compiler": "2.0.5",
     "i18next": ">=25.7.4",
     "@tanstack/router-core": "1.171.39"
@@ -115,8 +115,8 @@
     "solid-js": "2.0.6",
     "@modern-js/i18n-runtime-extensions": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rsbuild/core": "2.3.10",
-    "@rslib/core": "1.1.4",
+    "@rsbuild/core": "2.4.0",
+    "@rslib/core": "1.1.5",
     "@scripts/rstest-config": "workspace:*",
     "@solidjs/compiler": "2.0.5",
     "@types/node": "^26.6.12",

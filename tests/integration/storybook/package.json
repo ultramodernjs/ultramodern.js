@@ -7,7 +7,7 @@
     "@modern-js/plugin-bff": "workspace:*",
     "@modern-js/runtime": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rsbuild/core": "2.3.10",
+    "@rsbuild/core": "2.4.0",
     "@storybook/addon-docs": "11.1.0",
     "@storybook/react": "11.1.0",
     "@types/react": "^19.3.4",

@@ -65,7 +65,7 @@
     "@modern-js/builder": "workspace:*",
     "@modern-js/rslib": "workspace:*",
     "@module-federation/runtime": "npm:@bleedingdev/mf-runtime@2.9.5",
-    "@rslib/core": "1.1.4",
+    "@rslib/core": "1.1.5",
     "@scripts/rstest-config": "workspace:*",
     "@types/connect-history-api-fallback": "^1.5.4",
     "@types/node": "^26.6.12",

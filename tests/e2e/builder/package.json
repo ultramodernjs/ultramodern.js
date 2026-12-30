@@ -14,7 +14,7 @@
     "@modern-js/builder": "workspace:*",
     "@modern-js/utils": "workspace:*",
     "@playwright/test": "1.66.1",
-    "@rsbuild/core": "2.3.10",
+    "@rsbuild/core": "2.4.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/connect": "^3.4.38",
     "@types/node": "^26.6.12",

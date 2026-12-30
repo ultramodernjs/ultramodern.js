@@ -160,7 +160,7 @@
     "seroval": "1.9.11"
   },
   "peerDependencies": {
-    "@rsbuild/core": "2.3.10"
+    "@rsbuild/core": "2.4.0"
   },
   "peerDependenciesMeta": {
     "@rsbuild/core": {
@@ -170,8 +170,8 @@
   "devDependencies": {
     "@modern-js/rslib": "workspace:*",
     "@modern-js/tsconfig": "workspace:*",
-    "@rsbuild/core": "2.3.10",
-    "@rslib/core": "1.1.4",
+    "@rsbuild/core": "2.4.0",
+    "@rslib/core": "1.1.5",
     "@scripts/rstest-config": "workspace:*",
     "@types/node": "^26.6.12"
   },
