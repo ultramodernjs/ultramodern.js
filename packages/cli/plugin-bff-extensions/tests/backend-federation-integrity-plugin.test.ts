@@ -6,6 +6,7 @@ import {
 import type { BackendFederationCommonJsEvaluator } from '@modern-js/server-runtime-extensions/backend-federation-security';
 import { evaluateNodeBackendFederationCommonJs } from '@modern-js/server-runtime-extensions/backend-federation-security/node';
 import type { ModuleFederationRuntimePlugin } from '@module-federation/runtime';
+import { Effect } from 'effect';
 import {
   type BackendFederationRemote,
   type BackendFederationRuntimeOptions,
@@ -74,150 +75,176 @@ describe('backend federation integrity plugin', () => {
     delete globals[remoteName];
   });
 
-  test('never uses a preset global container for an unverified or unprovided remote', async () => {
-    const presetGet = rs.fn();
-    globals[remoteName] = { init() {}, get: presetGet };
+  test('never uses a preset global container for an unverified or unprovided remote', () =>
+    Effect.gen(function* () {
+      const presetGet = rs.fn();
+      globals[remoteName] = { init() {}, get: presetGet };
 
-    await expect(
-      createRuntime({
-        entry: 'https://catalog.example.test/backendRemoteEntry.cjs',
+      yield* Effect.promise(() =>
+        expect(
+          createRuntime({
+            entry: 'https://catalog.example.test/backendRemoteEntry.cjs',
+            name: remoteName,
+            type: 'commonjs-module',
+          }).runtime.loadRemote(`${remoteName}/effect-api`),
+        ).rejects.toThrow(/requires verified entry bytes/u),
+      );
+      yield* Effect.promise(() =>
+        expect(
+          createRuntime({
+            entry: `static:${remoteName}`,
+            name: remoteName,
+          }).runtime.loadRemote(`${remoteName}/effect-api`),
+        ).rejects.toThrow(`${remoteName} has no entry provider`),
+      );
+
+      expect(presetGet).not.toHaveBeenCalled();
+    }).pipe(Effect.runPromise));
+
+  test('evaluates and initializes a container once across exposes with the host share scope', () =>
+    Effect.gen(function* () {
+      const { evaluator, runtime } = createRuntime({
+        entry: dataEntry,
         name: remoteName,
         type: 'commonjs-module',
-      }).runtime.loadRemote(`${remoteName}/effect-api`),
-    ).rejects.toThrow(/requires verified entry bytes/u);
-    await expect(
-      createRuntime({
-        entry: `static:${remoteName}`,
-        name: remoteName,
-      }).runtime.loadRemote(`${remoteName}/effect-api`),
-    ).rejects.toThrow(`${remoteName} has no entry provider`);
-
-    expect(presetGet).not.toHaveBeenCalled();
-  });
-
-  test('evaluates and initializes a container once across exposes with the host share scope', async () => {
-    const { evaluator, runtime } = createRuntime({
-      entry: dataEntry,
-      name: remoteName,
-      type: 'commonjs-module',
-    });
-
-    const first = await runtime.loadRemote<{ id: string }>(
-      `${remoteName}/effect-api`,
-    );
-    const second = await runtime.loadRemote<{ id: string }>(
-      `${remoteName}/other-api`,
-    );
-    const initScopes = await runtime.loadRemote<Record<string, unknown>[]>(
-      `${remoteName}/init-scopes`,
-    );
-
-    expect([first?.id, second?.id]).toEqual(['./effect-api', './other-api']);
-    expect(evaluator.sources).toHaveLength(1);
-    expect(initScopes).toHaveLength(1);
-    expect(Object.keys(initScopes?.[0] ?? {})).toContain(
-      EFFECT_BFF_HANDLER_FACTORY_REGISTRY_SHARE,
-    );
-  });
-
-  test('isolates runtimes that load the same remote entry', async () => {
-    const remote: BackendFederationRemote = {
-      entry: dataEntry,
-      name: remoteName,
-      type: 'commonjs-module',
-    };
-    const first = createRuntime(remote);
-    const second = createRuntime(remote);
-
-    const [firstModule, secondModule] = await Promise.all([
-      first.runtime.loadRemote<{ state: object }>(`${remoteName}/effect-api`),
-      second.runtime.loadRemote<{ state: object }>(`${remoteName}/effect-api`),
-    ]);
-
-    expect(firstModule?.state).not.toBe(secondModule?.state);
-    expect(first.evaluator.sources).toHaveLength(1);
-    expect(second.evaluator.sources).toHaveLength(1);
-    expect(
-      first.runtime.options.remotes.map(remote =>
-        'entry' in remote ? remote.entry : undefined,
-      ),
-    ).toEqual([dataEntry]);
-  });
-
-  test('lets caller plugins observe Module Federation lifecycle hooks', async () => {
-    const events: string[] = [];
-    const observer: ModuleFederationRuntimePlugin = {
-      name: 'lifecycle-observer',
-      async afterMatchRemote({ remoteInfo }) {
-        events.push(`afterMatchRemote:${remoteInfo?.name}`);
-      },
-      async beforeInitContainer(args) {
-        events.push(`beforeInitContainer:${args.remoteInfo.name}`);
-        return args;
-      },
-      async onLoad({ expose }) {
-        events.push(`onLoad:${expose}`);
-      },
-    };
-    const { runtime } = createRuntime(
-      { entry: dataEntry, name: remoteName, type: 'commonjs-module' },
-      { plugins: [observer] },
-    );
-
-    await runtime.loadRemote(`${remoteName}/effect-api`);
-
-    expect(events).toEqual([
-      `afterMatchRemote:${remoteName}`,
-      `beforeInitContainer:${remoteName}`,
-      'onLoad:./effect-api',
-    ]);
-  });
-
-  test('rejects entry bytes whose SHA-256 does not match before evaluation', async () => {
-    const entryUrl = 'https://catalog.example.test/backendRemoteEntry.cjs';
-    const tampered = containerSource.replace('evaluation', 'tampered__');
-    const { evaluator, runtime } = createRuntime(
-      {
-        entry: entryUrl,
-        name: remoteName,
-        type: 'commonjs-module',
-        verification: {
-          byteLength: Buffer.byteLength(containerSource),
-          entryUrl,
-          remoteName,
-          sha256: createHash('sha256').update(containerSource).digest('hex'),
-        },
-      },
-      { entryPolicy: { fetch: async () => new Response(tampered) } },
-    );
-
-    await expect(
-      runtime.loadRemote(`${remoteName}/effect-api`),
-    ).rejects.toMatchObject({ code: 'integrity_mismatch' });
-    expect(evaluator.sources).toHaveLength(0);
-  });
-
-  test('uses the first entry provider that serves a remote', async () => {
-    const provider = (brand: string) =>
-      createBackendFederationLoadEntryPlugin({
-        resolveEntry: rs.fn(() => ({
-          get: () => () => ({ brand }),
-        })),
       });
-    const specific = provider('specific');
-    const fallback = provider('fallback');
-    const { runtime } = createRuntime(
-      { entry: `service:${remoteName}`, name: remoteName },
-      { plugins: [specific, fallback] },
-    );
 
-    await expect(
-      runtime.loadRemote(`${remoteName}/effect-api`),
-    ).resolves.toEqual({ brand: 'specific' });
-    await expect(
-      runtime.loadRemote(`${remoteName}/effect-api`),
-    ).resolves.toEqual({ brand: 'specific' });
-  });
+      const first = yield* Effect.promise(() =>
+        runtime.loadRemote<{ id: string }>(`${remoteName}/effect-api`),
+      );
+      const second = yield* Effect.promise(() =>
+        runtime.loadRemote<{ id: string }>(`${remoteName}/other-api`),
+      );
+      const initScopes = yield* Effect.promise(() =>
+        runtime.loadRemote<Record<string, unknown>[]>(
+          `${remoteName}/init-scopes`,
+        ),
+      );
+
+      expect([first?.id, second?.id]).toEqual(['./effect-api', './other-api']);
+      expect(evaluator.sources).toHaveLength(1);
+      expect(initScopes).toHaveLength(1);
+      expect(Object.keys(initScopes?.[0] ?? {})).toContain(
+        EFFECT_BFF_HANDLER_FACTORY_REGISTRY_SHARE,
+      );
+    }).pipe(Effect.runPromise));
+
+  test('isolates runtimes that load the same remote entry', () =>
+    Effect.gen(function* () {
+      const remote: BackendFederationRemote = {
+        entry: dataEntry,
+        name: remoteName,
+        type: 'commonjs-module',
+      };
+      const first = createRuntime(remote);
+      const second = createRuntime(remote);
+
+      const [firstModule, secondModule] = yield* Effect.promise(() =>
+        Promise.all([
+          first.runtime.loadRemote<{ state: object }>(
+            `${remoteName}/effect-api`,
+          ),
+          second.runtime.loadRemote<{ state: object }>(
+            `${remoteName}/effect-api`,
+          ),
+        ]),
+      );
+
+      expect(firstModule?.state).not.toBe(secondModule?.state);
+      expect(first.evaluator.sources).toHaveLength(1);
+      expect(second.evaluator.sources).toHaveLength(1);
+      expect(
+        first.runtime.options.remotes.map(remote =>
+          'entry' in remote ? remote.entry : undefined,
+        ),
+      ).toEqual([dataEntry]);
+    }).pipe(Effect.runPromise));
+
+  test('lets caller plugins observe Module Federation lifecycle hooks', () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const observer: ModuleFederationRuntimePlugin = {
+        name: 'lifecycle-observer',
+        async afterMatchRemote({ remoteInfo }) {
+          events.push(`afterMatchRemote:${remoteInfo?.name}`);
+        },
+        async beforeInitContainer(args) {
+          events.push(`beforeInitContainer:${args.remoteInfo.name}`);
+          return args;
+        },
+        async onLoad({ expose }) {
+          events.push(`onLoad:${expose}`);
+        },
+      };
+      const { runtime } = createRuntime(
+        { entry: dataEntry, name: remoteName, type: 'commonjs-module' },
+        { plugins: [observer] },
+      );
+
+      yield* Effect.promise(() =>
+        runtime.loadRemote(`${remoteName}/effect-api`),
+      );
+
+      expect(events).toEqual([
+        `afterMatchRemote:${remoteName}`,
+        `beforeInitContainer:${remoteName}`,
+        'onLoad:./effect-api',
+      ]);
+    }).pipe(Effect.runPromise));
+
+  test('rejects entry bytes whose SHA-256 does not match before evaluation', () =>
+    Effect.gen(function* () {
+      const entryUrl = 'https://catalog.example.test/backendRemoteEntry.cjs';
+      const tampered = containerSource.replace('evaluation', 'tampered__');
+      const { evaluator, runtime } = createRuntime(
+        {
+          entry: entryUrl,
+          name: remoteName,
+          type: 'commonjs-module',
+          verification: {
+            byteLength: Buffer.byteLength(containerSource),
+            entryUrl,
+            remoteName,
+            sha256: createHash('sha256').update(containerSource).digest('hex'),
+          },
+        },
+        { entryPolicy: { fetch: async () => new Response(tampered) } },
+      );
+
+      yield* Effect.promise(() =>
+        expect(
+          runtime.loadRemote(`${remoteName}/effect-api`),
+        ).rejects.toMatchObject({ code: 'integrity_mismatch' }),
+      );
+      expect(evaluator.sources).toHaveLength(0);
+    }).pipe(Effect.runPromise));
+
+  test('uses the first entry provider that serves a remote', () =>
+    Effect.gen(function* () {
+      const provider = (brand: string) =>
+        createBackendFederationLoadEntryPlugin({
+          resolveEntry: rs.fn(() => ({
+            get: () => () => ({ brand }),
+          })),
+        });
+      const specific = provider('specific');
+      const fallback = provider('fallback');
+      const { runtime } = createRuntime(
+        { entry: `service:${remoteName}`, name: remoteName },
+        { plugins: [specific, fallback] },
+      );
+
+      yield* Effect.promise(() =>
+        expect(runtime.loadRemote(`${remoteName}/effect-api`)).resolves.toEqual(
+          { brand: 'specific' },
+        ),
+      );
+      yield* Effect.promise(() =>
+        expect(runtime.loadRemote(`${remoteName}/effect-api`)).resolves.toEqual(
+          { brand: 'specific' },
+        ),
+      );
+    }).pipe(Effect.runPromise));
 
   test('names the remote when its entry scheme has no load path', () =>
     expect(
@@ -230,24 +257,27 @@ describe('backend federation integrity plugin', () => {
   test.each([
     EFFECT_BFF_HANDLER_FACTORY_REGISTRY_SHARE,
     EFFECT_BFF_CONTEXT_STORAGE_SHARE,
-  ])(
-    'Node loaders reject a caller share that replaces the host %s',
-    async name => {
+  ])('Node loaders reject a caller share that replaces the host %s', name =>
+    Effect.gen(function* () {
       const shared = { [name]: { version: '0.0.0', lib: () => ({}) } };
       const reserved = `Share ${name} is reserved`;
-      await expect(
-        loadBackendFederatedEffectApi({
-          shared,
-        } as unknown as Parameters<typeof loadBackendFederatedEffectApi>[0]),
-      ).rejects.toThrow(reserved);
-      await expect(
-        loadBackendFederatedEffectApiFromManifest({
-          hostName: 'integrityHost',
-          shared,
-        } as unknown as Parameters<
-          typeof loadBackendFederatedEffectApiFromManifest
-        >[0]),
-      ).rejects.toThrow(reserved);
-    },
+      yield* Effect.promise(() =>
+        expect(
+          loadBackendFederatedEffectApi({
+            shared,
+          } as unknown as Parameters<typeof loadBackendFederatedEffectApi>[0]),
+        ).rejects.toThrow(reserved),
+      );
+      yield* Effect.promise(() =>
+        expect(
+          loadBackendFederatedEffectApiFromManifest({
+            hostName: 'integrityHost',
+            shared,
+          } as unknown as Parameters<
+            typeof loadBackendFederatedEffectApiFromManifest
+          >[0]),
+        ).rejects.toThrow(reserved),
+      );
+    }).pipe(Effect.runPromise),
   );
 });

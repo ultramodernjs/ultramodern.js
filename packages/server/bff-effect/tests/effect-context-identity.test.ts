@@ -6,6 +6,7 @@ import {
   BFF_TRACEPARENT_HEADER,
 } from '@modern-js/runtime-extensions/request-context';
 import { rstest } from '@rstest/core';
+import { Effect } from 'effect';
 import { build } from 'esbuild';
 import {
   createEffectOperationContext,
@@ -77,37 +78,39 @@ describe('Effect context storage identity', () => {
     rstest.resetModules();
   });
 
-  test('shares one module-scoped storage between the Node and edge entries', async () => {
-    const node = await loadNodeContext();
-    const edge = await loadEdgeContext();
-    const context = createContext('/shared');
+  test('shares one module-scoped storage between the Node and edge entries', () =>
+    Effect.gen(function* () {
+      const node = yield* Effect.promise(() => loadNodeContext());
+      const edge = yield* Effect.promise(() => loadEdgeContext());
+      const context = createContext('/shared');
 
-    expect(
-      node.runWithEffectContext(context, () => edge.useEffectContext()),
-    ).toBe(context);
-    expect(
-      edge.runWithEffectContext(context, () => node.useOperationContext()),
-    ).toBe(context.operationContext);
-    expect(
-      Object.getOwnPropertySymbols(globalThis).map(String),
-    ).not.toContainEqual(expect.stringContaining('effectContextStorage'));
-  });
+      expect(
+        node.runWithEffectContext(context, () => edge.useEffectContext()),
+      ).toBe(context);
+      expect(
+        edge.runWithEffectContext(context, () => node.useOperationContext()),
+      ).toBe(context.operationContext);
+      expect(
+        Object.getOwnPropertySymbols(globalThis).map(String),
+      ).not.toContainEqual(expect.stringContaining('effectContextStorage'));
+    }).pipe(Effect.runPromise));
 
-  test('a re-evaluated module owns a fresh storage', async () => {
-    const before = await loadNodeContext();
-    rstest.resetModules();
-    const after = await loadNodeContext();
+  test('a re-evaluated module owns a fresh storage', () =>
+    Effect.gen(function* () {
+      const before = yield* Effect.promise(() => loadNodeContext());
+      rstest.resetModules();
+      const after = yield* Effect.promise(() => loadNodeContext());
 
-    expect(
-      before.runWithEffectContext(createContext('/stale'), () => {
-        try {
-          return after.useEffectContext();
-        } catch (error) {
-          return error;
-        }
-      }),
-    ).toBeInstanceOf(Error);
-  });
+      expect(
+        before.runWithEffectContext(createContext('/stale'), () => {
+          try {
+            return after.useEffectContext();
+          } catch (error) {
+            return error;
+          }
+        }),
+      ).toBeInstanceOf(Error);
+    }).pipe(Effect.runPromise));
 });
 
 // Module Federation selects each shared request separately, so a host may

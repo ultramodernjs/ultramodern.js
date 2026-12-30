@@ -1,9 +1,9 @@
 import { Hono } from '@modern-js/server-core';
-
 import {
   buildOperationContractMap,
   resolveCrossProjectPolicy,
 } from '@modern-js/server-runtime-extensions/bff-policy/node';
+import { Effect } from 'effect';
 
 import { createHonoCrossProjectPolicyMiddleware } from '../src/hono/cross-project-policy';
 
@@ -51,63 +51,74 @@ const createContext = (method: string, headers: Record<string, string>) => ({
 });
 
 describe('exact-route Hono cross-project policy', () => {
-  it('rejects valid credentials for a different registered route', async () => {
-    const orderContract = operation('POST:/api/orders');
-    const middleware = createHonoCrossProjectPolicyMiddleware(
-      policy,
-      '/api/customer',
-    );
-    const next = rstest
-      .fn<() => Promise<undefined>>()
-      .mockResolvedValue(undefined);
+  it('rejects valid credentials for a different registered route', () =>
+    Effect.gen(function* () {
+      const orderContract = operation('POST:/api/orders');
+      const middleware = createHonoCrossProjectPolicyMiddleware(
+        policy,
+        '/api/customer',
+      );
+      const next = rstest
+        .fn<() => Promise<undefined>>()
+        .mockResolvedValue(undefined);
 
-    const result = await middleware(
-      createContext('GET', createHeaders(orderContract)),
-      next,
-    );
+      const result = yield* Effect.promise(() =>
+        middleware(createContext('GET', createHeaders(orderContract)), next),
+      );
 
-    expect(result).toBeInstanceOf(Response);
-    if (result === undefined) throw new Error('Missing policy rejection');
-    expect(result.status).toBe(403);
-    await expect(result.json()).resolves.toMatchObject({
-      reason: 'operation_context_mismatch',
-    });
-    expect(next).not.toHaveBeenCalled();
-  });
+      expect(result).toBeInstanceOf(Response);
+      if (result === undefined) throw new Error('Missing policy rejection');
+      expect(result.status).toBe(403);
+      yield* Effect.promise(() =>
+        expect(result.json()).resolves.toMatchObject({
+          reason: 'operation_context_mismatch',
+        }),
+      );
+      expect(next).not.toHaveBeenCalled();
+    }).pipe(Effect.runPromise));
 
   it.each([true, false])(
     'returns the downstream Response unchanged when policy is enabled=%s',
-    async enabled => {
-      const customerContract = operation('GET:/api/customer');
-      const downstream = new Response('customer');
-      const middleware = createHonoCrossProjectPolicyMiddleware(
-        { ...policy, enabled },
-        '/api/customer',
-      );
+    enabled =>
+      Effect.gen(function* () {
+        const customerContract = operation('GET:/api/customer');
+        const downstream = new Response('customer');
+        const middleware = createHonoCrossProjectPolicyMiddleware(
+          { ...policy, enabled },
+          '/api/customer',
+        );
 
-      const result = await middleware(
-        createContext('GET', createHeaders(customerContract)),
-        async () => downstream,
-      );
+        const result = yield* Effect.promise(() =>
+          middleware(
+            createContext('GET', createHeaders(customerContract)),
+            async () => downstream,
+          ),
+        );
 
-      expect(result).toBe(downstream);
-    },
+        expect(result).toBe(downstream);
+      }).pipe(Effect.runPromise),
   );
 
-  it('preserves the standard void next contract', async () => {
-    const customerContract = operation('GET:/api/customer');
-    const next = rstest
-      .fn<() => Promise<undefined>>()
-      .mockResolvedValue(undefined);
-    const middleware = createHonoCrossProjectPolicyMiddleware(
-      policy,
-      '/api/customer',
-    );
-    await expect(
-      middleware(createContext('GET', createHeaders(customerContract)), next),
-    ).resolves.toBeUndefined();
-    expect(next).toHaveBeenCalledTimes(1);
-  });
+  it('preserves the standard void next contract', () =>
+    Effect.gen(function* () {
+      const customerContract = operation('GET:/api/customer');
+      const next = rstest
+        .fn<() => Promise<undefined>>()
+        .mockResolvedValue(undefined);
+      const middleware = createHonoCrossProjectPolicyMiddleware(
+        policy,
+        '/api/customer',
+      );
+      yield* Effect.promise(() =>
+        expect(
+          middleware(
+            createContext('GET', createHeaders(customerContract)),
+            next,
+          ),
+        ).resolves.toBeUndefined(),
+      );
+      expect(next).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.runPromise));
 
   it.each([
     ['absent', undefined],

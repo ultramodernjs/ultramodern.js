@@ -4,6 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { rspack } from '@rsbuild/core';
 import { afterAll, expect, it } from '@rstest/core';
+import { Effect, Schema } from 'effect';
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 // Module Federation shares only work if every build registers its providers.
 // Rspack 2.3.3-2.3.5 dropped them when the persistent cache was restored
@@ -69,31 +72,43 @@ const run = () =>
     }),
   ) as { providers: string[]; unrelated: number };
 
-it('keeps shared providers after a persistent-cache warm rebuild', async () => {
-  write(
-    'node_modules/state/package.json',
-    JSON.stringify({ name: 'state', version: '1.2.3', main: 'index.js' }),
-  );
-  write('node_modules/state/index.js', 'module.exports = { state: true };\n');
-  write(
-    'index.js',
-    [
-      "import 'state';",
-      "import unrelated from './unrelated.js';",
-      '(async () => {',
-      "  await __webpack_init_sharing__('default');",
-      '  const providers = Object.keys(__webpack_share_scopes__.default || {});',
-      '  console.log(JSON.stringify({ providers, unrelated }));',
-      '})();',
-      '',
-    ].join('\n'),
-  );
+it(
+  'keeps shared providers after a persistent-cache warm rebuild',
+  () =>
+    Effect.gen(function* () {
+      write(
+        'node_modules/state/package.json',
+        yield* encodeJson({
+          name: 'state',
+          version: '1.2.3',
+          main: 'index.js',
+        }),
+      );
+      write(
+        'node_modules/state/index.js',
+        'module.exports = { state: true };\n',
+      );
+      write(
+        'index.js',
+        [
+          "import 'state';",
+          "import unrelated from './unrelated.js';",
+          '(async () => {',
+          "  await __webpack_init_sharing__('default');",
+          '  const providers = Object.keys(__webpack_share_scopes__.default || {});',
+          '  console.log(JSON.stringify({ providers, unrelated }));',
+          '})();',
+          '',
+        ].join('\n'),
+      );
 
-  write('unrelated.js', 'export default 0;\n');
-  await build();
-  expect(run()).toEqual({ providers: ['state'], unrelated: 0 });
+      write('unrelated.js', 'export default 0;\n');
+      yield* Effect.promise(() => build());
+      expect(run()).toEqual({ providers: ['state'], unrelated: 0 });
 
-  write('unrelated.js', 'export default 1;\n');
-  await build();
-  expect(run()).toEqual({ providers: ['state'], unrelated: 1 });
-}, 60_000);
+      write('unrelated.js', 'export default 1;\n');
+      yield* Effect.promise(() => build());
+      expect(run()).toEqual({ providers: ['state'], unrelated: 1 });
+    }).pipe(Effect.runPromise),
+  60_000,
+);

@@ -3,6 +3,7 @@ import { type GenClientOptions, generateClient } from '@modern-js/bff-core';
 import type { OperationContractEntry } from '@modern-js/server-runtime-extensions/bff-policy';
 import { createOperationContractHash } from '@modern-js/server-runtime-extensions/bff-policy/node';
 import { fs } from '@modern-js/utils';
+import { Effect } from 'effect';
 import { build } from 'esbuild';
 import path from 'path';
 
@@ -299,31 +300,40 @@ describe('fork Hono client code generation', () => {
 describe('canonical Hono policy generation', () => {
   const resourcePath = path.resolve(PWD, 'lambda/normal/origin/index.ts');
 
-  test('retains explicit custom creators and their missing-configure diagnostic', async () => {
-    const source = await generateFixtureSource({
-      prefix: '/',
-      resourcePath,
-      requestId: 'producer-app',
-      requestCreator: 'custom-runtime',
-    });
-    expect(source).toContain('from "custom-runtime"');
-    expect(source).not.toContain(
-      'from "@modern-js/runtime-extensions/request-policy"',
-    );
-    const warning = rstest.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const { initProducerClient } = await executeGeneratedClient(source, {
-        configure: false,
-      });
+  test('retains explicit custom creators and their missing-configure diagnostic', () =>
+    Effect.gen(function* () {
+      const source = yield* Effect.promise(() =>
+        generateFixtureSource({
+          prefix: '/',
+          resourcePath,
+          requestId: 'producer-app',
+          requestCreator: 'custom-runtime',
+        }),
+      );
+      expect(source).toContain('from "custom-runtime"');
+      expect(source).not.toContain(
+        'from "@modern-js/runtime-extensions/request-policy"',
+      );
+      const warning = rstest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => {});
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          warning.mockRestore();
+        }),
+      );
+
+      const { initProducerClient } = yield* Effect.promise(() =>
+        executeGeneratedClient(source, {
+          configure: false,
+        }),
+      );
       expect(initProducerClient()).toBeUndefined();
       expect(warning).toHaveBeenCalledTimes(1);
       expect(warning).toHaveBeenCalledWith(
         expect.stringContaining('does not expose configure()'),
       );
-    } finally {
-      warning.mockRestore();
-    }
-  });
+    }).pipe(Effect.scoped, Effect.runPromise));
 
   test('bootstrap configures the actual same policy client that generated requests use', async () => {
     const producerId = `hono-codegen-shared-runtime-${Date.now()}`;

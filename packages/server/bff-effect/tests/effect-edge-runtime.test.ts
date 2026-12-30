@@ -396,59 +396,64 @@ describe('effect edge runtime', () => {
       }).pipe(Effect.scoped);
     }).pipe(Effect.runPromise));
 
-  test('isolates Effect context between interleaved edge requests', async () => {
-    const {
-      promise: firstEntered,
-      resolve: markFirstEntered,
-    }: { promise: Promise<void>; resolve: () => void } =
-      Promise.withResolvers<void>();
-    const {
-      promise: secondEntered,
-      resolve: markSecondEntered,
-    }: { promise: Promise<void>; resolve: () => void } =
-      Promise.withResolvers<void>();
-    const {
-      promise: firstFinished,
-      resolve: markFirstFinished,
-    }: { promise: Promise<void>; resolve: () => void } =
-      Promise.withResolvers<void>();
+  test('isolates Effect context between interleaved edge requests', () =>
+    Effect.gen(function* () {
+      const {
+        promise: firstEntered,
+        resolve: markFirstEntered,
+      }: { promise: Promise<void>; resolve: () => void } =
+        Promise.withResolvers<void>();
+      const {
+        promise: secondEntered,
+        resolve: markSecondEntered,
+      }: { promise: Promise<void>; resolve: () => void } =
+        Promise.withResolvers<void>();
+      const {
+        promise: firstFinished,
+        resolve: markFirstFinished,
+      }: { promise: Promise<void>; resolve: () => void } =
+        Promise.withResolvers<void>();
 
-    const firstResponsePromise = dispatchEffectBffRequest(
-      async () => {
-        const before = useEffectContext().path;
-        markFirstEntered();
-        await secondEntered;
-        return Response.json({ before, after: useEffectContext().path });
-      },
-      new Request('http://localhost/api/first'),
-      { prefix: '/api' },
-    );
+      const firstResponsePromise = dispatchEffectBffRequest(
+        async () => {
+          const before = useEffectContext().path;
+          markFirstEntered();
+          await secondEntered;
+          return Response.json({ before, after: useEffectContext().path });
+        },
+        new Request('http://localhost/api/first'),
+        { prefix: '/api' },
+      );
 
-    await firstEntered;
-    const secondResponsePromise = dispatchEffectBffRequest(
-      async () => {
-        const before = useEffectContext().path;
-        markSecondEntered();
-        await firstFinished;
-        return Response.json({ before, after: useEffectContext().path });
-      },
-      new Request('http://localhost/api/second'),
-      { prefix: '/api' },
-    );
+      yield* Effect.promise(() => firstEntered);
+      const secondResponsePromise = dispatchEffectBffRequest(
+        async () => {
+          const before = useEffectContext().path;
+          markSecondEntered();
+          await firstFinished;
+          return Response.json({ before, after: useEffectContext().path });
+        },
+        new Request('http://localhost/api/second'),
+        { prefix: '/api' },
+      );
 
-    const firstResponse = await firstResponsePromise;
-    markFirstFinished();
-    const secondResponse = await secondResponsePromise;
+      const firstResponse = yield* Effect.promise(() => firstResponsePromise);
+      markFirstFinished();
+      const secondResponse = yield* Effect.promise(() => secondResponsePromise);
 
-    expect(firstResponse.status).toBe(200);
-    await expect(firstResponse.json()).resolves.toEqual({
-      before: '/api/first',
-      after: '/api/first',
-    });
-    expect(secondResponse.status).toBe(200);
-    await expect(secondResponse.json()).resolves.toEqual({
-      before: '/api/second',
-      after: '/api/second',
-    });
-  });
+      expect(firstResponse.status).toBe(200);
+      yield* Effect.promise(() =>
+        expect(firstResponse.json()).resolves.toEqual({
+          before: '/api/first',
+          after: '/api/first',
+        }),
+      );
+      expect(secondResponse.status).toBe(200);
+      yield* Effect.promise(() =>
+        expect(secondResponse.json()).resolves.toEqual({
+          before: '/api/second',
+          after: '/api/second',
+        }),
+      );
+    }).pipe(Effect.runPromise));
 });
