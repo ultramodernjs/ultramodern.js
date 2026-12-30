@@ -60,7 +60,6 @@ export default {
         'tests/router/dataMutation.test.tsx',
         'tests/router/prefetchLink.test.tsx',
         'tests/router/prefetchLinkPreload.test.tsx',
-        'tests/router/submitRouteAction.test.ts',
       ],
     }),
   ],

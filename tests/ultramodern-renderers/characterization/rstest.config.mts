@@ -26,6 +26,10 @@ const common = {
         __dirname,
         '../../../packages/toolkit/runtime-utils/src/browser/index.ts',
       ),
+      '@tanstack/react-router': path.resolve(
+        __dirname,
+        '../../../packages/runtime/plugin-tanstack/node_modules/@tanstack/react-router',
+      ),
     },
   },
   tools: {
@@ -41,6 +45,12 @@ export default withTestPreset({
       name: 'renderer-react-wire-goldens',
       testEnvironment: 'node',
       include: ['react-wire.test.ts', 'client-data-compilation.test.ts'],
+    },
+    {
+      ...common,
+      name: 'renderer-react-native-actions',
+      testEnvironment: 'happy-dom',
+      include: ['react-native-actions.test.ts'],
     },
   ],
 });
