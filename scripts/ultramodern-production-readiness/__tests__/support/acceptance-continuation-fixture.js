@@ -136,7 +136,7 @@ async function createAcceptanceContinuationFixture({
     const rendererProfile = {
       renderer: 'react',
       protocolVersion: 1,
-      compiler: { name: '@rsbuild/plugin-react', version: '2.1.1' },
+      compiler: { name: '@rsbuild/plugin-react', version: '2.1.2' },
       hydration: { name: 'react-dom', version: '19.3.0' },
       router: {
         name: 'react-router',

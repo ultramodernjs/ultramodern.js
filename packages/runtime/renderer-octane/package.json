@@ -249,9 +249,9 @@
   "devDependencies": {
     "typescript": "7.1.2",
     "@modern-js/i18n-runtime-extensions": "workspace:*",
-    "@octanejs/rspack-plugin": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-rspack-plugin-0.2.12.tgz",
-    "@octanejs/tanstack-router": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-tanstack-router-0.3.6.tgz",
-    "@tanstack/router-core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz",
+    "@octanejs/rspack-plugin": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-1f709af45ec276511fefe5239b18247cb0c9c933-52814711134-1/octanejs-rspack-plugin-0.2.12.tgz",
+    "@octanejs/tanstack-router": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-1f709af45ec276511fefe5239b18247cb0c9c933-52814711134-1/octanejs-tanstack-router-0.3.6.tgz",
+    "@tanstack/router-core": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-1f709af45ec276511fefe5239b18247cb0c9c933-52814711134-1/tanstack-router-core-1.171.39.tgz",
     "@modern-js/tsconfig": "workspace:*",
     "@rsbuild/core": "2.4.0",
     "@rslib/core": "1.1.5",
@@ -259,7 +259,7 @@
     "@types/node": "^26.6.12",
     "happy-dom": "^21.0.4",
     "i18next": "27.2.17",
-    "octane": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz",
+    "octane": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-1f709af45ec276511fefe5239b18247cb0c9c933-52814711134-1/octane-0.20.0.tgz",
     "@tsrx/oxc": "0.24.0",
     "jsdom": "31.3.0",
     "@types/jsdom": "30.0.0",
@@ -274,9 +274,9 @@
     "nativeArtifacts": {
       "packages": {
         "@octanejs/rspack-plugin": {
-          "integrity": "sha512-s2q3z+KYoh84wrf/Fte/LMNFU9igh8Xoze8wOUKp6PX1lwDgZEm5rao+DvYKibmUjt5VGbHxTBQUiIbKi/TTcw==",
-          "patchSha256": "bd448e034c50f526e9a580e4595ab73417cf19273ddf9fc1254cdfe71b51fcfb",
-          "request": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-rspack-plugin-0.2.12.tgz",
+          "integrity": "sha512-KOQ/+r+XeI8LIiEDR1YAlvJpi1QMbcxfTbDOR+0M0yfzR5PaDLGBiYSuB9DyGP3hoo/FPCcz6mAkBP9DEPCcxA==",
+          "patchSha256": "a2c774a987df921c72c082c83ce4a1ff17ec515008e873ee1069897cc8c93033",
+          "request": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-1f709af45ec276511fefe5239b18247cb0c9c933-52814711134-1/octanejs-rspack-plugin-0.2.12.tgz",
           "upstream": {
             "commit": "1cdd9d2027bef63e6cec601952795e9ed84e1344",
             "integrity": "sha512-llWu/p9Atm+SNGATDAYLTAh3Cbg+DSnYGRmbjA7tUkxC6gBCvHe6C1vc8letvMdk+VhHEIhv7MLMyEgJARutkQ==",
@@ -290,7 +290,7 @@
         "@octanejs/tanstack-router": {
           "integrity": "sha512-Ee4qGeV7KZZkB1TAgjak/vf8jC7Bokw/BrTzCtLu2Xj0p6S18N1Qf5yVVWozyhMGUu2VQ3+9iZqxbJgMgcU4yw==",
           "patchSha256": "91bcdd98a1f5c45bff8e495541570b646719bdef2d8b7861fc98d4f3a49643ea",
-          "request": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octanejs-tanstack-router-0.3.6.tgz",
+          "request": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-1f709af45ec276511fefe5239b18247cb0c9c933-52814711134-1/octanejs-tanstack-router-0.3.6.tgz",
           "upstream": {
             "commit": "1cdd9d2027bef63e6cec601952795e9ed84e1344",
             "integrity": "sha512-wn14do+ZPIQrSmG0mfFB/70nkmEsnByWKt1UApnXsx5ZSd6mf3kkSEHoEtshUIWWwdlK8gFdjjaKzyhCggblZQ==",
@@ -304,7 +304,7 @@
         "@tanstack/router-core": {
           "integrity": "sha512-HnEYUMJ5JL6EXJtn475DByUz75fRJIL6Zkmq8yw8pbH7qFaj+5JRflm8gL3DcIpEJOY4fpxX/UUtxfDmpgPZsQ==",
           "patchSha256": "6a2ebee5cc73df367ba768b9a950dee2a57ec0c93122ded77e5342ca8640df24",
-          "request": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/tanstack-router-core-1.171.39.tgz",
+          "request": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-1f709af45ec276511fefe5239b18247cb0c9c933-52814711134-1/tanstack-router-core-1.171.39.tgz",
           "upstream": {
             "commit": "6b9fe6d29552270836c511bc9b343d73541f4424",
             "integrity": "sha512-qUhoJ0meuSUqGYQbHbcJYdASr06YtK+bulbj6vtrhKYFkLgkSsZ6tXmMyym7sFxiSJSPYgasgozrL01LyyR/6A==",
@@ -318,7 +318,7 @@
         "octane": {
           "integrity": "sha512-O4Fmzb07Roo8t/ChG1OMUyEqhplgxCM4aWdj70aySQrsuPIb5dZGreOdu6PvllH8Y5d8GM3ZYDtpmoJOS2GYhA==",
           "patchSha256": "b8130841d8fbda74f63395fce4b0f7a32d6b78bee600b4e8896f8f3152718512",
-          "request": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/octane-0.20.0.tgz",
+          "request": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-1f709af45ec276511fefe5239b18247cb0c9c933-52814711134-1/octane-0.20.0.tgz",
           "upstream": {
             "commit": "1cdd9d2027bef63e6cec601952795e9ed84e1344",
             "integrity": "sha512-a69zurcQrUce2BbS+yYt0+qF3UzpM4gFriK4DA274FY23dzuvuMUbHM+uYZHhgmaNsLbPAOmnnsKSRJHvIC1gg==",
@@ -334,15 +334,15 @@
         "repository": "ultramodernjs/ultramodern.js",
         "repositoryId": 1151231350,
         "runAttempt": 1,
-        "runId": 44553146814,
-        "source": "0b3f7ad610d8acc0b939402ba9a87d094c8576ff",
-        "tag": "native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1",
+        "runId": 52814711134,
+        "source": "1f709af45ec276511fefe5239b18247cb0c9c933",
+        "tag": "native-renderers-1f709af45ec276511fefe5239b18247cb0c9c933-52814711134-1",
         "workflow": ".github/workflows/native-renderer-artifacts.yml"
       },
       "protocol": "ultramodern.native-artifacts.v1",
       "manifest": {
-        "request": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-0b3f7ad610d8acc0b939402ba9a87d094c8576ff-44553146814-1/native-artifacts.json",
-        "integrity": "sha512-M5b9CEg7L+AzuL1IQbhmWtHTGDpc1h31U69GCCH/BrIZmL1h6oNVMkDtbwEX+XZG4qYjbE5jPY+3U2lPWi+saQ=="
+        "request": "https://github.com/ultramodernjs/ultramodern.js/releases/download/native-renderers-1f709af45ec276511fefe5239b18247cb0c9c933-52814711134-1/native-artifacts.json",
+        "integrity": "sha512-2bXDalnZLXP0yXu5wMOg6VazmetnFJnS2frJfYa552FfOj3qZQUPtAbJLnuBEiDi+l6zb4CyVo/2WtrnROqdMA=="
       }
     }
   }

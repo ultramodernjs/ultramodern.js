@@ -47,19 +47,16 @@ export function inspectOwnedProcessGroup(
   for (const line of output.trim().split('\n')) {
     const fields = line.trim().split(/\s+/u);
     assert.equal(fields.length, 4, 'Invalid owned process inspection row');
+    // Linux reports group -1 for a task it has already reaped.
+    const reaped = fields[1] === '-1';
     assert(
-      fields.slice(0, 2).every(field => /^\d+$/u.test(field)),
+      fields
+        .slice(0, reaped ? 1 : 2)
+        .every(field => /^\d+$/u.test(field) && Number(field) <= 0x7fff_ffff),
       'Invalid owned process inspection identifier',
     );
     const pid = Number(fields[0]);
     const pgid = Number(fields[1]);
-    assert(
-      [pid, pgid].every(
-        value =>
-          Number.isSafeInteger(value) && value >= 0 && value <= 0x7fff_ffff,
-      ),
-      'Invalid owned process inspection identifier',
-    );
     assert(
       fields[2] !== undefined &&
         /^-?(?:0|[1-9]\d*)$/u.test(fields[2]) &&
