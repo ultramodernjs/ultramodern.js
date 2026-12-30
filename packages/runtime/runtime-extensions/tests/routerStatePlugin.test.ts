@@ -1,4 +1,3 @@
-import { Effect } from 'effect';
 import {
   applyRouterServerPrepareResult,
   getRouterRuntimeState,
@@ -149,46 +148,43 @@ test('a captured empty error result takes precedence over stale native errors', 
   ).toEqual({ statusCode: 200, errors: {} });
 });
 
-test('request completion disposes the prepared router and waits for disposal', () =>
-  Effect.gen(function* () {
-    const { end } = install();
-    const context = {};
-    const events: string[] = [];
-    const { promise: disposal, resolve: finish } =
-      Promise.withResolvers<void>();
-    applyRouterServerPrepareResult(context, {
-      state: { framework: 'custom-router' },
-      cleanup: async () => {
-        events.push('dispose:start');
-        await disposal;
-        events.push('dispose:end');
-      },
-    });
-    const completion = end({ runtimeContext: context });
-    expect(events).toEqual(['dispose:start']);
-    finish();
-    yield* Effect.promise(() => completion);
-    expect(events).toEqual(['dispose:start', 'dispose:end']);
-  }).pipe(Effect.runPromise));
+test('request completion disposes the prepared router and waits for disposal', async () => {
+  const { end } = install();
+  const context = {};
+  const events: string[] = [];
+  const { promise: disposal, resolve: finish } = Promise.withResolvers<void>();
+  applyRouterServerPrepareResult(context, {
+    state: { framework: 'custom-router' },
+    cleanup: async () => {
+      events.push('dispose:start');
+      await disposal;
+      events.push('dispose:end');
+    },
+  });
+  const completion = end({ runtimeContext: context });
+  expect(events).toEqual(['dispose:start']);
+  finish();
+  await completion;
+  expect(events).toEqual(['dispose:start', 'dispose:end']);
+});
 
-test('reports router disposal failures through the request reporter', () =>
-  Effect.gen(function* () {
-    const { end } = install();
-    const onError = rs.fn();
-    const context = { ssrContext: { onError } };
-    const failure = new Error('router disposal failed');
-    applyRouterServerPrepareResult(context, {
-      state: { framework: 'custom-router' },
-      cleanup: () => {
-        throw failure;
-      },
-    });
-    yield* Effect.promise(() => end({ runtimeContext: context }));
-    expect(onError).toHaveBeenCalledExactlyOnceWith(
-      failure,
-      ROUTER_CLEANUP_ERROR,
-    );
-  }).pipe(Effect.runPromise));
+test('reports router disposal failures through the request reporter', async () => {
+  const { end } = install();
+  const onError = rs.fn();
+  const context = { ssrContext: { onError } };
+  const failure = new Error('router disposal failed');
+  applyRouterServerPrepareResult(context, {
+    state: { framework: 'custom-router' },
+    cleanup: () => {
+      throw failure;
+    },
+  });
+  await end({ runtimeContext: context });
+  expect(onError).toHaveBeenCalledExactlyOnceWith(
+    failure,
+    ROUTER_CLEANUP_ERROR,
+  );
+});
 
 test('keeps zero status and empty route fields without inventing snapshot errors', () => {
   const { afterCreate, prepared } = install();

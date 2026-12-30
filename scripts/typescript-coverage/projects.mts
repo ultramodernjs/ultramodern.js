@@ -84,11 +84,12 @@ export function inventory(tracked: string[]) {
   const configs = tracked.filter(f => /(^|\/)tsconfig[^/]*\.json$/iu.test(f));
   const octane = tracked.filter(f => f.endsWith('.tsrx'));
   const sources = tracked.filter(f => /\.[cm]?[jt]sx?$/iu.test(f));
+  const packages = tracked.filter(f => basename(f) === 'package.json');
   if (configs.length === 0 || sources.length === 0 || octane.length === 0)
     throw new Error('Empty typecheck inventory');
   // Avoid sharing ambient declarations between unrelated packages/fixtures.
   const boundaries = new Set(
-    [...configs, ...tracked.filter(f => f.endsWith('/package.json'))].map(f =>
+    [...configs, ...packages.filter(f => f !== 'package.json')].map(f =>
       dirname(f),
     ),
   );
@@ -98,7 +99,13 @@ export function inventory(tracked: string[]) {
       folder = dirname(folder);
     return folder;
   }
-  return { configs, octane, sources, groups: Map.groupBy(sources, owner) };
+  return {
+    configs,
+    octane,
+    packages,
+    sources,
+    groups: Map.groupBy(sources, owner),
+  };
 }
 
 const strictOptions = {
@@ -129,22 +136,76 @@ const strictOptions = {
   allowUnreachableCode: false,
 };
 
-function expandedPlugins() {
+// These rules ask ordinary code to become Effect code: an async function, a
+// console call or a Node import is a mistake only where Effect owns the code.
+const effectOnly = [
+  'asyncFunction',
+  'cryptoRandomUUID',
+  'extendsNativeError',
+  'globalConsole',
+  'globalDate',
+  'globalFetch',
+  'globalRandom',
+  'globalTimers',
+  'newPromise',
+  'nodeBuiltinImport',
+  'processEnv',
+];
+
+// Every enabled rule is an error. Enabled means that our template enforces it
+// for generated applications, or that Effect itself ships it switched on.
+export function effectPlugins(packages: string[]) {
   const plugin = template.compilerOptions.plugins[0];
   if (plugin?.diagnosticSeverity.floatingEffect !== 'error')
     throw new Error('Missing strict Effect policy');
-  const diagnosticSeverity: Record<string, string> = {};
+  const authored: Record<string, string> = plugin.diagnosticSeverity;
   const schema = JSON.parse(
     readFileSync('node_modules/@effect/tsgo/schema.json', 'utf8'),
   );
-  const rules: Record<string, unknown> =
+  const rules: Record<string, { default: string }> =
     schema.definitions.effectLanguageServicePluginDiagnosticSeverityDefinition
       .properties;
-  for (const rule of Object.keys(rules)) {
-    if (rule === 'preferSchemaOverJson') continue; // replaced by globalJson and globalJsonInEffect
-    diagnosticSeverity[rule] = 'error';
+  const diagnosticSeverity: Record<string, string> = {};
+  for (const [rule, { default: shipped }] of Object.entries(rules)) {
+    if (rule in authored)
+      diagnosticSeverity[rule] = authored[rule] === 'error' ? 'error' : 'off';
+    else if (shipped !== 'off') diagnosticSeverity[rule] = 'error';
   }
-  return [{ ...plugin, diagnosticSeverity }];
+  for (const rule of effectOnly) {
+    if (diagnosticSeverity[rule] !== 'error')
+      throw new Error(`Unknown or disabled Effect rule: ${rule}`);
+  }
+  const severity = (value: string) => ({
+    options: {
+      diagnosticSeverity: Object.fromEntries(
+        effectOnly.map(rule => [rule, value]),
+      ),
+    },
+  });
+  // The nearest manifest owns a file. Deeper packages come later, and the last
+  // matching override wins, so a nested package never inherits its parent's.
+  const overrides = packages
+    .toSorted((a, b) => a.length - b.length)
+    .map(file => {
+      const manifest = JSON.parse(readFileSync(file, 'utf8'));
+      const usesEffect =
+        manifest.dependencies?.effect !== undefined ||
+        manifest.peerDependencies?.effect !== undefined;
+      return {
+        include: [`${resolve(dirname(file))}/**/*`],
+        ...severity(usesEffect ? 'error' : 'off'),
+      };
+    });
+  return [
+    {
+      ...plugin,
+      diagnosticSeverity: {
+        ...diagnosticSeverity,
+        ...severity('off').options.diagnosticSeverity,
+      },
+      overrides,
+    },
+  ];
 }
 
 type Fixture = {
@@ -425,7 +486,7 @@ function fixturePrograms(
 export function plan(files: ReturnType<typeof inventory>, executable: string) {
   const projects: Project[] = [];
   const strict: Project[] = [];
-  const plugins = expandedPlugins();
+  const plugins = effectPlugins(files.packages);
   const fixtures = new Map<string, Fixture>();
   const api = new API({ tsserverPath: executable, cwd: process.cwd() });
   try {

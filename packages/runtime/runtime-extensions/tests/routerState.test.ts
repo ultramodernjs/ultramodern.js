@@ -1,4 +1,3 @@
-import { Effect } from 'effect';
 import {
   applyRouterRuntimeState,
   applyRouterServerPrepareResult,
@@ -45,39 +44,34 @@ describe('router state primitives', () => {
     expect(getRouterMatchedRouteIds(context)).toEqual(['server-route']);
   });
 
-  it('applies server prepare overrides and awaits cleanup without propagating failures', () =>
-    Effect.gen(function* () {
-      const context = {};
-      const stateCleanup = rstest.fn();
-      const cleanup = rstest.fn(async () => {
-        await Promise.resolve();
-      });
-      expect(
-        applyRouterServerPrepareResult(context, {
-          state: {
-            framework: 'custom',
-            cleanup: stateCleanup,
-          },
-          snapshot: { statusCode: 299 },
-          cleanup,
-        }),
-      ).toBe(context);
-      expect(getRouterServerSnapshot(context)?.statusCode).toBe(299);
-      yield* Effect.promise(() => cleanupRouterRuntimeState(context));
-      expect(cleanup).toHaveBeenCalledTimes(1);
-      expect(stateCleanup).not.toHaveBeenCalled();
-
-      applyRouterRuntimeState(context, {
-        framework: 'custom',
-        cleanup: async () => {
-          throw new Error('cleanup failed');
+  it('applies server prepare overrides and awaits cleanup without propagating failures', async () => {
+    const context = {};
+    const stateCleanup = rstest.fn();
+    const cleanup = rstest.fn(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      applyRouterServerPrepareResult(context, {
+        state: {
+          framework: 'custom',
+          cleanup: stateCleanup,
         },
-      });
-      yield* Effect.promise(() =>
-        expect(cleanupRouterRuntimeState(context)).resolves.toBeUndefined(),
-      );
-      yield* Effect.promise(() =>
-        expect(cleanupRouterRuntimeState({})).resolves.toBeUndefined(),
-      );
-    }).pipe(Effect.runPromise));
+        snapshot: { statusCode: 299 },
+        cleanup,
+      }),
+    ).toBe(context);
+    expect(getRouterServerSnapshot(context)?.statusCode).toBe(299);
+    await cleanupRouterRuntimeState(context);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(stateCleanup).not.toHaveBeenCalled();
+
+    applyRouterRuntimeState(context, {
+      framework: 'custom',
+      cleanup: async () => {
+        throw new Error('cleanup failed');
+      },
+    });
+    await expect(cleanupRouterRuntimeState(context)).resolves.toBeUndefined();
+    await expect(cleanupRouterRuntimeState({})).resolves.toBeUndefined();
+  });
 });

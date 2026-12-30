@@ -1691,9 +1691,6 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.4)
-      effect:
-        specifier: 4.2.2
-        version: 4.2.2
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1789,9 +1786,6 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
-      effect:
-        specifier: 4.2.2
-        version: 4.2.2
       i18next:
         specifier: 27.2.17
         version: 27.2.17(typescript@7.1.2)
@@ -1856,9 +1850,6 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.4)
-      effect:
-        specifier: 4.2.2
-        version: 4.2.2
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -2267,9 +2258,6 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
-      effect:
-        specifier: 4.2.2
-        version: 4.2.2
 
   packages/runtime/renderer-extensions:
     dependencies:
@@ -2487,9 +2475,6 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.4)
-      effect:
-        specifier: 4.2.2
-        version: 4.2.2
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -3681,9 +3666,6 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
-      effect:
-        specifier: 4.2.2
-        version: 4.2.2
 
   packages/toolkit/types:
     dependencies:

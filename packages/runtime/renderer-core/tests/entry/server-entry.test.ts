@@ -1,6 +1,5 @@
 import { env } from 'node:process';
 import { describe, expect, it, rstest } from '@rstest/core';
-import { Effect } from 'effect';
 import type { DataOutcome } from '../../src/data';
 import {
   createNativeServerEntry,
@@ -198,53 +197,45 @@ function localization(): NativeEntryI18n<I18nInstance, never> {
 }
 
 describe('generated native server entry', () => {
-  it('requires the exact entry identity and the session request', () =>
-    Effect.gen(function* () {
-      const { adapter: recording } = adapter();
-      const entry = createNativeServerEntry(
-        { identity, app: () => Promise.resolve({ default: component }) },
-        recording,
-      );
-      expect(entry.rendererIdentity).toEqual(identity);
-      expect(Object.isFrozen(entry.rendererIdentity)).toBe(true);
-      const request = new Request('https://example.test/');
-      yield* Effect.promise(() =>
-        expect(
-          entry.nativeRequestHandler(
-            request,
-            context(request, { entry: { ...identity, buildId: 'another' } }),
-          ),
-        ).rejects.toThrow('conflicts with the application build'),
-      );
-      yield* Effect.promise(() =>
-        expect(
-          entry.nativeRequestHandler(
-            new Request('https://example.test/'),
-            context(request),
-          ),
-        ).rejects.toThrow('Native request/session ownership mismatch'),
-      );
-    }).pipe(Effect.runPromise));
+  it('requires the exact entry identity and the session request', async () => {
+    const { adapter: recording } = adapter();
+    const entry = createNativeServerEntry(
+      { identity, app: () => Promise.resolve({ default: component }) },
+      recording,
+    );
+    expect(entry.rendererIdentity).toEqual(identity);
+    expect(Object.isFrozen(entry.rendererIdentity)).toBe(true);
+    const request = new Request('https://example.test/');
+    await expect(
+      entry.nativeRequestHandler(
+        request,
+        context(request, { entry: { ...identity, buildId: 'another' } }),
+      ),
+    ).rejects.toThrow('conflicts with the application build');
+    await expect(
+      entry.nativeRequestHandler(
+        new Request('https://example.test/'),
+        context(request),
+      ),
+    ).rejects.toThrow('Native request/session ownership mismatch');
+  });
 
-  it('renders into a configured root id', () =>
-    Effect.gen(function* () {
-      const { adapter: recording, calls } = adapter();
-      const entry = createNativeServerEntry(
-        {
-          identity,
-          app: () => Promise.resolve({ default: component }),
-          rootId: 'application',
-        },
-        recording,
-      );
-      const request = new Request('https://example.test/');
-      yield* Effect.promise(() =>
-        Promise.resolve(entry.nativeRequestHandler(request, context(request))),
-      );
-      expect(renderCall(calls, 0, 'component').document).toMatchObject({
+  it('renders into a configured root id', async () => {
+    const { adapter: recording, calls } = adapter();
+    const entry = createNativeServerEntry(
+      {
+        identity,
+        app: () => Promise.resolve({ default: component }),
         rootId: 'application',
-      });
-    }).pipe(Effect.runPromise));
+      },
+      recording,
+    );
+    const request = new Request('https://example.test/');
+    await entry.nativeRequestHandler(request, context(request));
+    expect(renderCall(calls, 0, 'component').document).toMatchObject({
+      rootId: 'application',
+    });
+  });
 
   it('renders a component application into a renderer document', async () => {
     const { adapter: recording, calls } = adapter();
@@ -389,69 +380,60 @@ describe('generated native server entry', () => {
     },
   );
 
-  it('answers data requests before rendering and keeps private values out of the router', () =>
-    Effect.gen(function* () {
-      const { adapter: recording, calls, routers } = adapter();
-      const entry = createNativeServerEntry(
-        { identity, app: () => Promise.resolve(routed) },
-        recording,
-      );
-      const data = new Request('https://example.test/items?__loader=page');
-      const dataResponse = yield* Effect.promise(() =>
-        Promise.resolve(entry.nativeRequestHandler(data, context(data))),
-      );
-      expect(dataResponse.headers.get('content-type')).toContain('json');
-      expect(calls).toEqual([]);
+  it('answers data requests before rendering and keeps private values out of the router', async () => {
+    const { adapter: recording, calls, routers } = adapter();
+    const entry = createNativeServerEntry(
+      { identity, app: () => Promise.resolve(routed) },
+      recording,
+    );
+    const data = new Request('https://example.test/items?__loader=page');
+    const dataResponse = await entry.nativeRequestHandler(data, context(data));
+    expect(dataResponse.headers.get('content-type')).toContain('json');
+    expect(calls).toEqual([]);
 
+    const request = new Request('https://example.test/items');
+    const requestContext = context(request);
+    const response = await entry.nativeRequestHandler(request, requestContext);
+    expect(await response.text()).toBe('routes');
+    const input = renderCall(calls, 0, 'routes').value;
+    const router = routers[1];
+    expect(input.router).toBe(router);
+    expect(input.router.options).toMatchObject({
+      context: { binding: 'private' },
+      nonce: 'document-nonce',
+      session: requestContext.session,
+    });
+    expect(input.router.options.request?.signal).not.toBe(request.signal);
+    expect(input.forbiddenValues).toEqual([
+      requestContext,
+      requestContext.session,
+      requestContext.session.platform,
+      requestContext.session.platform.bindings,
+      input.request,
+    ]);
+    expect(await entry.nativeMatchRouteIds(request, context(request))).toEqual([
+      'layout',
+      'page',
+    ]);
+  });
+
+  it('releases aborted requests whose application load never settles', async () => {
+    const { adapter: recording } = adapter();
+    const entry = createNativeServerEntry(
+      { identity, app: () => Promise.withResolvers<never>().promise },
+      recording,
+    );
+    for (const handle of [
+      entry.nativeRequestHandler,
+      entry.nativeMatchRouteIds,
+    ] as const) {
       const request = new Request('https://example.test/items');
       const requestContext = context(request);
-      const response = yield* Effect.promise(() =>
-        Promise.resolve(entry.nativeRequestHandler(request, requestContext)),
-      );
-      const actual = yield* Effect.promise(() => response.text());
-      expect(actual).toBe('routes');
-      const input = renderCall(calls, 0, 'routes').value;
-      const router = routers[1];
-      expect(input.router).toBe(router);
-      expect(input.router.options).toMatchObject({
-        context: { binding: 'private' },
-        nonce: 'document-nonce',
-        session: requestContext.session,
-      });
-      expect(input.router.options.request?.signal).not.toBe(request.signal);
-      expect(input.forbiddenValues).toEqual([
-        requestContext,
-        requestContext.session,
-        requestContext.session.platform,
-        requestContext.session.platform.bindings,
-        input.request,
-      ]);
-      const actual2 = yield* Effect.promise(() =>
-        Promise.resolve(entry.nativeMatchRouteIds(request, context(request))),
-      );
-      expect(actual2).toEqual(['layout', 'page']);
-    }).pipe(Effect.runPromise));
-
-  it('releases aborted requests whose application load never settles', () =>
-    Effect.gen(function* () {
-      const { adapter: recording } = adapter();
-      const entry = createNativeServerEntry(
-        { identity, app: () => Promise.withResolvers<never>().promise },
-        recording,
-      );
-      for (const handle of [
-        entry.nativeRequestHandler,
-        entry.nativeMatchRouteIds,
-      ] as const) {
-        const request = new Request('https://example.test/items');
-        const requestContext = context(request);
-        const pending = handle(request, requestContext);
-        requestContext.session.abort(new Error('client went away'));
-        yield* Effect.promise(() =>
-          expect(pending).rejects.toThrow('client went away'),
-        );
-      }
-    }).pipe(Effect.runPromise));
+      const pending = handle(request, requestContext);
+      requestContext.session.abort(new Error('client went away'));
+      await expect(pending).rejects.toThrow('client went away');
+    }
+  });
 
   it('keeps loader error details only in development', async () => {
     const failing: NativeApplicationModule = {
@@ -570,38 +552,33 @@ describe('generated native server entry', () => {
 
   it.each(['csr', 'component'] as const)(
     'varies a %s document whose language came from request headers',
-    kind =>
-      Effect.gen(function* () {
-        const { adapter: recording } = adapter();
-        const entry = createNativeServerEntry(
-          {
-            identity,
-            app: () => Promise.resolve({ default: component }),
-            i18n: {
-              ...localization(),
-              resolveRequest: () => ({
-                kind: 'language',
-                language: 'cs',
-                vary: ['Cookie', 'Accept-Language'],
-              }),
-            },
+    async kind => {
+      const { adapter: recording } = adapter();
+      const entry = createNativeServerEntry(
+        {
+          identity,
+          app: () => Promise.resolve({ default: component }),
+          i18n: {
+            ...localization(),
+            resolveRequest: () => ({
+              kind: 'language',
+              language: 'cs',
+              vary: ['Cookie', 'Accept-Language'],
+            }),
           },
-          recording,
-        );
-        const request = new Request('https://example.test/items');
-        const requestContext = context(request);
-        yield* Effect.promise(() =>
-          Promise.resolve(
-            (kind === 'csr'
-              ? entry.nativeCSRRequestHandler
-              : entry.nativeRequestHandler)(request, requestContext),
-          ),
-        );
-        expect(requestContext.session.responsePolicy?.headers).toContainEqual([
-          'vary',
-          'Cookie, Accept-Language',
-        ]);
-      }).pipe(Effect.runPromise),
+        },
+        recording,
+      );
+      const request = new Request('https://example.test/items');
+      const requestContext = context(request);
+      await (kind === 'csr'
+        ? entry.nativeCSRRequestHandler
+        : entry.nativeRequestHandler)(request, requestContext);
+      expect(requestContext.session.responsePolicy?.headers).toContainEqual([
+        'vary',
+        'Cookie, Accept-Language',
+      ]);
+    },
   );
 
   it('varies a routed document whose language came from request headers', async () => {
@@ -631,48 +608,41 @@ describe('generated native server entry', () => {
     ).toEqual(['Cookie, Accept-Language']);
   });
 
-  it('localizes CSR and SSR documents and redirects unprefixed URLs', () =>
-    Effect.gen(function* () {
-      const { adapter: recording, calls } = adapter();
-      const entry = createNativeServerEntry(
-        { identity, app: () => Promise.resolve(routed), i18n: localization() },
-        recording,
-      );
-      const unprefixed = new Request('https://example.test/items');
-      for (const handler of [
-        entry.nativeCSRRequestHandler,
-        entry.nativeRequestHandler,
-      ]) {
-        const redirect = yield* Effect.promise(() =>
-          Promise.resolve(handler(unprefixed, context(unprefixed))),
-        );
-        expect(redirect.status).toBe(302);
-        expect(redirect.headers.get('location')).toBe('/en/items');
-      }
-      const czech = new Request('https://example.test/cs/items');
-      yield* Effect.promise(() =>
-        Promise.resolve(entry.nativeCSRRequestHandler(czech, context(czech))),
-      );
-      yield* Effect.promise(() =>
-        Promise.resolve(entry.nativeRequestHandler(czech, context(czech))),
-      );
-      expect(calls.map(call => call.kind)).toEqual(['csr', 'routes']);
-      expect(renderCall(calls, 0, 'csr').document).toMatchObject({
-        lang: 'cs',
-        inlineData: [
-          { id: 'handoff', payload: '{"language":"cs","bundles":false}' },
-        ],
-      });
-      const input = renderCall(calls, 1, 'routes').value;
-      expect(input.document).toMatchObject({
-        lang: 'cs',
-        inlineData: [
-          { id: 'handoff', payload: '{"language":"cs","bundles":true}' },
-        ],
-      });
-      expect(input.i18n).toEqual({
-        instance: { language: 'cs' },
-        languages: ['en', 'cs'],
-      });
-    }).pipe(Effect.runPromise));
+  it('localizes CSR and SSR documents and redirects unprefixed URLs', async () => {
+    const { adapter: recording, calls } = adapter();
+    const entry = createNativeServerEntry(
+      { identity, app: () => Promise.resolve(routed), i18n: localization() },
+      recording,
+    );
+    const unprefixed = new Request('https://example.test/items');
+    for (const handler of [
+      entry.nativeCSRRequestHandler,
+      entry.nativeRequestHandler,
+    ]) {
+      const redirect = await handler(unprefixed, context(unprefixed));
+      expect(redirect.status).toBe(302);
+      expect(redirect.headers.get('location')).toBe('/en/items');
+    }
+    const czech = new Request('https://example.test/cs/items');
+    await entry.nativeCSRRequestHandler(czech, context(czech));
+    await entry.nativeRequestHandler(czech, context(czech));
+    expect(calls.map(call => call.kind)).toEqual(['csr', 'routes']);
+    expect(renderCall(calls, 0, 'csr').document).toMatchObject({
+      lang: 'cs',
+      inlineData: [
+        { id: 'handoff', payload: '{"language":"cs","bundles":false}' },
+      ],
+    });
+    const input = renderCall(calls, 1, 'routes').value;
+    expect(input.document).toMatchObject({
+      lang: 'cs',
+      inlineData: [
+        { id: 'handoff', payload: '{"language":"cs","bundles":true}' },
+      ],
+    });
+    expect(input.i18n).toEqual({
+      instance: { language: 'cs' },
+      languages: ['en', 'cs'],
+    });
+  });
 });

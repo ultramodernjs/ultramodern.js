@@ -19,7 +19,6 @@ import {
 } from '@modern-js/runtime/router';
 import { applyRouterRuntimeState } from '@modern-js/runtime-extensions/router-state';
 import { createRouterStatePlugin } from '@modern-js/runtime-extensions/router-state-plugin';
-import { Effect } from 'effect';
 import i18next from 'i18next';
 import type React from 'react';
 import type { ComponentType } from 'react';
@@ -413,41 +412,39 @@ describe('i18n router adapter', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  test('uses TanStack-shaped replacement when changeLanguage updates the URL', () =>
-    Effect.gen(function* () {
-      window.history.replaceState(
-        null,
-        '',
-        '/en/terms-of-service?from=test#section',
-      );
-      const router = createMutableTanstackRouter('/en/terms-of-service');
-      router.stores.location.get().searchStr = '?from=test';
-      router.stores.location.get().hash = '#section';
-      rendered = yield* Effect.promise(() =>
-        changeLanguageThroughConsumer(createTanstackRuntimeContext(router)),
-      );
+  test('uses TanStack-shaped replacement when changeLanguage updates the URL', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/en/terms-of-service?from=test#section',
+    );
+    const router = createMutableTanstackRouter('/en/terms-of-service');
+    router.stores.location.get().searchStr = '?from=test';
+    router.stores.location.get().hash = '#section';
+    rendered = await changeLanguageThroughConsumer(
+      createTanstackRuntimeContext(router),
+    );
 
-      expect(router.navigate).toHaveBeenCalledWith({
-        to: '/cs/podminky-pouzivani?from=test#section',
-        replace: true,
-      });
-    }).pipe(Effect.runPromise));
+    expect(router.navigate).toHaveBeenCalledWith({
+      to: '/cs/podminky-pouzivani?from=test#section',
+      replace: true,
+    });
+  });
 
-  test('keeps React Router positional replacement when changeLanguage updates the URL', () =>
-    Effect.gen(function* () {
-      window.history.replaceState(null, '', '/en/terms-of-service');
-      const router = createMemoryRouter([{ path: '*' }], {
-        initialEntries: ['/en/terms-of-service'],
-      });
-      rstest.spyOn(router, 'navigate').mockResolvedValue(undefined);
-      rendered = yield* Effect.promise(() =>
-        changeLanguageThroughConsumer(createReactRouterRuntimeContext(router)),
-      );
+  test('keeps React Router positional replacement when changeLanguage updates the URL', async () => {
+    window.history.replaceState(null, '', '/en/terms-of-service');
+    const router = createMemoryRouter([{ path: '*' }], {
+      initialEntries: ['/en/terms-of-service'],
+    });
+    rstest.spyOn(router, 'navigate').mockResolvedValue(undefined);
+    rendered = await changeLanguageThroughConsumer(
+      createReactRouterRuntimeContext(router),
+    );
 
-      expect(router.navigate).toHaveBeenCalledWith('/cs/podminky-pouzivani', {
-        replace: true,
-      });
-    }).pipe(Effect.runPromise));
+    expect(router.navigate).toHaveBeenCalledWith('/cs/podminky-pouzivani', {
+      replace: true,
+    });
+  });
 
   test('tracks React Router link and history navigation without Modern i18n consumers', async () => {
     window.history.replaceState(null, '', '/en');

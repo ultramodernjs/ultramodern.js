@@ -150,6 +150,51 @@ for (const { title, code, options, files } of [
   });
 }
 
+test('Effect style is required only in packages that ship Effect, misuse everywhere', async t => {
+  const { executable } = createRequire(import.meta.url)(
+    '../tsrs-dts/compiler.cjs',
+  );
+  const dir = mkdtempSync('packages/server/bff-effect/.audit-scope-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = [
+    'import { log } from "effect/Effect";',
+    'export const native = async () => [1].map(value => value + 1);',
+    'log("unhandled");',
+  ].join('\n');
+  const tracked = [`${dir}/tsconfig.json`, 'demo.tsrx'];
+  writeFileSync(
+    `${dir}/tsconfig.json`,
+    JSON.stringify({ compilerOptions: { module: 'Preserve', types: [] } }),
+  );
+  // Each package sits inside the previous one, so only the nearest counts.
+  const effect = { effect: '*' };
+  let folder = dir;
+  const expected: [string, number][] = [];
+  for (const [name, manifest, owned] of [
+    ['plain', { devDependencies: effect }, false],
+    ['library', { peerDependencies: effect }, true],
+    ['nested', {}, false],
+    ['app', { dependencies: effect }, true],
+  ] as const) {
+    folder = `${folder}/${name}`;
+    mkdirSync(folder);
+    writeFileSync(`${folder}/package.json`, JSON.stringify(manifest));
+    writeFileSync(`${folder}/value.ts`, source);
+    tracked.push(`${folder}/package.json`, `${folder}/value.ts`);
+    if (owned) expected.push([`${folder}/value.ts`, 2]);
+    expected.push([`${folder}/value.ts`, 3]);
+  }
+  // One program checks all four packages, as real projects do.
+  const { projects, strict } = plan(inventory(tracked), executable);
+  for (const project of [...projects, ...strict]) {
+    const { diagnostics } = await compile(project, executable, dir, 0);
+    assert.deepEqual(
+      diagnostics.map(d => [d.file, d.line, d.severity]).sort(),
+      expected.map(([file, line]) => [file, line, 'error']).sort(),
+    );
+  }
+});
+
 test('coverage requires a specific error on the inserted line, not a file listing', () => {
   const proof = probe('one.ts', 'export {};', 7, './helper.ts');
   const type = {
