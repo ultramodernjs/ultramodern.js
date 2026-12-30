@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { fs, upath } from '@modern-js/utils';
-import { Effect } from 'effect';
+
 import {
   assertStaticCapabilities,
   assertStaticDocumentUrls,
@@ -145,29 +145,15 @@ it('keeps React prerender inputs, generated UI-only defaults, browser exposes an
   ).resolves.toBeUndefined();
 });
 
-it('requires finalized evidence and all of the actual document bytes', () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      write('route.json', { routes: [{ ...home, ...page }] });
-      yield* Effect.promise(() =>
-        expect(check()).rejects.toThrow('route.json.ssg'),
-      );
-      build(
-        [],
-        [],
-        {},
-        { unresolved: [{ entryName: 'main', urlPath: '/:id' }] },
-      );
-      yield* Effect.promise(() =>
-        expect(check()).rejects.toThrow('unresolved'),
-      );
-      build();
-      fs.unlinkSync(path.join(context.distDirectory, home.entryPath));
-      yield* Effect.promise(() =>
-        expect(check()).rejects.toThrow('index.html'),
-      );
-    }),
-  ));
+it('requires finalized evidence and all of the actual document bytes', async () => {
+  write('route.json', { routes: [{ ...home, ...page }] });
+  await expect(check()).rejects.toThrow('route.json.ssg');
+  build([], [], {}, { unresolved: [{ entryName: 'main', urlPath: '/:id' }] });
+  await expect(check()).rejects.toThrow('unresolved');
+  build();
+  fs.unlinkSync(path.join(context.distDirectory, home.entryPath));
+  await expect(check()).rejects.toThrow('index.html');
+});
 
 it.each([
   { isSSR: true, entryName: 'live', bundle: 'bundles/live.js' },
@@ -241,23 +227,18 @@ it.each([
   expect(() => assertStaticDocumentUrls([document], paths)).toThrow(shadow);
 });
 
-it('compares the current deploy mounts against the finalized application', () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      context.serverRoutes = [{ ...home, urlPath: '/renamed' }];
-      yield* Effect.promise(() => expect(check()).rejects.toThrow('/renamed'));
-      context.serverRoutes = [{ ...home, isApi: true }];
-      yield* Effect.promise(() => expect(check()).rejects.toThrow('live'));
-      context.serverRoutes = [
-        { ...home, responseHeaders: { Vary: 'Accept-Language' } },
-      ];
-      yield* Effect.promise(() =>
-        expect(check()).rejects.toThrow('responseHeaders'),
-      );
-      context.serverRoutes = [{ ...home, bundle: 'bundles/main.js' }];
-      yield* Effect.promise(() => expect(check()).rejects.toThrow('bundle'));
-    }),
-  ));
+it('compares the current deploy mounts against the finalized application', async () => {
+  context.serverRoutes = [{ ...home, urlPath: '/renamed' }];
+  await expect(check()).rejects.toThrow('/renamed');
+  context.serverRoutes = [{ ...home, isApi: true }];
+  await expect(check()).rejects.toThrow('live');
+  context.serverRoutes = [
+    { ...home, responseHeaders: { Vary: 'Accept-Language' } },
+  ];
+  await expect(check()).rejects.toThrow('responseHeaders');
+  context.serverRoutes = [{ ...home, bundle: 'bundles/main.js' }];
+  await expect(check()).rejects.toThrow('bundle');
+});
 
 it('uses entry-specific locale redirect policy, including every registered detector', () => {
   context.serverPlugins = [

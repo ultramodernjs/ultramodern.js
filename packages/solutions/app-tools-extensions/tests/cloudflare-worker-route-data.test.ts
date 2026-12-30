@@ -7,7 +7,7 @@ import {
   expandLocalisedLoaderRoutes,
   resolveLocalisedLoaderRoute,
 } from '@modern-js/server-runtime-extensions/localised-loader';
-import { Effect } from 'effect';
+
 import { createRouteDataRequestHandler } from '../src/templates/cloudflare-worker-route-data.mjs';
 
 type LoaderArgs = {
@@ -418,129 +418,101 @@ const expectParity = async (
 };
 
 describe('Cloudflare worker route data handler', () => {
-  it('answers loader data like the Node data handler', () =>
-    Effect.gen(function* () {
-      expect(
-        yield* Effect.promise(() => expectParity('/?__loader=layout')),
-      ).toMatchObject({
-        status: 200,
-        body: '{"layout":true}\n\n',
-        headers: expect.arrayContaining([
-          ['content-type', 'text/modernjs-deferred; charset=UTF-8'],
-          ['x-modernjs-response', 'yes'],
-        ]),
-        timings: ['server-loader-layout', 'server-loader-navigation'],
-      });
-      expect(
-        yield* Effect.promise(() => expectParity('/?__loader=page')),
-      ).toMatchObject({
-        status: 200,
-        body: '"index"',
-        headers: expect.arrayContaining([
-          ['content-type', 'application/json; charset=utf-8'],
-        ]),
-      });
-      for (const url of [
-        '/user/42?__loader=user/(id)/layout',
-        '/no-loader?__loader=no-loader/page',
-        '/undefined?__loader=undefined/page',
-        '/list?__loader=list/page',
-        '/null-prototype?__loader=null-prototype/page',
-        '/response?__loader=response/page',
-        '/data-with-init?__loader=data-with-init/page',
-        '/Case?__loader=Case/page',
-      ]) {
-        yield* Effect.promise(() => expectParity(url));
-      }
-    }).pipe(Effect.runPromise));
+  it('answers loader data like the Node data handler', async () => {
+    expect(await expectParity('/?__loader=layout')).toMatchObject({
+      status: 200,
+      body: '{"layout":true}\n\n',
+      headers: expect.arrayContaining([
+        ['content-type', 'text/modernjs-deferred; charset=UTF-8'],
+        ['x-modernjs-response', 'yes'],
+      ]),
+      timings: ['server-loader-layout', 'server-loader-navigation'],
+    });
+    expect(await expectParity('/?__loader=page')).toMatchObject({
+      status: 200,
+      body: '"index"',
+      headers: expect.arrayContaining([
+        ['content-type', 'application/json; charset=utf-8'],
+      ]),
+    });
+    for (const url of [
+      '/user/42?__loader=user/(id)/layout',
+      '/no-loader?__loader=no-loader/page',
+      '/undefined?__loader=undefined/page',
+      '/list?__loader=list/page',
+      '/null-prototype?__loader=null-prototype/page',
+      '/response?__loader=response/page',
+      '/data-with-init?__loader=data-with-init/page',
+      '/Case?__loader=Case/page',
+    ]) {
+      await expectParity(url);
+    }
+  });
 
-  it('gives loaders the Node request, params, URL, pattern and context', () =>
-    Effect.gen(function* () {
-      const snapshot = yield* Effect.promise(() =>
-        expectParity(
-          '/user/a%2Fb/?index&__loader=user/(id)/page&__ssrDirect=true#hash',
-        ),
-      );
-      expect(snapshot?.body).toContain('"params":{"id":"a/b"}');
-      expect(snapshot?.body).toContain('"pattern":"/user/:id"');
-      expect(snapshot?.body).toContain(
-        '"storageRequest":true,"storageHeader":"header","reporter":true,"loaderContext":"context"',
-      );
-      yield* Effect.promise(() =>
-        expectParity('/files/a/b%20c?__loader=files/(*)/page'),
-      );
-      yield* Effect.promise(() =>
-        expectParity('/optional?__loader=optional/(slug)/page'),
-      );
-      yield* Effect.promise(() =>
-        expectParity('/optional/value?__loader=optional/(slug)/page'),
-      );
-    }).pipe(Effect.runPromise));
+  it('gives loaders the Node request, params, URL, pattern and context', async () => {
+    const snapshot = await expectParity(
+      '/user/a%2Fb/?index&__loader=user/(id)/page&__ssrDirect=true#hash',
+    );
+    expect(snapshot?.body).toContain('"params":{"id":"a/b"}');
+    expect(snapshot?.body).toContain('"pattern":"/user/:id"');
+    expect(snapshot?.body).toContain(
+      '"storageRequest":true,"storageHeader":"header","reporter":true,"loaderContext":"context"',
+    );
+    await expectParity('/files/a/b%20c?__loader=files/(*)/page');
+    await expectParity('/optional?__loader=optional/(slug)/page');
+    await expectParity('/optional/value?__loader=optional/(slug)/page');
+  });
 
-  it('streams deferred loader data like the Node data handler', () =>
-    Effect.gen(function* () {
-      const snapshot = yield* Effect.promise(() =>
-        expectParity('/deferred?__loader=deferred/page'),
-      );
-      expect(snapshot?.body).toBe(
-        [
-          '{"now":"now","ready":"__deferred_promise:ready","later":"__deferred_promise:later","failed":"__deferred_promise:failed","empty":"__deferred_promise:empty"}',
-          'data:{"ready":"ready"}',
-          'data:{"later":"later"}',
-          'error:{"failed":{"message":"deferred failed","stack":"<stack>"}}',
-          'data:{"empty":null}',
-          '',
-        ].join('\n\n'),
-      );
-    }).pipe(Effect.runPromise));
+  it('streams deferred loader data like the Node data handler', async () => {
+    const snapshot = await expectParity('/deferred?__loader=deferred/page');
+    expect(snapshot?.body).toBe(
+      [
+        '{"now":"now","ready":"__deferred_promise:ready","later":"__deferred_promise:later","failed":"__deferred_promise:failed","empty":"__deferred_promise:empty"}',
+        'data:{"ready":"ready"}',
+        'data:{"later":"later"}',
+        'error:{"failed":{"message":"deferred failed","stack":"<stack>"}}',
+        'data:{"empty":null}',
+        '',
+      ].join('\n\n'),
+    );
+  });
 
-  it('encodes redirects like the Node data handler', () =>
-    Effect.gen(function* () {
-      expect(
-        yield* Effect.promise(() =>
-          expectParity('/redirect?__loader=redirect/page'),
-        ),
-      ).toMatchObject({
-        status: 204,
-        headers: expect.arrayContaining([
-          ['x-modernjs-redirect', '/user/7'],
-          ['x-modernjs-response', 'yes'],
-        ]),
-      });
-      expect(
-        yield* Effect.promise(() =>
-          expectParity(
-            '/relative-redirect/item?__loader=relative-redirect/(slug)/page',
-          ),
-        ),
-      ).toMatchObject({
-        headers: expect.arrayContaining([
-          ['x-modernjs-redirect', '/details?tab=1'],
-        ]),
-      });
-      expect(
-        yield* Effect.promise(() =>
-          expectParity('/thrown-redirect?__loader=thrown-redirect/page'),
-        ),
-      ).toMatchObject({
-        headers: expect.arrayContaining([
-          ['x-modernjs-redirect', 'https://example.org/elsewhere'],
-        ]),
-      });
-      // Under an entry basename the client resolves the redirect.
-      expect(
-        yield* Effect.promise(() =>
-          expectParity('/app/redirect?__loader=redirect/page'),
-        ),
-      ).toMatchObject({
-        headers: expect.arrayContaining([['x-modernjs-redirect', '/user/7']]),
-      });
-      yield* Effect.promise(() =>
-        expectParity(
-          '/redirect-without-location?__loader=redirect-without-location/page',
-        ),
-      );
-    }).pipe(Effect.runPromise));
+  it('encodes redirects like the Node data handler', async () => {
+    expect(
+      await expectParity('/redirect?__loader=redirect/page'),
+    ).toMatchObject({
+      status: 204,
+      headers: expect.arrayContaining([
+        ['x-modernjs-redirect', '/user/7'],
+        ['x-modernjs-response', 'yes'],
+      ]),
+    });
+    expect(
+      await expectParity(
+        '/relative-redirect/item?__loader=relative-redirect/(slug)/page',
+      ),
+    ).toMatchObject({
+      headers: expect.arrayContaining([
+        ['x-modernjs-redirect', '/details?tab=1'],
+      ]),
+    });
+    expect(
+      await expectParity('/thrown-redirect?__loader=thrown-redirect/page'),
+    ).toMatchObject({
+      headers: expect.arrayContaining([
+        ['x-modernjs-redirect', 'https://example.org/elsewhere'],
+      ]),
+    });
+    // Under an entry basename the client resolves the redirect.
+    expect(
+      await expectParity('/app/redirect?__loader=redirect/page'),
+    ).toMatchObject({
+      headers: expect.arrayContaining([['x-modernjs-redirect', '/user/7']]),
+    });
+    await expectParity(
+      '/redirect-without-location?__loader=redirect-without-location/page',
+    );
+  });
 
   it('encodes thrown responses and errors like the Node data handler', async () => {
     expect(
@@ -575,112 +547,81 @@ describe('Cloudflare worker route data handler', () => {
     await expectParity('/deferred?__loader=deferred/page');
   });
 
-  it('runs route actions like the Node data handler', () =>
-    Effect.gen(function* () {
-      const snapshot = yield* Effect.promise(() =>
-        expectParity('/user/9?__loader=user/(id)/page', {
-          method: 'POST',
-          body: new URLSearchParams({ name: 'value' }),
-        }),
-      );
-      expect(snapshot?.body).toBe('{"id":"9","form":{"name":"value"}}');
-      // A route without an action and a method the router does not handle.
-      yield* Effect.promise(() =>
-        expectParity('/user/9?__loader=user/(id)/layout', {
-          method: 'DELETE',
-        }),
-      );
-      yield* Effect.promise(() =>
-        expectParity('/user/9?__loader=user/(id)/page', {
-          method: 'PROPFIND',
-        }),
-      );
-      yield* Effect.promise(() =>
-        expectParity('/user/9?__loader=user/(id)/page', { method: 'HEAD' }),
-      );
-    }).pipe(Effect.runPromise));
+  it('runs route actions like the Node data handler', async () => {
+    const snapshot = await expectParity('/user/9?__loader=user/(id)/page', {
+      method: 'POST',
+      body: new URLSearchParams({ name: 'value' }),
+    });
+    expect(snapshot?.body).toBe('{"id":"9","form":{"name":"value"}}');
+    // A route without an action and a method the router does not handle.
+    await expectParity('/user/9?__loader=user/(id)/layout', {
+      method: 'DELETE',
+    });
+    await expectParity('/user/9?__loader=user/(id)/page', {
+      method: 'PROPFIND',
+    });
+    await expectParity('/user/9?__loader=user/(id)/page', { method: 'HEAD' });
+  });
 
-  it('resolves canonical loader IDs to localized routes like the Node server', () =>
-    Effect.gen(function* () {
-      expect(
-        yield* Effect.promise(() =>
-          expectParity(
-            '/cs/hledat?q=traktor&__loader=search',
-            undefined,
-            canonicalLocalisedRoutes,
-          ),
-        ),
-      ).toMatchObject({ body: '{"lang":"cs","q":"traktor"}\n\n' });
-      yield* Effect.promise(() =>
-        expectParity(
-          '/en/search?__loader=search',
-          undefined,
-          canonicalLocalisedRoutes,
-        ),
-      );
-      yield* Effect.promise(() =>
-        expectParity(
-          '/cs/hledat?__loader=layout',
-          undefined,
-          canonicalLocalisedRoutes,
-        ),
-      );
-      yield* Effect.promise(() =>
-        expectParity(
-          '/cs/hledat?__loader=missing',
-          undefined,
-          canonicalLocalisedRoutes,
-        ),
-      );
-      expect(
-        yield* Effect.promise(() =>
-          expectParity(
-            '/cs/o-mne?__loader=about',
-            undefined,
-            physicalLocalisedRoutes,
-          ),
-        ),
-      ).toMatchObject({ body: '{"lang":"cs","page":"o-mne"}\n\n' });
-      yield* Effect.promise(() =>
-        expectParity(
-          '/en/about?__loader=about',
-          undefined,
-          physicalLocalisedRoutes,
-        ),
-      );
-    }).pipe(Effect.runPromise));
+  it('resolves canonical loader IDs to localized routes like the Node server', async () => {
+    expect(
+      await expectParity(
+        '/cs/hledat?q=traktor&__loader=search',
+        undefined,
+        canonicalLocalisedRoutes,
+      ),
+    ).toMatchObject({ body: '{"lang":"cs","q":"traktor"}\n\n' });
+    await expectParity(
+      '/en/search?__loader=search',
+      undefined,
+      canonicalLocalisedRoutes,
+    );
+    await expectParity(
+      '/cs/hledat?__loader=layout',
+      undefined,
+      canonicalLocalisedRoutes,
+    );
+    await expectParity(
+      '/cs/hledat?__loader=missing',
+      undefined,
+      canonicalLocalisedRoutes,
+    );
+    expect(
+      await expectParity(
+        '/cs/o-mne?__loader=about',
+        undefined,
+        physicalLocalisedRoutes,
+      ),
+    ).toMatchObject({ body: '{"lang":"cs","page":"o-mne"}\n\n' });
+    await expectParity(
+      '/en/about?__loader=about',
+      undefined,
+      physicalLocalisedRoutes,
+    );
+  });
 
-  it('leaves other requests to page rendering like the Node data handler', () =>
-    Effect.gen(function* () {
-      for (const url of [
-        '/user/42',
-        '/user/42?__loader=',
-        '/assets/app.js?__loader=page',
-      ]) {
-        expect(
-          yield* Effect.promise(() => run('node', routes, url)),
-        ).toBeUndefined();
-        expect(
-          yield* Effect.promise(() => run('worker', routes, url)),
-        ).toBeUndefined();
-      }
-      // `.html` paths are page URLs.
-      yield* Effect.promise(() =>
-        expectParity('/user/42.html?__loader=user/(id)/layout'),
-      );
-      const handler = createRouteDataRequestHandler(routes);
-      const timings: string[] = [];
-      expect(
-        yield* Effect.promise(() =>
-          handler({
-            onTiming: (name: string) => timings.push(name),
-            request: new Request('https://example.test/other?__loader=page'),
-            serverRoutes: [
-              { urlPath: '/app', entryName: 'app', entryPath: 'app.html' },
-            ],
-          }),
-        ),
-      ).toBeUndefined();
-      expect(timings).toEqual([]);
-    }).pipe(Effect.runPromise));
+  it('leaves other requests to page rendering like the Node data handler', async () => {
+    for (const url of [
+      '/user/42',
+      '/user/42?__loader=',
+      '/assets/app.js?__loader=page',
+    ]) {
+      expect(await run('node', routes, url)).toBeUndefined();
+      expect(await run('worker', routes, url)).toBeUndefined();
+    }
+    // `.html` paths are page URLs.
+    await expectParity('/user/42.html?__loader=user/(id)/layout');
+    const handler = createRouteDataRequestHandler(routes);
+    const timings: string[] = [];
+    expect(
+      await handler({
+        onTiming: (name: string) => timings.push(name),
+        request: new Request('https://example.test/other?__loader=page'),
+        serverRoutes: [
+          { urlPath: '/app', entryName: 'app', entryPath: 'app.html' },
+        ],
+      }),
+    ).toBeUndefined();
+    expect(timings).toEqual([]);
+  });
 });

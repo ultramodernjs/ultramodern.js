@@ -1,5 +1,5 @@
 import { createHash, webcrypto } from 'node:crypto';
-import { Effect } from 'effect';
+
 import { bundleWorkerRuntime } from '../../src/cloudflare/worker-entry';
 
 type RouteManifest = {
@@ -67,11 +67,9 @@ const routeLink = '<link rel="stylesheet" href="/static/main.css">';
 const encoder = new TextEncoder();
 let templateSource: string;
 
-beforeAll(() =>
-  Effect.gen(function* () {
-    templateSource = yield* Effect.promise(() => bundleWorkerRuntime());
-  }).pipe(Effect.runPromise),
-);
+beforeAll(async () => {
+  templateSource = await bundleWorkerRuntime();
+});
 
 function emittedRuntime(
   fetchRemote: (input: string) => Promise<Response> = async input => {
@@ -237,60 +235,55 @@ it('does not pull or lock the producer before consumption and forwards cancellat
   expect(source.body.locked).toBe(false);
 });
 
-it('delivers the shell while deferred work is held and preserves the remaining bytes', () =>
-  Effect.gen(function* () {
-    const release = Promise.withResolvers<void>();
-    let deferredFinished = false;
-    let pulls = 0;
-    const shell = `<html><head>${sentinel}</head><body><main>shell</main>`;
-    const tail = '<section>deferred 🌾</section></body></html>';
-    const body = new ReadableStream<Uint8Array>(
-      {
-        async pull(controller) {
-          pulls += 1;
-          if (pulls === 1) {
-            controller.enqueue(encoder.encode(shell));
-            return;
-          }
-          await release.promise;
-          deferredFinished = true;
-          controller.enqueue(encoder.encode(tail));
-          controller.close();
-        },
+it('delivers the shell while deferred work is held and preserves the remaining bytes', async () => {
+  const release = Promise.withResolvers<void>();
+  let deferredFinished = false;
+  let pulls = 0;
+  const shell = `<html><head>${sentinel}</head><body><main>shell</main>`;
+  const tail = '<section>deferred 🌾</section></body></html>';
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        pulls += 1;
+        if (pulls === 1) {
+          controller.enqueue(encoder.encode(shell));
+          return;
+        }
+        await release.promise;
+        deferredFinished = true;
+        controller.enqueue(encoder.encode(tail));
+        controller.close();
       },
-      { highWaterMark: 0 },
-    );
-    const response = yield* Effect.promise(() => decorate(htmlResponse(body)));
-    const reader = readerFor(response);
-    yield* Effect.addFinalizer(() =>
-      Effect.gen(function* () {
-        release.resolve();
-        yield* Effect.promise(() => reader.cancel());
-        reader.releaseLock();
-      }),
-    );
-
-    const first = yield* Effect.promise(() => reader.read());
-    expect(first.done).toBe(false);
-    expect(first.value).toEqual(
-      encoder.encode(shell.replace(sentinel, routeLink)),
-    );
-    expect(deferredFinished).toBe(false);
-    expect(pulls).toBe(1);
-
-    const pendingTail = reader.read();
-    expect(deferredFinished).toBe(false);
+    },
+    { highWaterMark: 0 },
+  );
+  const response = await decorate(htmlResponse(body));
+  const reader = readerFor(response);
+  onTestFinished(async () => {
     release.resolve();
-    expect((yield* Effect.promise(() => pendingTail)).value).toEqual(
-      encoder.encode(tail),
-    );
-    expect(yield* Effect.promise(() => reader.read())).toEqual({
-      value: undefined,
-      done: true,
-    });
-    expect(deferredFinished).toBe(true);
-    expect(body.locked).toBe(false);
-  }).pipe(Effect.scoped, Effect.runPromise));
+    await reader.cancel();
+    reader.releaseLock();
+  });
+
+  const first = await reader.read();
+  expect(first.done).toBe(false);
+  expect(first.value).toEqual(
+    encoder.encode(shell.replace(sentinel, routeLink)),
+  );
+  expect(deferredFinished).toBe(false);
+  expect(pulls).toBe(1);
+
+  const pendingTail = reader.read();
+  expect(deferredFinished).toBe(false);
+  release.resolve();
+  expect((await pendingTail).value).toEqual(encoder.encode(tail));
+  expect(await reader.read()).toEqual({
+    value: undefined,
+    done: true,
+  });
+  expect(deferredFinished).toBe(true);
+  expect(body.locked).toBe(false);
+});
 
 it('forwards cancellation after shell delivery to the producer exactly once', async () => {
   const deferredEntered = Promise.withResolvers<void>();
@@ -347,614 +340,561 @@ it('forwards cancellation after shell delivery to the producer exactly once', as
   }
 });
 
-it('retains the original producer error after a successful shell read', () =>
-  Effect.gen(function* () {
-    const failure = new Error('native deferred renderer failed');
-    let pulls = 0;
-    let cleanups = 0;
-    const body = new ReadableStream<Uint8Array>(
-      {
-        pull(controller) {
-          pulls += 1;
-          if (pulls === 1) {
-            controller.enqueue(
-              encoder.encode('<html><head></head><body>shell'),
-            );
-          } else {
-            cleanups += 1;
-            controller.error(failure);
-          }
-        },
-        cancel() {
+it('retains the original producer error after a successful shell read', async () => {
+  const failure = new Error('native deferred renderer failed');
+  let pulls = 0;
+  let cleanups = 0;
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        pulls += 1;
+        if (pulls === 1) {
+          controller.enqueue(encoder.encode('<html><head></head><body>shell'));
+        } else {
           cleanups += 1;
-        },
+          controller.error(failure);
+        }
       },
-      { highWaterMark: 0 },
-    );
-    const response = yield* Effect.promise(() => decorate(htmlResponse(body)));
-    const reader = readerFor(response);
-    expect((yield* Effect.promise(() => reader.read())).value).toEqual(
-      encoder.encode(`<html><head>${routeLink}</head><body>shell`),
-    );
-    yield* Effect.promise(() => expect(reader.read()).rejects.toBe(failure));
-    expect(cleanups).toBe(1);
-    expect(body.locked).toBe(false);
-    reader.releaseLock();
-  }).pipe(Effect.runPromise));
-
-it('preserves response metadata and repeated cookies while removing transformed content length', () =>
-  Effect.gen(function* () {
-    const headers = new Headers({
-      'content-type': 'text/html; charset=utf-8',
-      'content-length': '44',
-      'x-native-renderer': 'preserved',
-      link: '</static/font.woff2>; rel=preload; as=font',
-    });
-    headers.append('set-cookie', 'session=one; Path=/; HttpOnly');
-    headers.append('set-cookie', 'csrf=two; Path=/; SameSite=Lax');
-    const response = yield* Effect.promise(() =>
-      decorate(
-        new Response('<html><head></head><body>shell</body></html>', {
-          status: 203,
-          statusText: 'Native rendered response',
-          headers,
-        }),
-      ),
-    );
-    expect(response.status).toBe(203);
-    expect(response.statusText).toBe('Native rendered response');
-    expect(response.headers.getSetCookie()).toEqual(headers.getSetCookie());
-    expect(response.headers.get('x-native-renderer')).toBe('preserved');
-    expect(response.headers.get('content-type')).toBe(
-      'text/html; charset=utf-8',
-    );
-    expect(response.headers.get('content-length')).toBeNull();
-    expect(response.headers.get('link')).toBe(
-      '</static/font.woff2>; rel=preload; as=font, </static/main.css>; rel=preload; as=style',
-    );
-    expect(yield* Effect.promise(() => response.text())).toBe(
-      `<html><head>${routeLink}</head><body>shell</body></html>`,
-    );
-  }).pipe(Effect.runPromise));
-
-it('preserves split UTF-8 and tags with quoted greater-than characters byte for byte', () =>
-  Effect.gen(function* () {
-    const chunks = [
-      '<html><he',
-      `ad>${sentinel}<link rel="style`,
-      'sheet" href="/static/main.css" title="authored > route CSS">',
-      '</he',
-      'ad><body><section title="value > boundary">farm ',
-      '🌾',
-      '</section></body></html>',
-    ];
-    const utf8 = encoder.encode(chunks[5]);
-    const source = chunkedBody([
-      ...chunks.slice(0, 5).map(chunk => encoder.encode(chunk)),
-      utf8.slice(0, 1),
-      utf8.slice(1, 3),
-      utf8.slice(3),
-      encoder.encode(chunks[6]),
-    ]);
-    const response = yield* Effect.promise(() =>
-      decorate(htmlResponse(source.body)),
-    );
-    expect(
-      new Uint8Array(yield* Effect.promise(() => response.arrayBuffer())),
-    ).toEqual(encoder.encode(chunks.join('').replace(sentinel, '')));
-    expect(source.cancellations).toEqual([]);
-  }).pipe(Effect.runPromise));
-
-it('preserves split raw text and comments without interpreting fake links or remote markers', () =>
-  Effect.gen(function* () {
-    const fake =
-      '<link rel="stylesheet" href="/static/main.css"><section data-modern-boundary-id="fake" data-modern-mf-expose="./Fake">';
-    const chunks = [
-      `<html><head>${sentinel}</head><body><scr`,
-      `ipt>const html = '${fake}${sentinel}';</scr`,
-      'ipt><sty',
-      `le>.example::before{content:'${fake}';}</sty`,
-      'le><!',
-      `--${fake}`,
-      '-',
-      `-><title>${fake}</tit`,
-      `le><textarea>${fake}</text`,
-      'area><p>real content</p></body></html>',
-    ];
-    const source = textChunks(chunks);
-    const remoteRequests: string[] = [];
-    const response = yield* Effect.promise(() =>
-      decorate(htmlResponse(source.body), {
-        runtime: emittedRuntime(
-          async input => {
-            remoteRequests.push(input);
-            return Response.json({});
-          },
-          {
-            remotes: [
-              {
-                alias: 'fake',
-                entry: 'https://remote.example/mf-manifest.json',
-              },
-            ],
-          },
-        ),
-      }),
-    );
-    const input = chunks.join('');
-    expect(
-      new Uint8Array(yield* Effect.promise(() => response.arrayBuffer())),
-    ).toEqual(encoder.encode(input.replace(sentinel, routeLink)));
-    expect(remoteRequests).toEqual([]);
-  }).pipe(Effect.runPromise));
-
-it('keeps authored stylesheet integrity and crossorigin when its tag follows the sentinel', () =>
-  Effect.gen(function* () {
-    const authored =
-      '<link rel="stylesheet" href="https://worker.example/static/main.css" integrity="sha384-authored" crossorigin="anonymous">';
-    const source = textChunks([
-      `<html><head>${sentinel}`,
-      authored.slice(0, 44),
-      authored.slice(44),
-      '</head><body>',
-      '<link rel="stylesheet" href="/static/main.css">',
-      '</body></html>',
-    ]);
-    const response = yield* Effect.promise(() =>
-      decorate(htmlResponse(source.body)),
-    );
-    expect(yield* Effect.promise(() => response.text())).toBe(
-      `<html><head>${authored}</head><body></body></html>`,
-    );
-  }).pipe(Effect.runPromise));
-
-it('recognizes valid stylesheet rel values regardless of ASCII case', () =>
-  Effect.gen(function* () {
-    const authored =
-      '<LINK REL="StyleSheet" HREF="/static/main.css" integrity="sha384-case" crossorigin="anonymous">';
-    const source = textChunks([
-      `<html><head>${sentinel}`,
-      authored,
-      '</head><body></body></html>',
-    ]);
-    const response = yield* Effect.promise(() =>
-      decorate(htmlResponse(source.body)),
-    );
-    expect(yield* Effect.promise(() => response.text())).toBe(
-      `<html><head>${authored}</head><body></body></html>`,
-    );
-  }).pipe(Effect.runPromise));
-
-it('discovers split rendered remote markers and inserts each missing React resource before its first marker', () =>
-  Effect.gen(function* () {
-    const remoteRequests: string[] = [];
-    const jsonByUrl: Record<string, unknown> = {
-      'https://remote.example/catalog/mf-manifest.json': {
-        metaData: { publicPath: 'auto' },
-        exposes: [
-          {
-            path: './Catalog',
-            assets: {
-              css: { sync: ['static/catalog.css', 'static/shared.css'] },
-            },
-          },
-        ],
+      cancel() {
+        cleanups += 1;
       },
-      'https://remote.example/catalog/mf-route-css.json': {
-        css: [
-          'static/shared.css',
-          'static/catalog-route.css',
-          'private.js',
-          null,
-        ],
-      },
-      'https://remote.example/billing/mf-manifest.json': {
-        metaData: { publicPath: 'https://cdn.example/billing/' },
-        exposes: [
-          {
-            path: './Billing',
-            assets: { css: { sync: ['static/billing.css'] } },
-          },
-        ],
-      },
-      'https://remote.example/billing/mf-route-css.json': {
-        css: ['static/billing-route.css'],
-      },
-    };
-    const runtime = emittedRuntime(
+    },
+    { highWaterMark: 0 },
+  );
+  const response = await decorate(htmlResponse(body));
+  const reader = readerFor(response);
+  expect((await reader.read()).value).toEqual(
+    encoder.encode(`<html><head>${routeLink}</head><body>shell`),
+  );
+  await expect(reader.read()).rejects.toBe(failure);
+  expect(cleanups).toBe(1);
+  expect(body.locked).toBe(false);
+  reader.releaseLock();
+});
+
+it('preserves response metadata and repeated cookies while removing transformed content length', async () => {
+  const headers = new Headers({
+    'content-type': 'text/html; charset=utf-8',
+    'content-length': '44',
+    'x-native-renderer': 'preserved',
+    link: '</static/font.woff2>; rel=preload; as=font',
+  });
+  headers.append('set-cookie', 'session=one; Path=/; HttpOnly');
+  headers.append('set-cookie', 'csrf=two; Path=/; SameSite=Lax');
+  const response = await decorate(
+    new Response('<html><head></head><body>shell</body></html>', {
+      status: 203,
+      statusText: 'Native rendered response',
+      headers,
+    }),
+  );
+  expect(response.status).toBe(203);
+  expect(response.statusText).toBe('Native rendered response');
+  expect(response.headers.getSetCookie()).toEqual(headers.getSetCookie());
+  expect(response.headers.get('x-native-renderer')).toBe('preserved');
+  expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+  expect(response.headers.get('content-length')).toBeNull();
+  expect(response.headers.get('link')).toBe(
+    '</static/font.woff2>; rel=preload; as=font, </static/main.css>; rel=preload; as=style',
+  );
+  expect(await response.text()).toBe(
+    `<html><head>${routeLink}</head><body>shell</body></html>`,
+  );
+});
+
+it('preserves split UTF-8 and tags with quoted greater-than characters byte for byte', async () => {
+  const chunks = [
+    '<html><he',
+    `ad>${sentinel}<link rel="style`,
+    'sheet" href="/static/main.css" title="authored > route CSS">',
+    '</he',
+    'ad><body><section title="value > boundary">farm ',
+    '🌾',
+    '</section></body></html>',
+  ];
+  const utf8 = encoder.encode(chunks[5]);
+  const source = chunkedBody([
+    ...chunks.slice(0, 5).map(chunk => encoder.encode(chunk)),
+    utf8.slice(0, 1),
+    utf8.slice(1, 3),
+    utf8.slice(3),
+    encoder.encode(chunks[6]),
+  ]);
+  const response = await decorate(htmlResponse(source.body));
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+    encoder.encode(chunks.join('').replace(sentinel, '')),
+  );
+  expect(source.cancellations).toEqual([]);
+});
+
+it('preserves split raw text and comments without interpreting fake links or remote markers', async () => {
+  const fake =
+    '<link rel="stylesheet" href="/static/main.css"><section data-modern-boundary-id="fake" data-modern-mf-expose="./Fake">';
+  const chunks = [
+    `<html><head>${sentinel}</head><body><scr`,
+    `ipt>const html = '${fake}${sentinel}';</scr`,
+    'ipt><sty',
+    `le>.example::before{content:'${fake}';}</sty`,
+    'le><!',
+    `--${fake}`,
+    '-',
+    `-><title>${fake}</tit`,
+    `le><textarea>${fake}</text`,
+    'area><p>real content</p></body></html>',
+  ];
+  const source = textChunks(chunks);
+  const remoteRequests: string[] = [];
+  const response = await decorate(htmlResponse(source.body), {
+    runtime: emittedRuntime(
       async input => {
         remoteRequests.push(input);
-        if (!Object.hasOwn(jsonByUrl, input)) {
-          throw new Error(`Unexpected remote asset ${input}`);
-        }
-        return Response.json(jsonByUrl[input]);
+        return Response.json({});
       },
       {
         remotes: [
           {
-            alias: 'catalog',
-            federationContainerName: 'catalog_container',
-            entry: 'https://remote.example/catalog/mf-manifest.json',
-          },
-          {
-            alias: 'billing',
-            entry: 'https://remote.example/billing/mf-manifest.json',
+            alias: 'fake',
+            entry: 'https://remote.example/mf-manifest.json',
           },
         ],
       },
-    );
-    const authored =
-      '<link rel="stylesheet" href="https://remote.example/catalog/static/catalog.css" integrity="sha384-catalog" crossorigin="anonymous">';
-    const catalogMarker =
-      '<section title="rendered > catalog" data-modern-boundary-id="catalog_container" data-modern-mf-expose="./Catalog">catalog</section>';
-    const billingMarker =
-      '<section data-modern-mf-expose="./Billing" data-modern-boundary-id="billing">billing</section>';
-    const source = textChunks([
-      `<html><head>${sentinel}${authored}</head><body>shell`,
-      catalogMarker.slice(0, 84),
-      catalogMarker.slice(84),
-      billingMarker,
-      catalogMarker,
+    ),
+  });
+  const input = chunks.join('');
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+    encoder.encode(input.replace(sentinel, routeLink)),
+  );
+  expect(remoteRequests).toEqual([]);
+});
+
+it('keeps authored stylesheet integrity and crossorigin when its tag follows the sentinel', async () => {
+  const authored =
+    '<link rel="stylesheet" href="https://worker.example/static/main.css" integrity="sha384-authored" crossorigin="anonymous">';
+  const source = textChunks([
+    `<html><head>${sentinel}`,
+    authored.slice(0, 44),
+    authored.slice(44),
+    '</head><body>',
+    '<link rel="stylesheet" href="/static/main.css">',
+    '</body></html>',
+  ]);
+  const response = await decorate(htmlResponse(source.body));
+  expect(await response.text()).toBe(
+    `<html><head>${authored}</head><body></body></html>`,
+  );
+});
+
+it('recognizes valid stylesheet rel values regardless of ASCII case', async () => {
+  const authored =
+    '<LINK REL="StyleSheet" HREF="/static/main.css" integrity="sha384-case" crossorigin="anonymous">';
+  const source = textChunks([
+    `<html><head>${sentinel}`,
+    authored,
+    '</head><body></body></html>',
+  ]);
+  const response = await decorate(htmlResponse(source.body));
+  expect(await response.text()).toBe(
+    `<html><head>${authored}</head><body></body></html>`,
+  );
+});
+
+it('discovers split rendered remote markers and inserts each missing React resource before its first marker', async () => {
+  const remoteRequests: string[] = [];
+  const jsonByUrl: Record<string, unknown> = {
+    'https://remote.example/catalog/mf-manifest.json': {
+      metaData: { publicPath: 'auto' },
+      exposes: [
+        {
+          path: './Catalog',
+          assets: {
+            css: { sync: ['static/catalog.css', 'static/shared.css'] },
+          },
+        },
+      ],
+    },
+    'https://remote.example/catalog/mf-route-css.json': {
+      css: [
+        'static/shared.css',
+        'static/catalog-route.css',
+        'private.js',
+        null,
+      ],
+    },
+    'https://remote.example/billing/mf-manifest.json': {
+      metaData: { publicPath: 'https://cdn.example/billing/' },
+      exposes: [
+        {
+          path: './Billing',
+          assets: { css: { sync: ['static/billing.css'] } },
+        },
+      ],
+    },
+    'https://remote.example/billing/mf-route-css.json': {
+      css: ['static/billing-route.css'],
+    },
+  };
+  const runtime = emittedRuntime(
+    async input => {
+      remoteRequests.push(input);
+      if (!Object.hasOwn(jsonByUrl, input)) {
+        throw new Error(`Unexpected remote asset ${input}`);
+      }
+      return Response.json(jsonByUrl[input]);
+    },
+    {
+      remotes: [
+        {
+          alias: 'catalog',
+          federationContainerName: 'catalog_container',
+          entry: 'https://remote.example/catalog/mf-manifest.json',
+        },
+        {
+          alias: 'billing',
+          entry: 'https://remote.example/billing/mf-manifest.json',
+        },
+      ],
+    },
+  );
+  const authored =
+    '<link rel="stylesheet" href="https://remote.example/catalog/static/catalog.css" integrity="sha384-catalog" crossorigin="anonymous">';
+  const catalogMarker =
+    '<section title="rendered > catalog" data-modern-boundary-id="catalog_container" data-modern-mf-expose="./Catalog">catalog</section>';
+  const billingMarker =
+    '<section data-modern-mf-expose="./Billing" data-modern-boundary-id="billing">billing</section>';
+  const source = textChunks([
+    `<html><head>${sentinel}${authored}</head><body>shell`,
+    catalogMarker.slice(0, 84),
+    catalogMarker.slice(84),
+    billingMarker,
+    catalogMarker,
+    '</body></html>',
+  ]);
+  const resource = (href: string) =>
+    `<link href="${href}" rel="stylesheet" type="text/css" data-precedence="default">`;
+  const response = await decorate(htmlResponse(source.body), { runtime });
+  expect(await response.text()).toBe(
+    `<html><head>${routeLink}${authored}</head><body>shell` +
+      resource('https://remote.example/catalog/static/shared.css') +
+      resource('https://remote.example/catalog/static/catalog-route.css') +
+      catalogMarker +
+      resource('https://cdn.example/billing/static/billing.css') +
+      resource('https://cdn.example/billing/static/billing-route.css') +
+      billingMarker +
+      catalogMarker +
       '</body></html>',
-    ]);
-    const resource = (href: string) =>
-      `<link href="${href}" rel="stylesheet" type="text/css" data-precedence="default">`;
-    const response = yield* Effect.promise(() =>
-      decorate(htmlResponse(source.body), { runtime }),
-    );
-    expect(yield* Effect.promise(() => response.text())).toBe(
-      `<html><head>${routeLink}${authored}</head><body>shell` +
-        resource('https://remote.example/catalog/static/shared.css') +
-        resource('https://remote.example/catalog/static/catalog-route.css') +
-        catalogMarker +
-        resource('https://cdn.example/billing/static/billing.css') +
-        resource('https://cdn.example/billing/static/billing-route.css') +
-        billingMarker +
-        catalogMarker +
-        '</body></html>',
-    );
-    expect(remoteRequests).toEqual(Object.keys(jsonByUrl));
-  }).pipe(Effect.runPromise));
+  );
+  expect(remoteRequests).toEqual(Object.keys(jsonByUrl));
+});
 
-it('delivers the shell before delayed remote discovery when both arrive in one producer chunk', () =>
-  Effect.gen(function* () {
-    const discoveryEntered = Promise.withResolvers<void>();
-    const releaseManifest = Promise.withResolvers<void>();
-    let discoveryFinished = false;
-    const manifestUrl = 'https://remote.example/catalog/mf-manifest.json';
-    const stylesUrl = 'https://remote.example/catalog/mf-route-css.json';
-    const remoteRequests: string[] = [];
-    const runtime = emittedRuntime(
-      async input => {
-        remoteRequests.push(input);
-        if (input === manifestUrl) {
-          discoveryEntered.resolve();
-          await releaseManifest.promise;
-          discoveryFinished = true;
-          return Response.json({
-            exposes: [
-              {
-                path: './Catalog',
-                assets: { css: { sync: ['static/catalog.css'] } },
-              },
-            ],
-          });
-        }
-        if (input === stylesUrl) return new Response(null, { status: 404 });
-        throw new Error(`Unexpected remote request ${input}`);
-      },
-      { remotes: [{ alias: 'catalog', entry: manifestUrl }] },
-    );
-    const shell = `<html><head>${sentinel}</head><body><main>shell</main>`;
-    const marker =
-      '<section data-modern-boundary-id="catalog" data-modern-mf-expose="./Catalog">catalog</section>';
-    const tail = '</body></html>';
-    const source = textChunks([shell + marker + tail]);
-    const response = yield* Effect.promise(() =>
-      decorate(htmlResponse(source.body), { runtime }),
-    );
-    const reader = readerFor(response);
-    yield* Effect.addFinalizer(() =>
-      Effect.gen(function* () {
-        releaseManifest.resolve();
-        yield* Effect.promise(() => reader.cancel().catch(() => {}));
-        reader.releaseLock();
-      }),
-    );
-
-    const first = yield* Effect.promise(() => reader.read());
-    expect(first.value).toEqual(
-      encoder.encode(shell.replace(sentinel, routeLink)),
-    );
-    expect(first.done).toBe(false);
-    expect(discoveryFinished).toBe(false);
-
-    const deferredRead = reader.read();
-    yield* Effect.promise(() => discoveryEntered.promise);
-    expect(discoveryFinished).toBe(false);
-    expect(source.pulls()).toBe(1);
+it('delivers the shell before delayed remote discovery when both arrive in one producer chunk', async () => {
+  const discoveryEntered = Promise.withResolvers<void>();
+  const releaseManifest = Promise.withResolvers<void>();
+  let discoveryFinished = false;
+  const manifestUrl = 'https://remote.example/catalog/mf-manifest.json';
+  const stylesUrl = 'https://remote.example/catalog/mf-route-css.json';
+  const remoteRequests: string[] = [];
+  const runtime = emittedRuntime(
+    async input => {
+      remoteRequests.push(input);
+      if (input === manifestUrl) {
+        discoveryEntered.resolve();
+        await releaseManifest.promise;
+        discoveryFinished = true;
+        return Response.json({
+          exposes: [
+            {
+              path: './Catalog',
+              assets: { css: { sync: ['static/catalog.css'] } },
+            },
+          ],
+        });
+      }
+      if (input === stylesUrl) return new Response(null, { status: 404 });
+      throw new Error(`Unexpected remote request ${input}`);
+    },
+    { remotes: [{ alias: 'catalog', entry: manifestUrl }] },
+  );
+  const shell = `<html><head>${sentinel}</head><body><main>shell</main>`;
+  const marker =
+    '<section data-modern-boundary-id="catalog" data-modern-mf-expose="./Catalog">catalog</section>';
+  const tail = '</body></html>';
+  const source = textChunks([shell + marker + tail]);
+  const response = await decorate(htmlResponse(source.body), { runtime });
+  const reader = readerFor(response);
+  onTestFinished(async () => {
     releaseManifest.resolve();
-    expect((yield* Effect.promise(() => deferredRead)).value).toEqual(
-      encoder.encode(
-        '<link href="https://remote.example/catalog/static/catalog.css" rel="stylesheet" type="text/css" data-precedence="default">' +
-          marker +
-          tail,
-      ),
-    );
-    expect(yield* Effect.promise(() => reader.read())).toEqual({
-      value: undefined,
-      done: true,
-    });
-    expect(remoteRequests).toEqual([manifestUrl, stylesUrl]);
-    expect(source.body.locked).toBe(false);
-  }).pipe(Effect.scoped, Effect.runPromise));
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  });
 
-it('returns the worker response and shell while its real fragment stylesheet drain is pending', () =>
-  Effect.gen(function* () {
-    const fragment: Fragment = {
-      remote: 'catalog',
-      boundaryId: 'catalog',
-      expose: './Catalog',
-      path: '/fragments/catalog',
-    };
-    const serviceEntered = Promise.withResolvers<void>();
-    const releaseService = Promise.withResolvers<void>();
-    let stylesheetDrainFinished = false;
-    const observed: {
-      context?: FragmentContext;
-      resolution?: Promise<FragmentResult>;
-      drain?: Promise<string[]>;
-    } = {};
-    const shell = `<html><head>${sentinel}</head><body><main>early shell</main>`;
-    const source = textChunks([shell, '</body></html>']);
-    const runtime = emittedRuntime(undefined, {
+  const first = await reader.read();
+  expect(first.value).toEqual(
+    encoder.encode(shell.replace(sentinel, routeLink)),
+  );
+  expect(first.done).toBe(false);
+  expect(discoveryFinished).toBe(false);
+
+  const deferredRead = reader.read();
+  await discoveryEntered.promise;
+  expect(discoveryFinished).toBe(false);
+  expect(source.pulls()).toBe(1);
+  releaseManifest.resolve();
+  expect((await deferredRead).value).toEqual(
+    encoder.encode(
+      '<link href="https://remote.example/catalog/static/catalog.css" rel="stylesheet" type="text/css" data-precedence="default">' +
+        marker +
+        tail,
+    ),
+  );
+  expect(await reader.read()).toEqual({
+    value: undefined,
+    done: true,
+  });
+  expect(remoteRequests).toEqual([manifestUrl, stylesUrl]);
+  expect(source.body.locked).toBe(false);
+});
+
+it('returns the worker response and shell while its real fragment stylesheet drain is pending', async () => {
+  const fragment: Fragment = {
+    remote: 'catalog',
+    boundaryId: 'catalog',
+    expose: './Catalog',
+    path: '/fragments/catalog',
+  };
+  const serviceEntered = Promise.withResolvers<void>();
+  const releaseService = Promise.withResolvers<void>();
+  let stylesheetDrainFinished = false;
+  const observed: {
+    context?: FragmentContext;
+    resolution?: Promise<FragmentResult>;
+    drain?: Promise<string[]>;
+  } = {};
+  const shell = `<html><head>${sentinel}</head><body><main>early shell</main>`;
+  const source = textChunks([shell, '</body></html>']);
+  const runtime = emittedRuntime(undefined, {
+    serviceBindings: [
+      {
+        binding: 'CATALOG',
+        prefix: '/services/catalog',
+        fragments: [fragment],
+      },
+    ],
+    remotes: [
+      {
+        alias: 'catalog',
+        entry: 'https://remote.example/catalog/mf-manifest.json',
+      },
+    ],
+    workerModule: {
+      requestHandler(
+        _request: Request,
+        options: {
+          locals: { __modernDistributedSsrFragments: FragmentContext };
+        },
+      ) {
+        const context = options.locals.__modernDistributedSsrFragments;
+        observed.context = context;
+        observed.resolution = Promise.resolve(
+          context.resolve('catalog', './Catalog', { view: 'pending' }),
+        );
+        observed.drain = context.getStylesheetHrefs().then(hrefs => {
+          stylesheetDrainFinished = true;
+          return hrefs;
+        });
+        return htmlResponse(source.body);
+      },
+    },
+  });
+  const env: Bindings = {
+    CATALOG: {
+      async fetch() {
+        serviceEntered.resolve();
+        await releaseService.promise;
+        return verifiedFragmentResponse(fragment, ['static/catalog.css']);
+      },
+    },
+  };
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  onTestFinished(async () => {
+    releaseService.resolve();
+    await Promise.resolve(reader?.cancel().catch(() => {}));
+    reader?.releaseLock();
+    await Promise.resolve(observed.resolution);
+    await Promise.resolve(observed.drain);
+  });
+
+  const response = await runtime.worker.fetch(
+    new Request('https://worker.example/'),
+    env,
+  );
+  await serviceEntered.promise;
+  expect(stylesheetDrainFinished).toBe(false);
+  expect(source.pulls()).toBe(0);
+  expect(source.body.locked).toBe(false);
+  reader = readerFor(response);
+  expect((await reader.read()).value).toEqual(
+    encoder.encode(shell.replace(sentinel, routeLink)),
+  );
+  expect(stylesheetDrainFinished).toBe(false);
+  expect(observed.context?.getCurrentStylesheetHrefs()).toEqual([]);
+  expect(source.pulls()).toBe(1);
+
+  releaseService.resolve();
+  await expect(observed.resolution).resolves.toMatchObject({
+    status: 'ready',
+  });
+  await expect(observed.drain).resolves.toEqual([
+    'https://remote.example/catalog/static/catalog.css',
+  ]);
+  expect(stylesheetDrainFinished).toBe(true);
+});
+
+it('reads fresh verified fragment CSS for later markers and repeated markers without public discovery', async () => {
+  const catalog: Fragment = {
+    remote: 'catalog',
+    boundaryId: 'catalog',
+    expose: './Catalog',
+    path: '/fragments/catalog',
+  };
+  const billing: Fragment = {
+    remote: 'billing',
+    boundaryId: 'billing',
+    expose: './Billing',
+    path: '/fragments/billing',
+  };
+  const releaseBilling = Promise.withResolvers<void>();
+  const publicRequests: string[] = [];
+  const runtime = emittedRuntime(
+    async input => {
+      publicRequests.push(input);
+      throw new Error(
+        `Verified service CSS requested public manifest ${input}`,
+      );
+    },
+    {
       serviceBindings: [
         {
           binding: 'CATALOG',
           prefix: '/services/catalog',
-          fragments: [fragment],
+          fragments: [catalog],
         },
-      ],
-      remotes: [
         {
-          alias: 'catalog',
-          entry: 'https://remote.example/catalog/mf-manifest.json',
+          binding: 'BILLING',
+          prefix: '/services/billing',
+          fragments: [billing],
         },
       ],
-      workerModule: {
-        requestHandler(
-          _request: Request,
-          options: {
-            locals: { __modernDistributedSsrFragments: FragmentContext };
-          },
-        ) {
-          const context = options.locals.__modernDistributedSsrFragments;
-          observed.context = context;
-          observed.resolution = Promise.resolve(
-            context.resolve('catalog', './Catalog', { view: 'pending' }),
-          );
-          observed.drain = context.getStylesheetHrefs().then(hrefs => {
-            stylesheetDrainFinished = true;
-            return hrefs;
-          });
-          return htmlResponse(source.body);
-        },
-      },
-    });
-    const env: Bindings = {
-      CATALOG: {
-        async fetch() {
-          serviceEntered.resolve();
-          await releaseService.promise;
-          return verifiedFragmentResponse(fragment, ['static/catalog.css']);
-        },
-      },
-    };
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    yield* Effect.addFinalizer(() =>
-      Effect.gen(function* () {
-        releaseService.resolve();
-        yield* Effect.promise(() =>
-          Promise.resolve(reader?.cancel().catch(() => {})),
+      remotes: [catalog, billing].map(fragment => ({
+        alias: fragment.remote,
+        entry: `https://remote.example/${fragment.remote}/mf-manifest.json`,
+      })),
+    },
+  );
+  const env: Bindings = {
+    CATALOG: {
+      async fetch(request) {
+        const props = JSON.parse(
+          decodeURIComponent(
+            request.headers.get('x-modern-distributed-ssr-props') ?? '',
+          ),
         );
-        reader?.releaseLock();
-        yield* Effect.promise(() => Promise.resolve(observed.resolution));
-        yield* Effect.promise(() => Promise.resolve(observed.drain));
-      }),
-    );
-
-    const response = yield* Effect.promise(() =>
-      runtime.worker.fetch(new Request('https://worker.example/'), env),
-    );
-    yield* Effect.promise(() => serviceEntered.promise);
-    expect(stylesheetDrainFinished).toBe(false);
-    expect(source.pulls()).toBe(0);
-    expect(source.body.locked).toBe(false);
-    reader = readerFor(response);
-    expect((yield* Effect.promise(() => reader.read())).value).toEqual(
-      encoder.encode(shell.replace(sentinel, routeLink)),
-    );
-    expect(stylesheetDrainFinished).toBe(false);
-    expect(observed.context?.getCurrentStylesheetHrefs()).toEqual([]);
-    expect(source.pulls()).toBe(1);
-
-    releaseService.resolve();
-    yield* Effect.promise(() =>
-      expect(observed.resolution).resolves.toMatchObject({
-        status: 'ready',
-      }),
-    );
-    yield* Effect.promise(() =>
-      expect(observed.drain).resolves.toEqual([
-        'https://remote.example/catalog/static/catalog.css',
-      ]),
-    );
-    expect(stylesheetDrainFinished).toBe(true);
-  }).pipe(Effect.scoped, Effect.runPromise));
-
-it('reads fresh verified fragment CSS for later markers and repeated markers without public discovery', () =>
-  Effect.gen(function* () {
-    const catalog: Fragment = {
-      remote: 'catalog',
-      boundaryId: 'catalog',
-      expose: './Catalog',
-      path: '/fragments/catalog',
-    };
-    const billing: Fragment = {
-      remote: 'billing',
-      boundaryId: 'billing',
-      expose: './Billing',
-      path: '/fragments/billing',
-    };
-    const releaseBilling = Promise.withResolvers<void>();
-    const publicRequests: string[] = [];
-    const runtime = emittedRuntime(
-      async input => {
-        publicRequests.push(input);
-        throw new Error(
-          `Verified service CSS requested public manifest ${input}`,
+        return verifiedFragmentResponse(
+          catalog,
+          props.version === 'later'
+            ? ['static/catalog.css', 'static/catalog-later.css']
+            : ['static/catalog.css'],
         );
       },
-      {
-        serviceBindings: [
-          {
-            binding: 'CATALOG',
-            prefix: '/services/catalog',
-            fragments: [catalog],
-          },
-          {
-            binding: 'BILLING',
-            prefix: '/services/billing',
-            fragments: [billing],
-          },
-        ],
-        remotes: [catalog, billing].map(fragment => ({
-          alias: fragment.remote,
-          entry: `https://remote.example/${fragment.remote}/mf-manifest.json`,
-        })),
+    },
+    BILLING: {
+      async fetch() {
+        await releaseBilling.promise;
+        return verifiedFragmentResponse(billing, ['static/billing.css']);
       },
-    );
-    const env: Bindings = {
-      CATALOG: {
-        async fetch(request) {
-          const props = JSON.parse(
-            decodeURIComponent(
-              request.headers.get('x-modern-distributed-ssr-props') ?? '',
-            ),
-          );
-          return verifiedFragmentResponse(
-            catalog,
-            props.version === 'later'
-              ? ['static/catalog.css', 'static/catalog-later.css']
-              : ['static/catalog.css'],
-          );
-        },
-      },
-      BILLING: {
-        async fetch() {
-          await releaseBilling.promise;
-          return verifiedFragmentResponse(billing, ['static/billing.css']);
-        },
-      },
-    };
-    const context = runtime.createDistributedSsrFragmentContext(
-      new Request('https://worker.example/'),
-      env,
-    );
-    if (context === undefined)
-      throw new Error('Configured fragment context is absent');
-    yield* Effect.promise(() =>
-      expect(
-        Promise.resolve(
-          context.resolve('catalog', './Catalog', { version: 'initial' }),
-        ),
-      ).resolves.toMatchObject({ status: 'ready' }),
-    );
-    const pendingBilling = Promise.resolve(
-      context.resolve('billing', './Billing', { version: 'initial' }),
-    );
-    const shell = `<html><head>${sentinel}</head><body>shell`;
-    const catalogMarker =
-      '<section data-modern-boundary-id="catalog" data-modern-mf-expose="./Catalog">catalog</section>';
-    const billingMarker =
-      '<section data-modern-boundary-id="billing" data-modern-mf-expose="./Billing">billing</section>';
-    const tail = '</body></html>';
-    const source = textChunks([
-      shell,
-      catalogMarker,
-      billingMarker,
-      billingMarker,
-      catalogMarker + tail,
-    ]);
-    const resource = (href: string) =>
-      `<link href="${href}" rel="stylesheet" type="text/css" data-precedence="default">`;
-    const response = yield* Effect.promise(() =>
-      decorate(htmlResponse(source.body), {
-        runtime,
-        fragments: context,
-      }),
-    );
-    const reader = readerFor(response);
-    yield* Effect.addFinalizer(() =>
-      Effect.gen(function* () {
-        releaseBilling.resolve();
-        yield* Effect.promise(() => reader.cancel().catch(() => {}));
-        reader.releaseLock();
-        yield* Effect.promise(() => pendingBilling);
-      }),
-    );
-
-    expect((yield* Effect.promise(() => reader.read())).value).toEqual(
-      encoder.encode(
-        shell.replace(
-          sentinel,
-          routeLink +
-            resource('https://remote.example/catalog/static/catalog.css'),
-        ),
-      ),
-    );
-    expect((yield* Effect.promise(() => reader.read())).value).toEqual(
-      encoder.encode(catalogMarker),
-    );
-    expect(context.getCurrentStylesheetHrefs('billing', './Billing')).toEqual(
-      [],
-    );
-    expect((yield* Effect.promise(() => reader.read())).value).toEqual(
-      encoder.encode(billingMarker),
-    );
-    expect(publicRequests).toEqual([]);
-
+    },
+  };
+  const context = runtime.createDistributedSsrFragmentContext(
+    new Request('https://worker.example/'),
+    env,
+  );
+  if (context === undefined)
+    throw new Error('Configured fragment context is absent');
+  await expect(
+    Promise.resolve(
+      context.resolve('catalog', './Catalog', { version: 'initial' }),
+    ),
+  ).resolves.toMatchObject({ status: 'ready' });
+  const pendingBilling = Promise.resolve(
+    context.resolve('billing', './Billing', { version: 'initial' }),
+  );
+  const shell = `<html><head>${sentinel}</head><body>shell`;
+  const catalogMarker =
+    '<section data-modern-boundary-id="catalog" data-modern-mf-expose="./Catalog">catalog</section>';
+  const billingMarker =
+    '<section data-modern-boundary-id="billing" data-modern-mf-expose="./Billing">billing</section>';
+  const tail = '</body></html>';
+  const source = textChunks([
+    shell,
+    catalogMarker,
+    billingMarker,
+    billingMarker,
+    catalogMarker + tail,
+  ]);
+  const resource = (href: string) =>
+    `<link href="${href}" rel="stylesheet" type="text/css" data-precedence="default">`;
+  const response = await decorate(htmlResponse(source.body), {
+    runtime,
+    fragments: context,
+  });
+  const reader = readerFor(response);
+  onTestFinished(async () => {
     releaseBilling.resolve();
-    yield* Effect.promise(() =>
-      expect(pendingBilling).resolves.toMatchObject({ status: 'ready' }),
-    );
-    expect((yield* Effect.promise(() => reader.read())).value).toEqual(
-      encoder.encode(
-        resource('https://remote.example/billing/static/billing.css') +
-          billingMarker,
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+    await pendingBilling;
+  });
+
+  expect((await reader.read()).value).toEqual(
+    encoder.encode(
+      shell.replace(
+        sentinel,
+        routeLink +
+          resource('https://remote.example/catalog/static/catalog.css'),
       ),
-    );
-    yield* Effect.promise(() =>
-      expect(
-        Promise.resolve(
-          context.resolve('catalog', './Catalog', { version: 'later' }),
-        ),
-      ).resolves.toMatchObject({ status: 'ready' }),
-    );
-    expect((yield* Effect.promise(() => reader.read())).value).toEqual(
-      encoder.encode(
-        resource('https://remote.example/catalog/static/catalog-later.css') +
-          catalogMarker +
-          tail,
-      ),
-    );
-    expect(yield* Effect.promise(() => reader.read())).toEqual({
-      value: undefined,
-      done: true,
-    });
-    expect(publicRequests).toEqual([]);
-    expect(source.body.locked).toBe(false);
-  }).pipe(Effect.scoped, Effect.runPromise));
+    ),
+  );
+  expect((await reader.read()).value).toEqual(encoder.encode(catalogMarker));
+  expect(context.getCurrentStylesheetHrefs('billing', './Billing')).toEqual([]);
+  expect((await reader.read()).value).toEqual(encoder.encode(billingMarker));
+  expect(publicRequests).toEqual([]);
+
+  releaseBilling.resolve();
+  await expect(pendingBilling).resolves.toMatchObject({ status: 'ready' });
+  expect((await reader.read()).value).toEqual(
+    encoder.encode(
+      resource('https://remote.example/billing/static/billing.css') +
+        billingMarker,
+    ),
+  );
+  await expect(
+    Promise.resolve(
+      context.resolve('catalog', './Catalog', { version: 'later' }),
+    ),
+  ).resolves.toMatchObject({ status: 'ready' });
+  expect((await reader.read()).value).toEqual(
+    encoder.encode(
+      resource('https://remote.example/catalog/static/catalog-later.css') +
+        catalogMarker +
+        tail,
+    ),
+  );
+  expect(await reader.read()).toEqual({
+    value: undefined,
+    done: true,
+  });
+  expect(publicRequests).toEqual([]);
+  expect(source.body.locked).toBe(false);
+});
 
 describe('fragments whose components render the remote alias as their boundary id', () => {
   const header: Fragment = {
@@ -1056,68 +996,53 @@ describe('fragments whose components render the remote alias as their boundary i
   const stylesheets = (html: string) =>
     [...html.matchAll(/<link [^>]*href="([^"]+)"/gu)].map(([, href]) => href);
 
-  it('links the verified stylesheets of a fragment and its nested remotes without public discovery', () =>
-    Effect.gen(function* () {
-      const { context, publicRequests, render } = aliasedShell();
-      yield* Effect.promise(() =>
-        expect(
-          Promise.resolve(context.resolve('explore', './Header', {})),
-        ).resolves.toMatchObject({ status: 'ready' }),
-      );
-      yield* Effect.promise(() =>
-        expect(
-          Promise.resolve(context.resolve('decide', './ProductPage', {})),
-        ).resolves.toMatchObject({ status: 'ready' }),
-      );
+  it('links the verified stylesheets of a fragment and its nested remotes without public discovery', async () => {
+    const { context, publicRequests, render } = aliasedShell();
+    await expect(
+      Promise.resolve(context.resolve('explore', './Header', {})),
+    ).resolves.toMatchObject({ status: 'ready' });
+    await expect(
+      Promise.resolve(context.resolve('decide', './ProductPage', {})),
+    ).resolves.toMatchObject({ status: 'ready' });
 
-      const html = yield* Effect.promise(() =>
-        render(headerHtml + productPageHtml),
-      );
+    const html = await render(headerHtml + productPageHtml);
 
-      expect(publicRequests).toEqual([]);
-      expect(stylesheets(html)).toEqual([
-        '/static/main.css',
-        exploreCss,
-        decideCss,
-      ]);
-    }).pipe(Effect.runPromise));
+    expect(publicRequests).toEqual([]);
+    expect(stylesheets(html)).toEqual([
+      '/static/main.css',
+      exploreCss,
+      decideCss,
+    ]);
+  });
 
-  it('attributes a boundary id shared by two remotes to the fragment that rendered it', () =>
-    Effect.gen(function* () {
-      const { context } = aliasedShell();
-      yield* Effect.promise(() =>
-        Promise.resolve(context.resolve('explore', './Header', {})),
-      );
-      expect(context.getCurrentStylesheetHrefs('explore', './Header')).toEqual([
-        exploreCss,
-      ]);
+  it('attributes a boundary id shared by two remotes to the fragment that rendered it', async () => {
+    const { context } = aliasedShell();
+    await Promise.resolve(context.resolve('explore', './Header', {}));
+    expect(context.getCurrentStylesheetHrefs('explore', './Header')).toEqual([
+      exploreCss,
+    ]);
 
-      yield* Effect.promise(() =>
-        Promise.resolve(context.resolve('legacy', './Header', {})),
-      );
-      expect(context.getCurrentStylesheetHrefs('legacy', './Header')).toBe(
-        undefined,
-      );
-      expect(context.getCurrentStylesheetHrefs('explore', './Header')).toEqual([
-        exploreCss,
-        legacyCss,
-      ]);
-    }).pipe(Effect.runPromise));
+    await Promise.resolve(context.resolve('legacy', './Header', {}));
+    expect(context.getCurrentStylesheetHrefs('legacy', './Header')).toBe(
+      undefined,
+    );
+    expect(context.getCurrentStylesheetHrefs('explore', './Header')).toEqual([
+      exploreCss,
+      legacyCss,
+    ]);
+  });
 
-  it('still discovers the stylesheets of a configured remote that no verified fragment rendered', () =>
-    Effect.gen(function* () {
-      const { publicRequests, render } = aliasedShell();
+  it('still discovers the stylesheets of a configured remote that no verified fragment rendered', async () => {
+    const { publicRequests, render } = aliasedShell();
 
-      const html = yield* Effect.promise(() =>
-        render(element('decide', './ProductPage')),
-      );
+    const html = await render(element('decide', './ProductPage'));
 
-      expect(publicRequests).toEqual([
-        'https://decide.example/mf-manifest.json',
-        'https://decide.example/mf-route-css.json',
-      ]);
-      expect(stylesheets(html)).toEqual(['/static/main.css', decideCss]);
-    }).pipe(Effect.runPromise));
+    expect(publicRequests).toEqual([
+      'https://decide.example/mf-manifest.json',
+      'https://decide.example/mf-route-css.json',
+    ]);
+    expect(stylesheets(html)).toEqual(['/static/main.css', decideCss]);
+  });
 
   it('reports the stylesheets of nested remotes with the fragment that composed them', async () => {
     const runtime = emittedRuntime(undefined, {
@@ -1163,55 +1088,50 @@ describe('fragments whose components render the remote alias as their boundary i
   });
 });
 
-it('preserves custom elements without treating their tag prefixes as raw text or stylesheet links', () =>
-  Effect.gen(function* () {
-    const manifestUrl = 'https://remote.example/catalog/mf-manifest.json';
-    const stylesUrl = 'https://remote.example/catalog/mf-route-css.json';
-    const cssHref = 'https://remote.example/catalog/static/catalog.css';
-    const remoteRequests: string[] = [];
-    const runtime = emittedRuntime(
-      async input => {
-        remoteRequests.push(input);
-        if (input === manifestUrl) {
-          return Response.json({
-            exposes: [
-              {
-                path: './Catalog',
-                assets: { css: { sync: ['static/catalog.css'] } },
-              },
-            ],
-          });
-        }
-        if (input === stylesUrl) return new Response(null, { status: 404 });
-        throw new Error(`Unexpected remote request ${input}`);
-      },
-      { remotes: [{ alias: 'catalog', entry: manifestUrl }] },
-    );
-    const shell = `<html><head>${sentinel}</head><body>`;
-    const customElements =
-      '<script-card><style-guide>custom content</style-guide></script-card>' +
-      '<title-card>custom title</title-card><textarea-card>custom text</textarea-card>' +
-      `<link-card rel="stylesheet" href="${cssHref}">custom link</link-card>`;
-    const marker =
-      '<section data-modern-boundary-id="catalog" data-modern-mf-expose="./Catalog">catalog</section>';
-    const tail = '</body></html>';
-    const source = textChunks([shell + customElements, marker + tail]);
-    const response = yield* Effect.promise(() =>
-      decorate(htmlResponse(source.body), { runtime }),
-    );
-    expect(
-      new Uint8Array(yield* Effect.promise(() => response.arrayBuffer())),
-    ).toEqual(
-      encoder.encode(
-        shell.replace(sentinel, routeLink) +
-          customElements +
-          `<link href="${cssHref}" rel="stylesheet" type="text/css" data-precedence="default">` +
-          marker +
-          tail,
-      ),
-    );
-    expect(remoteRequests).toEqual([manifestUrl, stylesUrl]);
-  }).pipe(Effect.runPromise));
+it('preserves custom elements without treating their tag prefixes as raw text or stylesheet links', async () => {
+  const manifestUrl = 'https://remote.example/catalog/mf-manifest.json';
+  const stylesUrl = 'https://remote.example/catalog/mf-route-css.json';
+  const cssHref = 'https://remote.example/catalog/static/catalog.css';
+  const remoteRequests: string[] = [];
+  const runtime = emittedRuntime(
+    async input => {
+      remoteRequests.push(input);
+      if (input === manifestUrl) {
+        return Response.json({
+          exposes: [
+            {
+              path: './Catalog',
+              assets: { css: { sync: ['static/catalog.css'] } },
+            },
+          ],
+        });
+      }
+      if (input === stylesUrl) return new Response(null, { status: 404 });
+      throw new Error(`Unexpected remote request ${input}`);
+    },
+    { remotes: [{ alias: 'catalog', entry: manifestUrl }] },
+  );
+  const shell = `<html><head>${sentinel}</head><body>`;
+  const customElements =
+    '<script-card><style-guide>custom content</style-guide></script-card>' +
+    '<title-card>custom title</title-card><textarea-card>custom text</textarea-card>' +
+    `<link-card rel="stylesheet" href="${cssHref}">custom link</link-card>`;
+  const marker =
+    '<section data-modern-boundary-id="catalog" data-modern-mf-expose="./Catalog">catalog</section>';
+  const tail = '</body></html>';
+  const source = textChunks([shell + customElements, marker + tail]);
+  const response = await decorate(htmlResponse(source.body), { runtime });
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+    encoder.encode(
+      shell.replace(sentinel, routeLink) +
+        customElements +
+        `<link href="${cssHref}" rel="stylesheet" type="text/css" data-precedence="default">` +
+        marker +
+        tail,
+    ),
+  );
+  expect(remoteRequests).toEqual([manifestUrl, stylesUrl]);
+});
 
 it.each([
   {
@@ -1232,74 +1152,63 @@ it.each([
   },
 ])(
   'bounds an incomplete $name and cancels its producer with the same failure',
-  ({ chunks, message }) =>
-    Effect.gen(function* () {
-      const source = textChunks([...chunks, '<p>must remain unconsumed</p>']);
-      const response = yield* Effect.promise(() =>
-        decorate(htmlResponse(source.body)),
-      );
-      const failure = yield* Effect.promise(() =>
-        response.text().then(
-          () => {
-            throw new Error('Oversized HTML unexpectedly completed');
-          },
-          error => error,
-        ),
-      );
-      expect(failure).toBeInstanceOf(RangeError);
-      expect(failure.message).toMatch(message);
-      expect(source.cancellations).toEqual([failure]);
-      expect(source.pulls()).toBe(chunks.length);
-      expect(source.body.locked).toBe(false);
-    }).pipe(Effect.runPromise),
-);
-
-it('includes generated sentinel links and the closing tag in the head size bound', () =>
-  Effect.gen(function* () {
-    const source = textChunks([
-      '<html><head>',
-      'x'.repeat(256 * 1024 - '<head>'.length - routeLink.length),
-      sentinel,
-      '</head>',
-      '<body>must remain unconsumed</body></html>',
-    ]);
-    const response = yield* Effect.promise(() =>
-      decorate(htmlResponse(source.body)),
-    );
-    const failure = yield* Effect.promise(() =>
-      response.text().then(
-        () => {
-          throw new Error('Transformed oversized head unexpectedly completed');
-        },
-        error => error,
-      ),
+  async ({ chunks, message }) => {
+    const source = textChunks([...chunks, '<p>must remain unconsumed</p>']);
+    const response = await decorate(htmlResponse(source.body));
+    const failure = await response.text().then(
+      () => {
+        throw new Error('Oversized HTML unexpectedly completed');
+      },
+      error => error,
     );
     expect(failure).toBeInstanceOf(RangeError);
-    expect(failure.message).toMatch(/head exceeds 256 KiB/);
+    expect(failure.message).toMatch(message);
     expect(source.cancellations).toEqual([failure]);
-    expect(source.pulls()).toBe(4);
+    expect(source.pulls()).toBe(chunks.length);
     expect(source.body.locked).toBe(false);
-  }).pipe(Effect.runPromise));
+  },
+);
+
+it('includes generated sentinel links and the closing tag in the head size bound', async () => {
+  const source = textChunks([
+    '<html><head>',
+    'x'.repeat(256 * 1024 - '<head>'.length - routeLink.length),
+    sentinel,
+    '</head>',
+    '<body>must remain unconsumed</body></html>',
+  ]);
+  const response = await decorate(htmlResponse(source.body));
+  const failure = await response.text().then(
+    () => {
+      throw new Error('Transformed oversized head unexpectedly completed');
+    },
+    error => error,
+  );
+  expect(failure).toBeInstanceOf(RangeError);
+  expect(failure.message).toMatch(/head exceeds 256 KiB/);
+  expect(source.cancellations).toEqual([failure]);
+  expect(source.pulls()).toBe(4);
+  expect(source.body.locked).toBe(false);
+});
 
 it.each([
   ['null HTML body', null, 'text/html; charset=utf-8', '0'],
   ['native Flight body', 'native Flight bytes', 'text/x-component', '19'],
 ] as const)(
   'passes through a %s and its original content length',
-  (_name, body, contentType, contentLength) =>
-    Effect.gen(function* () {
-      const original = new Response(body, {
-        status: 202,
-        headers: {
-          'content-type': contentType,
-          'content-length': contentLength,
-        },
-      });
-      const response = yield* Effect.promise(() => decorate(original));
-      expect(response).toBe(original);
-      expect(response.headers.get('content-length')).toBe(contentLength);
-      expect(yield* Effect.promise(() => response.text())).toBe(body ?? '');
-    }).pipe(Effect.runPromise),
+  async (_name, body, contentType, contentLength) => {
+    const original = new Response(body, {
+      status: 202,
+      headers: {
+        'content-type': contentType,
+        'content-length': contentLength,
+      },
+    });
+    const response = await decorate(original);
+    expect(response).toBe(original);
+    expect(response.headers.get('content-length')).toBe(contentLength);
+    expect(await response.text()).toBe(body ?? '');
+  },
 );
 
 function localFragmentRequest(boundaryId: string, expose: string) {

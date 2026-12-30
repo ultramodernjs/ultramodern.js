@@ -13,6 +13,7 @@ import {
 import { loadBackendFederatedEffectApiFromManifest } from '@modern-js/plugin-bff-extensions/backend-federation-manifest/node';
 import { Effect, ManagedRuntime } from 'effect';
 import { HttpApi } from 'effect/http-api';
+
 import backendFederationBuildPlugin, {
   emitBackendFederationArtifacts,
 } from '../../src/backend-federation-build';
@@ -231,25 +232,18 @@ afterEach(async () => {
 describe('backend federation build artifacts', () => {
   it.each([null, false, true, '', 'syntax', 'full', 1, {}])(
     'rejects unsupported explicit containerMinify %j at the app manifest boundary',
-    containerMinify =>
-      Effect.gen(function* () {
-        const workspace = yield* Effect.promise(() =>
-          createWorkspace({ containerMinify }),
-        );
-        yield* Effect.promise(() =>
-          expect(
-            emitBackendFederationArtifacts(
-              workspace.appDirectory,
-              workspace.distDirectory,
-            ),
-          ).rejects.toThrow(
-            /package\.json.*modernjs\.backendFederation\.containerMinify.*"whitespace-syntax"/,
-          ),
-        );
-        yield* Effect.promise(() =>
-          expect(fs.access(workspace.distDirectory)).rejects.toThrow(),
-        );
-      }).pipe(Effect.runPromise),
+    async containerMinify => {
+      const workspace = await createWorkspace({ containerMinify });
+      await expect(
+        emitBackendFederationArtifacts(
+          workspace.appDirectory,
+          workspace.distDirectory,
+        ),
+      ).rejects.toThrow(
+        /package\.json.*modernjs\.backendFederation\.containerMinify.*"whitespace-syntax"/,
+      );
+      await expect(fs.access(workspace.distDirectory)).rejects.toThrow();
+    },
   );
 
   it('minifies the same Effect container only when opted in without changing names, lazy exposes or metadata', async () => {
@@ -474,40 +468,33 @@ export const backendFederationContract = {};
     expect(actual.surfaces.ui.rendererIdentity).toEqual(ui.rendererIdentity);
   });
 
-  it('rejects finalized bindings for an unbuilt or missing actual entry before output', () =>
-    Effect.gen(function* () {
-      const { appDirectory, distDirectory } = yield* Effect.promise(() =>
-        createWorkspace(),
-      );
-      const resolveRendererBuild = rstest
-        .fn<RendererBuildOutputOptions['resolveRendererBuild']>()
-        .mockResolvedValueOnce({
-          buildMarker: 'compiled-build',
-          sourceRevision: 'b'.repeat(40),
-          ui: reactReleaseUi('compiled-build', 'explore'),
-        });
-      yield* Effect.promise(() =>
-        expect(
-          emitBackendFederationArtifacts(appDirectory, distDirectory, {
-            entrypoints: [{ entryName: 'main' }, { entryName: 'csr' }],
-            resolveRendererBuild,
-          }),
-        ).rejects.toThrow(/required for the expected entry/),
-      );
-      expect(resolveRendererBuild).toHaveBeenCalledOnce();
-      expect(resolveRendererBuild.mock.calls[0]).toStrictEqual([
-        {
-          appDirectory,
-          distDirectory,
-          entrypoints: [{ entryName: 'main' }, { entryName: 'csr' }],
-        },
-      ]);
-      yield* Effect.promise(() =>
-        expect(
-          fs.access(path.join(distDirectory, 'backendRemoteEntry.cjs')),
-        ).rejects.toThrow(),
-      );
-    }).pipe(Effect.runPromise));
+  it('rejects finalized bindings for an unbuilt or missing actual entry before output', async () => {
+    const { appDirectory, distDirectory } = await createWorkspace();
+    const resolveRendererBuild = rstest
+      .fn<RendererBuildOutputOptions['resolveRendererBuild']>()
+      .mockResolvedValueOnce({
+        buildMarker: 'compiled-build',
+        sourceRevision: 'b'.repeat(40),
+        ui: reactReleaseUi('compiled-build', 'explore'),
+      });
+    await expect(
+      emitBackendFederationArtifacts(appDirectory, distDirectory, {
+        entrypoints: [{ entryName: 'main' }, { entryName: 'csr' }],
+        resolveRendererBuild,
+      }),
+    ).rejects.toThrow(/required for the expected entry/);
+    expect(resolveRendererBuild).toHaveBeenCalledOnce();
+    expect(resolveRendererBuild.mock.calls[0]).toStrictEqual([
+      {
+        appDirectory,
+        distDirectory,
+        entrypoints: [{ entryName: 'main' }, { entryName: 'csr' }],
+      },
+    ]);
+    await expect(
+      fs.access(path.join(distDirectory, 'backendRemoteEntry.cjs')),
+    ).rejects.toThrow();
+  });
   it.each([undefined, 'whitespace-syntax'])(
     'serves RPC from a separately bundled Effect runtime through the host handler (containerMinify: %s)',
     async containerMinify => {
@@ -753,103 +740,91 @@ export default runtime;
     expect(manifest.backendFederation).not.toHaveProperty('openapiPath');
   });
 
-  it('stamps the configured local port and declared public origin into native backend URLs', () =>
-    Effect.gen(function* () {
-      const workspace = yield* Effect.promise(() => createWorkspace());
-      yield* Effect.promise(() =>
-        withEnvironment(
-          {
-            VERTICAL_EXPLORE_PORT: '49117',
-            ULTRAMODERN_PUBLIC_URL_EXPLORE: undefined,
-          },
-          async () => {
-            await withSourceRevision('2'.repeat(40), () =>
-              emitBackendFederationArtifacts(
-                workspace.appDirectory,
-                workspace.distDirectory,
-              ),
-            );
-            const manifest = JSON.parse(
-              await fs.readFile(
-                path.join(workspace.distDirectory, 'backend-mf-manifest.json'),
-                'utf8',
-              ),
-            );
-            expect(manifest.backendFederation.manifestUrl).toBe(
-              'http://localhost:49117/backend-mf-manifest.json',
-            );
-            expect(manifest.entry.url).toBe(
-              'http://localhost:49117/backendRemoteEntry.cjs',
-            );
-            expect(manifest.metaData.publicPath).toBe(
-              'http://localhost:49117/',
-            );
-            expect(manifest.backendFederation).toMatchObject({
-              readinessPath: '/explore-api/explore/readiness',
-              openapiPath: '/explore-api/openapi.json',
-            });
-            expect(manifest.backendFederation).not.toHaveProperty('rpcPath');
-          },
-        ),
-      );
+  it('stamps the configured local port and declared public origin into native backend URLs', async () => {
+    const workspace = await createWorkspace();
+    await withEnvironment(
+      {
+        VERTICAL_EXPLORE_PORT: '49117',
+        ULTRAMODERN_PUBLIC_URL_EXPLORE: undefined,
+      },
+      async () => {
+        await withSourceRevision('2'.repeat(40), () =>
+          emitBackendFederationArtifacts(
+            workspace.appDirectory,
+            workspace.distDirectory,
+          ),
+        );
+        const manifest = JSON.parse(
+          await fs.readFile(
+            path.join(workspace.distDirectory, 'backend-mf-manifest.json'),
+            'utf8',
+          ),
+        );
+        expect(manifest.backendFederation.manifestUrl).toBe(
+          'http://localhost:49117/backend-mf-manifest.json',
+        );
+        expect(manifest.entry.url).toBe(
+          'http://localhost:49117/backendRemoteEntry.cjs',
+        );
+        expect(manifest.metaData.publicPath).toBe('http://localhost:49117/');
+        expect(manifest.backendFederation).toMatchObject({
+          readinessPath: '/explore-api/explore/readiness',
+          openapiPath: '/explore-api/openapi.json',
+        });
+        expect(manifest.backendFederation).not.toHaveProperty('rpcPath');
+      },
+    );
 
-      yield* Effect.promise(() =>
-        withEnvironment(
-          {
-            VERTICAL_EXPLORE_PORT: '49117',
-            ULTRAMODERN_PUBLIC_URL_EXPLORE: 'https://deploy.example/edge/path',
-          },
-          async () => {
-            const app = await findBackendFederationApp(
-              workspace.workspaceRoot,
-              workspace.appDirectory,
-            );
-            expect(app?.manifestUrl).toBe(
-              'https://deploy.example/backend-mf-manifest.json',
-            );
-            expect(app?.containerEntry).toBe(
-              'https://deploy.example/backendRemoteEntry.cjs',
-            );
-            expect(app?.uiManifestUrl).toBe(
-              'https://deploy.example/mf-manifest.json',
-            );
-          },
-        ),
-      );
-    }).pipe(Effect.runPromise));
+    await withEnvironment(
+      {
+        VERTICAL_EXPLORE_PORT: '49117',
+        ULTRAMODERN_PUBLIC_URL_EXPLORE: 'https://deploy.example/edge/path',
+      },
+      async () => {
+        const app = await findBackendFederationApp(
+          workspace.workspaceRoot,
+          workspace.appDirectory,
+        );
+        expect(app?.manifestUrl).toBe(
+          'https://deploy.example/backend-mf-manifest.json',
+        );
+        expect(app?.containerEntry).toBe(
+          'https://deploy.example/backendRemoteEntry.cjs',
+        );
+        expect(app?.uiManifestUrl).toBe(
+          'https://deploy.example/mf-manifest.json',
+        );
+      },
+    );
+  });
 
-  it('preserves authored remote URLs when the local port changes', () =>
-    Effect.gen(function* () {
-      const workspace = yield* Effect.promise(() =>
-        createWorkspace({
-          backendBase: 'https://custom.example.com/releases/explore',
-        }),
-      );
-      yield* Effect.promise(() =>
-        withEnvironment(
-          {
-            VERTICAL_EXPLORE_PORT: '49117',
-            ULTRAMODERN_PUBLIC_URL_EXPLORE: 'https://deploy.example',
-          },
-          async () => {
-            const app = await findBackendFederationApp(
-              workspace.workspaceRoot,
-              workspace.appDirectory,
-            );
-            expect(app?.port).toBe(49117);
-            expect(app?.manifestUrl).toBe(
-              'https://custom.example.com/releases/explore/backend-mf-manifest.json',
-            );
-            expect(app?.containerEntry).toBe(
-              'https://custom.example.com/releases/explore/backendRemoteEntry.cjs',
-            );
-            expect(app?.uiManifestUrl).toBe(
-              'https://custom.example.com/releases/explore/mf-manifest.json',
-            );
-          },
-        ),
-      );
-    }).pipe(Effect.runPromise));
+  it('preserves authored remote URLs when the local port changes', async () => {
+    const workspace = await createWorkspace({
+      backendBase: 'https://custom.example.com/releases/explore',
+    });
+    await withEnvironment(
+      {
+        VERTICAL_EXPLORE_PORT: '49117',
+        ULTRAMODERN_PUBLIC_URL_EXPLORE: 'https://deploy.example',
+      },
+      async () => {
+        const app = await findBackendFederationApp(
+          workspace.workspaceRoot,
+          workspace.appDirectory,
+        );
+        expect(app?.port).toBe(49117);
+        expect(app?.manifestUrl).toBe(
+          'https://custom.example.com/releases/explore/backend-mf-manifest.json',
+        );
+        expect(app?.containerEntry).toBe(
+          'https://custom.example.com/releases/explore/backendRemoteEntry.cjs',
+        );
+        expect(app?.uiManifestUrl).toBe(
+          'https://custom.example.com/releases/explore/mf-manifest.json',
+        );
+      },
+    );
+  });
 
   it('keeps native URL path, query, and hash when changing its origin', async () => {
     const workspace = await createWorkspace();
@@ -989,92 +964,66 @@ export { api as nativeApi, runtime as nativeRuntime };
     }
   });
 
-  it('rejects delivery-unit and generated build identity drift', () =>
-    Effect.gen(function* () {
-      const workspace = yield* Effect.promise(() =>
-        createWorkspace({
-          artifactOverrides: {
-            build: 'tractor-explore-build-DRIFTED',
-            buildMarker: 'tractor-explore-build-DRIFTED',
-          },
-          topologyDeliveryUnit: {
-            unitId: 'tractor-store-vertical-demo/explore',
-            buildMarker: 'tractor-explore-build-1234',
-            sourceRevision: 'workspace',
-            packageName: '@tractor-store-vertical-demo/explore',
-            version: '0.1.0',
-          },
-        }),
-      );
+  it('rejects delivery-unit and generated build identity drift', async () => {
+    const workspace = await createWorkspace({
+      artifactOverrides: {
+        build: 'tractor-explore-build-DRIFTED',
+        buildMarker: 'tractor-explore-build-DRIFTED',
+      },
+      topologyDeliveryUnit: {
+        unitId: 'tractor-store-vertical-demo/explore',
+        buildMarker: 'tractor-explore-build-1234',
+        sourceRevision: 'workspace',
+        packageName: '@tractor-store-vertical-demo/explore',
+        version: '0.1.0',
+      },
+    });
 
-      yield* Effect.promise(() =>
-        expect(
-          emitBackendFederationArtifacts(
-            workspace.appDirectory,
-            workspace.distDirectory,
-          ),
-        ).rejects.toThrow(/Delivery-unit identity drift/u),
-      );
-    }).pipe(Effect.runPromise));
+    await expect(
+      emitBackendFederationArtifacts(
+        workspace.appDirectory,
+        workspace.distDirectory,
+      ),
+    ).rejects.toThrow(/Delivery-unit identity drift/u);
+  });
 
-  it('rejects a build artifact belonging to another vertical', () =>
-    Effect.gen(function* () {
-      const workspace = yield* Effect.promise(() =>
-        createWorkspace({
-          artifactOverrides: { appId: 'inventory' },
-        }),
-      );
+  it('rejects a build artifact belonging to another vertical', async () => {
+    const workspace = await createWorkspace({
+      artifactOverrides: { appId: 'inventory' },
+    });
 
-      yield* Effect.promise(() =>
-        expect(
-          emitBackendFederationArtifacts(
-            workspace.appDirectory,
-            workspace.distDirectory,
-          ),
-        ).rejects.toThrow(
-          /appId: topology=explore vs ultramodern-build=inventory/u,
-        ),
-      );
-    }).pipe(Effect.runPromise));
+    await expect(
+      emitBackendFederationArtifacts(
+        workspace.appDirectory,
+        workspace.distDirectory,
+      ),
+    ).rejects.toThrow(
+      /appId: topology=explore vs ultramodern-build=inventory/u,
+    );
+  });
 
-  it('stays silent for an app that is not backend federated', () =>
-    Effect.gen(function* () {
-      const workspace = yield* Effect.promise(() => createWorkspace());
-      yield* Effect.promise(() =>
-        fs.rm(path.join(workspace.appDirectory, 'api/effect-api.ts')),
-      );
-      yield* Effect.promise(() =>
-        expect(
-          emitBackendFederationArtifacts(
-            workspace.appDirectory,
-            workspace.distDirectory,
-          ),
-        ).resolves.toBeUndefined(),
-      );
-      yield* Effect.promise(() =>
-        expect(fs.access(workspace.distDirectory)).rejects.toThrow(),
-      );
+  it('stays silent for an app that is not backend federated', async () => {
+    const workspace = await createWorkspace();
+    await fs.rm(path.join(workspace.appDirectory, 'api/effect-api.ts'));
+    await expect(
+      emitBackendFederationArtifacts(
+        workspace.appDirectory,
+        workspace.distDirectory,
+      ),
+    ).resolves.toBeUndefined();
+    await expect(fs.access(workspace.distDirectory)).rejects.toThrow();
 
-      yield* Effect.promise(() =>
-        fs.rm(
-          path.join(
-            workspace.workspaceRoot,
-            'topology/reference-topology.json',
-          ),
-        ),
-      );
-      yield* Effect.promise(() =>
-        expect(
-          emitBackendFederationArtifacts(
-            workspace.appDirectory,
-            workspace.distDirectory,
-          ),
-        ).resolves.toBeUndefined(),
-      );
-      yield* Effect.promise(() =>
-        expect(fs.access(workspace.distDirectory)).rejects.toThrow(),
-      );
-    }).pipe(Effect.runPromise));
+    await fs.rm(
+      path.join(workspace.workspaceRoot, 'topology/reference-topology.json'),
+    );
+    await expect(
+      emitBackendFederationArtifacts(
+        workspace.appDirectory,
+        workspace.distDirectory,
+      ),
+    ).resolves.toBeUndefined();
+    await expect(fs.access(workspace.distDirectory)).rejects.toThrow();
+  });
 
   it('rejects a Node backend surface that is not the CommonJS container entry', async () => {
     const workspace = await createWorkspace();

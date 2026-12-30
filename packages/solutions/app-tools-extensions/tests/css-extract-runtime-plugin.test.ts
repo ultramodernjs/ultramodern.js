@@ -1,19 +1,15 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import vm from 'node:vm';
-import * as NodeFileSystem from '@effect/platform-node-shared/NodeFileSystem';
-import * as NodePath from '@effect/platform-node-shared/NodePath';
 import { rspack } from '@rsbuild/core';
-import { Effect, Layer } from 'effect';
-import * as FileSystem from 'effect/FileSystem';
-import * as Path from 'effect/Path';
 import {
   CssExtractRuntimePlugin,
   normalizeCssExtractRuntimeStylesheetLookup,
 } from '../src/css-extract-runtime-plugin';
-
-const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+import { temporaryDirectory } from './temporary-directory';
 
 const compile = (context: string, outputPath: string, cssLoaderPath: string) =>
-  Effect.callback<void>(resume => {
+  new Promise<void>((resolve, reject) => {
     rspack.rspack(
       {
         context,
@@ -47,18 +43,16 @@ const compile = (context: string, outputPath: string, cssLoaderPath: string) =>
       },
       (error, stats) => {
         if (error !== null) {
-          resume(Effect.die(error));
+          reject(error);
         } else if (stats === undefined || stats.hasErrors()) {
-          resume(
-            Effect.die(
-              new Error(
-                stats?.toString({ all: false, errors: true }) ??
-                  'Rspack returned no build stats.',
-              ),
+          reject(
+            new Error(
+              stats?.toString({ all: false, errors: true }) ??
+                'Rspack returned no build stats.',
             ),
           );
         } else {
-          resume(Effect.void);
+          resolve();
         }
       },
     );
@@ -136,131 +130,119 @@ findStylesheet(__webpack_require__.miniCssF(), fullhref);
     expect(lookup(`${stylesheet}?version=1`)).toBe(false);
   });
 
-  it('reuses the equivalent SSR stylesheet without crossing runtime origins', () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const context = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: 'modern-css-extract-runtime-',
-      });
-      const outputPath = path.join(context, 'dist');
+  it('reuses the equivalent SSR stylesheet without crossing runtime origins', async () => {
+    const context = await temporaryDirectory('modern-css-extract-runtime-');
+    const outputPath = path.join(context, 'dist');
 
-      yield* Effect.all(
-        [
-          fileSystem.writeFileString(
-            path.join(context, 'entry.js'),
-            "globalThis.__loadLazyCss = () => import(/* webpackChunkName: 'lazy' */ './lazy.js');\n",
-          ),
-          fileSystem.writeFileString(
-            path.join(context, 'lazy.js'),
-            "import './lazy.css'; export default 'lazy';\n",
-          ),
-          fileSystem.writeFileString(
-            path.join(context, 'lazy.css'),
-            '.lazy { color: blue; }\n',
-          ),
-        ],
-        { concurrency: 'unbounded' },
-      );
+    await Promise.all([
+      fs.writeFile(
+        path.join(context, 'entry.js'),
+        "globalThis.__loadLazyCss = () => import(/* webpackChunkName: 'lazy' */ './lazy.js');\n",
+      ),
+      fs.writeFile(
+        path.join(context, 'lazy.js'),
+        "import './lazy.css'; export default 'lazy';\n",
+      ),
+      fs.writeFile(path.join(context, 'lazy.css'), '.lazy { color: blue; }\n'),
+    ]);
 
-      yield* compile(
-        context,
-        outputPath,
-        path.resolve(
-          __dirname,
-          '../node_modules/@rsbuild/core/compiled/css-loader/index.js',
-        ),
-      );
-      const runtime = yield* fileSystem.readFileString(
-        path.join(outputPath, 'static/js/main.js'),
-      );
+    await compile(
+      context,
+      outputPath,
+      path.resolve(
+        __dirname,
+        '../node_modules/@rsbuild/core/compiled/css-loader/index.js',
+      ),
+    );
+    const runtime = await fs.readFile(
+      path.join(outputPath, 'static/js/main.js'),
+      'utf8',
+    );
 
-      const executeWithStylesheet = (attributeHref: string) => {
-        const appendedStylesheets: Array<{ href?: string }> = [];
-        const currentScript = {
-          getAttribute: (name: string) =>
-            name === 'src'
-              ? 'https://inventory.example/static/js/main.js'
-              : undefined,
-          src: 'https://inventory.example/static/js/main.js',
-          tagName: 'SCRIPT',
-        };
-        const existingStylesheet = {
-          getAttribute: (name: string) =>
-            name === 'href' ? attributeHref : undefined,
-          href: new URL(attributeHref, 'https://inventory.example/').href,
-          rel: 'stylesheet',
-        };
-        const document = {
-          baseURI: 'https://inventory.example/',
-          createElement: (tagName: string) => {
-            const attributes = new Map<string, string>();
-            return {
-              getAttribute: (name: string) => attributes.get(name),
-              parentNode: { removeChild: () => undefined },
-              setAttribute: (name: string, value: string) =>
-                attributes.set(name, value),
-              tagName: tagName.toUpperCase(),
-            };
-          },
-          currentScript,
-          getElementsByTagName: (tagName: string) => {
-            if (tagName === 'link') {
-              return [existingStylesheet];
-            }
-            if (tagName === 'script') {
-              return [currentScript];
-            }
-            return [];
-          },
-          head: {
-            appendChild: (element: { href?: string; rel?: string }) => {
-              if (element.rel === 'stylesheet') {
-                appendedStylesheets.push(element);
-              }
-            },
-          },
-        };
-        const browser: BrowserSandbox = {
-          clearTimeout: () => undefined,
-          document,
-          globalThis: undefined,
-          self: undefined,
-          setTimeout: () => 1,
-          URL,
-        };
-        browser.globalThis = browser;
-        browser.self = browser;
-
-        vm.runInNewContext(runtime, browser);
-        if (browser.__loadLazyCss === undefined) {
-          throw new Error(
-            'Compiled runtime did not expose the lazy CSS loader.',
-          );
-        }
-        browser.__loadLazyCss().catch(() => undefined);
-
-        return appendedStylesheets;
+    const executeWithStylesheet = (attributeHref: string) => {
+      const appendedStylesheets: Array<{ href?: string }> = [];
+      const currentScript = {
+        getAttribute: (name: string) =>
+          name === 'src'
+            ? 'https://inventory.example/static/js/main.js'
+            : undefined,
+        src: 'https://inventory.example/static/js/main.js',
+        tagName: 'SCRIPT',
       };
+      const existingStylesheet = {
+        getAttribute: (name: string) =>
+          name === 'href' ? attributeHref : undefined,
+        href: new URL(attributeHref, 'https://inventory.example/').href,
+        rel: 'stylesheet',
+      };
+      const document = {
+        baseURI: 'https://inventory.example/',
+        createElement: (tagName: string) => {
+          const attributes = new Map<string, string>();
+          return {
+            getAttribute: (name: string) => attributes.get(name),
+            parentNode: { removeChild: () => undefined },
+            setAttribute: (name: string, value: string) =>
+              attributes.set(name, value),
+            tagName: tagName.toUpperCase(),
+          };
+        },
+        currentScript,
+        getElementsByTagName: (tagName: string) => {
+          if (tagName === 'link') {
+            return [existingStylesheet];
+          }
+          if (tagName === 'script') {
+            return [currentScript];
+          }
+          return [];
+        },
+        head: {
+          appendChild: (element: { href?: string; rel?: string }) => {
+            if (element.rel === 'stylesheet') {
+              appendedStylesheets.push(element);
+            }
+          },
+        },
+      };
+      const browser: BrowserSandbox = {
+        clearTimeout: () => undefined,
+        document,
+        globalThis: undefined,
+        self: undefined,
+        setTimeout: () => 1,
+        URL,
+      };
+      browser.globalThis = browser;
+      browser.self = browser;
 
-      expect(executeWithStylesheet('/static/css/lazy.css')).toEqual([]);
-      expect(
-        executeWithStylesheet('https://inventory.example/static/css/lazy.css'),
-      ).toEqual([]);
-      expect(executeWithStylesheet('/static/css/./lazy.css')).toEqual([]);
-      expect(
-        executeWithStylesheet('https://other.example/static/css/lazy.css'),
-      ).toHaveLength(1);
-      expect(
-        executeWithStylesheet('http://inventory.example/static/css/lazy.css'),
-      ).toHaveLength(1);
-      expect(
-        executeWithStylesheet(
-          'https://inventory.example:444/static/css/lazy.css',
-        ),
-      ).toHaveLength(1);
-      expect(
-        executeWithStylesheet('/static/css/lazy.css?version=stale'),
-      ).toHaveLength(1);
-    }).pipe(Effect.scoped, Effect.provide(services), Effect.runPromise));
+      vm.runInNewContext(runtime, browser);
+      if (browser.__loadLazyCss === undefined) {
+        throw new Error('Compiled runtime did not expose the lazy CSS loader.');
+      }
+      browser.__loadLazyCss().catch(() => undefined);
+
+      return appendedStylesheets;
+    };
+
+    expect(executeWithStylesheet('/static/css/lazy.css')).toEqual([]);
+    expect(
+      executeWithStylesheet('https://inventory.example/static/css/lazy.css'),
+    ).toEqual([]);
+    expect(executeWithStylesheet('/static/css/./lazy.css')).toEqual([]);
+    expect(
+      executeWithStylesheet('https://other.example/static/css/lazy.css'),
+    ).toHaveLength(1);
+    expect(
+      executeWithStylesheet('http://inventory.example/static/css/lazy.css'),
+    ).toHaveLength(1);
+    expect(
+      executeWithStylesheet(
+        'https://inventory.example:444/static/css/lazy.css',
+      ),
+    ).toHaveLength(1);
+    expect(
+      executeWithStylesheet('/static/css/lazy.css?version=stale'),
+    ).toHaveLength(1);
+  });
 });

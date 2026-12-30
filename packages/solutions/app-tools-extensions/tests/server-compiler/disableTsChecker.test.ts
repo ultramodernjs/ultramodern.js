@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { fs } from '@modern-js/utils';
-import { Effect } from 'effect';
+
 import os from 'os';
 import path from 'path';
 import { compileServerSources as compile } from '../../src/server-compiler';
@@ -55,43 +55,35 @@ describe('server type-checker policy', () => {
 
   afterEach(() => fs.remove(appDirectory));
 
-  it('fails the build on a type error by default and emits nothing', () =>
-    Effect.gen(function* () {
-      yield* Effect.promise(() =>
-        expect(compileWith()).rejects.toThrow(/TS2322/u),
-      );
-      expect(yield* Effect.promise(() => fs.pathExists(distDir))).toBe(false);
-    }).pipe(Effect.runPromise));
+  it('fails the build on a type error by default and emits nothing', async () => {
+    await expect(compileWith()).rejects.toThrow(/TS2322/u);
+    expect(await fs.pathExists(distDir)).toBe(false);
+  });
 
-  it('emits the unchecked closure and its declarations only when disabled, while the independent checker still fails', () =>
-    Effect.gen(function* () {
-      const result = yield* Effect.promise(() => compileWith(true));
-      const server = path.join(distDir, 'server/index.js');
-      const shared = path.join(distDir, 'shared/answer.js');
-      expect(result).toEqual({
-        rootFiles: [server],
-        emittedFiles: [
-          path.join(distDir, 'server/index.d.ts'),
-          server,
-          path.join(distDir, 'shared/answer.d.ts'),
-          shared,
-        ].sort(),
-      });
-      expect(require(server).answer).toBe(42);
-      expect(
-        yield* Effect.promise(() =>
-          fs.readFile(path.join(distDir, 'shared/answer.d.ts'), 'utf8'),
-        ),
-      ).toContain('invalid: string');
-      expect(yield* Effect.promise(() => fs.readJSON(tsconfigPath))).toEqual(
-        authored,
-      );
-      const checked = spawnSync(
-        process.execPath,
-        [getTsgoBinPath(appDirectory), '-p', tsconfigPath, '--noEmit'],
-        { cwd: appDirectory, encoding: 'utf8' },
-      );
-      expect(checked.status).not.toBe(0);
-      expect(checked.stdout).toContain('TS2322');
-    }).pipe(Effect.runPromise));
+  it('emits the unchecked closure and its declarations only when disabled, while the independent checker still fails', async () => {
+    const result = await compileWith(true);
+    const server = path.join(distDir, 'server/index.js');
+    const shared = path.join(distDir, 'shared/answer.js');
+    expect(result).toEqual({
+      rootFiles: [server],
+      emittedFiles: [
+        path.join(distDir, 'server/index.d.ts'),
+        server,
+        path.join(distDir, 'shared/answer.d.ts'),
+        shared,
+      ].sort(),
+    });
+    expect(require(server).answer).toBe(42);
+    expect(
+      await fs.readFile(path.join(distDir, 'shared/answer.d.ts'), 'utf8'),
+    ).toContain('invalid: string');
+    expect(await fs.readJSON(tsconfigPath)).toEqual(authored);
+    const checked = spawnSync(
+      process.execPath,
+      [getTsgoBinPath(appDirectory), '-p', tsconfigPath, '--noEmit'],
+      { cwd: appDirectory, encoding: 'utf8' },
+    );
+    expect(checked.status).not.toBe(0);
+    expect(checked.stdout).toContain('TS2322');
+  });
 });
