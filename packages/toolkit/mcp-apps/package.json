@@ -23,6 +23,12 @@
   "engines": {
     "node": ">=20"
   },
+  "imports": {
+    "#stdio": {
+      "types": "./dist/types/cli/stdio.d.ts",
+      "default": "./dist/esm-node/stdio.mjs"
+    }
+  },
   "exports": {
     "./cli": {
       "types": "./dist/types/cli/index.d.ts",
