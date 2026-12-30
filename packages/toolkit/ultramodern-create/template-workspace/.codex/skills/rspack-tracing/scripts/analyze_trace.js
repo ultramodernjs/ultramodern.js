@@ -1,19 +1,16 @@
 #!/usr/bin/env node
 
-const fs = require('fs');
-const path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-// Parse duration string (e.g., "1.23ms", "456.78µs", "0.12s") to milliseconds
+/**
+ * Parse a duration (e.g., "1.23ms", "456.78µs", "0.12s") to milliseconds.
+ * @param {string} durationStr
+ */
 function parseDuration(durationStr) {
-  if (!durationStr) return 0;
+  const value = parseFloat(durationStr);
 
-  const match = durationStr.match(/^([\d.]+)(ms|µs|s|ns)$/);
-  if (!match) return 0;
-
-  const value = parseFloat(match[1]);
-  const unit = match[2];
-
-  switch (unit) {
+  switch (durationStr.match(/^[\d.]+(ms|µs|s|ns)$/)?.[1]) {
     case 's':
       return value * 1000;
     case 'ms':
@@ -23,12 +20,13 @@ function parseDuration(durationStr) {
     case 'ns':
       return value / 1000000;
     default:
-      return value;
+      return 0;
   }
 }
 
 // Get trace file path
-const tracePath = process.argv[2] || path.join(__dirname, 'trace.json');
+const tracePath =
+  process.argv[2] || path.join(import.meta.dirname, 'trace.json');
 
 if (!fs.existsSync(tracePath)) {
   console.error(`Error: Trace file not found at ${tracePath}`);
