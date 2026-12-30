@@ -264,7 +264,7 @@ export async function parseCommonConfig(
               "Built-in CSS ignores `output.injectStyles`. Use `css: { exportType: 'style' }` instead.",
             );
           }
-          if (enableCssModuleTSDeclaration) {
+          if (Boolean(enableCssModuleTSDeclaration)) {
             logger.warn(
               'Built-in CSS does not generate the declaration files of `output.enableCssModuleTSDeclaration`, which needs css-loader.',
             );

@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import {
   createRsbuild,
   type RsbuildDevServer,
+  type RsbuildPluginAPI,
   type Rspack,
 } from '@rsbuild/core';
 import { resolveNativeRendererAdapter } from '../../src/native-composition/renderer-registration';
@@ -261,7 +262,7 @@ describe('SVG component refresh', () => {
             }),
             {
               name: 'fixture:svg-refresh',
-              setup(api) {
+              setup(api: RsbuildPluginAPI) {
                 applyNativeSvgComponents(api, {
                   renderer: 'solid',
                   template: templates.solid,
@@ -280,7 +281,7 @@ describe('SVG component refresh', () => {
                 api.onDevCompileDone(({ stats }) => {
                   if (stats.hasErrors())
                     compiled.reject(new Error(stats.toString()));
-                  else compiled.resolve();
+                  else compiled.resolve(undefined);
                 });
               },
             },

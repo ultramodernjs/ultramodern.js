@@ -47,6 +47,7 @@ function normalizedConfig(config: AppUserConfig): AppNormalizedConfig {
     builderPlugins: [],
     performance: {},
     environments: {},
+    css: false,
     splitChunks: {},
     plugins: [],
     ...config,

@@ -4306,6 +4306,9 @@ importers:
       '@rsbuild/core':
         specifier: 2.4.0
         version: 2.4.0(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0)
+      '@rsbuild/plugin-solid':
+        specifier: 2.1.1
+        version: 2.1.1(@rsbuild/core@2.4.0(@bleedingdev/mf-runtime-tools@2.9.5)(core-js@3.52.0))(@rspack/core@2.4.0(@bleedingdev/mf-runtime-tools@2.9.5)(@swc/helpers@0.5.24))(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)(supports-color@10.2.2)
       '@rstest/core':
         specifier: 1.0.0
         version: 1.0.0(core-js@3.52.0)(happy-dom@21.0.4)(jsdom@31.3.0(@noble/hashes@2.4.0))

@@ -118,6 +118,7 @@ async function createCliHarness(options: I18nPluginOptions = {}) {
       builderPlugins: [],
       performance: {},
       environments: {},
+      css: false,
       splitChunks: {},
     },
   });
