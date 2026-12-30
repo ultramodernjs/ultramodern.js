@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { createNativeI18n } from '../src/native';
 import {
   I18N_SSR_HANDOFF_ELEMENT_ID,
@@ -28,42 +29,45 @@ function localization(loads: string[] = []) {
 }
 
 describe('native i18n entry runtime', () => {
-  it('creates an isolated i18next instance per call and hands its bundles off', async () => {
-    const loads: string[] = [];
-    const i18n = localization(loads);
-    const first = await i18n.create('cs');
-    const second = await i18n.create('cs', {
-      translation: { title: 'Ahoj' },
-    });
-    expect(first).not.toBe(second);
-    // The handed-off bundle is used directly; only the first instance loads
-    // it. Both load the fallback language on demand.
-    expect(loads.filter(load => load.startsWith('cs/'))).toEqual([
-      'cs/translation',
-    ]);
-    expect(loads.filter(load => load === 'en/translation')).toHaveLength(2);
-    expect(first.t('title')).toBe('Ahoj');
-    expect(second.t('title')).toBe('Ahoj');
-    expect(first.options).toMatchObject({
-      lng: 'cs',
-      fallbackLng: ['en'],
-      supportedLngs: ['en', 'cs', 'cimode'],
-      ns: ['common', 'translation'],
-      defaultNS: 'translation',
-      partialBundledLanguages: true,
-      returnNull: false,
-      interpolation: { escapeValue: false },
-    });
-    const handoff = i18n.handoff('cs', first);
-    expect(handoff.id).toBe(I18N_SSR_HANDOFF_ELEMENT_ID);
-    expect(readI18nSsrHandoffFromText(handoff.payload)).toEqual({
-      language: 'cs',
-      resources: { common: {}, translation: { title: 'Ahoj' } },
-    });
-    expect(readI18nSsrHandoffFromText(i18n.handoff('cs').payload)).toEqual({
-      language: 'cs',
-    });
-  });
+  it('creates an isolated i18next instance per call and hands its bundles off', () =>
+    Effect.gen(function* () {
+      const loads: string[] = [];
+      const i18n = localization(loads);
+      const first = yield* Effect.promise(() => i18n.create('cs'));
+      const second = yield* Effect.promise(() =>
+        i18n.create('cs', {
+          translation: { title: 'Ahoj' },
+        }),
+      );
+      expect(first).not.toBe(second);
+      // The handed-off bundle is used directly; only the first instance loads
+      // it. Both load the fallback language on demand.
+      expect(loads.filter(load => load.startsWith('cs/'))).toEqual([
+        'cs/translation',
+      ]);
+      expect(loads.filter(load => load === 'en/translation')).toHaveLength(2);
+      expect(first.t('title')).toBe('Ahoj');
+      expect(second.t('title')).toBe('Ahoj');
+      expect(first.options).toMatchObject({
+        lng: 'cs',
+        fallbackLng: ['en'],
+        supportedLngs: ['en', 'cs', 'cimode'],
+        ns: ['common', 'translation'],
+        defaultNS: 'translation',
+        partialBundledLanguages: true,
+        returnNull: false,
+        interpolation: { escapeValue: false },
+      });
+      const handoff = i18n.handoff('cs', first);
+      expect(handoff.id).toBe(I18N_SSR_HANDOFF_ELEMENT_ID);
+      expect(readI18nSsrHandoffFromText(handoff.payload)).toEqual({
+        language: 'cs',
+        resources: { common: {}, translation: { title: 'Ahoj' } },
+      });
+      expect(readI18nSsrHandoffFromText(i18n.handoff('cs').payload)).toEqual({
+        language: 'cs',
+      });
+    }).pipe(Effect.runPromise));
 
   it('resolves request languages, redirects and localizes router locations', () => {
     const i18n = localization();

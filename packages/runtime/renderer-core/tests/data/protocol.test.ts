@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { describe, expect, it, rstest } from '@rstest/core';
+import { Effect } from 'effect';
 import { createDataClient, readDataResponse } from '../../src/data/client';
 import { parsePublicData, serializePublicData } from '../../src/data/codec';
 import {
@@ -47,150 +48,181 @@ const success = (outcome: PublicDataOutcome): unknown => {
 };
 
 describe('renderer-neutral HTTP data outcomes', () => {
-  it('preserves repeated cookies, status and cache intent outside the public projection', async () => {
-    const headers = new Headers({
-      'cache-control': 'private',
-      'x-secret': 'server-only',
-    });
-    headers.append('set-cookie', 'session=a; HttpOnly');
-    headers.append('set-cookie', 'csrf=b; Secure');
-    const outcome = await normalizeDataResult(
-      Response.json({ created: true }, { status: 201, headers }),
-    );
-    expect(outcome.response.status).toBe(201);
-    expect(outcome.response.cachePolicy).toBe('private');
-    expect(
-      outcome.response.headers.filter(([name]) => name === 'set-cookie'),
-    ).toEqual([
-      ['set-cookie', 'session=a; HttpOnly'],
-      ['set-cookie', 'csrf=b; Secure'],
-    ]);
-    const response = createDataResponse(outcome, identity, expected);
-    expect(response.status).toBe(201);
-    expect(response.headers.getSetCookie()).toEqual([
-      'session=a; HttpOnly',
-      'csrf=b; Secure',
-    ]);
-    const text = await response.clone().text();
-    expect(text).not.toContain('server-only');
-    expect(text).not.toContain('session=a');
-    expect(await readDataResponse(response, expected)).toEqual({
-      kind: 'success',
-      value: { created: true },
-      status: 201,
-    });
-  });
-
-  it('preserves returned and thrown redirect and not-found outcomes without a renderer', async () => {
-    for (const thrown of [false, true]) {
-      const redirect = await normalizeDataResult(
-        new Response(null, {
-          status: 303,
-          headers: { location: '/next', 'set-cookie': 'saved=yes' },
-        }),
-        { thrown },
-      );
-      const response = createDataResponse(redirect, identity, expected);
-      expect(response.status).toBe(200);
-      expect(response.headers.get('location')).toBeNull();
-      expect(response.headers.get('x-modernjs-redirect')).toBe('/next');
-      expect(await readDataResponse(response, expected)).toEqual({
-        kind: 'redirect',
-        location: '/next',
-        status: 303,
+  it('preserves repeated cookies, status and cache intent outside the public projection', () =>
+    Effect.gen(function* () {
+      const headers = new Headers({
+        'cache-control': 'private',
+        'x-secret': 'server-only',
       });
-      const missing = await normalizeDataResult(
-        new Response('not found', { status: 404 }),
-        { thrown },
-      );
-      expect(
-        await readDataResponse(
-          createDataResponse(missing, identity, expected),
-          expected,
+      headers.append('set-cookie', 'session=a; HttpOnly');
+      headers.append('set-cookie', 'csrf=b; Secure');
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.json({ created: true }, { status: 201, headers }),
         ),
-      ).toEqual({ kind: 'not-found', value: 'not found', thrown, status: 404 });
-    }
-  });
+      );
+      expect(outcome.response.status).toBe(201);
+      expect(outcome.response.cachePolicy).toBe('private');
+      expect(
+        outcome.response.headers.filter(([name]) => name === 'set-cookie'),
+      ).toEqual([
+        ['set-cookie', 'session=a; HttpOnly'],
+        ['set-cookie', 'csrf=b; Secure'],
+      ]);
+      const response = createDataResponse(outcome, identity, expected);
+      expect(response.status).toBe(201);
+      expect(response.headers.getSetCookie()).toEqual([
+        'session=a; HttpOnly',
+        'csrf=b; Secure',
+      ]);
+      const text = yield* Effect.promise(() => response.clone().text());
+      expect(text).not.toContain('server-only');
+      expect(text).not.toContain('session=a');
+      const actual2 = yield* Effect.promise(() =>
+        readDataResponse(response, expected),
+      );
+      expect(actual2).toEqual({
+        kind: 'success',
+        value: { created: true },
+        status: 201,
+      });
+    }).pipe(Effect.runPromise));
 
-  it('keeps non-2xx action data while redacting internal failures in production', async () => {
-    const validation = await normalizeDataResult(
-      Response.json({ field: 'required' }, { status: 422 }),
-    );
-    expect(validation).toMatchObject({
-      kind: 'error',
-      data: { field: 'required' },
-      thrown: false,
-      response: { status: 422 },
-    });
-    const serverError = await normalizeDataResult(
-      Response.json({ secret: 'database password' }, { status: 500 }),
-      { production: true },
-    );
-    const text = await createDataResponse(
-      serverError,
-      identity,
-      expected,
-    ).text();
-    expect(text).not.toContain('database password');
-    const error = await invokeRouteData(() => {
-      throw new Error('secret stack');
-    }, input());
-    expect(error).toMatchObject({
-      kind: 'error',
-      error: { name: 'Error', message: 'Unexpected Server Error' },
-      response: { status: 500, cachePolicy: 'no-store' },
-    });
-    const development = await invokeRouteData(
-      () => {
-        throw new Error('developer detail');
-      },
-      input(),
-      { production: false },
-    );
-    expect(development).toMatchObject({
-      kind: 'error',
-      error: { message: 'developer detail' },
-    });
-  });
-
-  it('projects thrown error fields without evaluating own or inherited accessors', async () => {
-    for (const inherited of [false, true]) {
-      for (const field of ['name', 'message', 'stack']) {
-        let reads = 0;
-        const error = new Error('developer detail');
-        const owner = inherited ? Object.create(Error.prototype) : error;
-        if (inherited) {
-          Reflect.deleteProperty(error, field);
-          Object.setPrototypeOf(error, owner);
-        }
-        Object.defineProperty(owner, field, {
-          configurable: true,
-          get() {
-            reads++;
-            throw new Error('The error accessor must never execute');
-          },
+  it('preserves returned and thrown redirect and not-found outcomes without a renderer', () =>
+    Effect.gen(function* () {
+      for (const thrown of [false, true]) {
+        const redirect = yield* Effect.promise(() =>
+          normalizeDataResult(
+            new Response(null, {
+              status: 303,
+              headers: { location: '/next', 'set-cookie': 'saved=yes' },
+            }),
+            { thrown },
+          ),
+        );
+        const response = createDataResponse(redirect, identity, expected);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('location')).toBeNull();
+        expect(response.headers.get('x-modernjs-redirect')).toBe('/next');
+        const actual2 = yield* Effect.promise(() =>
+          readDataResponse(response, expected),
+        );
+        expect(actual2).toEqual({
+          kind: 'redirect',
+          location: '/next',
+          status: 303,
         });
-        const outcome = await invokeRouteData(
+        const missing = yield* Effect.promise(() =>
+          normalizeDataResult(new Response('not found', { status: 404 }), {
+            thrown,
+          }),
+        );
+        const actual3 = yield* Effect.promise(() =>
+          readDataResponse(
+            createDataResponse(missing, identity, expected),
+            expected,
+          ),
+        );
+        expect(actual3).toEqual({
+          kind: 'not-found',
+          value: 'not found',
+          thrown,
+          status: 404,
+        });
+      }
+    }).pipe(Effect.runPromise));
+
+  it('keeps non-2xx action data while redacting internal failures in production', () =>
+    Effect.gen(function* () {
+      const validation = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.json({ field: 'required' }, { status: 422 }),
+        ),
+      );
+      expect(validation).toMatchObject({
+        kind: 'error',
+        data: { field: 'required' },
+        thrown: false,
+        response: { status: 422 },
+      });
+      const serverError = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.json({ secret: 'database password' }, { status: 500 }),
+          { production: true },
+        ),
+      );
+      const text = yield* Effect.promise(() =>
+        createDataResponse(serverError, identity, expected).text(),
+      );
+      expect(text).not.toContain('database password');
+      const error = yield* Effect.promise(() =>
+        invokeRouteData(() => {
+          throw new Error('secret stack');
+        }, input()),
+      );
+      expect(error).toMatchObject({
+        kind: 'error',
+        error: { name: 'Error', message: 'Unexpected Server Error' },
+        response: { status: 500, cachePolicy: 'no-store' },
+      });
+      const development = yield* Effect.promise(() =>
+        invokeRouteData(
           () => {
-            throw error;
+            throw new Error('developer detail');
           },
           input(),
-          {
-            production: false,
-          },
-        );
-        expect(outcome).toMatchObject({
-          kind: 'error',
-          response: { status: 500 },
-        });
-        await readDataResponse(
-          createDataResponse(outcome, identity, expected),
-          expected,
-        );
-        expect(reads).toBe(0);
+          { production: false },
+        ),
+      );
+      expect(development).toMatchObject({
+        kind: 'error',
+        error: { message: 'developer detail' },
+      });
+    }).pipe(Effect.runPromise));
+
+  it('projects thrown error fields without evaluating own or inherited accessors', () =>
+    Effect.gen(function* () {
+      for (const inherited of [false, true]) {
+        for (const field of ['name', 'message', 'stack']) {
+          let reads = 0;
+          const error = new Error('developer detail');
+          const owner = inherited ? Object.create(Error.prototype) : error;
+          if (inherited) {
+            Reflect.deleteProperty(error, field);
+            Object.setPrototypeOf(error, owner);
+          }
+          Object.defineProperty(owner, field, {
+            configurable: true,
+            get() {
+              reads++;
+              throw new Error('The error accessor must never execute');
+            },
+          });
+          const outcome = yield* Effect.promise(() =>
+            invokeRouteData(
+              () => {
+                throw error;
+              },
+              input(),
+              {
+                production: false,
+              },
+            ),
+          );
+          expect(outcome).toMatchObject({
+            kind: 'error',
+            response: { status: 500 },
+          });
+          yield* Effect.promise(() =>
+            readDataResponse(
+              createDataResponse(outcome, identity, expected),
+              expected,
+            ),
+          );
+          expect(reads).toBe(0);
+        }
       }
-    }
-  });
+    }).pipe(Effect.runPromise));
 
   it('keeps DOMException diagnostics in development without running application getters', () => {
     expect(
@@ -225,105 +257,125 @@ describe('renderer-neutral HTTP data outcomes', () => {
 
   it.each([204, 205, 304])(
     'preserves HTTP %s through a body-bearing protocol envelope',
-    async status => {
-      const outcome = await normalizeDataResult(new Response(null, { status }));
-      const response = createDataResponse(outcome, identity, expected);
-      expect(response.status).toBe(200);
-      expect(await readDataResponse(response, expected)).toEqual({
-        kind: 'success',
-        value: undefined,
-        status,
-      });
-    },
+    status =>
+      Effect.gen(function* () {
+        const outcome = yield* Effect.promise(() =>
+          normalizeDataResult(new Response(null, { status })),
+        );
+        const response = createDataResponse(outcome, identity, expected);
+        expect(response.status).toBe(200);
+        const actual2 = yield* Effect.promise(() =>
+          readDataResponse(response, expected),
+        );
+        expect(actual2).toEqual({
+          kind: 'success',
+          value: undefined,
+          status,
+        });
+      }).pipe(Effect.runPromise),
   );
 
-  it('asks the native router to authorize a route ID and never runs another handler', async () => {
-    let calls = 0;
-    const request = new Request(
-      'https://example.test/products?__loader=secret',
-    );
-    const response = await handleDataRequest({
-      request,
-      identity,
-      context: {},
-      selectRoute(_request, routeId, operation) {
-        expect(routeId).toBe('secret');
-        expect(operation).toBe('loader');
-        return {
-          routeId: 'products',
-          params: {},
-          handler() {
-            calls++;
-            return 'private';
+  it('asks the native router to authorize a route ID and never runs another handler', () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const request = new Request(
+        'https://example.test/products?__loader=secret',
+      );
+      const response = yield* Effect.promise(() =>
+        handleDataRequest({
+          request,
+          identity,
+          context: {},
+          selectRoute(_request, routeId, operation) {
+            expect(routeId).toBe('secret');
+            expect(operation).toBe('loader');
+            return {
+              routeId: 'products',
+              params: {},
+              handler() {
+                calls++;
+                return 'private';
+              },
+            };
           },
-        };
-      },
-    });
-    expect(response?.status).toBe(403);
-    expect(calls).toBe(0);
-    expect(
-      await handleDataRequest({
-        request: new Request('https://example.test/products'),
-        identity,
-        context: {},
-        selectRoute: () => undefined,
-      }),
-    ).toBeUndefined();
-  });
+        }),
+      );
+      expect(response?.status).toBe(403);
+      expect(calls).toBe(0);
+      const actual2 = yield* Effect.promise(() =>
+        handleDataRequest({
+          request: new Request('https://example.test/products'),
+          identity,
+          context: {},
+          selectRoute: () => undefined,
+        }),
+      );
+      expect(actual2).toBeUndefined();
+    }).pipe(Effect.runPromise));
 
-  it('leaves an ordinary POST body untouched when the data transport declines it', async () => {
-    const request = new Request('https://example.test/api', {
-      method: 'POST',
-      body: 'ordinary API body',
-    });
-    expect(
-      await handleDataRequest({
-        request,
-        identity,
-        context: {},
-        selectRoute: () => undefined,
-      }),
-    ).toBeUndefined();
-    expect(request.bodyUsed).toBe(false);
-    expect(await request.text()).toBe('ordinary API body');
-  });
+  it('leaves an ordinary POST body untouched when the data transport declines it', () =>
+    Effect.gen(function* () {
+      const request = new Request('https://example.test/api', {
+        method: 'POST',
+        body: 'ordinary API body',
+      });
+      const actual2 = yield* Effect.promise(() =>
+        handleDataRequest({
+          request,
+          identity,
+          context: {},
+          selectRoute: () => undefined,
+        }),
+      );
+      expect(actual2).toBeUndefined();
+      expect(request.bodyUsed).toBe(false);
+      const actual3 = yield* Effect.promise(() => request.text());
+      expect(actual3).toBe('ordinary API body');
+    }).pipe(Effect.runPromise));
 
-  it('merges repeated cookies and the strictest cache policy using native status', async () => {
-    const root = await normalizeDataResult(
-      Response.json('root', {
-        headers: {
-          'set-cookie': 'a=1',
-          'cache-control': 'public, max-age=60',
-          'x-owner': 'root',
-        },
-      }),
-    );
-    const leaf = await normalizeDataResult(
-      Response.json('leaf', {
-        status: 201,
-        headers: {
-          'set-cookie': 'b=2',
-          'cache-control': 'private',
-          'x-owner': 'leaf',
-        },
-      }),
-    );
-    const metadata = mergeDataResponseMetadata([root, leaf], {
-      status: 404,
-      statusText: 'Not Found',
-    });
-    expect(metadata.status).toBe(404);
-    expect(metadata.statusText).toBe('Not Found');
-    expect(metadata.headers.filter(([name]) => name === 'set-cookie')).toEqual([
-      ['set-cookie', 'a=1'],
-      ['set-cookie', 'b=2'],
-    ]);
-    expect(metadata.headers.find(([name]) => name === 'x-owner')).toEqual([
-      'x-owner',
-      'leaf',
-    ]);
-    expect(metadata.cachePolicy).toBe('no-store');
-  });
+  it('merges repeated cookies and the strictest cache policy using native status', () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.json('root', {
+            headers: {
+              'set-cookie': 'a=1',
+              'cache-control': 'public, max-age=60',
+              'x-owner': 'root',
+            },
+          }),
+        ),
+      );
+      const leaf = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.json('leaf', {
+            status: 201,
+            headers: {
+              'set-cookie': 'b=2',
+              'cache-control': 'private',
+              'x-owner': 'leaf',
+            },
+          }),
+        ),
+      );
+      const metadata = mergeDataResponseMetadata([root, leaf], {
+        status: 404,
+        statusText: 'Not Found',
+      });
+      expect(metadata.status).toBe(404);
+      expect(metadata.statusText).toBe('Not Found');
+      expect(
+        metadata.headers.filter(([name]) => name === 'set-cookie'),
+      ).toEqual([
+        ['set-cookie', 'a=1'],
+        ['set-cookie', 'b=2'],
+      ]);
+      expect(metadata.headers.find(([name]) => name === 'x-owner')).toEqual([
+        'x-owner',
+        'leaf',
+      ]);
+      expect(metadata.cachePolicy).toBe('no-store');
+    }).pipe(Effect.runPromise));
 
   it.each([
     {
@@ -381,164 +433,178 @@ describe('renderer-neutral HTTP data outcomes', () => {
     },
   );
 
-  it('keeps every nested loader Content-Security-Policy and Server-Timing', async () => {
-    const outcome = (csp: string, reportOnly: string, timing: string) =>
-      normalizeDataResult(
-        Response.json(
-          { value: true },
-          {
-            headers: {
-              'content-security-policy': csp,
-              'content-security-policy-report-only': reportOnly,
-              'server-timing': timing,
-              link: `</${timing.split(';')[0]}.css>; rel=preload; as=style`,
+  it('keeps every nested loader Content-Security-Policy and Server-Timing', () =>
+    Effect.gen(function* () {
+      const outcome = (csp: string, reportOnly: string, timing: string) =>
+        normalizeDataResult(
+          Response.json(
+            { value: true },
+            {
+              headers: {
+                'content-security-policy': csp,
+                'content-security-policy-report-only': reportOnly,
+                'server-timing': timing,
+                link: `</${timing.split(';')[0]}.css>; rel=preload; as=style`,
+              },
             },
-          },
+          ),
+        );
+      const merged = mergeDataResponseMetadata(
+        [
+          yield* Effect.promise(() =>
+            outcome("default-src 'self'", "img-src 'self'", 'layout;dur=3'),
+          ),
+          yield* Effect.promise(() =>
+            outcome("script-src 'self'", "style-src 'self'", 'page;dur=5'),
+          ),
+        ],
+        { status: 200 },
+      );
+      const headers = new Headers(merged.headers);
+      expect(headers.get('content-security-policy')).toBe(
+        "default-src 'self', script-src 'self'",
+      );
+      expect(headers.get('content-security-policy-report-only')).toBe(
+        "img-src 'self', style-src 'self'",
+      );
+      expect(headers.get('server-timing')).toBe('layout;dur=3, page;dur=5');
+      expect(headers.get('link')).toBe(
+        '</layout.css>; rel=preload; as=style, </page.css>; rel=preload; as=style',
+      );
+    }).pipe(Effect.runPromise));
+
+  it('projects loader metadata to HTML without data representation headers', () =>
+    Effect.gen(function* () {
+      const value = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.json(
+            { value: true },
+            {
+              headers: {
+                'content-length': '99',
+                'content-encoding': 'gzip',
+                'Content-Digest': 'sha-256=:bG9hZGVyLWJvZHk=:',
+                'rEpR-DiGeSt': 'sha-256=:bG9hZGVyLXJlcHJlc2VudGF0aW9u=:',
+                DIGEST: 'sha-256=bG9hZGVyLWJvZHk=',
+                etag: 'data-etag',
+                'last-modified': 'yesterday',
+                'content-range': 'bytes 1-2/3',
+                'content-disposition': 'attachment',
+                'content-location': '/data.json',
+                'content-language': 'cs',
+                'cache-control': 'public, max-age=60, s-maxage=120',
+                'x-owner': 'route',
+                'content-security-policy': "default-src 'self'",
+              },
+            },
+          ),
         ),
       );
-    const merged = mergeDataResponseMetadata(
-      [
-        await outcome("default-src 'self'", "img-src 'self'", 'layout;dur=3'),
-        await outcome("script-src 'self'", "style-src 'self'", 'page;dur=5'),
-      ],
-      { status: 200 },
-    );
-    const headers = new Headers(merged.headers);
-    expect(headers.get('content-security-policy')).toBe(
-      "default-src 'self', script-src 'self'",
-    );
-    expect(headers.get('content-security-policy-report-only')).toBe(
-      "img-src 'self', style-src 'self'",
-    );
-    expect(headers.get('server-timing')).toBe('layout;dur=3, page;dur=5');
-    expect(headers.get('link')).toBe(
-      '</layout.css>; rel=preload; as=style, </page.css>; rel=preload; as=style',
-    );
-  });
-
-  it('projects loader metadata to HTML without data representation headers', async () => {
-    const value = await normalizeDataResult(
-      Response.json(
-        { value: true },
-        {
-          headers: {
-            'content-length': '99',
-            'content-encoding': 'gzip',
-            'Content-Digest': 'sha-256=:bG9hZGVyLWJvZHk=:',
-            'rEpR-DiGeSt': 'sha-256=:bG9hZGVyLXJlcHJlc2VudGF0aW9u=:',
-            DIGEST: 'sha-256=bG9hZGVyLWJvZHk=',
-            etag: 'data-etag',
-            'last-modified': 'yesterday',
-            'content-range': 'bytes 1-2/3',
-            'content-disposition': 'attachment',
-            'content-location': '/data.json',
-            'content-language': 'cs',
-            'cache-control': 'public, max-age=60, s-maxage=120',
-            'x-owner': 'route',
-            'content-security-policy': "default-src 'self'",
-          },
-        },
-      ),
-    );
-    const policy = dataMetadataToDocumentPolicy(
-      mergeDataResponseMetadata([value], { status: 200 }),
-    );
-    const headers = new Headers(
-      policy.headers.map(([name, header]) => [name, header]),
-    );
-    expect(headers.get('content-type')).toBe('text/html; charset=utf-8');
-    for (const name of [
-      'content-length',
-      'content-encoding',
-      'content-digest',
-      'repr-digest',
-      'digest',
-      'etag',
-      'last-modified',
-      'content-range',
-      'content-disposition',
-      'content-location',
-      'content-language',
-    ])
-      expect(headers.has(name)).toBe(false);
-    expect(headers.get('x-owner')).toBe('route');
-    expect(headers.get('content-security-policy')).toBe("default-src 'self'");
-    expect(headers.get('cache-control')).toBe('public, max-age=60');
-    expect(policy.cache).toEqual({ mode: 'public', maxAgeSeconds: 60 });
-    const unsafe = dataMetadataToDocumentPolicy({
-      ...value.response,
-      headers: [
-        ...value.response.headers,
+      const policy = dataMetadataToDocumentPolicy(
+        mergeDataResponseMetadata([value], { status: 200 }),
+      );
+      const headers = new Headers(
+        policy.headers.map(([name, header]) => [name, header]),
+      );
+      expect(headers.get('content-type')).toBe('text/html; charset=utf-8');
+      for (const name of [
+        'content-length',
+        'content-encoding',
+        'content-digest',
+        'repr-digest',
+        'digest',
+        'etag',
+        'last-modified',
+        'content-range',
+        'content-disposition',
+        'content-location',
+        'content-language',
+      ])
+        expect(headers.has(name)).toBe(false);
+      expect(headers.get('x-owner')).toBe('route');
+      expect(headers.get('content-security-policy')).toBe("default-src 'self'");
+      expect(headers.get('cache-control')).toBe('public, max-age=60');
+      expect(policy.cache).toEqual({ mode: 'public', maxAgeSeconds: 60 });
+      const unsafe = dataMetadataToDocumentPolicy({
+        ...value.response,
+        headers: [
+          ...value.response.headers,
+          ['set-cookie', 'a=1'],
+          ['set-cookie', 'b=2'],
+        ],
+      });
+      expect(unsafe.cache).toEqual({ mode: 'no-store' });
+      expect(unsafe.headers.filter(([name]) => name === 'set-cookie')).toEqual([
         ['set-cookie', 'a=1'],
         ['set-cookie', 'b=2'],
-      ],
-    });
-    expect(unsafe.cache).toEqual({ mode: 'no-store' });
-    expect(unsafe.headers.filter(([name]) => name === 'set-cookie')).toEqual([
-      ['set-cookie', 'a=1'],
-      ['set-cookie', 'b=2'],
-    ]);
-  });
+      ]);
+    }).pipe(Effect.runPromise));
 
-  it('preserves native terminal response ownership while merging layout cookies', async () => {
-    const headers = new Headers({
-      location: '/next',
-      'content-type': 'text/plain',
-      'x-native': 'native',
-      'Content-Digest': 'sha-256=:bmF0aXZlLWJvZHk=:',
-      'Repr-Digest': 'sha-256=:bmF0aXZlLXJlcHJlc2VudGF0aW9u=:',
-      Digest: 'sha-256=bmF0aXZlLWJvZHk=',
-    });
-    headers.append('set-cookie', 'child=1');
-    headers.append('set-cookie', 'native=2');
-    const native = new Response('native redirect body', {
-      status: 303,
-      headers,
-    });
-    const root = await normalizeDataResult(
-      Response.json(
-        {},
-        {
-          headers: {
-            'set-cookie': 'layout=1',
-            'x-layout': 'layout',
-            'Content-Digest': 'sha-256=:bGF5b3V0LWJvZHk=:',
-            'Repr-Digest': 'sha-256=:bGF5b3V0LXJlcHJlc2VudGF0aW9u=:',
-            Digest: 'sha-256=bGF5b3V0LWJvZHk=',
-          },
-        },
-      ),
-    );
-    const child = await normalizeDataResult(
-      new Response(null, {
+  it('preserves native terminal response ownership while merging layout cookies', () =>
+    Effect.gen(function* () {
+      const headers = new Headers({
+        location: '/next',
+        'content-type': 'text/plain',
+        'x-native': 'native',
+        'Content-Digest': 'sha-256=:bmF0aXZlLWJvZHk=:',
+        'Repr-Digest': 'sha-256=:bmF0aXZlLXJlcHJlc2VudGF0aW9u=:',
+        Digest: 'sha-256=bmF0aXZlLWJvZHk=',
+      });
+      headers.append('set-cookie', 'child=1');
+      headers.append('set-cookie', 'native=2');
+      const native = new Response('native redirect body', {
         status: 303,
-        headers: { location: '/next', 'set-cookie': 'child=1' },
-      }),
-    );
-    const response = mergeDataResponseIntoResponse(
-      native,
-      mergeDataResponseMetadata([root, child], { status: 303 }),
-    );
-    expect(response.status).toBe(303);
-    expect(response.headers.get('location')).toBe('/next');
-    expect(response.headers.get('content-type')).toBe('text/plain');
-    expect(response.headers.get('x-native')).toBe('native');
-    expect(response.headers.get('x-layout')).toBe('layout');
-    expect(response.headers.get('content-digest')).toBe(
-      'sha-256=:bmF0aXZlLWJvZHk=:',
-    );
-    expect(response.headers.get('repr-digest')).toBe(
-      'sha-256=:bmF0aXZlLXJlcHJlc2VudGF0aW9u=:',
-    );
-    expect(response.headers.get('digest')).toBe('sha-256=bmF0aXZlLWJvZHk=');
-    expect(response.headers.getSetCookie()).toEqual([
-      'layout=1',
-      'child=1',
-      'native=2',
-    ]);
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.text()).toBe('native redirect body');
-  });
+        headers,
+      });
+      const root = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.json(
+            {},
+            {
+              headers: {
+                'set-cookie': 'layout=1',
+                'x-layout': 'layout',
+                'Content-Digest': 'sha-256=:bGF5b3V0LWJvZHk=:',
+                'Repr-Digest': 'sha-256=:bGF5b3V0LXJlcHJlc2VudGF0aW9u=:',
+                Digest: 'sha-256=bGF5b3V0LWJvZHk=',
+              },
+            },
+          ),
+        ),
+      );
+      const child = yield* Effect.promise(() =>
+        normalizeDataResult(
+          new Response(null, {
+            status: 303,
+            headers: { location: '/next', 'set-cookie': 'child=1' },
+          }),
+        ),
+      );
+      const response = mergeDataResponseIntoResponse(
+        native,
+        mergeDataResponseMetadata([root, child], { status: 303 }),
+      );
+      expect(response.status).toBe(303);
+      expect(response.headers.get('location')).toBe('/next');
+      expect(response.headers.get('content-type')).toBe('text/plain');
+      expect(response.headers.get('x-native')).toBe('native');
+      expect(response.headers.get('x-layout')).toBe('layout');
+      expect(response.headers.get('content-digest')).toBe(
+        'sha-256=:bmF0aXZlLWJvZHk=:',
+      );
+      expect(response.headers.get('repr-digest')).toBe(
+        'sha-256=:bmF0aXZlLXJlcHJlc2VudGF0aW9u=:',
+      );
+      expect(response.headers.get('digest')).toBe('sha-256=bmF0aXZlLWJvZHk=');
+      expect(response.headers.getSetCookie()).toEqual([
+        'layout=1',
+        'child=1',
+        'native=2',
+      ]);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      const actual2 = yield* Effect.promise(() => response.text());
+      expect(actual2).toBe('native redirect body');
+    }).pipe(Effect.runPromise));
 
   it.each([
     ['x-public, max-age=60', 'no-store'],
@@ -546,31 +612,36 @@ describe('renderer-neutral HTTP data outcomes', () => {
     ['public, max-age=60', 'public'],
     ['Public, x-no-cache, max-age=60', 'public'],
     ['no-cache="set-cookie, x-a", public, max-age=60', 'no-store'],
-  ])(
-    'classifies Cache-Control %s by exact directive',
-    async (cacheControl, policy) => {
-      const outcome = await normalizeDataResult(
-        new Response(null, { headers: { 'cache-control': cacheControl } }),
+  ])('classifies Cache-Control %s by exact directive', (cacheControl, policy) =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(
+          new Response(null, { headers: { 'cache-control': cacheControl } }),
+        ),
       );
       expect(outcome.response.cachePolicy).toBe(policy);
-    },
+    }).pipe(Effect.runPromise),
   );
 
   it.each([
     'foo="x,public,max-age=3600',
     'public, max-age=3600 junk',
     'public; max-age=3600',
-  ])('fails closed on malformed Cache-Control %s', async cacheControl => {
-    const outcome = await normalizeDataResult(
-      Response.json({}, { headers: { 'cache-control': cacheControl } }),
-    );
-    expect(outcome.response.cachePolicy).toBe('no-store');
-    expect(
-      dataMetadataToDocumentPolicy(
-        mergeDataResponseMetadata([outcome], { status: 200 }),
-      ).cache,
-    ).toEqual({ mode: 'no-store' });
-  });
+  ])('fails closed on malformed Cache-Control %s', cacheControl =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.json({}, { headers: { 'cache-control': cacheControl } }),
+        ),
+      );
+      expect(outcome.response.cachePolicy).toBe('no-store');
+      expect(
+        dataMetadataToDocumentPolicy(
+          mergeDataResponseMetadata([outcome], { status: 200 }),
+        ).cache,
+      ).toEqual({ mode: 'no-store' });
+    }).pipe(Effect.runPromise),
+  );
 
   it('lets primary singleton fields win while list fields keep both sources', () => {
     expect(
@@ -597,34 +668,39 @@ describe('renderer-neutral HTTP data outcomes', () => {
     ]);
   });
 
-  it('ignores lifetimes inside quoted Cache-Control extension values', async () => {
-    const outcome = await normalizeDataResult(
-      Response.json(
-        {},
-        { headers: { 'cache-control': 'public, foo="x,max-age=3600,y"' } },
-      ),
-    );
-    expect(
-      dataMetadataToDocumentPolicy(
-        mergeDataResponseMetadata([outcome], { status: 200 }),
-      ).cache,
-    ).toEqual({ mode: 'no-store' });
-    const quoted = await normalizeDataResult(
-      Response.json(
-        {},
-        {
-          headers: {
-            'cache-control': 'public, foo="x,max-age=3600,y", max-age=60',
-          },
-        },
-      ),
-    );
-    expect(
-      dataMetadataToDocumentPolicy(
-        mergeDataResponseMetadata([quoted], { status: 200 }),
-      ).cache,
-    ).toEqual({ mode: 'public', maxAgeSeconds: 60 });
-  });
+  it('ignores lifetimes inside quoted Cache-Control extension values', () =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.json(
+            {},
+            { headers: { 'cache-control': 'public, foo="x,max-age=3600,y"' } },
+          ),
+        ),
+      );
+      expect(
+        dataMetadataToDocumentPolicy(
+          mergeDataResponseMetadata([outcome], { status: 200 }),
+        ).cache,
+      ).toEqual({ mode: 'no-store' });
+      const quoted = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.json(
+            {},
+            {
+              headers: {
+                'cache-control': 'public, foo="x,max-age=3600,y", max-age=60',
+              },
+            },
+          ),
+        ),
+      );
+      expect(
+        dataMetadataToDocumentPolicy(
+          mergeDataResponseMetadata([quoted], { status: 200 }),
+        ).cache,
+      ).toEqual({ mode: 'public', maxAgeSeconds: 60 });
+    }).pipe(Effect.runPromise));
 
   it('drops hop-by-hop and Connection-named loader fields', () =>
     normalizeDataResult(
@@ -678,20 +754,23 @@ describe('renderer-neutral HTTP data outcomes', () => {
     expect(() => deferData({}, { later: pending })).not.toThrow();
   });
 
-  it('returns a redirect without waiting on its body cancellation', async () => {
-    for (const cancel of [
-      () => new Promise<void>(() => {}),
-      () => Promise.reject(new Error('cancel failed')),
-    ]) {
-      const outcome = await normalizeDataResult(
-        new Response(new ReadableStream({ cancel }), {
-          status: 302,
-          headers: { location: '/next' },
-        }),
-      );
-      expect(outcome).toMatchObject({ kind: 'redirect', location: '/next' });
-    }
-  });
+  it('returns a redirect without waiting on its body cancellation', () =>
+    Effect.gen(function* () {
+      for (const cancel of [
+        () => new Promise<void>(() => {}),
+        () => Promise.reject(new Error('cancel failed')),
+      ]) {
+        const outcome = yield* Effect.promise(() =>
+          normalizeDataResult(
+            new Response(new ReadableStream({ cancel }), {
+              status: 302,
+              headers: { location: '/next' },
+            }),
+          ),
+        );
+        expect(outcome).toMatchObject({ kind: 'redirect', location: '/next' });
+      }
+    }).pipe(Effect.runPromise));
 
   it('cancels a discarded redirect body', () => {
     let cancelled = false;
@@ -708,36 +787,41 @@ describe('renderer-neutral HTTP data outcomes', () => {
     });
   });
 
-  it('does not repeat list fields the terminal redirect already carries', async () => {
-    const native = new Response(null, {
-      status: 302,
-      headers: {
-        location: '/next',
-        link: '</leaf.css>; rel=preload; as=style',
-      },
-    });
-    const layout = await normalizeDataResult(
-      new Response(null, {
-        headers: { link: '</layout.css>; rel=preload; as=style' },
-      }),
-    );
-    const leaf = await normalizeDataResult(
-      new Response(null, {
+  it('does not repeat list fields the terminal redirect already carries', () =>
+    Effect.gen(function* () {
+      const native = new Response(null, {
         status: 302,
         headers: {
           location: '/next',
           link: '</leaf.css>; rel=preload; as=style',
         },
-      }),
-    );
-    const response = mergeDataResponseIntoResponse(
-      native,
-      mergeDataResponseMetadata([layout, leaf], { status: 302 }),
-    );
-    expect(response.headers.get('link')).toBe(
-      '</leaf.css>; rel=preload; as=style, </layout.css>; rel=preload; as=style',
-    );
-  });
+      });
+      const layout = yield* Effect.promise(() =>
+        normalizeDataResult(
+          new Response(null, {
+            headers: { link: '</layout.css>; rel=preload; as=style' },
+          }),
+        ),
+      );
+      const leaf = yield* Effect.promise(() =>
+        normalizeDataResult(
+          new Response(null, {
+            status: 302,
+            headers: {
+              location: '/next',
+              link: '</leaf.css>; rel=preload; as=style',
+            },
+          }),
+        ),
+      );
+      const response = mergeDataResponseIntoResponse(
+        native,
+        mergeDataResponseMetadata([layout, leaf], { status: 302 }),
+      );
+      expect(response.headers.get('link')).toBe(
+        '</leaf.css>; rel=preload; as=style, </layout.css>; rel=preload; as=style',
+      );
+    }).pipe(Effect.runPromise));
 
   it('keeps commas inside quoted and bracketed list elements', () => {
     const timing = 'db;desc="read, write";dur=3';
@@ -910,97 +994,110 @@ describe('renderer-neutral HTTP data outcomes', () => {
 
   it.each([200, 206, 304])(
     'removes replaced representation metadata from a data envelope for HTTP %s',
-    async status => {
-      const headers = new Headers({
-        'content-type': 'application/json',
-        'content-length': '99',
-        'content-encoding': 'gzip',
-        'transfer-encoding': 'chunked',
-        'content-range': 'bytes 1-2/3',
-        'accept-ranges': 'bytes',
-        'content-disposition': 'attachment; filename="data.json"',
-        'content-location': '/data.json',
-        'content-language': 'cs',
-        'Content-Digest': 'sha-256=:bG9hZGVyLWJvZHk=:',
-        'rEpR-DiGeSt': 'sha-256=:bG9hZGVyLXJlcHJlc2VudGF0aW9u=:',
-        DIGEST: 'sha-256=bG9hZGVyLWJvZHk=',
-        etag: 'original-etag',
-        'last-modified': 'Wed, 07 Oct 2026 09:00:00 GMT',
-        location: '/original',
-        'cache-control': 'private, max-age=5',
-        'x-owner': 'route',
-        'content-security-policy': "default-src 'self'",
-      });
-      headers.append('set-cookie', 'session=1; HttpOnly');
-      headers.append('set-cookie', 'csrf=2; Secure');
-      const outcome = await normalizeDataResult(
-        new Response(status === 304 ? null : '{"value":true}', {
+    status =>
+      Effect.gen(function* () {
+        const headers = new Headers({
+          'content-type': 'application/json',
+          'content-length': '99',
+          'content-encoding': 'gzip',
+          'transfer-encoding': 'chunked',
+          'content-range': 'bytes 1-2/3',
+          'accept-ranges': 'bytes',
+          'content-disposition': 'attachment; filename="data.json"',
+          'content-location': '/data.json',
+          'content-language': 'cs',
+          'Content-Digest': 'sha-256=:bG9hZGVyLWJvZHk=:',
+          'rEpR-DiGeSt': 'sha-256=:bG9hZGVyLXJlcHJlc2VudGF0aW9u=:',
+          DIGEST: 'sha-256=bG9hZGVyLWJvZHk=',
+          etag: 'original-etag',
+          'last-modified': 'Wed, 07 Oct 2026 09:00:00 GMT',
+          location: '/original',
+          'cache-control': 'private, max-age=5',
+          'x-owner': 'route',
+          'content-security-policy': "default-src 'self'",
+        });
+        headers.append('set-cookie', 'session=1; HttpOnly');
+        headers.append('set-cookie', 'csrf=2; Secure');
+        const outcome = yield* Effect.promise(() =>
+          normalizeDataResult(
+            new Response(status === 304 ? null : '{"value":true}', {
+              status,
+              headers,
+            }),
+          ),
+        );
+        const response = createDataResponse(outcome, identity, expected);
+        expect(response.status).toBe(200);
+        for (const name of [
+          'content-length',
+          'content-encoding',
+          'transfer-encoding',
+          'content-range',
+          'accept-ranges',
+          'content-disposition',
+          'content-location',
+          'content-language',
+          'content-digest',
+          'repr-digest',
+          'digest',
+          'etag',
+          'last-modified',
+          'location',
+        ])
+          expect(response.headers.has(name), name).toBe(false);
+        expect(response.headers.get('content-type')).toBe(
+          'application/vnd.ultramodern.data+json; charset=utf-8',
+        );
+        expect(response.headers.get('x-owner')).toBe('route');
+        expect(response.headers.get('content-security-policy')).toBe(
+          "default-src 'self'",
+        );
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(response.headers.getSetCookie()).toEqual([
+          'session=1; HttpOnly',
+          'csrf=2; Secure',
+        ]);
+        const actual2 = yield* Effect.promise(() =>
+          readDataResponse(response, expected),
+        );
+        expect(actual2).toEqual({
+          kind: 'success',
+          value: status === 304 ? undefined : { value: true },
           status,
-          headers,
-        }),
-      );
-      const response = createDataResponse(outcome, identity, expected);
-      expect(response.status).toBe(200);
-      for (const name of [
-        'content-length',
-        'content-encoding',
-        'transfer-encoding',
-        'content-range',
-        'accept-ranges',
-        'content-disposition',
-        'content-location',
-        'content-language',
-        'content-digest',
-        'repr-digest',
-        'digest',
-        'etag',
-        'last-modified',
-        'location',
-      ])
-        expect(response.headers.has(name), name).toBe(false);
-      expect(response.headers.get('content-type')).toBe(
-        'application/vnd.ultramodern.data+json; charset=utf-8',
-      );
-      expect(response.headers.get('x-owner')).toBe('route');
-      expect(response.headers.get('content-security-policy')).toBe(
-        "default-src 'self'",
-      );
-      expect(response.headers.get('cache-control')).toBe('no-store');
-      expect(response.headers.getSetCookie()).toEqual([
-        'session=1; HttpOnly',
-        'csrf=2; Secure',
-      ]);
-      expect(await readDataResponse(response, expected)).toEqual({
-        kind: 'success',
-        value: status === 304 ? undefined : { value: true },
-        status,
-      });
-    },
+        });
+      }).pipe(Effect.runPromise),
   );
 
-  it('bounds actual response body bytes and cancels oversized producers', async () => {
-    let cancelled = false;
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new Uint8Array(1024 * 1024 + 1));
-      },
-      cancel() {
-        cancelled = true;
-      },
-    });
-    await expect(normalizeDataResult(new Response(body))).rejects.toThrow(
-      /byte limit/,
-    );
-    expect(cancelled).toBe(true);
-    await expect(
-      readDataResponse(
-        new Response('x'.repeat(1024 * 1024 + 1), {
-          headers: { 'content-type': 'application/vnd.ultramodern.data+json' },
-        }),
-        expected,
-      ),
-    ).rejects.toThrow(/byte limit/);
-  });
+  it('bounds actual response body bytes and cancels oversized producers', () =>
+    Effect.gen(function* () {
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(1024 * 1024 + 1));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      yield* Effect.promise(() =>
+        expect(normalizeDataResult(new Response(body))).rejects.toThrow(
+          /byte limit/,
+        ),
+      );
+      expect(cancelled).toBe(true);
+      yield* Effect.promise(() =>
+        expect(
+          readDataResponse(
+            new Response('x'.repeat(1024 * 1024 + 1), {
+              headers: {
+                'content-type': 'application/vnd.ultramodern.data+json',
+              },
+            }),
+            expected,
+          ),
+        ).rejects.toThrow(/byte limit/),
+      );
+    }).pipe(Effect.runPromise));
 
   it('cancels a pending ordinary data body read when its request aborts', async () => {
     const controller = new AbortController();
@@ -1052,37 +1149,48 @@ describe('renderer-neutral HTTP data outcomes', () => {
     expect(cancelled).toBe(true);
   });
 
-  it('passes only request-owned context and native params to loader/action work', async () => {
-    const context = { secret: 'private-cookie' };
-    let received: unknown;
-    const response = await handleDataRequest({
-      request: new Request('https://example.test/products?__loader=products', {
-        method: 'POST',
-        body: 'payload',
-        headers: { 'content-type': 'text/plain' },
-      }),
-      identity,
-      context,
-      selectRoute(_request, _routeId, operation) {
-        expect(operation).toBe('action');
-        return {
-          routeId: 'products',
-          params: { id: 'a/b' },
-          async handler(args) {
-            received = args.context;
-            expect(args.params).toEqual({ id: 'a/b' });
-            return { value: await args.request.text() };
+  it('passes only request-owned context and native params to loader/action work', () =>
+    Effect.gen(function* () {
+      const context = { secret: 'private-cookie' };
+      let received: unknown;
+      const response = yield* Effect.promise(() =>
+        handleDataRequest({
+          request: new Request(
+            'https://example.test/products?__loader=products',
+            {
+              method: 'POST',
+              body: 'payload',
+              headers: { 'content-type': 'text/plain' },
+            },
+          ),
+          identity,
+          context,
+          selectRoute(_request, _routeId, operation) {
+            expect(operation).toBe('action');
+            return {
+              routeId: 'products',
+              params: { id: 'a/b' },
+              async handler(args) {
+                received = args.context;
+                expect(args.params).toEqual({ id: 'a/b' });
+                return { value: await args.request.text() };
+              },
+            };
           },
-        };
-      },
-    });
-    expect(received).toBe(context);
-    const text = await response!.clone().text();
-    expect(text).not.toContain('private-cookie');
-    expect(
-      await readDataResponse(response!, { ...expected, operation: 'action' }),
-    ).toEqual({ kind: 'success', value: { value: 'payload' }, status: 200 });
-  });
+        }),
+      );
+      expect(received).toBe(context);
+      const text = yield* Effect.promise(() => response!.clone().text());
+      expect(text).not.toContain('private-cookie');
+      const actual2 = yield* Effect.promise(() =>
+        readDataResponse(response!, { ...expected, operation: 'action' }),
+      );
+      expect(actual2).toEqual({
+        kind: 'success',
+        value: { value: 'payload' },
+        status: 200,
+      });
+    }).pipe(Effect.runPromise));
 
   it('propagates abort before invocation and while native work is pending', async () => {
     const controller = new AbortController();
@@ -1166,103 +1274,125 @@ describe('renderer-neutral HTTP data outcomes', () => {
     return expect(promise).rejects.toThrow('superseded');
   });
 
-  it('rejects data identity and schema mismatches before exposing a value', async () => {
-    const outcome = await normalizeDataResult('value');
-    await expect(
-      readDataResponse(
-        createDataResponse(
-          outcome,
-          { ...identity, buildId: 'other' },
-          expected,
-        ),
-        expected,
-      ),
-    ).rejects.toThrow(/identity mismatch/);
-    await expect(
-      readDataResponse(
-        createDataResponse(outcome, identity, {
-          ...expected,
-          routeId: 'other',
-        }),
-        expected,
-      ),
-    ).rejects.toThrow(/route identity mismatch/);
-    const envelope = parsePublicData(
-      await createDataResponse(outcome, identity, expected).text(),
-    ) as Record<string, unknown>;
-    envelope['version'] = 2;
-    await expect(
-      readDataResponse(
-        new Response(serializePublicData(envelope), {
-          headers: { 'content-type': 'application/vnd.ultramodern.data+json' },
-        }),
-        expected,
-      ),
-    ).rejects.toThrow(/protocol/);
-  });
+  it('rejects data identity and schema mismatches before exposing a value', () =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.promise(() => normalizeDataResult('value'));
+      yield* Effect.promise(() =>
+        expect(
+          readDataResponse(
+            createDataResponse(
+              outcome,
+              { ...identity, buildId: 'other' },
+              expected,
+            ),
+            expected,
+          ),
+        ).rejects.toThrow(/identity mismatch/),
+      );
+      yield* Effect.promise(() =>
+        expect(
+          readDataResponse(
+            createDataResponse(outcome, identity, {
+              ...expected,
+              routeId: 'other',
+            }),
+            expected,
+          ),
+        ).rejects.toThrow(/route identity mismatch/),
+      );
+      const value2 = yield* Effect.promise(() =>
+        createDataResponse(outcome, identity, expected).text(),
+      );
+      const envelope = parsePublicData(value2) as Record<string, unknown>;
+      envelope['version'] = 2;
+      yield* Effect.promise(() =>
+        expect(
+          readDataResponse(
+            new Response(serializePublicData(envelope), {
+              headers: {
+                'content-type': 'application/vnd.ultramodern.data+json',
+              },
+            }),
+            expected,
+          ),
+        ).rejects.toThrow(/protocol/),
+      );
+    }).pipe(Effect.runPromise));
 
-  it('rejects success and not-found envelopes that omit their value', async () => {
-    const encoded = async (value: unknown) =>
-      parsePublicData(
-        await createDataResponse(
-          await normalizeDataResult(value),
-          identity,
+  it('rejects success and not-found envelopes that omit their value', () =>
+    Effect.gen(function* () {
+      const encoded = async (value: unknown) =>
+        parsePublicData(
+          await createDataResponse(
+            await normalizeDataResult(value),
+            identity,
+            expected,
+          ).text(),
+        ) as { outcome: Record<string, unknown> };
+      const read = (envelope: unknown) =>
+        readDataResponse(
+          new Response(serializePublicData(envelope), {
+            headers: {
+              'content-type': 'application/vnd.ultramodern.data+json',
+            },
+          }),
           expected,
-        ).text(),
-      ) as { outcome: Record<string, unknown> };
-    const read = (envelope: unknown) =>
-      readDataResponse(
-        new Response(serializePublicData(envelope), {
-          headers: { 'content-type': 'application/vnd.ultramodern.data+json' },
+        );
+      // An explicit undefined result is a value; a missing field is not.
+      const explicit = yield* Effect.promise(() => encoded(undefined));
+      expect(Object.hasOwn(explicit.outcome, 'value')).toBe(true);
+      yield* Effect.promise(() =>
+        expect(read(explicit)).resolves.toMatchObject({
+          kind: 'success',
+          value: undefined,
         }),
-        expected,
       );
-    // An explicit undefined result is a value; a missing field is not.
-    const explicit = await encoded(undefined);
-    expect(Object.hasOwn(explicit.outcome, 'value')).toBe(true);
-    await expect(read(explicit)).resolves.toMatchObject({
-      kind: 'success',
-      value: undefined,
-    });
-    for (const envelope of [
-      await encoded({ ok: true }),
-      await encoded(new Response('not found', { status: 404 })),
-    ]) {
-      delete envelope.outcome['value'];
-      await expect(read(envelope)).rejects.toThrow(
-        'Missing data protocol field',
-      );
-    }
-  });
+      for (const envelope of [
+        yield* Effect.promise(() => encoded({ ok: true })),
+        yield* Effect.promise(() =>
+          encoded(new Response('not found', { status: 404 })),
+        ),
+      ]) {
+        delete envelope.outcome['value'];
+        yield* Effect.promise(() =>
+          expect(read(envelope)).rejects.toThrow('Missing data protocol field'),
+        );
+      }
+    }).pipe(Effect.runPromise));
 });
 
 describe('deferred data stream', () => {
   it.each([204, 205, 304])(
     'rejects deferred HTTP %s before creating a stream',
-    async status => {
-      await expect(
+    status =>
+      expect(
         normalizeDataResult(deferData({ critical: true }, {}, { status })),
       ).rejects.toThrow(
         'Deferred data must have a successful body-bearing response status',
-      );
-    },
+      ),
   );
 
-  it('validates and snapshots critical data before a response can commit headers', async () => {
-    const critical = { value: 'original' };
-    const outcome = await normalizeDataResult(deferData(critical, {}));
-    const response = createDataResponse(outcome, identity, expected);
-    critical.value = 'changed after response';
-    expect(success(await readDataResponse(response, expected))).toEqual({
-      value: 'original',
-    });
-    const unsupported = await normalizeDataResult(
-      deferData({ huge: 10n ** 10000n }, {}),
-    );
-    expect(() => createDataResponse(unsupported, identity, expected)).toThrow(
-      /codec limits/,
-    );
-  });
+  it('validates and snapshots critical data before a response can commit headers', () =>
+    Effect.gen(function* () {
+      const critical = { value: 'original' };
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(deferData(critical, {})),
+      );
+      const response = createDataResponse(outcome, identity, expected);
+      critical.value = 'changed after response';
+      const value2 = yield* Effect.promise(() =>
+        readDataResponse(response, expected),
+      );
+      expect(success(value2)).toEqual({
+        value: 'original',
+      });
+      const unsupported = yield* Effect.promise(() =>
+        normalizeDataResult(deferData({ huge: 10n ** 10000n }, {})),
+      );
+      expect(() => createDataResponse(unsupported, identity, expected)).toThrow(
+        /codec limits/,
+      );
+    }).pipe(Effect.runPromise));
 
   it('delivers critical data before unresolved work, then resolves rich values', async () => {
     const late = Promise.withResolvers<unknown>();
@@ -1289,61 +1419,88 @@ describe('deferred data stream', () => {
     );
   });
 
-  it('reports a late error through its promise without changing committed HTTP status', async () => {
-    const late = Promise.withResolvers<unknown>();
-    const outcome = await normalizeDataResult(
-      deferData({ critical: true }, { late: late.promise }, { status: 202 }),
-    );
-    const response = createDataResponse(outcome, identity, expected);
-    const value = success(await readDataResponse(response, expected)) as {
-      late: Promise<unknown>;
-    };
-    late.reject(new Error('private deferred stack'));
-    await expect(value.late).rejects.toThrow('Unexpected Server Error');
-    expect(response.status).toBe(202);
-  });
+  it('reports a late error through its promise without changing committed HTTP status', () =>
+    Effect.gen(function* () {
+      const late = Promise.withResolvers<unknown>();
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(
+          deferData(
+            { critical: true },
+            { late: late.promise },
+            { status: 202 },
+          ),
+        ),
+      );
+      const response = createDataResponse(outcome, identity, expected);
+      const value2 = yield* Effect.promise(() =>
+        readDataResponse(response, expected),
+      );
+      const value = success(value2) as {
+        late: Promise<unknown>;
+      };
+      late.reject(new Error('private deferred stack'));
+      yield* Effect.promise(() =>
+        expect(value.late).rejects.toThrow('Unexpected Server Error'),
+      );
+      expect(response.status).toBe(202);
+    }).pipe(Effect.runPromise));
 
-  it('rejects late HTTP response values rather than changing sent headers', async () => {
-    const outcome = await normalizeDataResult(
-      deferData(
-        {},
-        {
-          late: Promise.resolve(Response.redirect('https://example.test/next')),
-        },
-      ),
-    );
-    const response = createDataResponse(outcome, identity, expected);
-    const value = success(await readDataResponse(response, expected)) as {
-      late: Promise<unknown>;
-    };
-    await expect(value.late).rejects.toThrow('Unexpected Server Error');
-    expect(response.status).toBe(200);
-    expect(response.headers.get('location')).toBeNull();
-  });
+  it('rejects late HTTP response values rather than changing sent headers', () =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(
+          deferData(
+            {},
+            {
+              late: Promise.resolve(
+                Response.redirect('https://example.test/next'),
+              ),
+            },
+          ),
+        ),
+      );
+      const response = createDataResponse(outcome, identity, expected);
+      const value2 = yield* Effect.promise(() =>
+        readDataResponse(response, expected),
+      );
+      const value = success(value2) as {
+        late: Promise<unknown>;
+      };
+      yield* Effect.promise(() =>
+        expect(value.late).rejects.toThrow('Unexpected Server Error'),
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get('location')).toBeNull();
+    }).pipe(Effect.runPromise));
 
-  it('propagates reader cancellation into the request supplied to deferred work', async () => {
-    let signal: AbortSignal | undefined;
-    const late = Promise.withResolvers<unknown>();
-    const response = await handleDataRequest({
-      request: new Request('https://example.test/products?__loader=products'),
-      identity,
-      context: {},
-      selectRoute: () => ({
-        routeId: 'products',
-        params: {},
-        handler({ request }) {
-          signal = request.signal;
-          return deferData({}, { late: late.promise });
-        },
-      }),
-    });
-    const reader = response!.body!.getReader();
-    expect((await reader.read()).done).toBe(false);
-    await reader.cancel('client disconnected');
-    await Promise.resolve();
-    expect(signal?.aborted).toBe(true);
-    late.resolve('cleanup');
-  });
+  it('propagates reader cancellation into the request supplied to deferred work', () =>
+    Effect.gen(function* () {
+      let signal: AbortSignal | undefined;
+      const late = Promise.withResolvers<unknown>();
+      const response = yield* Effect.promise(() =>
+        handleDataRequest({
+          request: new Request(
+            'https://example.test/products?__loader=products',
+          ),
+          identity,
+          context: {},
+          selectRoute: () => ({
+            routeId: 'products',
+            params: {},
+            handler({ request }) {
+              signal = request.signal;
+              return deferData({}, { late: late.promise });
+            },
+          }),
+        }),
+      );
+      const reader = response!.body!.getReader();
+      expect((yield* Effect.promise(() => reader.read())).done).toBe(false);
+      yield* Effect.promise(() => reader.cancel('client disconnected'));
+      yield* Effect.promise(() => Promise.resolve());
+      expect(signal?.aborted).toBe(true);
+      late.resolve('cleanup');
+    }).pipe(Effect.runPromise));
 
   it('contains cancellation callback failures and invokes cleanup only once', async () => {
     for (const asynchronous of [false, true]) {
@@ -1373,150 +1530,206 @@ describe('deferred data stream', () => {
     }
   });
 
-  it('handles frame boundaries split across UTF-8 and script strings', async () => {
-    const outcome = await normalizeDataResult(
-      deferData({ text: '</script>🚜' }, { late: Promise.resolve('<script>') }),
-    );
-    const original = createDataResponse(outcome, identity, expected);
-    const bytes = new Uint8Array(await original.arrayBuffer());
-    const chunks = new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
-        controller.close();
-      },
-    });
-    const response = new Response(chunks, {
-      headers: { 'content-type': DATA_STREAM_CONTENT_TYPE },
-    });
-    const value = success(await readDataResponse(response, expected)) as {
-      text: string;
-      late: Promise<string>;
-    };
-    expect(value.text).toBe('</script>🚜');
-    expect(await value.late).toBe('<script>');
-  });
-
-  it('keeps a cyclic, null-prototype critical record when installing deferred values', async () => {
-    const critical = Object.create(null) as Record<string, unknown>;
-    critical['name'] = 'tractor';
-    critical['self'] = critical;
-    const outcome = await normalizeDataResult(
-      deferData(critical, { late: Promise.resolve('later') }),
-    );
-    const value = success(
-      await readDataResponse(
-        createDataResponse(outcome, identity, expected),
-        expected,
-      ),
-    ) as { self: unknown; name: string; late: Promise<string> };
-    expect(value.self).toBe(value);
-    expect(Object.getPrototypeOf(value)).toBeNull();
-    expect(value.name).toBe('tractor');
-    expect(await value.late).toBe('later');
-  });
-
-  it('rejects truncated and unexpected deferred frames deterministically', async () => {
-    const outcome = await normalizeDataResult(
-      deferData({}, { late: Promise.resolve(1) }),
-    );
-    const text = await createDataResponse(outcome, identity, expected).text();
-    const first = `${text.split('\n')[0]}\n`;
-    const decoded = await readDataResponse(
-      new Response(first, {
+  it('handles frame boundaries split across UTF-8 and script strings', () =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(
+          deferData(
+            { text: '</script>🚜' },
+            { late: Promise.resolve('<script>') },
+          ),
+        ),
+      );
+      const original = createDataResponse(outcome, identity, expected);
+      const value2 = yield* Effect.promise(() => original.arrayBuffer());
+      const bytes = new Uint8Array(value2);
+      const chunks = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      });
+      const response = new Response(chunks, {
         headers: { 'content-type': DATA_STREAM_CONTENT_TYPE },
-      }),
-      expected,
-    );
-    const value = success(decoded) as { late: Promise<unknown> };
-    await expect(value.late).rejects.toThrow(/Truncated/);
-    const bad = `${serializePublicData({ type: 'resolve', key: 'late', value: 1 })}\n`;
-    await expect(
-      readDataResponse(
-        new Response(bad, {
-          headers: { 'content-type': DATA_STREAM_CONTENT_TYPE },
-        }),
-        expected,
-      ),
-    ).rejects.toThrow(/before the initial/);
-  });
+      });
+      const value3 = yield* Effect.promise(() =>
+        readDataResponse(response, expected),
+      );
+      const value = success(value3) as {
+        text: string;
+        late: Promise<string>;
+      };
+      expect(value.text).toBe('</script>🚜');
+      const actual4 = yield* Effect.promise(() => value.late);
+      expect(actual4).toBe('<script>');
+    }).pipe(Effect.runPromise));
 
-  it('rejects a resolve frame that omits its value', async () => {
-    const outcome = await normalizeDataResult(
-      deferData({}, { late: Promise.resolve(1) }),
-    );
-    const text = await createDataResponse(outcome, identity, expected).text();
-    const [initial] = text.split('\n');
-    const decoded = await readDataResponse(
-      new Response(
-        `${initial}\n${serializePublicData({ type: 'resolve', key: 'late' })}\n`,
-        { headers: { 'content-type': DATA_STREAM_CONTENT_TYPE } },
-      ),
-      expected,
-    );
-    const value = success(decoded) as { late: Promise<unknown> };
-    await expect(value.late).rejects.toThrow('Missing data protocol field');
-    await expect(decoded.completion).rejects.toThrow(
-      'Missing data protocol field',
-    );
-  });
+  it('keeps a cyclic, null-prototype critical record when installing deferred values', () =>
+    Effect.gen(function* () {
+      const critical = Object.create(null) as Record<string, unknown>;
+      critical['name'] = 'tractor';
+      critical['self'] = critical;
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(
+          deferData(critical, { late: Promise.resolve('later') }),
+        ),
+      );
+      const value2 = yield* Effect.promise(() =>
+        readDataResponse(
+          createDataResponse(outcome, identity, expected),
+          expected,
+        ),
+      );
+      const value = success(value2) as {
+        self: unknown;
+        name: string;
+        late: Promise<string>;
+      };
+      expect(value.self).toBe(value);
+      expect(Object.getPrototypeOf(value)).toBeNull();
+      expect(value.name).toBe('tractor');
+      const actual3 = yield* Effect.promise(() => value.late);
+      expect(actual3).toBe('later');
+    }).pipe(Effect.runPromise));
 
-  it('exposes terminal integrity failure after every deferred value already resolved', async () => {
-    const outcome = await normalizeDataResult(
-      deferData({}, { late: Promise.resolve(1) }),
-    );
-    const text = await createDataResponse(outcome, identity, expected).text();
-    const lines = text.trimEnd().split('\n');
-    for (const malformed of [
-      `${lines.slice(0, -1).join('\n')}\n`,
-      `${text}${serializePublicData({ type: 'resolve', key: 'late', value: 2 })}\n`,
-    ]) {
-      const decoded = await readDataResponse(
-        new Response(malformed, {
-          headers: { 'content-type': DATA_STREAM_CONTENT_TYPE },
-        }),
-        expected,
+  it('rejects truncated and unexpected deferred frames deterministically', () =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(deferData({}, { late: Promise.resolve(1) })),
+      );
+      const text = yield* Effect.promise(() =>
+        createDataResponse(outcome, identity, expected).text(),
+      );
+      const first = `${text.split('\n')[0]}\n`;
+      const decoded = yield* Effect.promise(() =>
+        readDataResponse(
+          new Response(first, {
+            headers: { 'content-type': DATA_STREAM_CONTENT_TYPE },
+          }),
+          expected,
+        ),
       );
       const value = success(decoded) as { late: Promise<unknown> };
-      expect(await value.late).toBe(1);
-      await expect(decoded.completion).rejects.toThrow(
-        /Truncated|follow stream completion/,
+      yield* Effect.promise(() =>
+        expect(value.late).rejects.toThrow(/Truncated/),
       );
-    }
-    const valid = await readDataResponse(
-      new Response(text, {
-        headers: { 'content-type': DATA_STREAM_CONTENT_TYPE },
-      }),
-      expected,
-    );
-    await expect(valid.completion).resolves.toBeUndefined();
-  });
+      const bad = `${serializePublicData({ type: 'resolve', key: 'late', value: 1 })}\n`;
+      yield* Effect.promise(() =>
+        expect(
+          readDataResponse(
+            new Response(bad, {
+              headers: { 'content-type': DATA_STREAM_CONTENT_TYPE },
+            }),
+            expected,
+          ),
+        ).rejects.toThrow(/before the initial/),
+      );
+    }).pipe(Effect.runPromise));
 
-  it('encodes at most one ready large frame while the native consumer is paused', async () => {
-    const original = TextEncoder.prototype.encode;
-    let largeEncodes = 0;
-    TextEncoder.prototype.encode = function (value?: string) {
-      if (value !== undefined && value.length > 500_000) largeEncodes++;
-      return original.call(this, value);
-    };
-    try {
+  it('rejects a resolve frame that omits its value', () =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(deferData({}, { late: Promise.resolve(1) })),
+      );
+      const text = yield* Effect.promise(() =>
+        createDataResponse(outcome, identity, expected).text(),
+      );
+      const [initial] = text.split('\n');
+      const decoded = yield* Effect.promise(() =>
+        readDataResponse(
+          new Response(
+            `${initial}\n${serializePublicData({ type: 'resolve', key: 'late' })}\n`,
+            { headers: { 'content-type': DATA_STREAM_CONTENT_TYPE } },
+          ),
+          expected,
+        ),
+      );
+      const value = success(decoded) as { late: Promise<unknown> };
+      yield* Effect.promise(() =>
+        expect(value.late).rejects.toThrow('Missing data protocol field'),
+      );
+      yield* Effect.promise(() =>
+        expect(decoded.completion).rejects.toThrow(
+          'Missing data protocol field',
+        ),
+      );
+    }).pipe(Effect.runPromise));
+
+  it('exposes terminal integrity failure after every deferred value already resolved', () =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(deferData({}, { late: Promise.resolve(1) })),
+      );
+      const text = yield* Effect.promise(() =>
+        createDataResponse(outcome, identity, expected).text(),
+      );
+      const lines = text.trimEnd().split('\n');
+      for (const malformed of [
+        `${lines.slice(0, -1).join('\n')}\n`,
+        `${text}${serializePublicData({ type: 'resolve', key: 'late', value: 2 })}\n`,
+      ]) {
+        const decoded = yield* Effect.promise(() =>
+          readDataResponse(
+            new Response(malformed, {
+              headers: { 'content-type': DATA_STREAM_CONTENT_TYPE },
+            }),
+            expected,
+          ),
+        );
+        const value = success(decoded) as { late: Promise<unknown> };
+        const actual2 = yield* Effect.promise(() => value.late);
+        expect(actual2).toBe(1);
+        yield* Effect.promise(() =>
+          expect(decoded.completion).rejects.toThrow(
+            /Truncated|follow stream completion/,
+          ),
+        );
+      }
+      const valid = yield* Effect.promise(() =>
+        readDataResponse(
+          new Response(text, {
+            headers: { 'content-type': DATA_STREAM_CONTENT_TYPE },
+          }),
+          expected,
+        ),
+      );
+      yield* Effect.promise(() =>
+        expect(valid.completion).resolves.toBeUndefined(),
+      );
+    }).pipe(Effect.runPromise));
+
+  it('encodes at most one ready large frame while the native consumer is paused', () =>
+    Effect.gen(function* () {
+      const original = TextEncoder.prototype.encode;
+      let largeEncodes = 0;
+      TextEncoder.prototype.encode = function (value?: string) {
+        if (value !== undefined && value.length > 500_000) largeEncodes++;
+        return original.call(this, value);
+      };
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          TextEncoder.prototype.encode = original;
+        }),
+      );
+
       const ready = Object.fromEntries(
         Array.from({ length: 8 }, (_, index) => [
           String(index),
           Promise.resolve('x'.repeat(600_000)),
         ]),
       );
-      const outcome = await normalizeDataResult(deferData({}, ready));
+      const outcome = yield* Effect.promise(() =>
+        normalizeDataResult(deferData({}, ready)),
+      );
       const response = createDataResponse(outcome, identity, expected);
       const reader = response.body!.getReader();
-      await reader.read();
-      for (let index = 0; index < 20; index++) await Promise.resolve();
+      yield* Effect.promise(() => reader.read());
+      for (let index = 0; index < 20; index++)
+        yield* Effect.promise(() => Promise.resolve());
       // Each frame is encoded once for its byte bound and once for transport.
       expect(largeEncodes).toBeLessThanOrEqual(2);
-      await reader.cancel('test finished');
-    } finally {
-      TextEncoder.prototype.encode = original;
-    }
-  });
+      yield* Effect.promise(() => reader.cancel('test finished'));
+    }).pipe(Effect.scoped, Effect.runPromise));
 });
 
 describe('client data proxies', () => {
@@ -1623,35 +1836,37 @@ describe('client data proxies', () => {
     expect(fetchData).not.toHaveBeenCalled();
   });
 
-  it('sends a multipart action body from its source, not a JavaScript copy', async () => {
-    const form = new FormData();
-    form.set('name', 'tractor');
-    form.set('photo', new File(['x'.repeat(4096)], 'photo.jpg'));
-    const request = new Request('https://example.test/products', {
-      method: 'POST',
-      body: form,
-    });
-    const blob = rstest.spyOn(request, 'blob');
-    let sent: Request | undefined;
-    const proxy = createDataClient('products', identity, {
-      fetch: (async (input: Request) => {
-        sent = input;
-        return createDataResponse(
-          await normalizeDataResult({ saved: true }),
-          identity,
-          { routeId: 'products', operation: 'action' },
-        );
-      }) as typeof fetch,
-    });
-    expect(await proxy.action({ request })).toMatchObject({
-      kind: 'success',
-      value: { saved: true },
-    });
-    expect(blob).toHaveBeenCalledTimes(1);
-    const received = await sent!.formData();
-    expect(received.get('name')).toBe('tractor');
-    expect((received.get('photo') as File).size).toBe(4096);
-  });
+  it('sends a multipart action body from its source, not a JavaScript copy', () =>
+    Effect.gen(function* () {
+      const form = new FormData();
+      form.set('name', 'tractor');
+      form.set('photo', new File(['x'.repeat(4096)], 'photo.jpg'));
+      const request = new Request('https://example.test/products', {
+        method: 'POST',
+        body: form,
+      });
+      const blob = rstest.spyOn(request, 'blob');
+      let sent: Request | undefined;
+      const proxy = createDataClient('products', identity, {
+        fetch: (async (input: Request) => {
+          sent = input;
+          return createDataResponse(
+            await normalizeDataResult({ saved: true }),
+            identity,
+            { routeId: 'products', operation: 'action' },
+          );
+        }) as typeof fetch,
+      });
+      const actual2 = yield* Effect.promise(() => proxy.action({ request }));
+      expect(actual2).toMatchObject({
+        kind: 'success',
+        value: { saved: true },
+      });
+      expect(blob).toHaveBeenCalledTimes(1);
+      const received = yield* Effect.promise(() => sent!.formData());
+      expect(received.get('name')).toBe('tractor');
+      expect((received.get('photo') as File).size).toBe(4096);
+    }).pipe(Effect.runPromise));
 
   it('stops waiting for a multipart action body when the request aborts', async () => {
     const controller = new AbortController();
@@ -1678,47 +1893,62 @@ describe('client data proxies', () => {
     expect(fetchData).not.toHaveBeenCalled();
   });
 
-  it('releases the body of a response it rejects by content type', async () => {
-    let cancelled: unknown;
-    const response = new Response(
-      new ReadableStream({
-        cancel(reason) {
-          cancelled = reason;
-        },
-      }),
-      { status: 502, headers: { 'content-type': 'text/html' } },
-    );
-    await expect(readDataResponse(response, expected)).rejects.toThrow(
-      /HTTP 502/,
-    );
-    expect(cancelled).toBeInstanceOf(Error);
-  });
+  it('releases the body of a response it rejects by content type', () =>
+    Effect.gen(function* () {
+      let cancelled: unknown;
+      const response = new Response(
+        new ReadableStream({
+          cancel(reason) {
+            cancelled = reason;
+          },
+        }),
+        { status: 502, headers: { 'content-type': 'text/html' } },
+      );
+      yield* Effect.promise(() =>
+        expect(readDataResponse(response, expected)).rejects.toThrow(
+          /HTTP 502/,
+        ),
+      );
+      expect(cancelled).toBeInstanceOf(Error);
+    }).pipe(Effect.runPromise));
 
-  it('does not accept a non-protocol server response or follow a native redirect itself', async () => {
-    const forbidden = rstest
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response('Forbidden', { status: 403 }));
-    const proxy = createDataClient('products', identity, { fetch: forbidden });
-    await expect(proxy.loader({ request: input().request })).rejects.toThrow(
-      /HTTP 403/,
-    );
-    expect(forbidden).toHaveBeenCalledTimes(1);
-    const redirect = await normalizeDataResult(
-      Response.redirect('https://other.test/target', 307),
-    );
-    const redirectFetch = rstest
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(createDataResponse(redirect, identity, expected));
-    const native = createDataClient('products', identity, {
-      fetch: redirectFetch,
-    });
-    expect(await native.loader({ request: input().request })).toEqual({
-      kind: 'redirect',
-      location: 'https://other.test/target',
-      status: 307,
-    });
-    expect(redirectFetch).toHaveBeenCalledTimes(1);
-  });
+  it('does not accept a non-protocol server response or follow a native redirect itself', () =>
+    Effect.gen(function* () {
+      const forbidden = rstest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response('Forbidden', { status: 403 }));
+      const proxy = createDataClient('products', identity, {
+        fetch: forbidden,
+      });
+      yield* Effect.promise(() =>
+        expect(proxy.loader({ request: input().request })).rejects.toThrow(
+          /HTTP 403/,
+        ),
+      );
+      expect(forbidden).toHaveBeenCalledTimes(1);
+      const redirect = yield* Effect.promise(() =>
+        normalizeDataResult(
+          Response.redirect('https://other.test/target', 307),
+        ),
+      );
+      const redirectFetch = rstest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          createDataResponse(redirect, identity, expected),
+        );
+      const native = createDataClient('products', identity, {
+        fetch: redirectFetch,
+      });
+      const actual2 = yield* Effect.promise(() =>
+        native.loader({ request: input().request }),
+      );
+      expect(actual2).toEqual({
+        kind: 'redirect',
+        location: 'https://other.test/target',
+        status: 307,
+      });
+      expect(redirectFetch).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.runPromise));
 
   it('preserves multipart file data and a caller abort after Fetch starts', async () => {
     const controller = new AbortController();
