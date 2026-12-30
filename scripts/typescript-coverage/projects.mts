@@ -133,21 +133,16 @@ function expandedPlugins() {
   const plugin = template.compilerOptions.plugins[0];
   if (plugin?.diagnosticSeverity.floatingEffect !== 'error')
     throw new Error('Missing strict Effect policy');
-  const diagnosticSeverity: Record<string, string> = {
-    ...plugin.diagnosticSeverity,
-  };
+  const diagnosticSeverity: Record<string, string> = {};
   const schema = JSON.parse(
     readFileSync('node_modules/@effect/tsgo/schema.json', 'utf8'),
   );
-  const rules: Record<string, { default: string }> =
+  const rules: Record<string, unknown> =
     schema.definitions.effectLanguageServicePluginDiagnosticSeverityDefinition
       .properties;
-  for (const [rule, severity] of Object.entries(rules)) {
+  for (const rule of Object.keys(rules)) {
     if (rule === 'preferSchemaOverJson') continue; // replaced by globalJson and globalJsonInEffect
-    // Also request diagnostics disabled by default, without replacing an
-    // explicit project severity or making suggestions fail the compiler.
-    diagnosticSeverity[rule] ??=
-      severity.default === 'off' ? 'message' : severity.default;
+    diagnosticSeverity[rule] = 'error';
   }
   return [{ ...plugin, diagnosticSeverity }];
 }
@@ -457,7 +452,7 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
           ...inherited,
           compilerOptions: {
             noEmit: true,
-            plugins: template.compilerOptions.plugins,
+            plugins,
           },
         },
       });

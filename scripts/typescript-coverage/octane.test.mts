@@ -35,8 +35,5 @@ test('Octane checks the admission fixture without leaking probe errors', async (
   const diagnostics = await checkOctane([
     'tests/ultramodern-renderers/octane-admission/src/Counter.tsrx',
   ]);
-  assert.deepEqual(
-    diagnostics.filter(d => d.severity === 'error'),
-    [],
-  );
+  assert.deepEqual(diagnostics, []);
 });

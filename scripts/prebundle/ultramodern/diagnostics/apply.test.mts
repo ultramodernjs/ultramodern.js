@@ -28,12 +28,9 @@ test('the CLI binds disjoint shards to audited Git blobs and never reapplies sta
   git('add', '--', ...files);
   const summary = {
     revision: git('write-tree'),
-    errors: files.length,
-    warnings: 0,
-    advisory: 0,
     missing: 0,
     lost: 0,
-    trackedBlockingLocations: files.length,
+    trackedErrors: files.length,
   };
   fs.mkdirSync(`${cwd}/head`);
   fs.writeJsonSync(`${cwd}/head/summary.json`, summary);
@@ -72,8 +69,7 @@ test('the CLI binds disjoint shards to audited Git blobs and never reapplies sta
   for (const invalid of [
     { missing: 1 },
     { lost: 1 },
-    { warnings: 1, errors: files.length - 1 },
-    { advisory: 1 },
+    { trackedErrors: files.length + 1 },
   ]) {
     fs.writeJsonSync(`${cwd}/head/summary.json`, { ...summary, ...invalid });
     assert.throws(
