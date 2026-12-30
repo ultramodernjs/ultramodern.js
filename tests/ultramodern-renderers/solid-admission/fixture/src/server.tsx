@@ -1,7 +1,11 @@
 /** @jsxImportSource @solidjs/web */
-import { generateHydrationScript, renderToStream } from '@solidjs/web';
+import {
+  type AssetManifest,
+  generateHydrationScript,
+  renderToStream,
+} from '@solidjs/web';
 import { App, createAppRouter } from './App';
-export async function renderApp(manifest, url = '/') {
+export async function renderApp(manifest: AssetManifest, url = '/') {
   const router = createAppRouter(true, url);
   await router.load();
   const errors: unknown[] = [];
