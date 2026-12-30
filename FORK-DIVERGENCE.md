@@ -1140,6 +1140,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 {
   "schemaVersion": 1,
   "entries": [
+    {"path":"packages/server/bff-core/src/operators/http.ts","owner":"bleedingdev","reason":"2026-12-30: Type an Upload client call by the files payload its generated client reads; handlers still receive the validated formData.","dispositions":["inline-patch"]},
+    {"path":"packages/cli/plugin-bff/tests/bffServer.ts","owner":"bleedingdev","reason":"2026-12-30: Name the BFF test server's return type so its declaration does not depend on a nested package path.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/builder/generator/getBuilderEnvironments.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Resolve consuming React runtimes for the Node prerender compiler through the shared filesystem and native OS path implementation.","dispositions":["inline-patch"]},
     {"path":"packages/solutions/app-tools/src/plugins/analyze/getServerRoutes.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Use the framework's platform path implementation for route discovery while keeping document keys POSIX on Windows.","dispositions":["inline-patch"]},
     {"path":"packages/cli/plugin-ssg/src/libs/params.ts","owner":"bleedingdev","reason":"2026-12-29 (#217): Load each entry's generator bundle once and report rejected finite expansions against the owning page before writing any document.","dispositions":["inline-patch"]},
@@ -4684,6 +4686,8 @@ five previously invalid advisory rows remain non-authorizing historical prose.
 <!-- fork-evidence:table -->
 | Upstream-owned path | Owner | Reason | Disposition |
 | --- | --- | --- | --- |
+| `packages/server/bff-core/src/operators/http.ts` | bleedingdev | 2026-12-30: Type an Upload client call by the files payload its generated client reads; handlers still receive the validated formData. | `inline-patch` |
+| `packages/cli/plugin-bff/tests/bffServer.ts` | bleedingdev | 2026-12-30: Name the BFF test server's return type so its declaration does not depend on a nested package path. | `inline-patch` |
 | `packages/solutions/app-tools/src/builder/generator/getBuilderEnvironments.ts` | bleedingdev | 2026-12-29 (#217): Resolve consuming React runtimes for the Node prerender compiler through the shared filesystem and native OS path implementation. | `inline-patch` |
 | `packages/solutions/app-tools/src/plugins/analyze/getServerRoutes.ts` | bleedingdev | 2026-12-29 (#217): Use the framework's platform path implementation for route discovery while keeping document keys POSIX on Windows. | `inline-patch` |
 | `packages/cli/plugin-ssg/src/libs/params.ts` | bleedingdev | 2026-12-29 (#217): Load each entry's generator bundle once and report rejected finite expansions against the owning page before writing any document. | `inline-patch` |
