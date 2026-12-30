@@ -572,6 +572,36 @@ export function withNativeServerContainer(
   };
 }
 
+/**
+ * Record the remotes a native host registers at runtime. The compiler never
+ * sees them, yet release sealing and Worker styles read the browser manifest
+ * to learn what an application consumes. The records match those the bundler
+ * writes for a configured remote whose modules it cannot name.
+ */
+export function withNativeRuntimeRemotes(
+  manifest: unknown,
+  consumer: string,
+  remotes: ReturnType<typeof createNativeRuntimeRemotes>,
+): unknown {
+  if (remotes.length === 0) return manifest;
+  const options = record(manifest) ? manifest : {};
+  const previous = readManifestAdditionalData(options['additionalData']);
+  return {
+    ...options,
+    additionalData(input: { stats: Record<string, unknown> }): unknown {
+      input.stats['remotes'] = remotes.map(({ name, alias, entry }) => ({
+        alias,
+        consumingFederationContainerName: consumer,
+        federationContainerName: name,
+        moduleName: '.',
+        entry,
+        usedIn: ['UNKNOWN'],
+      }));
+      return previous?.(input);
+    },
+  };
+}
+
 /** Browser container options for a native renderer client compilation. */
 export function createNativeClientFederationOptions(
   renderer: NativeRenderer,
@@ -584,6 +614,11 @@ export function createNativeClientFederationOptions(
   const profile = nativeFederationProfile(renderer);
   const { remotes: _remotes, ...container } = authored;
   const authoredPlugins = readRuntimePlugins(authored.runtimePlugins);
+  const manifest = withNativeRuntimeRemotes(
+    authored.manifest ?? true,
+    String(authored.name),
+    createNativeRuntimeRemotes(readNativeFederationRemotes(authored)),
+  );
   return {
     ...container,
     // Remotes register at runtime; see nativeFederationRuntimePluginSource.
@@ -604,11 +639,11 @@ export function createNativeClientFederationOptions(
       serverDirectory !== '' &&
       exposesNativeModules(authored)
         ? withNativeServerContainer(
-            authored.manifest,
+            manifest,
             serverDirectory,
             String(authored.filename ?? 'remoteEntry.js'),
           )
-        : (authored.manifest ?? true),
+        : manifest,
     dts: authored.dts ?? false,
     shared: createNativeSharedConfig(
       renderer,

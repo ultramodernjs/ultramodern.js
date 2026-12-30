@@ -753,6 +753,71 @@ export default { name, remotes: { remote: '${manifestRemote}' } };`,
     },
   );
 
+  it.each(nativeRenderers)(
+    '%s emits the remotes a host registers at runtime in its browser manifest',
+    async renderer => {
+      const root = app({ 'index.js': 'export default 1;' });
+      const { ModuleFederationPlugin } = createRequire(
+        createRequire(
+          path.resolve(
+            __dirname,
+            '../../../../../tests/integration/routes-tanstack-mf/mf-remote/package.json',
+          ),
+        ).resolve('@module-federation/modern-js-v3/ssr-plugin'),
+      )('@module-federation/enhanced/rspack');
+      const { shared: _shared, ...options } =
+        createNativeClientFederationOptions(
+          renderer,
+          {
+            name: 'host',
+            remotes: { catalog: manifestRemote, local: 'local@/mf.json' },
+            manifest: {
+              additionalData: ({ stats }: { stats: any }) => {
+                stats.metaData.seen = stats.remotes.length;
+              },
+            },
+          },
+          versions(renderer),
+        );
+      expect(options['remotes']).toBeUndefined();
+      const compiler = rspack({
+        context: root,
+        mode: 'production',
+        entry: './index.js',
+        output: { path: path.join(root, 'dist'), publicPath: '/' },
+        plugins: [new ModuleFederationPlugin(options)],
+      });
+      await new Promise<void>((resolve, reject) => {
+        compiler.run((error, stats) => {
+          compiler.close(() => {
+            if (error !== null) reject(error);
+            else if (stats?.hasErrors() === true)
+              reject(new Error(stats.toString('errors-only')));
+            else resolve();
+          });
+        });
+      });
+      const manifest = JSON.parse(
+        fs.readFileSync(path.join(root, 'dist/mf-manifest.json'), 'utf8'),
+      );
+      expect(manifest.metaData.seen).toBe(2);
+      expect(manifest.remotes).toEqual([
+        {
+          federationContainerName: 'remote',
+          moduleName: '.',
+          alias: 'catalog',
+          entry: 'https://remote.example/mf-manifest.json',
+        },
+        {
+          federationContainerName: 'local',
+          moduleName: '.',
+          alias: 'local',
+          entry: '/mf.json',
+        },
+      ]);
+    },
+  );
+
   it('names the server container in the browser manifest', async () => {
     const manifest = withNativeServerContainer(
       {
@@ -1201,7 +1266,21 @@ compiler.run((error, stats) => compiler.close(closeError => {
       expect(options.exposes).toEqual(authored.exposes);
       expect(options.library).toEqual({ type: 'module' });
       // No ssrRemoteEntry/ssrPublicPath advertises a nonexistent Node container.
-      expect(options.manifest).toBe(true);
+      if (authored.remotes === undefined) expect(options.manifest).toBe(true);
+      else {
+        const stats = { metaData: { publicPath: '/' }, remotes: [] };
+        options.manifest.additionalData({ stats });
+        expect(stats).toEqual({
+          metaData: { publicPath: '/' },
+          remotes: [
+            expect.objectContaining({
+              alias: 'remote',
+              federationContainerName: 'remote',
+              entry: 'https://remote.example/mf-manifest.json',
+            }),
+          ],
+        });
+      }
       expect(options.runtimePlugins).toEqual([
         path.join(
           root,
