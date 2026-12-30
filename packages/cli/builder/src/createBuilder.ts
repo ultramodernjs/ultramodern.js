@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import type {
   RsbuildConfig,
   RsbuildInstance,
@@ -78,10 +79,20 @@ export async function parseConfig(
 
 export type BuilderInstance = RsbuildInstance;
 
+// Rspack starts the whole parallel loader pool at once, one thread per core.
+// Past four, the start-up cost and memory outweigh the extra parallelism.
+const MAX_LOADER_WORKERS = 4;
+
 export async function createRspackBuilder(
   options: CreateBuilderOptions,
 ): Promise<BuilderInstance> {
   const { cwd = process.cwd(), config, ...rest } = options;
+
+  // Rspack reads this only when the application has not set
+  // `rspack.setGlobalOptions({ workerPool })`, so an explicit choice wins.
+  process.env['RSPACK_LOADER_WORKER_THREADS'] ??= String(
+    Math.min(MAX_LOADER_WORKERS, Math.max(availableParallelism() - 1, 1)),
+  );
 
   const { rsbuildConfig, rsbuildPlugins } = await parseConfig(config, {
     ...rest,
