@@ -412,7 +412,8 @@ describe('native router context across server render boundaries', () => {
       state: { request: 'masked-42' },
     });
     const masked = target.maskedLocation;
-    if (!masked) throw new Error('Native route mask was not applied');
+    if (masked === undefined)
+      throw new Error('Native route mask was not applied');
     host.history.replace(masked.publicHref, {
       ...masked.state,
       __tempLocation: {
@@ -817,7 +818,7 @@ describe('native router context across server render boundaries', () => {
     const task = Object.values(host.routesById).find(
       route => route.options.path === 'tasks/$task',
     );
-    if (!task) throw new Error('Expected the task route');
+    if (task === undefined) throw new Error('Expected the task route');
     task.update({
       loader: () => {
         throw redirect({ to: '/about' });
@@ -1103,7 +1104,8 @@ describe('native router context across server render boundaries', () => {
           const about = tree.children?.find(
             route => route.options.path === 'about',
           );
-          if (!about) throw new Error('Expected the authored about route');
+          if (about === undefined)
+            throw new Error('Expected the authored about route');
           about.update({ [field]: component });
           return tree;
         },

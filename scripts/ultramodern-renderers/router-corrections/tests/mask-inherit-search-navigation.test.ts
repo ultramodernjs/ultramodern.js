@@ -1,8 +1,12 @@
 import { createMemoryHistory } from '@tanstack/history';
 import { isServer as serverEnvironment } from '@tanstack/router-core/isServer';
 import { describe, expect, test } from 'vitest';
-import type { ToOptions } from '../src';
-import { BaseRootRoute, BaseRoute, createControlledPromise } from '../src';
+import type { ToOptions } from '../src/index';
+import {
+  BaseRootRoute,
+  BaseRoute,
+  createControlledPromise,
+} from '../src/index';
 import { createTestRouter } from './routerTestUtils';
 
 function setup(configuredMask: boolean, isServer = false) {
@@ -26,17 +30,19 @@ function setup(configuredMask: boolean, isServer = false) {
     history,
     isServer,
     scrollRestoration: false,
-    routeMasks: configuredMask
-      ? [
-          {
-            routeTree,
-            from: '/items/$id',
-            to: '/en/items/$id',
-            params: true,
-            inheritSearch: true,
-          },
-        ]
-      : undefined,
+    ...(configuredMask
+      ? {
+          routeMasks: [
+            {
+              routeTree,
+              from: '/items/$id',
+              to: '/en/items/$id',
+              params: true,
+              inheritSearch: true,
+            },
+          ],
+        }
+      : {}),
   });
   const mask = (id: string) =>
     configuredMask

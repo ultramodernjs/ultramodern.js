@@ -5,7 +5,7 @@ import {
   BaseRoute,
   createControlledPromise,
   redirect,
-} from '../src';
+} from '../src/index';
 import { attachRouterServerSsrUtils } from '../src/ssr/ssr-server';
 import { createTestRouter } from './routerTestUtils';
 

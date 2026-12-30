@@ -5,7 +5,7 @@ import {
   BaseRoute,
   createControlledPromise,
   redirect,
-} from '../src';
+} from '../src/index';
 import { createRequestHandler } from '../src/ssr/createRequestHandler';
 import { attachRouterServerSsrUtils } from '../src/ssr/ssr-server';
 import { createTestRouter } from './routerTestUtils';
@@ -60,15 +60,16 @@ function setup(
     routeTree: rootRoute.addChildren([route]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
     isServer: true,
-    dehydrate:
-      phase === 'dehydrate'
-        ? async () => {
+    ...(phase === 'dehydrate'
+      ? {
+          dehydrate: async () => {
             startNested();
             gate.resolve();
             await nestedSettlement;
             return {};
-          }
-        : undefined,
+          },
+        }
+      : {}),
   });
   return {
     router,

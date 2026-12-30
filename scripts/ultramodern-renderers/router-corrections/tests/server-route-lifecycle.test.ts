@@ -6,7 +6,7 @@ import {
   createControlledPromise,
   notFound,
   redirect,
-} from '../src';
+} from '../src/index';
 import { createTestRouter, loadServerResponse } from './routerTestUtils';
 
 test('server route lifecycle callbacks run after loaded matches are published', async () => {
@@ -316,8 +316,8 @@ describe('public server loading state', () => {
       const route = new BaseRoute({
         getParentRoute: () => rootRoute,
         path: '/work',
-        onEnter: phase === 'onEnter' ? throwOnce : undefined,
-        onStay: phase === 'onStay' ? throwOnce : undefined,
+        ...(phase === 'onEnter' ? { onEnter: throwOnce } : {}),
+        ...(phase === 'onStay' ? { onStay: throwOnce } : {}),
       });
       const router = createTestRouter({
         routeTree: rootRoute.addChildren([route]),

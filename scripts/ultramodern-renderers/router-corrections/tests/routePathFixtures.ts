@@ -1,4 +1,4 @@
-import { BaseRootRoute, BaseRoute } from '../src';
+import { BaseRootRoute, BaseRoute } from '../src/index';
 
 // Mirrors the route tree @modern-js/plugin-tanstack generates: a flat
 // `[lang]/page` leaf beside `[lang]/$` becomes the prefix index `$lang/`.
