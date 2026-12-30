@@ -138,6 +138,7 @@ const strictOptions = {
 
 // These rules ask ordinary code to become Effect code: an async function, a
 // console call or a Node import is a mistake only where Effect owns the code.
+// Tests drive that code from outside, through promises, files and requests.
 const effectOnly = [
   'asyncFunction',
   'cryptoRandomUUID',
@@ -150,6 +151,11 @@ const effectOnly = [
   'newPromise',
   'nodeBuiltinImport',
   'processEnv',
+];
+
+const tests = [
+  ...['test', 'tests', '__tests__'].map(name => resolve(`**/${name}/**/*`)),
+  ...['test', 'spec'].map(name => resolve(`**/*.${name}.*`)),
 ];
 
 // Every enabled rule is an error. Enabled means that our template enforces it
@@ -196,6 +202,7 @@ export function effectPlugins(packages: string[]) {
         ...severity(usesEffect ? 'error' : 'off'),
       };
     });
+  overrides.push({ include: tests, ...severity('off') });
   return [
     {
       ...plugin,
@@ -483,6 +490,84 @@ function fixturePrograms(
   });
 }
 
+// These folders hold files that are copied into a rebuilt library before they
+// run, so nothing they import is installed next to them. Check them against the
+// patched release itself, as the listed packages install it.
+const patchedLibraries: {
+  folder: string;
+  installedBy: string[];
+  // The library whose own modules the files import from `../src`.
+  library?: string;
+}[] = [
+  {
+    folder: 'scripts/ultramodern-renderers/router-corrections',
+    installedBy: [
+      'packages/runtime/plugin-tanstack',
+      'packages/runtime/plugin-tanstack/node_modules/@tanstack/react-router',
+      'examples/test-vitest',
+    ],
+    library: '@tanstack/router-core',
+  },
+  {
+    folder: 'scripts/ultramodern-renderers/react-router-corrections',
+    installedBy: ['packages/runtime/plugin-tanstack'],
+  },
+  {
+    folder: 'scripts/ultramodern-renderers/octane-corrections',
+    installedBy: ['packages/runtime/renderer-octane', 'examples/test-vitest'],
+  },
+  {
+    folder: 'scripts/ultramodern-dependencies/otel-corrections',
+    installedBy: ['packages/server/bff-effect'],
+  },
+  {
+    folder: 'scripts/ultramodern-dependencies/test-peer-corrections',
+    installedBy: ['packages/toolkit/runtime-utils'],
+  },
+];
+
+function patchedLibraryProgram(
+  api: API,
+  config: Project['config'],
+  files: string[],
+  { folder, installedBy, library }: (typeof patchedLibraries)[number],
+): Project['config'] {
+  const { options } = api.parseJsonConfigFileContent(config, {
+    configFileName: resolve('.type-coverage.json'),
+  });
+  using resolver = api.createModuleResolver(options);
+  const installed = (name: string) => {
+    for (const owner of installedBy) {
+      const file = resolver.resolveModuleName(name, realpathSync(owner))
+        .resolvedModule?.resolvedFileName;
+      if (file !== undefined) return realpathSync(file);
+    }
+    return undefined;
+  };
+  const paths: Record<string, string[]> = {};
+  for (const file of files) {
+    using lease = api.createSourceFile(file, readFileSync(file, 'utf8'));
+    for (const node of lease.sourceFile.imports) {
+      if (!isStringLiteralLikeNode(node) || /^(?:\.|node:)/u.test(node.text))
+        continue;
+      const target = installed(node.text);
+      if (target !== undefined) paths[node.text] = [target];
+    }
+  }
+  const entry = library === undefined ? undefined : installed(library);
+  return {
+    ...config,
+    files: [...(config.files ?? []), ...files],
+    compilerOptions: {
+      ...config.compilerOptions,
+      paths,
+      ...(entry === undefined
+        ? {}
+        : { rootDirs: [resolve(folder, 'src'), dirname(entry)] }),
+    },
+  };
+}
+
 export function plan(files: ReturnType<typeof inventory>, executable: string) {
   const projects: Project[] = [];
   const strict: Project[] = [];
@@ -544,62 +629,81 @@ export function plan(files: ReturnType<typeof inventory>, executable: string) {
       const programs = fixturePrograms(api, project, fixtures);
       if (programs !== undefined) project.programs = programs;
     }
+
+    const node = realpathSync(
+      'packages/server/bff-effect/node_modules/@types/node/index.d.ts',
+    );
+    const rstest = realpathSync('node_modules/@rstest/core/globals.d.ts');
+    const sweeps: Project[] = [];
+    for (const [owner, roots] of files.groups) {
+      const paths = fixtures.get(resolve(owner))?.paths;
+      const jsx = owner.includes('solid')
+        ? {
+            jsx: 'preserve',
+            jsxImportSource: '@solidjs/web',
+            customConditions: ['solid', 'browser'],
+          }
+        : owner.includes('octane')
+          ? { jsx: 'preserve', jsxImportSource: 'octane' }
+          : { jsx: 'react-jsx' };
+      const compilerOptions = {
+        ...template.compilerOptions,
+        ...strictOptions,
+        ...jsx,
+        ...(paths === undefined ? {} : { paths }),
+        rootDir: '.',
+        types: [],
+        experimentalDecorators: true,
+        plugins,
+      };
+      const test = roots.some(file =>
+        /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\./u.test(file),
+      );
+      const ambient = [node, ...(test ? [rstest] : [])];
+      const config = {
+        compilerOptions,
+        files: [...ambient, ...roots],
+        include: [],
+      };
+      const sweep: Project = {
+        name: `sweep/${owner}`,
+        directory: '.',
+        config,
+        roots,
+      };
+      const patched = patchedLibraries.flatMap(library => {
+        const inside = roots.filter(file =>
+          file.startsWith(`${library.folder}/`),
+        );
+        return inside.length > 0 ? [{ library, inside }] : [];
+      });
+      if (patched.length > 0) {
+        const separate = new Set(patched.flatMap(({ inside }) => inside));
+        const base = { ...config, files: ambient };
+        sweep.programs = [
+          {
+            ...config,
+            files: [...ambient, ...roots.filter(file => !separate.has(file))],
+          },
+          ...patched.map(({ library, inside }) =>
+            patchedLibraryProgram(api, base, inside, library),
+          ),
+        ];
+      }
+      if (basename(owner) === 'tests') {
+        const groups = Map.groupBy(roots, file =>
+          jsxDirective(file, jsx.jsxImportSource),
+        );
+        if (groups.size > 1)
+          sweep.programs = [...groups.values()].map(files => ({
+            ...config,
+            files: [...ambient, ...files],
+          }));
+      }
+      sweeps.push(sweep);
+    }
+    return { projects, strict, sweeps };
   } finally {
     api.close();
   }
-
-  const node = realpathSync(
-    'packages/server/bff-effect/node_modules/@types/node/index.d.ts',
-  );
-  const rstest = realpathSync('node_modules/@rstest/core/globals.d.ts');
-  const sweeps: Project[] = [];
-  for (const [owner, roots] of files.groups) {
-    const paths = fixtures.get(resolve(owner))?.paths;
-    const jsx = owner.includes('solid')
-      ? {
-          jsx: 'preserve',
-          jsxImportSource: '@solidjs/web',
-          customConditions: ['solid', 'browser'],
-        }
-      : owner.includes('octane')
-        ? { jsx: 'preserve', jsxImportSource: 'octane' }
-        : { jsx: 'react-jsx' };
-    const compilerOptions = {
-      ...template.compilerOptions,
-      ...strictOptions,
-      ...jsx,
-      ...(paths === undefined ? {} : { paths }),
-      rootDir: '.',
-      types: [],
-      experimentalDecorators: true,
-      plugins,
-    };
-    const test = roots.some(file =>
-      /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\./u.test(file),
-    );
-    const ambient = [node, ...(test ? [rstest] : [])];
-    const config = {
-      compilerOptions,
-      files: [...ambient, ...roots],
-      include: [],
-    };
-    const sweep: Project = {
-      name: `sweep/${owner}`,
-      directory: '.',
-      config,
-      roots,
-    };
-    if (basename(owner) === 'tests') {
-      const groups = Map.groupBy(roots, file =>
-        jsxDirective(file, jsx.jsxImportSource),
-      );
-      if (groups.size > 1)
-        sweep.programs = [...groups.values()].map(files => ({
-          ...config,
-          files: [...ambient, ...files],
-        }));
-    }
-    sweeps.push(sweep);
-  }
-  return { projects, strict, sweeps };
 }
