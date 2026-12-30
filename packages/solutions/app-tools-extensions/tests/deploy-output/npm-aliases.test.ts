@@ -69,9 +69,9 @@ describe('Node deployment npm aliases', () => {
       path.join(micromatch, 'index.js'),
       "module.exports = require('braces');\n",
     );
+    const fork = { name: '@bleedingdev/braces', version: '3.0.4' };
     await writeJson(path.join(braces, 'package.json'), {
-      name: '@bleedingdev/braces',
-      version: '3.0.4',
+      ...fork,
       main: 'dist/index.js',
       exports: { '.': './dist/index.js' },
     });
@@ -149,7 +149,7 @@ describe('Node deployment npm aliases', () => {
       await fs.readFile(path.join(relocatedOutput, 'package.json'), 'utf8'),
     );
     expect(rootManifest.dependencies['braces']).toBe(
-      'npm:@bleedingdev/braces@3.0.4',
+      `npm:${fork.name}@${fork.version}`,
     );
   });
   it('rejects emitted owner versions with conflicting installed alias contexts', async () => {
@@ -200,16 +200,18 @@ describe('Node deployment npm aliases', () => {
     const appDirectory = await temporaryDirectory('deploy-alias-hook-');
     const outputDirectory = path.join(appDirectory, '.output', '.node-test');
     const callbacks: (() => Promise<void>)[] = [];
+    const core = { name: '@vendor/core', version: '1.0.0' };
+    const alias = `npm:${core.name}@${core.version}`;
     await writeJson(path.join(appDirectory, 'package.json'), {
       name: 'alias-hook-app',
-      dependencies: { '@app/core': 'npm:@vendor/core@1.0.0' },
+      dependencies: { '@app/core': alias },
     });
     await writeJson(path.join(outputDirectory, 'package.json'), {
       name: 'alias-hook-output',
     });
     await writeJson(
       path.join(outputDirectory, 'node_modules/@vendor/core/package.json'),
-      { name: '@vendor/core', version: '1.0.0', main: 'index.js' },
+      { ...core, main: 'index.js' },
     );
     await fs.writeFile(
       path.join(outputDirectory, 'node_modules/@vendor/core/index.js'),
@@ -243,7 +245,7 @@ describe('Node deployment npm aliases', () => {
     const manifest: Manifest = JSON.parse(
       await fs.readFile(path.join(outputDirectory, 'package.json'), 'utf8'),
     );
-    expect(manifest.dependencies['@app/core']).toBe('npm:@vendor/core@1.0.0');
+    expect(manifest.dependencies['@app/core']).toBe(alias);
   });
 
   it('does not touch output for other targets or deployments that did not opt in', async () => {
