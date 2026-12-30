@@ -15,6 +15,7 @@ async function run(
           resourcePath,
           resourceQuery: '',
           cacheable: () => {},
+          addContextDependency: () => {},
           getOptions: () => options,
           async: () => (error: Error | null | undefined, code?: string) =>
             error !== null && error !== undefined
@@ -95,6 +96,7 @@ test.each([false, true])(
         {
           resourcePath,
           cacheable: () => {},
+          addContextDependency: () => {},
           async: () => callback,
           getOptions: () => ({
             appDir,
