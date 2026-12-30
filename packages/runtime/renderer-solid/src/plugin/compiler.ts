@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { identityCacheKey } from '@modern-js/renderer-core';
 import type { NativeRendererCompilerOptions } from '@modern-js/renderer-core/adapter';
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core';
+import { type PluginSolidOptions, pluginSolid } from '@rsbuild/plugin-solid';
 import {
   SOLID_COMPILER_VERSION,
   type SolidAssetManifest,
@@ -45,7 +46,7 @@ export function pluginSourceDirectory(): string {
     const compiler = path.join(directory, 'src/plugin');
     if (
       fs.existsSync(manifest) &&
-      fs.existsSync(path.join(compiler, 'solid-loader.cjs'))
+      fs.existsSync(path.join(compiler, 'solid-lazy-loader.cjs'))
     ) {
       return compiler;
     }
@@ -57,18 +58,39 @@ export function pluginSourceDirectory(): string {
   }
 }
 
-/** Own Solid's native compiler, refresh and lazy assets. */
+/**
+ * `solid-loader` runs its own `@solidjs/compiler` dependency. The module
+ * manifest names that compiler as its ABI, so both must be the same version.
+ */
+function assertCompilerVersion(): void {
+  const plugin = createRequire(import.meta.url).resolve(
+    '@rsbuild/plugin-solid',
+  );
+  const loader = createRequire(plugin).resolve('solid-loader');
+  const compiler = createRequire(loader).resolve('@solidjs/compiler');
+  const { version }: { version: string } = JSON.parse(
+    fs.readFileSync(path.join(path.dirname(compiler), 'package.json'), 'utf8'),
+  );
+  if (version !== SOLID_COMPILER_VERSION) {
+    throw new Error(
+      `solid-loader resolves @solidjs/compiler ${version}, but UltraModern requires ${SOLID_COMPILER_VERSION}. Pin @solidjs/compiler to ${SOLID_COMPILER_VERSION} in the workspace overrides.`,
+    );
+  }
+}
+
+/** Compose the official Solid plugin with UltraModern's lazy asset manifest. */
 export function pluginSolidRenderer(
   options: NativeRendererCompilerOptions,
 ): RsbuildPlugin {
   return {
     name: 'ultramodern:solid:compiler',
-    setup(api) {
+    async setup(api) {
       if (typeof options?.rendererIdentities !== 'function') {
         throw new Error(
           'Solid compiler requires identities from the native UltraModern infrastructure. Select renderer: solid through defineConfig.',
         );
       }
+      assertCompilerVersion();
       const directory = pluginSourceDirectory();
       const require = createRequire(path.join(directory, 'index.cjs'));
       const { collectLazyModules } = require('./lazy-modules.cjs') as {
@@ -90,22 +112,28 @@ export function pluginSolidRenderer(
         ];
         return config;
       });
-      api.modifyRspackConfig((config, { environment, isProd, rspack }) => {
-        const target = environment.config.output.target;
+      // Every client build hydrates, so all output is hydratable.
+      await pluginSolid({ ssr: true }).setup(api);
+      const isClient = (name: string, target: string) =>
+        target === 'web' && name !== options.workerEnvironmentName;
+      api.modifyBundlerChain((chain, { CHAIN_ID, environment, target }) => {
+        // The official plugin generates SSR output for `node` targets only.
         // The Cloudflare SSR worker is a `web` module bundle that renders
-        // server documents; select its transform by environment, not target.
-        const ssrWorker = environment.name === options.workerEnvironmentName;
-        const client = target === 'web' && !ssrWorker;
-        const worker = target === 'web-worker' || ssrWorker;
-        const server = !client;
+        // server documents, without the browser's refresh runtime.
+        if (target === 'node' || isClient(environment.name, target)) return;
+        chain.module.rules.delete('solid-refresh');
+        for (const rule of [
+          chain.module.rule(CHAIN_ID.RULE.JS).oneOf(CHAIN_ID.ONE_OF.JS_MAIN),
+          chain.module.rule(CHAIN_ID.RULE.JS_DATA_URI),
+        ]) {
+          rule.use('solid').tap(loaderOptions => {
+            const options = loaderOptions as Pick<PluginSolidOptions, 'solid'>;
+            return { ...options, solid: { ...options.solid, generate: 'ssr' } };
+          });
+        }
+      });
+      api.modifyRspackConfig((config, { environment, rspack }) => {
         config.resolve ??= {};
-        config.resolve.conditionNames = [
-          'solid',
-          client ? 'browser' : worker ? 'worker' : 'node',
-          ...(!isProd ? ['development'] : []),
-          'import',
-          'default',
-        ];
         const sourceExtensions = (
           config.resolve.extensions ?? ['.tsx', '.ts', '.jsx', '.js']
         ).filter(extension =>
@@ -113,7 +141,8 @@ export function pluginSolidRenderer(
         );
         config.module ??= {};
         config.module.rules ??= [];
-        config.module.rules.unshift({
+        // Last among `pre` rules, so it runs before the official refresh loader.
+        config.module.rules.push({
           test: /\.[jt]sx?$/u,
           exclude: /\.d\.[cm]?ts$/u,
           // Bundler virtual modules, such as the Module Federation runtime
@@ -125,18 +154,15 @@ export function pluginSolidRenderer(
           enforce: 'pre',
           use: [
             {
-              loader: path.join(directory, 'solid-loader.cjs'),
-              options: { projectRoot, server, isProd, sourceExtensions },
+              loader: path.join(directory, 'solid-lazy-loader.cjs'),
+              options: { projectRoot, sourceExtensions },
             },
           ],
         });
-        if (!client) return config;
+        if (!isClient(environment.name, environment.config.output.target)) {
+          return config;
+        }
 
-        config.module.rules.unshift({
-          test: /[/\\]@solidjs[/\\]web[/\\]dist[/\\]web(?:\.dev)?\.js$/u,
-          enforce: 'pre',
-          use: [path.join(directory, 'preserve-import-loader.cjs')],
-        });
         config.output = {
           ...config.output,
           module: true,

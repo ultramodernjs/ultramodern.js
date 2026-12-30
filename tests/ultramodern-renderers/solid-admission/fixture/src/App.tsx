@@ -14,7 +14,8 @@ import Stable from './Stable';
 
 const counters: typeof globalThis & { __loaderCalls?: number } = globalThis;
 
-const Lazy = lazy(() => import('./Lazy'));
+// The host's asset manifest names this module by the same key.
+const Lazy = lazy(() => import('./Lazy'), undefined, './Lazy');
 const rootRoute = createRootRoute({
   component: () => (
     <>

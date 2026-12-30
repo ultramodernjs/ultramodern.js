@@ -84,6 +84,7 @@
     "@babel/core": "8.1.9",
     "@jridgewell/remapping": "2.3.5",
     "@modern-js/renderer-core": "workspace:*",
+    "@rsbuild/plugin-solid": "2.1.1",
     "@solidjs/signals": "2.0.6",
     "@solidjs/web": "2.0.6",
     "@tanstack/history": "1.162.5",

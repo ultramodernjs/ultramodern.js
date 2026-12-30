@@ -480,7 +480,7 @@ async function replacementApp(
   if (federation) {
     fs.writeFileSync(
       widget,
-      'import { shared } from "fixture-shared"; import image from "./widget.png"; import font from "./widget.woff2"; import wasm from "./widget.wasm"; import sourceMap from "./widget.js.map"; import config from "./private.config.ts?raw"; export const resources = { image, font, wasm, sourceMap, config }; export const marker = "first-remote" + shared; export const lazy = () => import("./remote-lazy.js"); export const hotUpdate = () => import.meta.webpackHot.check(true); import.meta.webpackHot.accept();\n',
+      'import { shared } from "fixture-shared"; import image from "./widget.png"; import font from "./widget.woff2"; import wasm from "./widget.wasm"; import sourceMap from "./widget.js.map"; import config from "./private.config.ts"; export const resources = { image, font, wasm, sourceMap, config }; export const marker = "first-remote" + shared; export const lazy = () => import("./remote-lazy.js"); export const hotUpdate = () => import.meta.webpackHot.check(true); import.meta.webpackHot.accept();\n',
     );
     fs.writeFileSync(
       path.join(root, 'remote-lazy.js'),
