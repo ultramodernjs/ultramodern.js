@@ -7,7 +7,7 @@ import {
 import {
   RouteActionResponseError,
   submitRouteAction,
-} from '../../../packages/runtime/plugin-tanstack/src/runtime/submitAction';
+} from '../../src/runtime/submitAction';
 
 type Handler = (args: {
   request: Request;
