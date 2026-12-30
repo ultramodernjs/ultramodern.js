@@ -222,7 +222,7 @@ export const Upload = <Schema extends ValidationSchema>(
   schema?: Schema,
 ): Operator<
   {
-    formData: InferSchemaInput<Schema>;
+    files: InferSchemaInput<Schema>;
   },
   {
     formData: InferSchemaOutput<Schema>;
