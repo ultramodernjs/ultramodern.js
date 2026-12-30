@@ -36,6 +36,16 @@ export const deliveryUnit = (appId: string): DeliveryUnitRecord => ({
   version: '1.0.0',
 });
 
+/** Change the shell's declared unit without rebuilding its output. */
+export function shellDeclaration(root: string) {
+  const file = path.join(root, 'topology/reference-topology.json');
+  return (changes: Partial<DeliveryUnitRecord>) => {
+    const topology = fs.readJSONSync(file);
+    Object.assign(topology.shell.deliveryUnit, changes);
+    fs.writeJSONSync(file, topology);
+  };
+}
+
 const staticPages = [
   { entryName: 'main', urlPath: '/', entryPath: 'html/main/index.html' },
   { entryName: 'main', urlPath: '/en/story', entryPath: 'edition/post.html' },

@@ -12,6 +12,7 @@ import {
 import {
   deliveryUnit,
   type StaticMode,
+  shellDeclaration,
   stageProofApp,
 } from './workerd-proof-fixture';
 
@@ -490,6 +491,38 @@ describe('workerd SSR proof fixture execution', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   }, 60_000);
+
+  test(
+    'keeps proving a deployed shell after the workspace moves on, but not as another unit',
+    () =>
+      createFixtureWorkspace({ renderBoundary: true }).then(root => {
+        try {
+          const redeclare = shellDeclaration(root);
+          // Another unit's commit changes what this checkout would build next.
+          redeclare({
+            sourceRevision: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            buildMarker: deliveryUnit('next').buildMarker,
+          });
+          const later = runProof(root);
+          assert.equal(later.status, 0, later.output);
+          for (const changes of [
+            { unitId: 'test/other' },
+            { version: '2.0.0' },
+          ]) {
+            redeclare({ ...deliveryUnit('shell'), ...changes });
+            const other = runProof(root);
+            assert.notEqual(other.status, 0);
+            assert.match(
+              other.output,
+              /shell executed envelope unit identity is invalid/u,
+            );
+          }
+        } finally {
+          fs.rmSync(root, { recursive: true, force: true });
+        }
+      }),
+    60_000,
+  );
 
   test('binds a Worker Hyperdrive to its local PostgreSQL as Wrangler does', async () => {
     const root = await createFixtureWorkspace({

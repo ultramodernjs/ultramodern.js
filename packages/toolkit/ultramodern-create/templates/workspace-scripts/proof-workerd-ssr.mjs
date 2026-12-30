@@ -214,7 +214,6 @@ const readExecutionEnvelope = (appId, appRoot, outputRoot, rawApp) => {
   const { MICROVERTICAL_RELEASE_ENVELOPE_PATH, verifyCloudflareReleaseEnvelopeStaging } =
     sdkRequire("@modern-js/app-tools-extensions/release-envelope/framework-output");
   const { assertCloudflareOutput } = sdkRequire("@modern-js/app-tools-extensions/cloudflare-output-verifier");
-  const { resolveTopologyDeliveryUnit } = sdkRequire("@modern-js/app-tools-extensions/cloudflare/delivery-unit");
   const envelopePath = path.join(outputRoot, MICROVERTICAL_RELEASE_ENVELOPE_PATH);
   assert(fs.existsSync(envelopePath), `${appId} Cloudflare release envelope is missing`);
   // This is a candidate mode, never inferred from main or missing bundles.
@@ -225,21 +224,18 @@ const readExecutionEnvelope = (appId, appRoot, outputRoot, rawApp) => {
   const marker = candidate.surfaces?.staticDocuments;
   const mode = marker === undefined ? "worker" : marker?.mode;
   assert(mode === "worker" || mode === "assets-only", `${appId} invalid Cloudflare release mode`);
-  return Promise.all([
-    verifyCloudflareReleaseEnvelopeStaging(outputRoot, mode),
-    resolveTopologyDeliveryUnit(appRoot),
-  ]).then(([envelope, deliveryUnit]) => {
+  return verifyCloudflareReleaseEnvelopeStaging(outputRoot, mode).then((envelope) => {
     assert(
       envelope?.schemaVersion === 6 &&
         envelope.kind === (rawApp.kind === "shell" ? SHELL_RELEASE_ENVELOPE_KIND : MICROVERTICAL_RELEASE_ENVELOPE_KIND),
       `${appId} Cloudflare release kind or schema does not match topology`,
     );
+    // Units deploy independently, so each keeps the revision it was sealed at.
+    // The checkout may already have moved on for another unit.
     assert(
-      deliveryUnit !== undefined && deliveryUnit.appId === appId &&
-        envelope.identity.unitId === deliveryUnit.unitId &&
-        envelope.identity.buildMarker === deliveryUnit.buildMarker &&
-        envelope.identity.sourceRevision === deliveryUnit.sourceRevision &&
-        envelope.identity.releaseVersion === rawApp.deliveryUnit?.version,
+      rawApp.deliveryUnit !== undefined &&
+        envelope.identity.unitId === rawApp.deliveryUnit.unitId &&
+        envelope.identity.releaseVersion === rawApp.deliveryUnit.version,
       `${appId} executed envelope unit identity is invalid`,
     );
     const { surfaces } = envelope;
@@ -252,7 +248,7 @@ const readExecutionEnvelope = (appId, appRoot, outputRoot, rawApp) => {
     );
     // Never import a downloaded Worker into Node. The actual entry runs below
     // inside workerd, with the proof's restricted outbound network.
-    return Promise.resolve(assertCloudflareOutput({ outputDirectory: outputRoot, mode, deliveryUnit, importWorker: false }))
+    return Promise.resolve(assertCloudflareOutput({ outputDirectory: outputRoot, mode, deliveryUnit: envelope.identity, importWorker: false }))
       .then(() => ({ envelope, envelopePath, mode }));
   });
 };
