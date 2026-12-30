@@ -71,9 +71,6 @@ export function createOctaneCompilerPlugin(
             root: api.context.rootPath,
             environment,
             transpile: false,
-            // The plugin's worker loader assigns `module.layer`, which is
-            // read-only in the loader workers of Rspack 2.4.
-            parallel: false,
           }),
         );
         config.plugins.push(
