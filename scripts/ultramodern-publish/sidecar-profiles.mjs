@@ -29,7 +29,7 @@ export const sidecarProfiles = Object.freeze({
   'mf-cohort': Object.freeze({
     // Qualify the framework's reviewed compiler, not npm's floating peer choice.
     qualificationDependencies: Object.freeze({
-      '@rspack/core': '2.3.7',
+      '@rspack/core': '2.4.0',
       webpack: '5.114.4',
     }),
     recipeIds: Object.freeze([

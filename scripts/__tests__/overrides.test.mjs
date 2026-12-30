@@ -558,4 +558,13 @@ test('a tarball dependent resolves its own hashed name in a warm virtual store',
   const read = readInstalledManifest(root);
   assert.equal(read('@scope/core', url)?.version, '1.2.3');
   assert.equal(read('@scope/core', '2.0.0')?.version, '2.0.0');
+
+  // With peers, pnpm hashes the snapshot key.
+  const key = `@scope/core@${url}(peer@1.0.0)`;
+  install(
+    '@scope+core@https+++example.com+releases+download+fo_2cc2e827c5a7aa1e7c6d936841573d14',
+    '1.2.5',
+  );
+  const readWithPeers = readInstalledManifest(root);
+  assert.equal(readWithPeers('@scope/core', url, key)?.version, '1.2.5');
 });
