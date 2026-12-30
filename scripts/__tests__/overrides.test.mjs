@@ -128,8 +128,8 @@ test('a dependent forced across a major fails; a patch inside its major passes',
 
 test('a dependent that is not installed fails unless it is optional', () => {
   assert.deepEqual(
-    findForcedMajors(crossMajorLockfile, (name, version) =>
-      name === 'miniflare' ? undefined : readManifest(name, version),
+    findForcedMajors(crossMajorLockfile, (name, version, key) =>
+      name === 'miniflare' ? undefined : readManifest(name, version, key),
     ).filter(line => line.startsWith('miniflare')),
     [
       'miniflare@5.0.0 is not installed, so its declared ranges cannot be checked. Run pnpm install.',

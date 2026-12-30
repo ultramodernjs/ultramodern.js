@@ -4,7 +4,17 @@ import type { Finding } from './compiler.mts';
 export type Count = { file: string; code: number; count: number };
 export type Scope = { name: string; authored: boolean; files: string[] };
 
-// Shared files are checked by many programs. One place is one error.
+// pnpm's store directories carry versions and peer hashes, so an update renames
+// them. The debt stays with the package.
+export function debtOwner(file: string) {
+  return file.replace(
+    /(^|\/)node_modules\/\.pnpm\/[^/]+\/node_modules\//u,
+    '$1node_modules/',
+  );
+}
+
+// Shared files are checked by many programs. One place is one error, and
+// several installed copies of a package owe as much as the worst of them.
 export function countErrors(findings: Iterable<Finding>): Count[] {
   const places = new Map<string, Map<number, Set<string>>>();
   for (const { file, code, line, column } of findings) {
@@ -13,11 +23,19 @@ export function countErrors(findings: Iterable<Finding>): Count[] {
       .getOrInsertComputed(code, () => new Set<string>())
       .add(`${line}:${column}`);
   }
-  const counts: Count[] = [];
-  for (const [file, codes] of places)
-    for (const [code, found] of codes)
-      counts.push({ file, code, count: found.size });
-  return counts;
+  const counts = new Map<string, Count>();
+  for (const [path, codes] of places) {
+    const file = debtOwner(path);
+    for (const [code, { size }] of codes) {
+      const row = counts.getOrInsertComputed(`${code}:${file}`, () => ({
+        file,
+        code,
+        count: 0,
+      }));
+      row.count = Math.max(row.count, size);
+    }
+  }
+  return [...counts.values()];
 }
 
 export function total(counts: Count[], files?: Set<string>) {
