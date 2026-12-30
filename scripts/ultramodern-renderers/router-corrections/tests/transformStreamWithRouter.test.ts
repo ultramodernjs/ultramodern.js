@@ -7,7 +7,7 @@
 import { PassThrough, Readable } from 'node:stream';
 import { createMemoryHistory } from '@tanstack/history';
 import { describe, expect, test, vi } from 'vitest';
-import { BaseRootRoute, BaseRoute } from '../src';
+import { BaseRootRoute, BaseRoute } from '../src/index';
 import type { RouterManagedTag } from '../src/manifest';
 import { GLOBAL_TSR } from '../src/ssr/constants';
 import {
@@ -371,9 +371,11 @@ function createControlledStream<T>() {
 
 function renderManagedScript(tag: RouterManagedTag) {
   const attrs = tag.attrs ?? {};
-  const id = attrs.id ? ` id="${attrs.id}"` : '';
-  const className = attrs.className ? ` class="${attrs.className}"` : '';
-  const nonce = attrs.nonce ? ` nonce="${attrs.nonce}"` : '';
+  const id = attrs['id'] !== undefined ? ` id="${attrs['id']}"` : '';
+  const className =
+    attrs['className'] !== undefined ? ` class="${attrs['className']}"` : '';
+  const nonce =
+    attrs['nonce'] !== undefined ? ` nonce="${attrs['nonce']}"` : '';
   const streamPart =
     'data-tsr-stream-part' in attrs ? ' data-tsr-stream-part=""' : '';
   return `<script${id}${className}${nonce}${streamPart}>${tag.children ?? ''}</script>`;
@@ -2020,7 +2022,7 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     let rest = '';
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) {
+      if (done === true) {
         break;
       }
       rest += Buffer.from(value).toString();
@@ -2222,7 +2224,7 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     let rest = '';
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) {
+      if (done === true) {
         break;
       }
       rest += Buffer.from(value).toString('utf8');
@@ -2495,7 +2497,7 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
     const reader = (out as any).getReader();
     for (;;) {
       const { done } = await reader.read();
-      if (done) {
+      if (done === true) {
         break;
       }
     }
@@ -2663,7 +2665,7 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
 
     for (;;) {
       const { done, value } = await iterator.next();
-      if (done) {
+      if (done === true) {
         break;
       }
       chunks.push(Buffer.from(value));

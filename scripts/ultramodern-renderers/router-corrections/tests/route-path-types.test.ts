@@ -1,6 +1,6 @@
 import { createMemoryHistory } from '@tanstack/history';
 import { describe, expect, test } from 'vitest';
-import type { TrailingSlashOption } from '../src';
+import type { TrailingSlashOption } from '../src/index';
 import {
   alwaysTargets,
   createGeneratedRouteTree,

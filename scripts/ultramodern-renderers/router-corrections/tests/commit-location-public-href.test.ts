@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/history';
 import { describe, expect, test, vi } from 'vitest';
-import type { LocationRewrite, TrailingSlashOption } from '../src';
-import { BaseRootRoute, BaseRoute } from '../src';
+import type { LocationRewrite, TrailingSlashOption } from '../src/index';
+import { BaseRootRoute, BaseRoute } from '../src/index';
 import { createTestRouter } from './routerTestUtils';
 
 function setup(

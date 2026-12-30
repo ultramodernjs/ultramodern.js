@@ -3,6 +3,7 @@ const { once } = require('node:events');
 const Redis = require('ioredis-mock');
 async function main() {
   const redis = new Redis('redis://localhost:16379/9');
+  /** @type {(typeof redis | InstanceType<typeof Redis.Cluster>)[]} */
   const clients = [redis];
   try {
     await redis.flushall();
@@ -43,7 +44,11 @@ async function main() {
       numberOfKeys: 1,
       lua: 'return redis.call("GET", KEYS[1])',
     });
-    assert.equal(await redis.readKey('counter'), '3');
+    const scripted =
+      /** @type {typeof redis & { readKey(key: string): Promise<string> }} */ (
+        redis
+      );
+    assert.equal(await scripted.readKey('counter'), '3');
     const duplicate = redis.duplicate();
     clients.push(duplicate);
     assert.equal(await duplicate.get('counter'), '3');

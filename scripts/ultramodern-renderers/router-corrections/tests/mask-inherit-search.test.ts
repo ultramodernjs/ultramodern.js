@@ -1,12 +1,12 @@
 import { createMemoryHistory } from '@tanstack/history';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { SearchMiddleware } from '../src';
+import type { SearchMiddleware } from '../src/index';
 import {
   BaseRootRoute,
   BaseRoute,
   defaultParseSearch,
   defaultStringifySearch,
-} from '../src';
+} from '../src/index';
 import { createTestRouter } from './routerTestUtils';
 
 function setup(configuredMask = false, conflictingSearch = false) {
@@ -51,7 +51,7 @@ function setup(configuredMask = false, conflictingSearch = false) {
     routeTree,
     history,
     stringifySearch,
-    routeMasks: configuredMask ? [routeMask] : undefined,
+    ...(configuredMask ? { routeMasks: [routeMask] } : {}),
   });
   stringifySearch.mockClear();
   return {
@@ -98,9 +98,9 @@ describe('route mask inheritSearch', () => {
           initialEntries: ['/?seed=keep&initial=must-not-leak'],
         }),
         stringifySearch,
-        routeMasks: configuredMask
-          ? [{ routeTree, from: '/items', ...mask }]
-          : undefined,
+        ...(configuredMask
+          ? { routeMasks: [{ routeTree, from: '/items', ...mask }] }
+          : {}),
       });
       const reducer = vi.fn((previous: Record<string, unknown>) => ({
         seed: previous['seed'],
@@ -149,9 +149,9 @@ describe('route mask inheritSearch', () => {
           initialEntries: ['/?initial=must-not-leak'],
         }),
         stringifySearch,
-        routeMasks: configuredMask
-          ? [{ routeTree, from: '/items', ...mask }]
-          : undefined,
+        ...(configuredMask
+          ? { routeMasks: [{ routeTree, from: '/items', ...mask }] }
+          : {}),
       });
       for (const search of [
         {},

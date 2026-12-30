@@ -1,7 +1,7 @@
 import type { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { describe, expectTypeOf, it } from 'vitest';
-import type { AnyRouter } from '../src';
+import type { AnyRouter } from '../src/index';
 import type { transformReadableStreamWithRouter } from '../src/ssr/server';
 import type { transformPipeableStreamWithRouter } from '../src/ssr/server.node';
 

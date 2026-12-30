@@ -1,4 +1,3 @@
-import { Effect } from 'effect';
 import {
   type DataBatchRequestPayload,
   type DataBatchTransportEvent,
@@ -72,73 +71,65 @@ describe('Effect batch cancellation and deadlines', () => {
     rs.restoreAllMocks();
   });
 
-  test('rejects an already-aborted request without enqueueing or fetching', () =>
-    Effect.gen(function* () {
-      const registry = new BatchBucketRegistry();
-      const fetchMock = rs.fn(async () => Response.json({ unexpected: true }));
-      const controller = new AbortController();
-      const reason = new DOMException('caller stopped', 'AbortError');
-      controller.abort(reason);
+  test('rejects an already-aborted request without enqueueing or fetching', async () => {
+    const registry = new BatchBucketRegistry();
+    const fetchMock = rs.fn(async () => Response.json({ unexpected: true }));
+    const controller = new AbortController();
+    const reason = new DOMException('caller stopped', 'AbortError');
+    controller.abort(reason);
 
-      const request = createQueue(fetchMock, {}, registry);
-      yield* Effect.promise(() =>
-        expect(
-          request('http://localhost/already-aborted', {
-            signal: controller.signal,
-          }),
-        ).rejects.toBe(reason),
-      );
-
-      expect(fetchMock).not.toHaveBeenCalled();
-      expect(registry.size).toBe(0);
-    }).pipe(Effect.runPromise));
-
-  test('removes an aborted queued item and batches only the survivors', () =>
-    Effect.gen(function* () {
-      const registry = new BatchBucketRegistry();
-      const payloads: DataBatchRequestPayload[] = [];
-      const fetchMock = rs.fn(async (input, init?: RequestInit) => {
-        expect(String(input)).toBe(
-          `http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`,
-        );
-        const payload = parseBatchPayload(init);
-        payloads.push(payload);
-        return batchResponse(payload);
-      });
-      const request = createQueue(fetchMock, { maxBatchSize: 2 }, registry);
-      const controller = new AbortController();
-      const reason = new DOMException('queued caller stopped', 'AbortError');
-
-      const aborted = request('http://localhost/removed', {
+    const request = createQueue(fetchMock, {}, registry);
+    await expect(
+      request('http://localhost/already-aborted', {
         signal: controller.signal,
-      });
-      const abortedOutcome = Promise.allSettled([aborted]);
-      yield* Effect.promise(() => Promise.resolve());
-      expect(registry.size).toBe(1);
-      controller.abort(reason);
-      yield* Effect.promise(() =>
-        expect(abortedOutcome).resolves.toEqual([
-          { status: 'rejected', reason },
-        ]),
-      );
+      }),
+    ).rejects.toBe(reason);
 
-      const survivors = Promise.all([
-        request('http://localhost/survivor-a'),
-        request('http://localhost/survivor-b'),
-      ]);
-      yield* Effect.promise(() =>
-        expect(survivors).resolves.toEqual([
-          { path: '/survivor-a' },
-          { path: '/survivor-b' },
-        ]),
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(registry.size).toBe(0);
+  });
+
+  test('removes an aborted queued item and batches only the survivors', async () => {
+    const registry = new BatchBucketRegistry();
+    const payloads: DataBatchRequestPayload[] = [];
+    const fetchMock = rs.fn(async (input, init?: RequestInit) => {
+      expect(String(input)).toBe(
+        `http://localhost${DEFAULT_DATA_BATCH_ENDPOINT}`,
       );
-      expect(payloads).toHaveLength(1);
-      expect(payloads[0]?.items.map(item => item.path)).toEqual([
-        '/survivor-a',
-        '/survivor-b',
-      ]);
-      expect(registry.size).toBe(0);
-    }).pipe(Effect.runPromise));
+      const payload = parseBatchPayload(init);
+      payloads.push(payload);
+      return batchResponse(payload);
+    });
+    const request = createQueue(fetchMock, { maxBatchSize: 2 }, registry);
+    const controller = new AbortController();
+    const reason = new DOMException('queued caller stopped', 'AbortError');
+
+    const aborted = request('http://localhost/removed', {
+      signal: controller.signal,
+    });
+    const abortedOutcome = Promise.allSettled([aborted]);
+    await Promise.resolve();
+    expect(registry.size).toBe(1);
+    controller.abort(reason);
+    await expect(abortedOutcome).resolves.toEqual([
+      { status: 'rejected', reason },
+    ]);
+
+    const survivors = Promise.all([
+      request('http://localhost/survivor-a'),
+      request('http://localhost/survivor-b'),
+    ]);
+    await expect(survivors).resolves.toEqual([
+      { path: '/survivor-a' },
+      { path: '/survivor-b' },
+    ]);
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]?.items.map(item => item.path)).toEqual([
+      '/survivor-a',
+      '/survivor-b',
+    ]);
+    expect(registry.size).toBe(0);
+  });
 
   test('does not deduplicate a signaled caller or abort its shared-key peer', async () => {
     const dispatched = Promise.withResolvers<BatchDispatch>();
@@ -244,82 +235,74 @@ describe('Effect batch cancellation and deadlines', () => {
     expect(registry.size).toBe(0);
   });
 
-  test('starts the deadline while queued and frees the pending key', () =>
-    Effect.gen(function* () {
-      const registry = new BatchBucketRegistry();
-      const payloads: DataBatchRequestPayload[] = [];
-      const fetchMock = rs.fn(async (_input, init?: RequestInit) => {
-        const payload = parseBatchPayload(init);
-        payloads.push(payload);
-        return batchResponse(payload);
-      });
-      const request = createQueue(
-        fetchMock,
-        { flushIntervalMs: 100, maxBatchSize: 2, requestTimeoutMs: 20 },
-        registry,
-      );
+  test('starts the deadline while queued and frees the pending key', async () => {
+    const registry = new BatchBucketRegistry();
+    const payloads: DataBatchRequestPayload[] = [];
+    const fetchMock = rs.fn(async (_input, init?: RequestInit) => {
+      const payload = parseBatchPayload(init);
+      payloads.push(payload);
+      return batchResponse(payload);
+    });
+    const request = createQueue(
+      fetchMock,
+      { flushIntervalMs: 100, maxBatchSize: 2, requestTimeoutMs: 20 },
+      registry,
+    );
 
-      const expired = request('http://localhost/reusable');
-      const expiredOutcome = Promise.allSettled([expired]);
-      yield* Effect.promise(() => advance(20));
-      yield* Effect.promise(() =>
-        expect(expiredOutcome).resolves.toEqual([
-          {
-            status: 'rejected',
-            reason: expect.objectContaining({ name: 'TimeoutError' }),
-          },
-        ]),
-      );
-      expect(fetchMock).not.toHaveBeenCalled();
-      expect(registry.size).toBe(0);
+    const expired = request('http://localhost/reusable');
+    const expiredOutcome = Promise.allSettled([expired]);
+    await advance(20);
+    await expect(expiredOutcome).resolves.toEqual([
+      {
+        status: 'rejected',
+        reason: expect.objectContaining({ name: 'TimeoutError' }),
+      },
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(registry.size).toBe(0);
 
-      yield* Effect.promise(() =>
-        expect(
-          Promise.all([
-            request('http://localhost/reusable'),
-            request('http://localhost/peer'),
-          ]),
-        ).resolves.toEqual([{ path: '/reusable' }, { path: '/peer' }]),
-      );
-      expect(payloads[0]?.items.map(item => item.path)).toEqual([
-        '/reusable',
-        '/peer',
-      ]);
-      expect(registry.size).toBe(0);
-    }).pipe(Effect.runPromise));
+    await expect(
+      Promise.all([
+        request('http://localhost/reusable'),
+        request('http://localhost/peer'),
+      ]),
+    ).resolves.toEqual([{ path: '/reusable' }, { path: '/peer' }]);
+    expect(payloads[0]?.items.map(item => item.path)).toEqual([
+      '/reusable',
+      '/peer',
+    ]);
+    expect(registry.size).toBe(0);
+  });
 
-  test('does not retain an empty bucket after oversized singleton fallback', () =>
-    Effect.gen(function* () {
-      const registry = new BatchBucketRegistry();
-      const fetchMock = rs.fn(async (_input: string | URL | Request) =>
-        Response.json({ direct: true }),
-      );
-      const request = createBatchTransportQueue({
-        baseFetch: fetchMock,
-        bucketRegistry: registry,
-        options: {
-          flushIntervalMs: 1_000,
-          maxBatchBytes: 1_024,
+  test('does not retain an empty bucket after oversized singleton fallback', async () => {
+    const registry = new BatchBucketRegistry();
+    const fetchMock = rs.fn(async (_input: string | URL | Request) =>
+      Response.json({ direct: true }),
+    );
+    const request = createBatchTransportQueue({
+      baseFetch: fetchMock,
+      bucketRegistry: registry,
+      options: {
+        flushIntervalMs: 1_000,
+        maxBatchBytes: 1_024,
+      },
+    });
+
+    await expect(
+      request(`http://localhost/${'x'.repeat(2_000)}`, {
+        headers: {
+          authorization: 'Bearer unique-credential',
+          cookie: 'session=unique-partition',
         },
-      });
+      }),
+    ).resolves.toEqual({ direct: true });
 
-      yield* Effect.promise(() =>
-        expect(
-          request(`http://localhost/${'x'.repeat(2_000)}`, {
-            headers: {
-              authorization: 'Bearer unique-credential',
-              cookie: 'session=unique-partition',
-            },
-          }),
-        ).resolves.toEqual({ direct: true }),
-      );
-
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain(
-        DEFAULT_DATA_BATCH_ENDPOINT,
-      );
-      expect(registry.size).toBe(0);
-    }).pipe(Effect.runPromise));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain(
+      DEFAULT_DATA_BATCH_ENDPOINT,
+    );
+    expect(registry.size).toBe(0);
+  });
 
   test('does not replay reads or mutations after their in-flight deadline', async () => {
     const registry = new BatchBucketRegistry();
@@ -408,23 +391,20 @@ describe('Effect batch cancellation and deadlines', () => {
     expect(registry.size).toBe(0);
   });
 
-  test('honors the signal carried by a source Request', () =>
-    Effect.gen(function* () {
-      const fetchMock = rs.fn(async () => Response.json({ unexpected: true }));
-      const controller = new AbortController();
-      const reason = new DOMException('source request stopped', 'AbortError');
-      const sourceRequest = new Request('http://localhost/source-signal', {
-        signal: controller.signal,
-      });
-      const request = createQueue(fetchMock);
-      const pending = request(sourceRequest);
-      const outcome = Promise.allSettled([pending]);
-      yield* Effect.promise(() => Promise.resolve());
-      controller.abort(reason);
+  test('honors the signal carried by a source Request', async () => {
+    const fetchMock = rs.fn(async () => Response.json({ unexpected: true }));
+    const controller = new AbortController();
+    const reason = new DOMException('source request stopped', 'AbortError');
+    const sourceRequest = new Request('http://localhost/source-signal', {
+      signal: controller.signal,
+    });
+    const request = createQueue(fetchMock);
+    const pending = request(sourceRequest);
+    const outcome = Promise.allSettled([pending]);
+    await Promise.resolve();
+    controller.abort(reason);
 
-      yield* Effect.promise(() =>
-        expect(outcome).resolves.toEqual([{ status: 'rejected', reason }]),
-      );
-      expect(fetchMock).not.toHaveBeenCalled();
-    }).pipe(Effect.runPromise));
+    await expect(outcome).resolves.toEqual([{ status: 'rejected', reason }]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

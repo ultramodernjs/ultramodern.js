@@ -79,12 +79,9 @@ export function qualify({
     const target = path.join(pkg, 'tests', `packed-${format}`);
     fs.mkdirSync(target);
     const extension = format === 'esm' ? 'js' : 'cjs';
-    const files = [
-      ...fs
-        .readdirSync(path.join(here, 'tests'))
-        .filter(file => !file.includes('test-d')),
-      'routerTestUtils.ts',
-    ];
+    const files = fs
+      .readdirSync(path.join(here, 'tests'))
+      .filter(file => !file.includes('test-d'));
     for (const file of files) {
       let text = fs.readFileSync(path.join(pkg, 'tests', file), 'utf8');
       text = text.replace(

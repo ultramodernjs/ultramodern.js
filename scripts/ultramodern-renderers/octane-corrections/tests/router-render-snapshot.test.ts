@@ -39,6 +39,10 @@ const hosts = new Set<AnyRouter>();
 const restoredRouters = new Set<AnyRouter>();
 const unregisterProfiles: Array<() => void> = [];
 let profileSequence = 0;
+const defaultRouting = {
+  parseSearch: defaultParseSearch,
+  stringifySearch: defaultStringifySearch,
+};
 
 afterEach(() => {
   for (const router of restoredRouters) disposeRouterRenderSnapshot(router);
@@ -59,7 +63,7 @@ function defaultProfile(overrides: Partial<RouterRenderProfile> = {}) {
     assertHost: (router: AnyRouter) => assertDefaultRouterRenderHost(router),
     createRoutingTree: (snapshot: RouterRenderSnapshot) =>
       createRouterRenderRouteTree(snapshot.routes),
-    routingOptions: () => ({}),
+    routingOptions: () => defaultRouting,
     ...overrides,
   };
   const unregister = registerRouterRenderProfile(profile);
@@ -393,7 +397,7 @@ describe('native router context across server render boundaries', () => {
     ];
     const { profile } = defaultProfile({
       assertHost: router => expect(router.options.routeMasks).toBe(routeMasks),
-      routingOptions: () => ({ routeMasks }),
+      routingOptions: () => ({ ...defaultRouting, routeMasks }),
     });
     const host = createRouter({
       routeTree,
@@ -412,7 +416,8 @@ describe('native router context across server render boundaries', () => {
       state: { request: 'masked-42' },
     });
     const masked = target.maskedLocation;
-    if (!masked) throw new Error('Native route mask was not applied');
+    if (masked === undefined)
+      throw new Error('Native route mask was not applied');
     host.history.replace(masked.publicHref, {
       ...masked.state,
       __tempLocation: {
@@ -441,19 +446,13 @@ describe('native router context across server render boundaries', () => {
       expect(captureRouterRenderSnapshot(router)).toEqual(snapshot);
     }
     expect(calls).toEqual(['42']);
-    for (const unmaskedHref of [
-      undefined,
-      '/preview/42',
-      '/items/99?view=full#detail',
+    const { unmaskedHref: _, ...unmasked } = snapshot.routing;
+    for (const routing of [
+      unmasked,
+      { ...unmasked, unmaskedHref: '/preview/42' },
+      { ...unmasked, unmaskedHref: '/items/99?view=full#detail' },
     ]) {
-      await expect(
-        restore(
-          wireCopy({
-            ...snapshot,
-            routing: { ...snapshot.routing, unmaskedHref },
-          }),
-        ),
-      ).rejects.toThrow(
+      await expect(restore(wireCopy({ ...snapshot, routing }))).rejects.toThrow(
         /restored native match identity, parameters or search differ/,
       );
     }
@@ -482,7 +481,7 @@ describe('native router context across server render boundaries', () => {
       routingOptions: snapshot => {
         if (JSON.stringify(snapshot.i18n) !== JSON.stringify(descriptor))
           throw new TypeError('Unknown localized routing descriptor');
-        return { rewrite };
+        return { ...defaultRouting, rewrite };
       },
     });
     const root = createRootRoute();
@@ -674,21 +673,29 @@ describe('native router context across server render boundaries', () => {
       'URL rewrite',
       {
         rewrite: {
-          input: (value: URL) => value,
-          output: (value: URL) => value,
+          input: ({ url }: { url: URL }) => url,
+          output: ({ url }: { url: URL }) => url,
         },
       },
     ],
-    ['route masks', { routeMasks: [{ from: '/', to: '/' }] }],
+    [
+      'route masks',
+      {
+        routeMasks: [
+          createRouteMask({ routeTree: createRootRoute(), from: '/', to: '/' }),
+        ],
+      },
+    ],
   ])(
     'requires an exact profile for an authored %s',
     async (_name, routerOptions) => {
       const { profile } = defaultProfile();
       const root = createRootRoute();
+      const routeTree: AnyRoute = root.addChildren([
+        createRoute({ getParentRoute: () => root, path: '/' }),
+      ]);
       const host = createRouter({
-        routeTree: root.addChildren([
-          createRoute({ getParentRoute: () => root, path: '/' }),
-        ]),
+        routeTree,
         isServer: true,
         history: createMemoryHistory({ initialEntries: ['/'] }),
         ...routerOptions,
@@ -814,11 +821,10 @@ describe('native router context across server render boundaries', () => {
   it('rejects a host redirect that retains matches from the previous successful load', async () => {
     const { router: host } = await loadedSnapshot('/app/about');
     const previousMatches = [...host.state.matches];
-    const task = Object.values(host.routesById).find(
-      route => route.options.path === 'tasks/$task',
-    );
-    if (!task) throw new Error('Expected the task route');
-    task.update({
+    const routes: AnyRoute[] = Object.values(host.routesById);
+    const task = routes.find(route => route.path === 'tasks/$task');
+    if (task === undefined) throw new Error('Expected the task route');
+    Object.assign(task.options, {
       loader: () => {
         throw redirect({ to: '/about' });
       },
@@ -1101,9 +1107,11 @@ describe('native router context across server render boundaries', () => {
         createRoutingTree: snapshot => {
           const tree = createRouterRenderRouteTree(snapshot.routes);
           const about = tree.children?.find(
-            route => route.options.path === 'about',
+            (route: AnyRoute) =>
+              'path' in route.options && route.options.path === 'about',
           );
-          if (!about) throw new Error('Expected the authored about route');
+          if (about === undefined)
+            throw new Error('Expected the authored about route');
           about.update({ [field]: component });
           return tree;
         },

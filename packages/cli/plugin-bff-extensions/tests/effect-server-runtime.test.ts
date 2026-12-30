@@ -15,10 +15,7 @@ import effectServerPlugin from '../src/effect-server';
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 // `using` is skipped when a yielded Effect fails, so the scope restores NODE_ENV.
 const stubNodeEnv = (mode: 'development' | 'production') =>
-  Effect.acquireRelease(
-    Effect.sync(() => rs.stubEnv('NODE_ENV', mode)),
-    stub => Effect.sync(() => stub[Symbol.dispose]()),
-  );
+  Effect.acquireDisposable(Effect.sync(() => rs.stubEnv('NODE_ENV', mode)));
 const services = Layer.merge(NodeFileSystem.layer, NodePath.layer);
 
 function setupEffectServer(api: ServerPluginAPI) {

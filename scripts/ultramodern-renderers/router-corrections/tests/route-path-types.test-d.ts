@@ -7,7 +7,7 @@ import type {
   RouteToPath,
   ToPathOption,
   TrailingSlashOption,
-} from '../src';
+} from '../src/index';
 import {
   type alwaysTargets,
   createGeneratedRouteTree,

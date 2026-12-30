@@ -95,7 +95,7 @@ const greetingsLayer = HttpApiBuilder.group(
 
       return Effect.gen(function* () {
         const remoteResponse = yield* Effect.gen(function* () {
-          const currentSpan = yield* Effect.currentSpan.pipe(Effect.orDie);
+          const currentSpan = yield* Effect.currentSpan;
           const requestHeaders = createRequestContextHeaders({
             ...(locale !== undefined ? { locale } : {}),
             traceparent: toTraceparentHeader(currentSpan),
@@ -109,9 +109,9 @@ const greetingsLayer = HttpApiBuilder.group(
           ).pipe(
             // Keep the explicit remote.call span as the remote server's parent.
             Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-            Effect.orDie,
           );
         }).pipe(
+          Effect.orDie,
           Effect.withSpan('mf.host.trace.remote.call', {
             kind: 'client',
           }),

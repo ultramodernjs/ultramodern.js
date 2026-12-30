@@ -13,7 +13,7 @@ const value: Promise<string | null> = redis.get('key');
 const buffer: Promise<Buffer | null> = redis.getBuffer('key');
 const result = redis.pipeline().set('key', 'value').get('key').exec();
 redis.get('key', (error, reply) => {
-  if (error) throw error;
+  if (error !== null && error !== undefined) throw error;
   const text: string | null | undefined = reply;
   return text;
 });

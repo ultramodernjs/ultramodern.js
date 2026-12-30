@@ -150,11 +150,12 @@ for (const { title, code, options, files } of [
   });
 }
 
-test('Effect style is required only in packages that ship Effect, misuse everywhere', async t => {
+test('Effect style is required only in the source of packages that ship Effect, misuse everywhere', async t => {
   const { executable } = createRequire(import.meta.url)(
     '../tsrs-dts/compiler.cjs',
   );
-  const dir = mkdtempSync('packages/server/bff-effect/.audit-scope-');
+  // Compiler globs skip dot folders, and so would the rule for tests.
+  const dir = mkdtempSync('packages/server/bff-effect/audit-scope-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = [
     'import { log } from "effect/Effect";',
@@ -184,6 +185,13 @@ test('Effect style is required only in packages that ship Effect, misuse everywh
     if (owned) expected.push([`${folder}/value.ts`, 2]);
     expected.push([`${folder}/value.ts`, 3]);
   }
+  // `folder` is still the package that ships Effect.
+  mkdirSync(`${folder}/tests`);
+  for (const file of [`${folder}/tests/value.ts`, `${folder}/value.test.ts`]) {
+    writeFileSync(file, source);
+    tracked.push(file);
+    expected.push([file, 3]);
+  }
   // One program checks all four packages, as real projects do.
   const { projects, strict } = plan(inventory(tracked), executable);
   for (const project of [...projects, ...strict]) {
@@ -193,6 +201,47 @@ test('Effect style is required only in packages that ship Effect, misuse everywh
       expected.map(([file, line]) => [file, line, 'error']).sort(),
     );
   }
+});
+
+test('files for a rebuilt library are checked against its installed patched release', async t => {
+  const { executable } = createRequire(import.meta.url)(
+    '../tsrs-dts/compiler.cjs',
+  );
+  const dir = mkdtempSync(
+    'scripts/ultramodern-renderers/router-corrections/.audit-',
+  );
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const inside = `${dir}/value.ts`;
+  const source = [
+    "import { createMemoryHistory } from '@tanstack/history';",
+    "import { BaseRootRoute } from '../src/index';",
+    'export const root: number = new BaseRootRoute({});',
+    'export const history: number = createMemoryHistory();',
+    "import '../src/absent';",
+  ].join('\n');
+  writeFileSync(inside, source);
+  const outside = 'scripts/with-effect-tsrs.mjs';
+  const { sweeps } = plan(
+    inventory([
+      'packages/server/bff-effect/tsconfig.json',
+      outside,
+      inside,
+      'demo.tsrx',
+    ]),
+    executable,
+  );
+  const sweep = sweeps.find(p => p.name === 'sweep/scripts');
+  assert.ok(sweep);
+  const { diagnostics, files } = await compile(sweep, executable, dir, 0);
+  assert.ok(files.has(inside) && files.has(outside));
+  assert.deepEqual(
+    diagnostics.filter(d => d.file === inside).map(d => [d.line, d.code]),
+    [
+      [3, 2322],
+      [4, 2322],
+      [5, 2882],
+    ],
+  );
 });
 
 test('coverage requires a specific error on the inserted line, not a file listing', () => {

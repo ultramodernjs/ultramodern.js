@@ -962,47 +962,44 @@ module.exports = {
           );
         }).pipe(Effect.scoped, Effect.runPromise));
 
-      test('rejects promptly on an external abort while a loadEntry plugin hangs, and observes its late rejection', () =>
-        Effect.gen(function* () {
-          const controller = new AbortController();
-          const {
-            promise: hangingEntry,
-            reject: rejectHangingEntry,
-          }: {
-            promise: Promise<BackendFederationEntryExports>;
-            reject: (error: unknown) => void;
-          } = Promise.withResolvers<BackendFederationEntryExports>();
+      test('rejects promptly on an external abort while a loadEntry plugin hangs, and observes its late rejection', async () => {
+        const controller = new AbortController();
+        const {
+          promise: hangingEntry,
+          reject: rejectHangingEntry,
+        }: {
+          promise: Promise<BackendFederationEntryExports>;
+          reject: (error: unknown) => void;
+        } = Promise.withResolvers<BackendFederationEntryExports>();
 
-          const resultPromise = loadBackendFederatedEffectApiFromManifest({
-            ...manifestOptions(),
-            hostName: 'externalAbortHangingEntryHost',
-            plugins: [
-              createBackendFederationLoadEntryPlugin({
-                resolveEntry: () => hangingEntry,
-              }),
-            ],
-            signal: controller.signal,
-          });
-
-          // Give the plugin's promise a tick to be requested, then cancel from
-          // the outside well before the 10s default deadline would ever fire.
-          yield* Effect.promise(() => rs.advanceTimersByTimeAsync(5));
-          controller.abort(new Error('caller cancelled'));
-
-          yield* Effect.promise(() =>
-            expect(resultPromise).rejects.toMatchObject({
-              code: 'remote_unavailable',
+        const resultPromise = loadBackendFederatedEffectApiFromManifest({
+          ...manifestOptions(),
+          hostName: 'externalAbortHangingEntryHost',
+          plugins: [
+            createBackendFederationLoadEntryPlugin({
+              resolveEntry: () => hangingEntry,
             }),
-          );
+          ],
+          signal: controller.signal,
+        });
 
-          // The plugin never actually stops running; it rejects later, well
-          // after the adapter already settled via the external abort. That
-          // late rejection must be observed here instead of surfacing as an
-          // unhandled rejection for the suite.
-          rejectHangingEntry(new Error('late plugin failure'));
-          yield* Effect.promise(() => Promise.resolve());
-          yield* Effect.promise(() => Promise.resolve());
-        }).pipe(Effect.runPromise));
+        // Give the plugin's promise a tick to be requested, then cancel from
+        // the outside well before the 10s default deadline would ever fire.
+        await rs.advanceTimersByTimeAsync(5);
+        controller.abort(new Error('caller cancelled'));
+
+        await expect(resultPromise).rejects.toMatchObject({
+          code: 'remote_unavailable',
+        });
+
+        // The plugin never actually stops running; it rejects later, well
+        // after the adapter already settled via the external abort. That
+        // late rejection must be observed here instead of surfacing as an
+        // unhandled rejection for the suite.
+        rejectHangingEntry(new Error('late plugin failure'));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
     });
   });
 

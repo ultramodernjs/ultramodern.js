@@ -8,8 +8,8 @@ import type {
   RegisteredRouter,
   RouteMask,
   ToMaskOptions,
-} from '../src';
-import { BaseRootRoute, BaseRoute } from '../src';
+} from '../src/index';
+import { BaseRootRoute, BaseRoute } from '../src/index';
 import { createTestRouter } from './routerTestUtils';
 
 const rootRoute = new BaseRootRoute();
@@ -38,13 +38,13 @@ function defaultedNavigate<
   TDefaultFrom extends string = string,
 >(
   navigate: NavigateFn,
-  defaults?: { from?: FromPathOption<TRouter, TDefaultFrom> },
+  defaults: { from: FromPathOption<TRouter, TDefaultFrom> },
 ) {
   return {
     explicitOverride: (options: NavigateOptions) =>
-      navigate({ ...options, from: options.from ?? defaults?.from }),
+      navigate({ ...options, from: options.from ?? defaults.from }),
     spreadOverride: (options: NavigateOptions) =>
-      navigate({ from: defaults?.from, ...options }),
+      navigate({ from: defaults.from, ...options }),
   };
 }
 

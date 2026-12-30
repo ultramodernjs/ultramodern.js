@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const format = process.argv[2];
 const corrected = process.argv[3] === 'corrected';
+/** @type {typeof import('@tanstack/react-router')} */
 const reactRouter =
   format === 'cjs'
     ? require('@tanstack/react-router')
@@ -32,14 +33,14 @@ const root = createRootRoute({ component: Outlet });
 const page = createRoute({
   getParentRoute: () => root,
   path: '/items/$id',
-  validateSearch: search => ({ q: String(search.q ?? 'resolved') }),
+  validateSearch: search => ({ q: String(search['q'] ?? 'resolved') }),
   loader: async ({ params }) => {
     entered(undefined);
     await gate;
     return { title: `Tractor ${params.id}` };
   },
   onEnter: match => {
-    events.push(`enter:${match.loaderData.title}`);
+    events.push(`enter:${match.loaderData?.title}`);
   },
   component: () => {
     const data = page.useLoaderData();
@@ -48,7 +49,8 @@ const page = createRoute({
       null,
       React.createElement('h1', null, data.title),
       React.createElement(
-        Link,
+        // `public-api.ts` checks the Link types against a registered router.
+        /** @type {import('react').ElementType} */ (Link),
         {
           to: '/items/$id',
           params: { id: '43' },
@@ -92,10 +94,10 @@ try {
     search: { q: 'resolved' },
     mask: { to: '/en/items/$id', params: { id: '43' }, inheritSearch: true },
   });
-  assert.equal(built.maskedLocation.searchStr, corrected ? '?q=resolved' : '');
+  assert.equal(built.maskedLocation?.searchStr, corrected ? '?q=resolved' : '');
   release(undefined);
   await loading;
-  assert.equal(router.state.matches.at(-1).loaderData.title, 'Tractor 42');
+  assert.equal(router.state.matches.at(-1)?.loaderData?.title, 'Tractor 42');
   assert.deepEqual(events, ['enter:Tractor 42']);
   const html = renderToString(React.createElement(RouterProvider, { router }));
   assert.match(html, /<h1>Tractor 42<\/h1>/);

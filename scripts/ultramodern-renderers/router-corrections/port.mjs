@@ -34,6 +34,7 @@ const forkTests = [
   'mask-inherit-search-navigation.test.ts',
   'mask-inherit-search.test-d.ts',
   'mask-inherit-search.test.ts',
+  'routerTestUtils.ts',
   'server-load-dehydration.test.ts',
   'server-route-lifecycle.test.ts',
   'transformStreamWithRouter.test-d.ts',
@@ -45,17 +46,91 @@ const frameworkTests = [
   'route-path-types.test.ts',
   'routePathFixtures.ts',
 ];
+/** @type {Map<string, [before: string, after: string, count?: number][]>} */
 const normalizations = new Map([
   [
+    'mask-inherit-search-navigation.test.ts',
+    [
+      ['routeMasks: configuredMask\n', '...(configuredMask\n'],
+      ['? [\n          {\n', '? { routeMasks: [\n          {\n'],
+      ['        ]\n      : undefined,', '        ] }\n      : {}),'],
+    ],
+  ],
+  [
+    'mask-inherit-search.test-d.ts',
+    [
+      [
+        'defaults?: { from?: FromPathOption',
+        'defaults: { from: FromPathOption',
+      ],
+      ['options.from ?? defaults?.from', 'options.from ?? defaults.from'],
+      ['{ from: defaults?.from,', '{ from: defaults.from,'],
+    ],
+  ],
+  [
     'mask-inherit-search.test.ts',
-    new Map([
+    [
       ['search.page', "search['page']"],
       ['previous.seed', "previous['seed']"],
-    ]),
+      [
+        'routeMasks: configuredMask ? [routeMask] : undefined,',
+        '...(configuredMask ? { routeMasks: [routeMask] } : {}),',
+      ],
+      [
+        `routeMasks: configuredMask
+          ? [{ routeTree, from: '/items', ...mask }]
+          : undefined,`,
+        `...(configuredMask
+          ? { routeMasks: [{ routeTree, from: '/items', ...mask }] }
+          : {}),`,
+        2,
+      ],
+    ],
+  ],
+  [
+    'routerTestUtils.ts',
+    [
+      ['if (!route.init) {', 'if (route.init === undefined) {'],
+      ['if (prefix) {', "if (prefix !== undefined && prefix !== '') {"],
+      ['if (suffix) {', "if (suffix !== undefined && suffix !== '') {"],
+      [
+        `): string => {
+    return router.buildLocation({ to: options.path, params: options.params })
+      .pathname;
+  };`,
+        `): string =>
+    router.buildLocation({ to: options.path, params: options.params }).pathname;`,
+      ],
+      ['{ signal }),', '{ signal: signal ?? null }),'],
+      ['context.self', "context['self']"],
+      ['expect(context.$_TSR)', "expect(context['$_TSR'])"],
+      ['return context.$_TSR;', "return context['$_TSR'];"],
+    ],
+  ],
+  [
+    'server-load-dehydration.test.ts',
+    [
+      [
+        "    dehydrate:\n      phase === 'dehydrate'\n        ? async () => {",
+        "    ...(phase === 'dehydrate'\n        ? { dehydrate: async () => {",
+      ],
+      ['          }\n        : undefined,', '          } }\n        : {}),'],
+    ],
+  ],
+  [
+    'server-route-lifecycle.test.ts',
+    [
+      [
+        `onEnter: phase === 'onEnter' ? throwOnce : undefined,
+        onStay: phase === 'onStay' ? throwOnce : undefined,`,
+        `...(phase === 'onEnter' ? { onEnter: throwOnce } : {}),
+        ...(phase === 'onStay' ? { onStay: throwOnce } : {}),`,
+      ],
+    ],
   ],
   [
     'transformStreamWithRouter.test.ts',
-    new Map([
+    [
       // Cleanup assigns undefined to the existing handle; it never deletes it.
       ['serverSsr?: FakeServerSsr;', 'serverSsr: FakeServerSsr | undefined;'],
       [
@@ -63,7 +138,54 @@ const normalizations = new Map([
         '\n        : activeRecord !== undefined\n',
       ],
       ['\n      if (listener) {\n', '\n      if (listener !== undefined) {\n'],
-    ]),
+      ['` id="${attrs.id}"` : \'\'', "` id=\"${attrs['id']}\"` : ''"],
+      ['const id = attrs.id ?', "const id = attrs['id'] !== undefined ?"],
+      ['class="${attrs.className}"', 'class="${attrs[\'className\']}"'],
+      [
+        'const className = attrs.className ?',
+        "const className = attrs['className'] !== undefined ?",
+      ],
+      ['nonce="${attrs.nonce}"', 'nonce="${attrs[\'nonce\']}"'],
+      [
+        'const nonce = attrs.nonce ?',
+        "const nonce = attrs['nonce'] !== undefined ?",
+      ],
+      [
+        `if (done) {
+        break;
+      }
+      rest += Buffer.from(value)`,
+        `if (done === true) {
+        break;
+      }
+      rest += Buffer.from(value)`,
+        2,
+      ],
+      [
+        `// Drain to completion.
+    const reader = (out as any).getReader();
+    for (;;) {
+      const { done } = await reader.read();
+      if (done) {`,
+        `// Drain to completion.
+    const reader = (out as any).getReader();
+    for (;;) {
+      const { done } = await reader.read();
+      if (done === true) {`,
+      ],
+      [
+        `await iterator.next();
+      if (done) {
+        break;
+      }
+      chunks.push(Buffer.from(value));`,
+        `await iterator.next();
+      if (done === true) {
+        break;
+      }
+      chunks.push(Buffer.from(value));`,
+      ],
+    ],
   ],
 ]);
 const root = path.resolve(here, '../../..');
@@ -82,27 +204,30 @@ for (const file of forkTests) {
   );
   // Only normalize the pinned input, never the tracked bytes under test.
   const target = path.join(tests, file);
-  let bytes = execFileSync(
-    process.execPath,
-    [
-      biome,
-      'check',
-      '--linter-enabled=false',
-      '--vcs-enabled=false',
-      '--write',
-      `--stdin-file-path=${target}`,
-    ],
-    { cwd: root, input: raw },
-  );
-  const replacements = normalizations.get(file);
-  if (replacements !== undefined) {
-    let text = bytes.toString();
-    for (const [before, after] of replacements) {
-      assert.equal(text.split(before).length, 2, `Expected one ${before}`);
-      text = text.replace(before, after);
-    }
-    bytes = Buffer.from(text);
+  /** @param {string | Buffer} input */
+  const format = input =>
+    execFileSync(
+      process.execPath,
+      [
+        biome,
+        'check',
+        '--linter-enabled=false',
+        '--vcs-enabled=false',
+        '--write',
+        `--stdin-file-path=${target}`,
+      ],
+      { cwd: root, input },
+    );
+  // The type check maps `../src/*` to the installed patched release, and a bare
+  // directory import has no name to map.
+  let text = format(raw)
+    .toString()
+    .replaceAll("from '../src';", "from '../src/index';");
+  for (const [before, after, count = 1] of normalizations.get(file) ?? []) {
+    assert.equal(text.split(before).length - 1, count, `Unexpected ${before}`);
+    text = text.replaceAll(before, () => after);
   }
+  const bytes = format(text);
   if (process.argv.includes('--write')) fs.writeFileSync(target, bytes);
   else
     assert.deepEqual(

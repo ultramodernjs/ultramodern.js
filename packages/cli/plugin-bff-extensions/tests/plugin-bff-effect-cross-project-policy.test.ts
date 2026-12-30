@@ -271,7 +271,7 @@ describe('effect lane cross-project policy enforcement', () => {
           items: Schema.Array(
             Schema.Struct({
               id: Schema.String,
-              status: Schema.Number,
+              status: Schema.Finite,
               body: Schema.optional(
                 Schema.Struct({
                   encoding: Schema.Literal('base64'),
